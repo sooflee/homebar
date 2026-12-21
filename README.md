@@ -24,7 +24,7 @@ can pay for drinks (Stripe / tap-to-pay) in a later milestone.
 make install        # uv sync + npm install in frontend/
 make api-dev        # FastAPI on :8100, SQLite file homebar.db (migrations auto-applied)
 make web-dev        # Vite on :5173, proxies /api -> :8100
-make check          # ruff + pytest + tsc/vite build + oxlint (what CI runs)
+make check          # ruff + pytest + tsc/vite build + Vitest + oxlint (what CI runs)
 npm --prefix frontend run test:e2e   # Playwright e2e against seeded demo bar (auto-starts servers)
 make dashboard      # Agent Ops dashboard → http://127.0.0.1:4310 (agents now, pipeline, backlog yes/no)
 npm --prefix frontend run personas  # UX persona journeys → /tmp/ux-artifacts (for the UX sim workflow)

@@ -88,7 +88,7 @@ PYTHONPATH=src uv run python scripts/seed_demo.py --db homebar.db
 ### `make check` (what CI runs)
 
 ```sh
-make check   # lint + test + graph-check + web-build + web-lint
+make check   # lint + test + graph-check + web-build + web-test + web-lint
 ```
 
 Components:
@@ -97,6 +97,7 @@ Components:
 - `make test` — `uv run pytest -q`
 - `make graph-check` — `uv run python scripts/check_graph.py`
 - `make web-build` — `cd frontend && npm run build` (`tsc -b && vite build`)
+- `make web-test` — `cd frontend && npm test` (Vitest, non-watch)
 - `make web-lint` — `cd frontend && npm run lint` (oxlint)
 
 ### Backend
@@ -112,6 +113,7 @@ Tests use the `client` and `db` fixtures from `tests/conftest.py` against in-mem
 
 ```sh
 make web-build              # or: cd frontend && npm run build
+make web-test               # or: cd frontend && npm test
 make web-lint               # or: cd frontend && npm run lint
 ```
 
@@ -131,7 +133,7 @@ bar is `/b/demo-bar` from `scripts/seed_demo.py`. Set `SHOT_DIR=/tmp/shots` to h
 ### CI
 
 `.github/workflows/ci.yml` runs three jobs: `api` (ruff, graph check, pytest), `web` (oxlint,
-build), and `e2e` (Playwright against the seeded demo bar).
+Vitest unit tests, build), and `e2e` (Playwright against the seeded demo bar).
 
 ## Cloudflare deployment
 

@@ -127,7 +127,8 @@ in the page/component's own CSS file imported by it. To add a screen, create a n
 ## CI / CD
 
 - `.github/workflows/ci.yml` — on PR and push to `main`: `api` job (`ruff`, graph check,
-  `pytest`), `web` job (oxlint + build), `e2e` job (Playwright against the seeded demo bar).
+  `pytest`), `web` job (oxlint + Vitest unit tests + build), `e2e` job (Playwright against the
+  seeded demo bar).
 - `.github/workflows/deploy.yml` — on push to `main` when repo variable `DEPLOY_ENABLED` is
   `true`: apply D1 migrations, build frontend, `pywrangler deploy` (Worker), then
   `wrangler pages deploy frontend/dist` (Pages SPA + Functions).
@@ -147,7 +148,10 @@ in the page/component's own CSS file imported by it. To add a screen, create a n
 - Backend tests: pytest in `tests/`, use the `client` and `db` fixtures from `conftest.py`
   (in-memory SQLite with all migrations applied, `TestClient`). No network, no Workers needed.
 - Every bug fix PR includes a test that fails on `main` and passes on the branch.
-- Frontend: Playwright e2e in `frontend/e2e/` runs against a seeded demo bar
+- Frontend unit/component tests: Vitest + Testing Library in `frontend/src/test/` (jsdom,
+  config in `frontend/vitest.config.ts`, include limited to `src/**/*.test.{ts,tsx}`). Run with
+  `npm --prefix frontend test` or `make web-test` (also part of `make check` and CI). Stub
+  `fetch` with `vi.stubGlobal`; setup restores globals and cleans up after each test.
+- Frontend e2e: Playwright in `frontend/e2e/` runs against a seeded demo bar
   (`scripts/seed_demo.py`, `/b/demo-bar`) with `screenshot()` capture when `SHOT_DIR` is set;
-  `npm --prefix frontend run test:e2e` starts the servers itself. Unit testing (Vitest) is not
-  set up yet (issue #11); keep logic testable and rely on typecheck/build until then.
+  `npm --prefix frontend run test:e2e` starts the servers itself.
