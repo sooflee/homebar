@@ -1,8 +1,9 @@
 # Auth model
 
 **Status:** Current for admin auth (issue #1: `src/auth.py`, `src/routes_auth.py`,
-`tests/test_auth.py`) and staff shift-code sessions (issue #5: `src/auth.py`,
-`src/routes_admin.py`, `src/routes_staff.py`, `tests/test_shift_auth.py`,
+`tests/test_auth.py`), admin bar settings (issue #21: `src/routes_admin.py`,
+`src/auth.py`, `tests/test_admin_bar.py`) and staff shift-code sessions (issue #5:
+`src/auth.py`, `src/routes_admin.py`, `src/routes_staff.py`, `tests/test_shift_auth.py`,
 `frontend/src/pages/StaffLoginPage.tsx`); guest tokens are planned (#3, #4).
 See `docs/PRD.md` Roles.
 
@@ -38,6 +39,28 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - Known limitation: sessions are stateless signed cookies. Logout clears the browser cookie,
   but a copied token remains valid until its `exp` (no server-side revocation table in the
   MVP; rate limiting/login lockout is also out of scope).
+
+## Admin bar settings (implemented)
+
+- Endpoints: `GET /api/admin/bar` (200) and `PATCH /api/admin/bar` (200) return the session
+  bar as `{id, slug, name, tagline, currency, payments_enabled}` (boolean), reusing the same
+  `bar_json` serializer as auth responses. Both require an admin session cookie: missing,
+  tampered, expired, wrong-role, wrong-bar, or deleted-user sessions return 401
+  `{"detail": "Not authenticated"}`; unset `SESSION_SECRET` fails closed with 500
+  `{"detail": "SESSION_SECRET is not configured"}`.
+- `PATCH` accepts any subset of `name`, `tagline`, `slug`, `currency` (unknown fields such as
+  `id` or read-only `payments_enabled` are ignored; `{}` returns the current bar without a
+  write; explicit `null` is 422). Validation runs before any write: `name` trimmed 1–80
+  chars; `tagline` trimmed ≤120 chars (empty allowed); `slug` untrimmed, reserved slugs →
+  422 `Slug is reserved`, otherwise `is_valid_slug` → 422 `Invalid slug`; `currency` trimmed
+  and uppercased to 3 uppercase letters (`" eur "` → `"EUR"`). Strings must be UTF-8
+  encodable.
+- Slug uniqueness excludes the caller's own bar: a slug owned by another bar returns 409
+  `{"detail": "Slug is already taken"}` without writing (including a concurrent takeover
+  race during the `UPDATE`, detected by re-querying). Successful updates write one `UPDATE`
+  scoped to the session `bar_id` with a refreshed UTC `updated_at`; public menu lookups by
+  slug reflect the new name/tagline/currency, and the old slug returns 404.
+- Follow-up: the mobile admin settings page UI is out of scope for this slice (issue #21).
 
 ## Staff sessions (implemented)
 
@@ -104,7 +127,7 @@ A `401` from any admin call redirects to `/login`. See `frontend/e2e/admin-shift
 
 ## Authorization rules
 
-- Admin-only: bar settings, shift codes, order history.
+- Admin-only: bar settings (`GET/PATCH /api/admin/bar`), shift codes, order history.
 - Any staff session or admin: staff queue, status transitions, menu CRUD, availability.
 - No session: public menu `GET /api/bars/{slug}`, create order, guest order reads (with token).
 - Every bar-scoped query filters by the session's `bar_id`; cross-bar access looks like 404.
