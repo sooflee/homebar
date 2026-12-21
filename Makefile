@@ -1,4 +1,4 @@
-.PHONY: help install api-dev worker-dev web-dev test lint graph-check web-build web-lint e2e dashboard check db-migrate-local db-migrate-remote deploy deploy-worker deploy-pages
+.PHONY: help install api-dev worker-dev web-dev test lint graph-check web-build web-test web-lint e2e dashboard check db-migrate-local db-migrate-remote deploy deploy-worker deploy-pages
 
 help:
 	@echo "make install            install Python + frontend dependencies"
@@ -8,9 +8,10 @@ help:
 	@echo "make test               run backend tests"
 	@echo "make lint               ruff check"
 	@echo "make web-build          type-check + build the React SPA"
+	@echo "make web-test           run frontend unit tests (Vitest)"
 	@echo "make web-lint           oxlint the frontend"
 	@echo "make graph-check        validate docs/kb/graph.json against docs/GOALS.md"
-	@echo "make check              lint + test + graph-check + web-build + web-lint (what CI runs)"
+	@echo "make check              lint + test + graph-check + web-build + web-test + web-lint (what CI runs)"
 	@echo "make e2e                Playwright e2e against the seeded demo bar (starts servers)"
 	@echo "make dashboard          local agent ops dashboard on http://127.0.0.1:4310 (reads gh)"
 	@echo "make db-migrate-local   apply migrations to the local D1 (pywrangler dev)"
@@ -41,6 +42,9 @@ lint:
 web-build:
 	cd frontend && npm run build
 
+web-test:
+	cd frontend && npm test
+
 web-lint:
 	cd frontend && npm run lint
 
@@ -53,7 +57,7 @@ e2e:
 dashboard:
 	node tools/dashboard/server.mjs
 
-check: lint test graph-check web-build web-lint
+check: lint test graph-check web-build web-test web-lint
 
 db-migrate-local:
 	npx wrangler d1 migrations apply homebar-db --local

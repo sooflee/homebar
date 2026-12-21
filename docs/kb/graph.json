@@ -221,7 +221,8 @@
       "id": "cap:frontend-tests",
       "type": "capability",
       "label": "Frontend unit test setup (Vitest + Testing Library)",
-      "status": "backlog"
+      "status": "done",
+      "paths": ["frontend/src/test/", "frontend/vitest.config.ts", "frontend/package.json"]
     },
     {
       "id": "cap:runbook",

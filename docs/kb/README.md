@@ -69,6 +69,8 @@ Canonical documents (not duplicated here):
   (`frontend/src/pages/`), timestamped migrations, and a WIP/conflict/hot-path
   **Scheduler** (`docs/kb/concurrency.json`). Specs run when the scheduler dispatches them.
 - UI validation: Playwright e2e + seeded demo bar + `pr-assets` screenshot branch.
+- Frontend unit tests: Vitest + Testing Library (`frontend/src/test/`, `npm test` / `make
+  web-test`) wired into `make check` and CI's `web` job.
 - Goal alignment: every PR checked against `docs/GOALS.md` + `docs/kb/graph.json`;
   `goal:aligned` or `needs-goal-confirmation` (+ human question). See
   [workflow/goal-alignment.md](workflow/goal-alignment.md).
