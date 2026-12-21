@@ -76,7 +76,8 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   `money.ts` price formatting; its signed-in header cross-links to `/staff/queue` (`Order
   queue`) and offers `Sign out` (staff → `DELETE /api/staff/session` → `/staff`; admin →
   `POST /api/auth/logout` → `/login`), matching the `/staff/queue` header's `Menu` link
-  (issue #63).
+  (issue #63). The admin dashboard (`pages/AdminPage.tsx`, `/admin`) links to `/staff/menu`
+  from its `Admin sections` nav.
 - **`docs/kb/concurrency.json` + `.github/scripts/scheduler.py`** — WIP limit, conflict locks,
   hot paths, priorities; scheduler workflow dispatches builds.
 - **`frontend/e2e/`** — Playwright tests + `screenshot()` helper; config starts seeded API + Vite.

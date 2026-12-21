@@ -103,7 +103,8 @@ for PR_NUMBER in $PR_NUMBERS; do
   ISSUE_NUMBER="${ISSUE_NUMBER:-n/a}"
 
   comments_json="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate)"
-  attempts="$(printf '%s' "$comments_json" | jq '[.[] | select(.body | contains("<!-- homebar-agent:conflict-repair -->"))] | length')"
+  # Only failed attempts count against the cap; successful repairs may repeat as main moves.
+  attempts="$(printf '%s' "$comments_json" | jq '[.[] | select(.body | contains("<!-- homebar-agent:conflict-repair-failed -->"))] | length')"
   if [ "$FORCE" != "1" ] && [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
     exhausted="$(printf '%s' "$comments_json" | jq '[.[] | select(.body | contains("<!-- homebar-agent:conflict-exhausted -->"))] | length')"
     if [ "$exhausted" -eq 0 ]; then
@@ -139,6 +140,7 @@ I already tried **${attempts}** automatic conflict repair attempt(s) on this PR,
     tail -n 20 "$merge_log" || true
     git merge --abort >/dev/null 2>&1 || true
     gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "<!-- homebar-agent:conflict-repair -->
+<!-- homebar-agent:conflict-repair-failed -->
 ### Auto conflict repair attempt ${attempt} — merge failed
 Merging \`main\` into \`${BRANCH}\` failed without a resolvable conflict (see workflow logs). A human needs to look." >/dev/null || true
     gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label agent:needs-human >/dev/null 2>&1 || true
@@ -190,6 +192,7 @@ Merging \`main\` into \`${BRANCH}\` failed without a resolvable conflict (see wo
       git reset -q --hard "origin/$BRANCH" || true
       git clean -fdq || true
       gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "<!-- homebar-agent:conflict-repair -->
+<!-- homebar-agent:conflict-repair-failed -->
 ### Auto conflict repair attempt ${attempt} — agent error
 The conflict-resolution agent failed to run (exit ${agent_rc}); nothing was pushed. A human needs to look." >/dev/null || true
       gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label agent:needs-human >/dev/null 2>&1 || true
@@ -212,6 +215,7 @@ The conflict-resolution agent failed to run (exit ${agent_rc}); nothing was push
       git reset -q --hard "origin/$BRANCH" || true
       git clean -fdq || true
       gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "<!-- homebar-agent:conflict-repair -->
+<!-- homebar-agent:conflict-repair-failed -->
 ### Auto conflict repair attempt ${attempt} — unresolved markers
 Conflict markers were still present after the agent's edit (files: $(printf '%s' "$conflicted" | tr '\n' ' ')); nothing was pushed. A human needs to resolve this." >/dev/null || true
       gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label agent:needs-human >/dev/null 2>&1 || true
@@ -224,6 +228,7 @@ Conflict markers were still present after the agent's edit (files: $(printf '%s'
       git reset -q --hard "origin/$BRANCH" || true
       git clean -fdq || true
       gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "<!-- homebar-agent:conflict-repair -->
+<!-- homebar-agent:conflict-repair-failed -->
 ### Auto conflict repair attempt ${attempt} — commit failed
 Could not complete the merge commit after conflict resolution; nothing was pushed. A human needs to look." >/dev/null || true
       gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label agent:needs-human >/dev/null 2>&1 || true
@@ -250,7 +255,7 @@ Could not complete the merge commit after conflict resolution; nothing was pushe
     git clean -fdq || true
     tail -n 25 "$check_log" > /tmp/conflict-check-tail.log || true
     {
-      printf '<!-- homebar-agent:conflict-repair -->\n### Auto conflict repair attempt %s\n\n' "$attempt"
+      printf '<!-- homebar-agent:conflict-repair -->\n<!-- homebar-agent:conflict-repair-failed -->\n### Auto conflict repair attempt %s\n\n' "$attempt"
       if [ -n "$summary_excerpt" ]; then printf '%s\n\n' "$summary_excerpt"; fi
       printf 'Resolved conflicts in: %s\n\n' "$(printf '%s' "$conflicted" | tr '\n' ' ')"
       printf -- '- **Result:** ⚠️ local `make check` / Playwright e2e failed after conflict resolution (nothing pushed).\n'
@@ -280,6 +285,7 @@ Could not complete the merge commit after conflict resolution; nothing was pushe
     git reset -q --hard "origin/$BRANCH" || true
     git clean -fdq || true
     gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "<!-- homebar-agent:conflict-repair -->
+<!-- homebar-agent:conflict-repair-failed -->
 ### Auto conflict repair attempt ${attempt} — push failed
 Conflicts were resolved and checks passed locally, but pushing to \`${BRANCH}\` failed (the branch may have moved during repair). Nothing was pushed; a human should retry." >/dev/null || true
     gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label agent:needs-human >/dev/null 2>&1 || true
