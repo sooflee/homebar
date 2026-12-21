@@ -722,7 +722,7 @@
     {
       "id": "cap:error-monitoring",
       "type": "capability",
-      "label": "Frontend error recovery screen + client error capture (#43); Worker/API logging (#53) + error→issue pipeline (#54) pending",
+      "label": "Frontend error recovery screen + client error capture (#43); Worker/API logging (#53) done; error→issue pipeline (#54) pending",
       "status": "in_progress",
       "paths": [
         "src/routes_public.py",
@@ -889,8 +889,8 @@
     {
       "id": "issue:53",
       "type": "issue",
-      "label": "Worker/API error logging with structured, PII-free records",
-      "status": "backlog",
+      "label": "Log Worker/API errors with structured, PII-free records",
+      "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/53"
     },
     {
@@ -917,12 +917,13 @@
     {
       "id": "cap:worker-error-logging",
       "type": "capability",
-      "label": "Worker/API error logging (structured, PII-free)",
-      "status": "backlog",
+      "label": "Structured, redacted Worker/API server error logging (server_errors + Workers logs)",
+      "status": "done",
       "paths": [
+        "src/error_logging.py",
         "src/main.py",
-        "src/",
-        "migrations/"
+        "migrations/202612211700_issue-53_server_errors.sql",
+        "tests/test_server_errors.py"
       ]
     },
     {
