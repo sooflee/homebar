@@ -47,6 +47,19 @@ if git diff --cached --quiet; then
   exit 1
 fi
 git commit -q -m "Implement #${ISSUE_NUMBER}: ${issue_title}"
+
+# Rebase onto the latest main before pushing so the branch never regresses files main changed
+# while the build was running (which also trips fine-grained PAT "workflow" scope checks on
+# stale bases). On conflict, keep the un-rebased branch and let normal checks surface it.
+if git fetch -q origin main >/dev/null 2>&1; then
+  if ! git merge-base --is-ancestor origin/main HEAD; then
+    echo "open-pr: rebasing onto latest origin/main"
+    if ! git rebase -q origin/main; then
+      echo "open-pr: rebase conflict — aborting rebase, pushing branch as-is" >&2
+      git rebase --abort >/dev/null 2>&1 || true
+    fi
+  fi
+fi
 git push --force-with-lease origin "HEAD:refs/heads/${branch}" >/dev/null
 
 # 2. Publish screenshots to the asset branch (keeps binaries out of main)

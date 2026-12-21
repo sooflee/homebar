@@ -50,7 +50,7 @@ Repo secrets / variables:
 | `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | secret | optional | switch to `AGENT=claude` |
 | `CLOUDFLARE_API_TOKEN` | secret | needed for CI deploy | `deploy.yml` (Workers Scripts + Pages + D1 edit) |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | needed for CI deploy | `deploy.yml` |
-| `AGENT_PUSH_TOKEN` | secret | optional, recommended | fine-grained PAT (Contents/Pull requests/Issues R/W) used by `open-pr.sh` to push/open PRs as a writer so pull_request workflows run without approval; without it GITHUB_TOKEN-created PRs' runs sit in `action_required` |
+| `AGENT_PUSH_TOKEN` | secret | optional, recommended | fine-grained PAT (Contents / Pull requests / Issues / **Workflows** R/W) used by `open-pr.sh` and `fix-checks.sh` to push/open PRs as a writer so pull_request workflows run without approval; Workflows R/W is required when a branch touches `.github/workflows/*`. Without it GITHUB_TOKEN-created PRs' runs sit in `action_required` |
 
 ### "Workflows will not run until approved by a user with write permissions"
 

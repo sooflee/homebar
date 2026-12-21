@@ -158,8 +158,10 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 > re-run automatically), or an `Auto-fix stopped` / failed-attempt comment + PR label
 > `agent:needs-human`. You only act when the fixer stops or the cap (2 attempts/PR) is reached.
 
-- **`agent:needs-human` on an issue** → a workflow step failed. Open the latest run for that
-  issue (Actions tab or issue timeline), read the failed step log:
+- **`agent:needs-human` on an issue** → a workflow step failed. Each failed run now posts
+  (and updates) an **"⚠️ Agent run failed — needs a human"** comment on the issue with the
+  failed step(s), a run link, and the specific fix it needs from you. Read that first, then
+  the failed step log:
   - missing spec → spec guard worked; add `groom`, review spec, then `spec:approved`;
   - agent/checks/repro/e2e failed → fix the cause (comment, regenerate spec with `groom`,
     adjust scope) then **remove the `agent:needs-human` label** — removing it triggers the
@@ -221,7 +223,10 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
   - `DEEPSEEK_API_KEY` (current runner), optional `ANTHROPIC_API_KEY` /
     `CLAUDE_CODE_OAUTH_TOKEN`; vars `AGENT=deepseek|claude|opencode`, `AGENT_MODEL`.
   - `AGENT_PUSH_TOKEN` (optional recommended): a fine-grained PAT with **Contents R/W,
-    Pull requests R/W, Issues R/W, Metadata read**. When set, agent branches/PRs are pushed
+    Pull requests R/W, Issues R/W, Workflows R/W, Metadata read**. (**Workflows: Read and
+    write** is required whenever a PR touches `.github/workflows/*` — e.g. #11 frontend test
+    setup edits `ci.yml`; without it the push is rejected with "refusing to allow a Personal
+    Access Token to create or update workflow".) When set, agent branches/PRs are pushed
     and opened as that identity (not `github-actions[bot]`), so pull-request workflows (CI,
     Review, Goal alignment) run automatically instead of waiting for approval.
     Create at https://github.com/settings/personal-access-tokens/new → set with

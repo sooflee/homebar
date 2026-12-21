@@ -74,6 +74,7 @@ jobs:
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:grooming" >/dev/null 2>&1 || true
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
             -f "labels[]=agent:needs-human" >/dev/null || true
+          bash .github/scripts/comment-failure.sh || true
 
       # workflow_run completion events are suppressed for GITHUB_TOKEN-dispatched runs, so
       # explicitly nudge the Scheduler after a spec is drafted or a groom fails.

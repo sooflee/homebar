@@ -47,3 +47,6 @@ already implemented the change; your job is repair, not redesign.
 
 Write a short markdown summary (plain text, not JSON): what failed, what you changed and
 why, and the result of `make check` + e2e. Ten lines max.
+
+Do not modify `.github/workflows/*` to "fix" a failing check (no disabling/weakening CI or
+review workflows) — if a workflow file is failing, explain why in your summary instead.
