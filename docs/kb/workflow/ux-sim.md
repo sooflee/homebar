@@ -70,6 +70,26 @@ Screenshots + transcripts are uploaded as the `ux-sim-artifacts` workflow artifa
 (issue bodies cite the artifact files/steps). Text-only models review the JSON transcripts;
 with Claude vision later the critic can also inspect the PNGs.
 
+## Read-only production persona audit
+
+A separate production-safe sweep reuses the same persona artifact → critic → dedupe →
+issue-filing pipeline against the live deployment (no local servers, no production writes).
+
+| Piece | Path | Role |
+|---|---|---|
+| Production config | `frontend/playwright.production.config.ts` | `testDir: ./production`, workers=1, **no `webServer`**, `baseURL` from `LIVE_BASE_URL` (default `https://homebar-8d5.pages.dev`), Chromium + WebKit |
+| Production journeys | `frontend/production/audit.spec.ts` | Three read-only journeys × 2 browsers = 6 tests: `prod-guest-readonly` (landing → demo menu → cart dialog, then My orders via `demo-guest-token`), `prod-staff-readonly` (demo shift code → queue + menu manager views), `prod-signed-out-guards` (`/staff/queue`, `/staff/menu`, `/admin`, unknown bar, unknown route). Writes `persona-prod-*.json` + screenshots to `UX_ARTIFACT_DIR` with DOM digest, failed responses, console errors and axe summaries. |
+| Read-only guard | `frontend/production/readOnly.ts` (`classifyRequest`) | Every `**/api/**` request is classified: `GET`/`HEAD`/`OPTIONS` → `allow`; `POST /api/staff/session` → `allow` (session cookie only); `POST /api/bars/funnel-events` + `POST /api/bars/client-errors` → `stub` (local `204`, no analytics/error rows); every other non-safe method/path → `block` (fulfils `403 {"detail":"read-only production audit"}`, records the violation, and fails the journey). |
+| Production critic prompt | `.github/agent/prod-critic-prompt.md` | Production version of the UX critic: reads `persona-prod-*.json` + screenshot list, `GOALS.md`, graph, `PRD.md` and existing issues; must cite route/status, console/network error text, axe summary and screenshot/artifact filename. Knows production only seeds `demo-bar` (no local admin login/`history-bar`) and that signed-out guards/401s are expected unless copy/recovery is broken. |
+| Shared runner | `.github/scripts/ux-sim.sh` | Parameterized with backwards-compatible defaults (`PLAYWRIGHT_CONFIG`, `UX_PROMPT_SRC`, `SOURCE_LABEL`, `ARTIFACT_NAME`, `EVIDENCE_TITLE`, `RUN_TITLE`, `FOOTER_NOTE`); prod audit invokes `npx playwright test --config "$PLAYWRIGHT_CONFIG"` and labels issues `idea` + `lane:*` + **`source:prod-audit`**. |
+| Production workflow | `.github/workflows/prod-audit.yml` | Weekly Mon 16:00 UTC cron, `workflow_run` after a successful **Deploy**, and manual dispatch (`max_findings`, default 4); ensures the `source:prod-audit` label exists; opens at most `MAX_FINDINGS` deduped `idea` issues assigned to `ISSUE_ASSIGNEE`; uploads `prod-audit-artifacts`. |
+| Classifier tests | `frontend/src/test/prodReadOnly.test.ts` | Vitest coverage of allow/stub/block branches (safe reads, staff session, beacons, and all mutating guest/staff/admin/auth/delete paths). |
+
+Read-only guarantee: the audit never creates orders, edits menu items, creates/revokes shift
+codes, or changes bar settings on production; analytics and error beacons are stubbed
+locally, and the guard fails the test if any blocked mutation is attempted. Production finds
+appear in Agent Ops **Backlog — do we need it?** like UX-sim findings.
+
 ## Why personas don't open PRs directly
 
 They produce evidence → backlog ideas → human says yes → auto-groom spec → human approves

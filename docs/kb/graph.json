@@ -297,6 +297,18 @@
       ]
     },
     {
+      "id": "cap:prod-audit",
+      "type": "capability",
+      "label": "Read-only production persona audit (Chromium + WebKit + critic → backlog ideas)",
+      "status": "current",
+      "paths": [
+        "frontend/production/",
+        "frontend/playwright.production.config.ts",
+        ".github/agent/prod-critic-prompt.md",
+        ".github/workflows/prod-audit.yml"
+      ]
+    },
+    {
       "id": "cap:fixer-agent",
       "type": "capability",
       "label": "Bounded Fixer agent for failing build-phase and PR checks (CI/Review)",
@@ -1214,6 +1226,11 @@
     },
     {
       "from": "goal:agent-workflow",
+      "to": "cap:prod-audit",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
       "to": "cap:fixer-agent",
       "rel": "requires"
     },
@@ -1563,6 +1580,16 @@
       "rel": "implemented_in"
     },
     {
+      "from": "cap:prod-audit",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:prod-audit",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
       "from": "cap:fixer-agent",
       "to": "comp:agent-workflow",
       "rel": "implemented_in"
@@ -1810,6 +1837,11 @@
     {
       "from": "goal:party-proof-reliability",
       "to": "cap:performance-budgets",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:prod-audit",
       "rel": "requires"
     },
     {
