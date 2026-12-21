@@ -3,7 +3,7 @@
 # idea issues for human triage. Never writes code or opens PRs.
 #
 # Usage: idea-scout.sh [--dry-run]
-# Env: GH_TOKEN, GITHUB_REPOSITORY (required); MAX_IDEAS_PER_RUN (default 3);
+# Env: GH_TOKEN, GITHUB_REPOSITORY (required); MAX_IDEAS_PER_RUN (default 4);
 #      agent credentials via agent-run.sh env (DEEPSEEK_API_KEY etc.).
 # DRY_RUN=1 or --dry-run prints the ideas without creating issues.
 set -euo pipefail
@@ -16,10 +16,24 @@ DRY_RUN="${DRY_RUN:-0}"
 MAX_IDEAS="${MAX_IDEAS_PER_RUN:-4}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PROMPT_SRC="$SCRIPT_DIR/../agent/idea-prompt.md"
 raw_out="$(mktemp)"
 parsed_json="$(mktemp)"
 parse_err_file="$(mktemp)"
+signals_file="$(mktemp)"
+prompt_file="$(mktemp)"
+
+# Attach deterministic signals (graph gaps, out-of-scope harvest, code markers, failed runs)
+# so the Scout starts from concrete evidence instead of re-deriving context every run.
+if ! python3 "$ROOT/scripts/idea_signals.py" --repo "$GITHUB_REPOSITORY" > "$signals_file" 2>/dev/null; then
+  printf '%s\n' "## Systematic signals" "" "(signal collection failed; inspect goals/graph/backlog directly)" > "$signals_file"
+fi
+{
+  cat "$PROMPT_SRC"
+  printf '\n\n'
+  cat "$signals_file"
+} > "$prompt_file"
 
 # Run the scout (read-only tools); retry once with a repair prompt on invalid JSON.
 parse_ideas() {
@@ -108,14 +122,14 @@ PY
 attempt=1
 while true; do
   if [ "$attempt" -eq 1 ]; then
-    current_prompt="$PROMPT_SRC"
+    current_prompt="$prompt_file"
   else
     repair_prompt="$(mktemp)"
     {
       printf '%s\n' "Your previous reply was not valid JSON for the required schema. Validation errors:"
       cat "$parse_err_file" || true
       printf '\n\nRe-read the instructions below and return ONLY one corrected, valid JSON object matching the schema exactly (double quotes, no comments, no trailing commas, no markdown fences).\n\n'
-      cat "$PROMPT_SRC"
+      cat "$prompt_file"
       printf '\n\nYour previous reply (raw):\n<<<PREVIOUS\n'
       cat "$raw_out"
       printf '\nPREVIOUS>>>\n'
@@ -253,6 +267,8 @@ for idea in ideas:
         cand_title,
         "--body",
         body,
+        "--assignee",
+        os.environ.get("ISSUE_ASSIGNEE", "sooflee"),
         "--label",
         "idea",
         "--label",

@@ -29,11 +29,19 @@ const WORKFLOW_AGENTS = {
   'Groom spec': 'Spec groomer',
   'Goal alignment': 'Alignment reviewer',
   Review: 'Fresh reviewer',
+  'Conflict repair': 'Conflict repairer',
+  'Auto-assign issues': 'Issue assigner',
   Scheduler: 'Scheduler',
   CI: 'CI runner',
   Deploy: 'Deploy',
 }
-const AGENT_WORKFLOWS = new Set(['Groom spec', 'Build spec', 'Goal alignment', 'Review'])
+const AGENT_WORKFLOWS = new Set([
+  'Groom spec',
+  'Build spec',
+  'Goal alignment',
+  'Review',
+  'Conflict repair',
+])
 
 async function gh(...args) {
   const { stdout } = await execFileP('gh', [...args], {
@@ -120,9 +128,77 @@ function extractSpecMeta(body) {
   return { goalIds, problem }
 }
 
+function summarizeChecks(rollup) {
+  const rank = { failed: 4, pending: 3, passed: 2, skipped: 1 }
+  const byName = new Map()
+  for (const item of rollup ?? []) {
+    const name = item?.name || item?.context
+    if (!name) continue
+    const conclusion = String(item.conclusion ?? '').toUpperCase()
+    const status = String(item.status ?? item.state ?? '').toUpperCase()
+    let state = 'pending'
+    if (['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(conclusion)) {
+      state = 'failed'
+    } else if (['IN_PROGRESS', 'QUEUED', 'PENDING', 'WAITING', 'REQUESTED'].includes(status)) {
+      state = 'pending'
+    } else if (conclusion === 'SUCCESS' || status === 'SUCCESS') {
+      state = 'passed'
+    } else if (conclusion === 'SKIPPED' || conclusion === 'NEUTRAL' || status === 'SKIPPED') {
+      state = 'skipped'
+    }
+    const prev = byName.get(name)
+    if (!prev || rank[state] > rank[prev]) byName.set(name, state)
+  }
+  const items = [...byName.entries()].map(([name, state]) => ({ name, state }))
+  return {
+    total: items.length,
+    passed: items.filter((item) => item.state === 'passed').length,
+    failed: items.filter((item) => item.state === 'failed').length,
+    pending: items.filter((item) => item.state === 'pending').length,
+    skipped: items.filter((item) => item.state === 'skipped').length,
+  }
+}
+
+function parsePhase2DoD(goalsText) {
+  const lines = String(goalsText ?? '').split('\n')
+  const start = lines.findIndex((line) => /^##\s+Phase 2 definition of done/i.test(line))
+  if (start === -1) return { total: 0, done: 0, items: [] }
+  const items = []
+  let current = null
+  const flush = () => {
+    if (current) {
+      items.push(current)
+      current = null
+    }
+  }
+  for (const line of lines.slice(start + 1)) {
+    if (/^##\s+/.test(line)) break
+    const match = /^\s*-\s*\[([ xX])\]\s*(.+)$/.exec(line)
+    if (match) {
+      flush()
+      current = { checked: match[1].toLowerCase() === 'x', text: match[2].trim() }
+      continue
+    }
+    if (!line.trim()) {
+      flush()
+      continue
+    }
+    if (current && /^\s+/.test(line)) current.text += ` ${line.trim()}`
+  }
+  flush()
+  return {
+    total: items.length,
+    done: items.filter((item) => item.checked).length,
+    items: items.map((item) => ({
+      checked: item.checked,
+      text: item.text.replace(/[*`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 300),
+    })),
+  }
+}
+
 function extractIdeaMeta(body) {
   const text = String(body ?? '')
-  const goalIds = [...new Set(text.match(/\bG[1-7]\b/g) ?? [])]
+  const goalIds = [...new Set(text.match(/\bG\d+\b/g) ?? [])]
   const paragraph =
     text
       .split('\n')
@@ -170,9 +246,11 @@ async function fetchGoals() {
         status: goal.status,
         capabilities: {
           total: caps.length,
+          done: caps.filter((cap) => cap.status === 'done').length,
           active: caps.filter((cap) =>
             ['current', 'in_progress', 'in_review', 'ongoing'].includes(cap.status),
           ).length,
+          backlog: caps.filter((cap) => cap.status === 'backlog').length,
         },
       }
     })
@@ -186,7 +264,12 @@ async function fetchGoals() {
     }
   }
   const phaseMatch = /\*\*(Phase[^*]+)\*\*/.exec(goalsText)
-  return { goals, phase: phaseMatch ? phaseMatch[1].trim() : '', dependencies }
+  return {
+    goals,
+    phase: phaseMatch ? phaseMatch[1].trim() : '',
+    dependencies,
+    phase2DoD: parsePhase2DoD(goalsText),
+  }
 }
 
 async function fetchPRAttention(pr) {
@@ -240,7 +323,7 @@ async function fetchState() {
       '--limit',
       '50',
       '--json',
-      'number,title,labels,headRefName,baseRefName,additions,deletions,isDraft,createdAt,updatedAt,url,body',
+      'number,title,labels,headRefName,baseRefName,additions,deletions,isDraft,createdAt,updatedAt,url,body,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup',
     ),
     ghJson(
       'run',
@@ -267,6 +350,33 @@ async function fetchState() {
 
   const issues = issuesRaw ?? []
   const prs = prsRaw ?? []
+  // `gh pr list` can return mergeable=UNKNOWN right after main moves; fall back to a
+  // per-PR view so branch conflicts are surfaced reliably on the dashboard.
+  await Promise.all(
+    prs.map(async (pr) => {
+      if (pr.mergeable && pr.mergeable !== 'UNKNOWN' && pr.mergeStateStatus !== 'UNKNOWN') return
+      try {
+        const extra = await ghJson(
+          'pr',
+          'view',
+          String(pr.number),
+          '--json',
+          'mergeable,mergeStateStatus,statusCheckRollup,reviewDecision',
+        )
+        if (!extra) return
+        if (!pr.mergeable || pr.mergeable === 'UNKNOWN') pr.mergeable = extra.mergeable
+        if (!pr.mergeStateStatus || pr.mergeStateStatus === 'UNKNOWN') {
+          pr.mergeStateStatus = extra.mergeStateStatus
+        }
+        if (!Array.isArray(pr.statusCheckRollup) || pr.statusCheckRollup.length === 0) {
+          pr.statusCheckRollup = extra.statusCheckRollup
+        }
+        if (!pr.reviewDecision) pr.reviewDecision = extra.reviewDecision
+      } catch {
+        // Leave UNKNOWN if the detail lookup fails; other panels still render.
+      }
+    }),
+  )
   const runs = (runsRaw ?? []).filter(Boolean)
   const mergedPrs = mergedPrsRaw ?? []
   const closedIssues = new Set((closedIssuesRaw ?? []).map((item) => Number(item.number)))
@@ -301,11 +411,13 @@ async function fetchState() {
 
   const runToAgent = (run) => {
     const detail = details.get(String(run.databaseId))
+    const branchIssue = /^agent\/issue-(\d+)$/.exec(run.headBranch ?? '')
     return {
       id: run.databaseId,
       workflow: run.workflowName,
       agent: buildAgentForStep(detail?.currentStep, run.workflowName),
       title: run.displayTitle,
+      issueNumber: branchIssue ? Number(branchIssue[1]) : null,
       event: run.event,
       status: run.status,
       branch: run.headBranch,
@@ -427,7 +539,15 @@ async function fetchState() {
     )
   })
   const sourceOf = (labels) =>
-    labels.includes('source:scout') ? 'scout' : labels.includes('source:ux-sim') ? 'ux-sim' : 'human'
+    labels.includes('source:scout')
+      ? 'scout'
+      : labels.includes('source:ux-sim')
+        ? 'ux-sim'
+        : labels.includes('source:goal-gap')
+          ? 'goal-gap'
+          : labels.includes('source:security')
+            ? 'security'
+            : 'human'
 
   for (const issue of specReviewIssues) {
     const meta = specMeta.get(issue.number) ?? { goalIds: [], problem: '' }
@@ -496,32 +616,58 @@ async function fetchState() {
           : 'pending',
       risk: labels.find((label) => label.startsWith('risk:'))?.slice(5) ?? null,
       lane: labels.find((label) => label.startsWith('lane:'))?.slice(5) ?? null,
+      mergeable: pr.mergeable ?? null,
+      mergeStateStatus: pr.mergeStateStatus ?? null,
+      reviewDecision: pr.reviewDecision ?? null,
+      checks: summarizeChecks(pr.statusCheckRollup),
       createdAt: pr.createdAt,
       updatedAt: pr.updatedAt,
     }
   })
+  for (const item of pipeline.in_pr) {
+    const pr = openPrs.find((entry) => entry.number === item.prNumber)
+    if (!pr) continue
+    item.prReview = pr.review
+    item.prAlignment = pr.alignment
+    item.prMergeable = pr.mergeable
+    item.prRisk = pr.risk
+  }
 
   // "Needs you": human-blocked PRs + issues.
   const needsAttention = []
   for (const pr of prs) {
     const labels = labelsOf(pr)
-    if (
+    const hasBlocker =
       labels.includes('needs-goal-confirmation') ||
       labels.includes('needs-revision') ||
       labels.includes('agent:needs-human')
-    ) {
-      const info = await fetchPRAttention(pr)
-      needsAttention.push({
-        type: 'pr',
-        number: pr.number,
-        title: pr.title,
-        url: pr.url,
-        reason: info.reason,
-        question: info.question,
-        detail: info.detail,
-        createdAt: pr.createdAt,
-      })
+    const conflict = pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY'
+    if (!hasBlocker && !conflict) continue
+    let info
+    if (hasBlocker) {
+      info = await fetchPRAttention(pr)
+      if (conflict) {
+        info.reason = `${info.reason} · conflicts with main`
+        info.detail = `${info.detail} The branch also conflicts with main — rebase it or re-run the build.`
+      }
+    } else {
+      info = {
+        reason: 'Branch has conflicts with main',
+        question: '',
+        detail:
+          'Rebase the branch on latest main (or re-run the build) so checks and the Merge gate can run.',
+      }
     }
+    needsAttention.push({
+      type: 'pr',
+      number: pr.number,
+      title: pr.title,
+      url: pr.url,
+      reason: info.reason,
+      question: info.question,
+      detail: info.detail,
+      createdAt: pr.createdAt,
+    })
   }
   for (const issue of issues) {
     if (hasLabel(issue, 'agent:needs-human')) {
@@ -562,7 +708,7 @@ async function fetchState() {
   // ---- PM plan: human-owned order made explicit (deps + approvals + conflicts + PR state).
   const prForIssueObj = new Map(openPrs.map((pr) => [pr.number, pr]))
   const openIssueNumbers = new Set(issues.map((issue) => Number(issue.number)))
-  const pmItems = issues
+  const allPmItems = issues
     .map((issue) => {
       const number = Number(issue.number)
       const labels = labelsOf(issue)
@@ -583,7 +729,11 @@ async function fetchState() {
         order = 0
       } else if (prNumber) {
         const pr = prForIssueObj.get(prNumber)
-        if (pr?.review === 'needs_revision') {
+        if (pr?.mergeable === 'CONFLICTING') {
+          status = `PR #${prNumber} conflicts with main`
+          action = 'rebase the branch on main (or re-run the build), then re-check'
+          order = 1
+        } else if (pr?.review === 'needs_revision') {
           status = `PR #${prNumber} needs revision`
           action = 'fixer or human resolves review findings'
           order = 3
@@ -634,13 +784,16 @@ async function fetchState() {
       return { number, title: issue.title, url: issue.url, status, action, order }
     })
     .sort((a, b) => a.order - b.order || a.number - b.number)
-    .slice(0, 14)
-
+  const pmItems = allPmItems.slice(0, 14)
   const pmCounts = {
+    total: allPmItems.length,
+    needsYou: allPmItems.filter((item) => item.status === 'needs you').length,
     building: issues.filter((issue) => hasLabel(issue, 'agent:running')).length,
-    ready: pmItems.filter((item) => item.status === 'ready to build').length,
-    specReview: pmItems.filter((item) => item.status === 'spec review').length,
-    ideas: pmItems.filter((item) => item.status === 'idea').length,
+    ready: allPmItems.filter((item) => item.status === 'ready to build').length,
+    blockedConflict: allPmItems.filter((item) => item.status === 'blocked: conflict').length,
+    blockedDependency: allPmItems.filter((item) => item.status === 'blocked: dependency').length,
+    specReview: allPmItems.filter((item) => item.status === 'spec review').length,
+    ideas: allPmItems.filter((item) => item.status === 'idea').length,
   }
 
   // ---- Cost / duration telemetry derived from workflow runs + merged PRs (no new secrets).
@@ -717,7 +870,8 @@ async function fetchState() {
     agentsWorking,
     infraActive,
     backlog,
-    pmPlan: { items: pmItems, counts: pmCounts },
+    pmPlan: { items: pmItems, counts: pmCounts, total: allPmItems.length },
+    phase2DoD: goals.phase2DoD,
     metrics,
     needsAttention,
     pipeline,

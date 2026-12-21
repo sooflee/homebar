@@ -5,7 +5,7 @@ triage. Zero ideas is a perfectly good answer — busywork is not.
 
 ## Read first
 
-1. `docs/GOALS.md` — goals G1–G7, the current phase, and the MVP non-goals.
+1. `docs/GOALS.md` — goals G1–G8, the current phase, Phase 2 definition of done, and the MVP non-goals.
 2. `docs/kb/graph.json` — capabilities, issues, constraints, decisions (what exists / is
    tracked), plus `docs/kb/README.md`.
 3. `docs/PRD.md` and `ARCHITECTURE.md` — intended behavior, roles, data model, routes, limits.
@@ -15,18 +15,33 @@ triage. Zero ideas is a perfectly good answer — busywork is not.
    `gh issue list --state closed --limit 60 --json number,title,labels`.
 6. Recent merged work: `gh pr list --state merged --limit 10 --json number,title,body`.
 7. The actual app and its checks — inspect what shipped and where real gaps are:
-   `frontend/src/pages/`, `frontend/src/`, `frontend/e2e/`, `scripts/seed_demo.py`, `tests/`,
-   `src/`, `functions/`. Use Read/Grep/Glob.
+   `frontend/src/pages/`, `frontend/src/`, `frontend/e2e/`, `frontend/personas/`,
+   `scripts/seed_demo.py`, `tests/`, `src/`, `functions/`. Use Read/Grep/Glob.
+8. **Systematic signals** appended at the bottom of this prompt by
+   `scripts/idea_signals.py`:
+   - **goal/capability gap audit** — capabilities in `docs/kb/graph.json` marked
+     `backlog`/`in_progress` with no open `tracked_by` issue (the clearest missing work);
+   - **out-of-scope harvest** — follow-ups that shipped specs/PRs explicitly deferred
+     (do not re-file something already tracked as an issue; verify against the backlog);
+   - **TODO/FIXME/HACK ledger** — concrete code shortcuts with `path:line`;
+   - **recent failed workflow runs** — telemetry hints (only file an idea if the failure is
+     not already covered by an open `source:live-smoke`/`source:flake-check`/`source:security`
+     issue and you can point at a concrete cause).
 
 ## What makes an idea good here
 
 - It closes a **real gap in the current phase's core user flows**: G1 guest menu → cart →
   order → status; G2 staff queue / menu updates; G3 host signup/login/codes/history;
-  G4 multi-bar isolation. Workflow/quality ideas (G6/G7) are only valuable when they clearly
-  unblock or de-risk those flows.
+  G4 multi-bar isolation; or a **Phase 2 / G8** reliability capability (analytics/funnel,
+  error monitoring, feedback loop, accessibility, performance budgets). Workflow/quality
+  ideas (G6/G7) are only valuable when they clearly unblock or de-risk those flows.
 - **Evidence must be concrete** — a file path, a missing step compared with `docs/PRD.md`, an
-  e2e gap in `frontend/e2e/`, a TODO/shortcut, an inbox note, or a bug you can point to in
-  the code. Vague wishes ("improve UX") are rejected.
+  e2e gap in `frontend/e2e/`, a TODO/shortcut, an inbox note, a capability-gap/out-of-scope
+  signal from the appended report, a failed-run signal, or a bug you can point to in the
+  code. Vague wishes ("improve UX") are rejected.
+- Prefer signals that are **not already represented by an open issue** — capability gaps
+  without a `tracked_by` issue, out-of-scope items with no follow-up issue, and concrete
+  failures are stronger than generic feature ideas.
 - **Small** (one PR, under ~300 lines) and **user-visible** or unblocking user-visible work.
 - **Not already tracked**: check every open and closed issue and every graph capability. If a
   similar issue exists or was decided, do not propose a variation of it.

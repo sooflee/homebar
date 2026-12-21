@@ -37,7 +37,31 @@ function elapsed(iso) {
 }
 
 function shortTitle(title) {
-  return String(title ?? '').replace(/^\[(idea|feature|bug|docs|test)\]\s*/i, '')
+  return String(title ?? '').replace(/^\[(idea|feature|bug|docs|test|refactor|deps)\]\s*/i, '')
+}
+
+function sourceFromLabels(labels) {
+  if (labels.includes('source:scout')) return 'scout'
+  if (labels.includes('source:ux-sim')) return 'ux-sim'
+  if (labels.includes('source:goal-gap')) return 'goal-gap'
+  if (labels.includes('source:security')) return 'security'
+  return 'human'
+}
+
+const SOURCE_LABELS = {
+  scout: '✦ Idea Scout',
+  'ux-sim': '👤 UX simulation',
+  'goal-gap': '🎯 Goal gap',
+  security: '🛡 Security',
+  human: 'Idea',
+}
+
+function sourceChip(source) {
+  if (source === 'scout') return '<span class="chip purple">scout</span>'
+  if (source === 'ux-sim') return '<span class="chip blue">ux sim</span>'
+  if (source === 'goal-gap') return '<span class="chip amber">goal gap</span>'
+  if (source === 'security') return '<span class="chip red">security</span>'
+  return ''
 }
 
 function laneChip(lane) {
@@ -85,7 +109,7 @@ function renderAgents(s) {
                 ${a.currentStep ? `<code>${esc(a.currentStep)}</code>` : '<span>starting up…</span>'}
                 <span>${a.stepsCompleted}/${a.stepsTotal} steps</span>
                 <span>${elapsed(a.createdAt)}</span>
-                ${a.branch ? `<span>${esc(a.branch)}</span>` : ''}
+                ${a.branch && a.branch !== 'main' ? `<span>${esc(a.branch)}</span>` : ''}
               </div>
               <div class="bar"><i style="width:${pct}%"></i></div>
             </div>
@@ -112,15 +136,20 @@ function renderAgents(s) {
 }
 
 function miniIssue(item) {
+  const source = sourceFromLabels(item.labels ?? [])
+  const prChip = item.prNumber
+    ? `<span class="chip ${item.prMergeable === 'CONFLICTING' ? 'red' : item.prReview === 'clean' && item.prAlignment === 'aligned' ? 'green' : 'blue'}" title="${item.prMergeable === 'CONFLICTING' ? 'PR has merge conflicts' : 'Linked pull request'}">PR #${item.prNumber}</span>`
+    : ''
   const chips = [
     item.priority ? `<span class="chip ${item.priority === 'p0' ? 'red' : 'amber'}">${esc(item.priority.toUpperCase())}</span>` : '',
     laneChip(item.lane),
-    item.labels.includes('source:scout') ? '<span class="chip purple">scout</span>' : '',
-    item.labels.includes('source:ux-sim') ? '<span class="chip blue">ux sim</span>' : '',
-    item.blocked ? '<span class="chip red">conflict</span>' : '',
+    source !== 'human' ? sourceChip(source) : '',
+    prChip,
+    item.blocked ? '<span class="chip red" title="Waiting on overlapping PRs/builds">conflict</span>' : '',
     item.labels.includes('agent:grooming') ? '<span class="chip purple">grooming…</span>' : '',
     item.labels.includes('needs-spec') ? '<span class="chip amber">waiting for groom</span>' : '',
     item.queue === 'queued' ? '<span class="chip blue">queued</span>' : '',
+    item.labels.includes('agent:running') ? '<span class="chip amber">building…</span>' : '',
   ]
     .filter(Boolean)
     .join('')
@@ -143,21 +172,15 @@ function renderPipeline(s) {
   const p = s.pipeline
   const specsCount = p.spec_review.length + p.approved.length + p.running.length
   return `
-    <section class="card">
+    <section class="card pipeline-card" id="pipeline">
       <header><h2>Work pipeline</h2><span class="count">${specsCount + p.in_pr.length + p.ideas.length}</span><span class="hint">ideas → spec → build → PR</span></header>
       <div class="board">
         ${boardColumn('Ideas & triage', p.ideas)}
         ${boardColumn('Spec review', p.spec_review)}
         ${boardColumn('Approved / queue', p.approved)}
         ${boardColumn('Building / queued', p.running)}
+        ${boardColumn('In PR / review', p.in_pr)}
       </div>
-      ${
-        p.in_pr.length
-          ? `<div style="margin-top:12px"><div class="hint" style="margin:0 0 6px;color:var(--ink-faint);font-size:12px">Linked to open PRs: ${p.in_pr
-              .map((i) => `<a href="${esc(i.url)}" target="_blank" rel="noreferrer">#${i.number}</a>`)
-              .join(', ')}</div></div>`
-          : ''
-      }
     </section>`
 }
 
@@ -179,9 +202,20 @@ function renderPRs(s) {
   const prs = s.openPrs
   const body = prs.length
     ? prs
-        .map(
-          (pr) => `
-        <div class="pr">
+        .map((pr) => {
+          const conflict = pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY'
+          const checks = pr.checks ?? { total: 0, passed: 0, failed: 0, pending: 0 }
+          const checksChip = checks.total
+            ? `<span class="chip ${checks.failed ? 'red' : checks.pending ? 'amber' : 'green'}" title="GitHub checks (${checks.passed} passed, ${checks.failed} failed, ${checks.pending} pending)">${checks.failed ? `${checks.failed} failing` : checks.pending ? `${checks.pending} pending` : 'checks green'} · ${checks.passed}/${checks.total}</span>`
+            : ''
+          const readyChip =
+            pr.review === 'clean' && pr.alignment === 'aligned' && !conflict
+              ? pr.risk === 'low'
+                ? '<span class="chip green">auto-merge ready</span>'
+                : '<span class="chip amber">needs your merge</span>'
+              : ''
+          return `
+        <div class="pr ${conflict ? 'conflict' : ''}">
           <div>
             <div class="t"><span class="num">#${pr.number}</span><a href="${esc(pr.url)}" target="_blank" rel="noreferrer">${esc(pr.title)}</a></div>
             <div class="sub">
@@ -191,8 +225,11 @@ function renderPRs(s) {
               ${laneChip(pr.lane)}
             </div>
             <div class="gates">
+              ${conflict ? '<span class="chip red">⚠ conflicts with main — rebase needed</span>' : ''}
               ${gateChip('review', pr.review)}
               ${gateChip('alignment', pr.alignment)}
+              ${checksChip}
+              ${readyChip}
               ${pr.labels.includes('automerge') ? '<span class="chip green">automerge</span>' : ''}
             </div>
           </div>
@@ -200,19 +237,31 @@ function renderPRs(s) {
             <span class="diffstat"><span style="color:var(--green)">+${pr.additions}</span> <span style="color:var(--red)">−${pr.deletions}</span></span>
             <span class="chip">${pr.draft ? 'draft' : 'open'}</span>
           </div>
-        </div>`,
-        )
+        </div>`
+        })
         .join('')
     : '<div class="empty">No open pull requests.</div>'
   return `
-    <section class="card">
-      <header><h2>Open pull requests</h2><span class="count">${prs.length}</span><span class="hint">gates: review · goals · CI</span></header>
+    <section class="card" id="pull-requests">
+      <header><h2>Open pull requests</h2><span class="count">${prs.length}</span><span class="hint">gates: review · goals · CI · merge</span></header>
       ${body}
     </section>`
 }
 
 function renderPM(s) {
   const items = s.pmPlan?.items ?? []
+  const c = s.pmPlan?.counts ?? {}
+  const summary = [
+    c.needsYou ? `<span class="chip red">${c.needsYou} need you</span>` : '',
+    c.building ? `<span class="chip amber">${c.building} building</span>` : '',
+    c.ready ? `<span class="chip green">${c.ready} ready</span>` : '',
+    c.blockedConflict ? `<span class="chip red">${c.blockedConflict} conflict-blocked</span>` : '',
+    c.blockedDependency ? `<span class="chip amber">${c.blockedDependency} dep-blocked</span>` : '',
+    c.specReview ? `<span class="chip blue">${c.specReview} spec review</span>` : '',
+    c.ideas ? `<span class="chip">${c.ideas} ideas</span>` : '',
+  ]
+    .filter(Boolean)
+    .join('')
   const rows = items.length
     ? items
         .map(
@@ -228,8 +277,9 @@ function renderPM(s) {
         .join('')
     : '<div class="empty">No open issues.</div>'
   return `
-    <section class="card">
-      <header><h2>PM plan — what's next</h2><span class="count">${items.length}</span><span class="hint">ordered by approvals · deps · conflicts</span></header>
+    <section class="card" id="pm-plan">
+      <header><h2>PM plan — what's next</h2><span class="count">${s.pmPlan?.total ?? items.length}</span><span class="hint">ordered by approvals · deps · conflicts</span></header>
+      ${summary ? `<div class="pm-summary">${summary}</div>` : ''}
       ${rows}
     </section>`
 }
@@ -247,7 +297,7 @@ function renderMetrics(s) {
     )
     .join('')
   return `
-    <section class="card">
+    <section class="card" id="metrics">
       <header><h2>Throughput &amp; run time</h2><span class="hint">last ${m.windowDays} days</span></header>
       <div class="metric-summary">
         <span><b>${m.completedRuns}</b> runs</span>
@@ -263,7 +313,7 @@ function renderMetrics(s) {
 
 function renderBacklog(s) {
   const items = s.backlog ?? []
-  const sourceLabel = { scout: '✦ Idea Scout', 'ux-sim': '👤 UX simulation', human: 'Idea' }
+  const sourceLabel = SOURCE_LABELS
   const body = items.length
     ? items
         .map((item) => {
@@ -305,7 +355,7 @@ function renderBacklog(s) {
         </div>`
         })
         .join('')
-    : '<div class="empty">No backlog items waiting for your call. The Idea Scout and UX sim agents add suggestions here.</div>'
+    : `<div class="empty">No backlog items waiting for your call. Idea Scout runs daily 13:00 UTC, UX simulation daily 15:00 UTC, and new ideas are auto-groomed into specs here. <a href="${esc(s.repoUrl)}/issues" target="_blank" rel="noreferrer">Browse issues on GitHub →</a></div>`
   return `
     <section class="card" id="backlog">
       <header><h2>Backlog — do we need it?</h2><span class="count">${items.length}</span><span class="hint">your yes / no decides</span></header>
@@ -320,7 +370,7 @@ function renderNeeds(s) {
     ? items
         .map(
           (item) => `
-        <div class="need">
+        <div class="need ${/conflict/i.test(item.reason) ? 'conflict' : ''}">
           <div class="top">⚠ ${esc(item.reason)}</div>
           <div class="t"><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${item.type === 'pr' ? `PR #${item.number}` : `Issue #${item.number}`} — ${esc(shortTitle(item.title))}</a></div>
           ${item.question ? `<p class="q">${esc(item.question)}</p>` : ''}
@@ -330,7 +380,7 @@ function renderNeeds(s) {
         .join('')
     : '<div class="empty">Nothing needs you right now — humans spot-check clean PRs before merge.</div>'
   return `
-    <section class="card">
+    <section class="card" id="needs-you">
       <header><h2>Needs you</h2><span class="count">${items.length}</span><span class="hint">human decisions</span></header>
       ${body}
     </section>`
@@ -357,8 +407,9 @@ function renderLatestBuild(s) {
           return `<li class="${st}"><span class="state">${sym[st] ?? '·'}</span><span class="name">${esc(step.name)}</span><span class="when">${step.conclusion && st !== 'run' ? esc(step.conclusion) : esc(step.status)}</span></li>`
         })
         .join('')
-    : '<li><span class="state">·</span><span class="name">Waiting for step details…</span></li>'
+    : '<li><span class="state">·</span><span class="name">Run is starting — step details will appear shortly…</span></li>'
   const okCount = b.steps.filter((st) => stepState(st) === 'ok').length
+  const running = b.steps.find((st) => st.status === 'in_progress')
   return `
     <section class="card">
       <header><h2>Latest build pipeline</h2><span class="count">${okCount}/${b.steps.length} ✓</span><span class="hint">${timeAgo(b.updatedAt)}</span></header>
@@ -366,6 +417,7 @@ function renderLatestBuild(s) {
         <span class="chip ${b.conclusion === 'success' ? 'green' : b.conclusion ? 'red' : 'amber'}">${b.status === 'completed' ? esc(b.conclusion) : esc(b.status)}</span>
         <a href="${esc(b.url)}" target="_blank" rel="noreferrer"><b>${esc(shortTitle(b.title))}</b></a>
         <span>${esc(b.event)}</span>
+        ${running ? `<span class="chip amber">now: ${esc(running.name)}</span>` : ''}
       </div>
       <ul class="steps">${steps}</ul>
     </section>`
@@ -398,6 +450,24 @@ function renderActivity(s) {
     </section>`
 }
 
+function goalMeta(goal) {
+  const c = goal.capabilities ?? { total: 0, done: 0, active: 0, backlog: 0 }
+  if (!c.total) return 'cross-cutting invariant — enforced across features'
+  const parts = [`${c.done}/${c.total} capabilities shipped`]
+  if (c.active) parts.push(`${c.active} active`)
+  if (c.backlog) parts.push(`${c.backlog} backlog`)
+  if (c.total - c.done - c.active - c.backlog > 0) {
+    parts.push(`${c.total - c.done - c.active - c.backlog} later`)
+  }
+  return parts.join(' · ')
+}
+
+function goalTone(status) {
+  if (status === 'done' || status === 'current') return 'green'
+  if (status === 'ongoing') return 'blue'
+  return 'amber'
+}
+
 function renderGoals(s) {
   const rows = s.goals
     .map(
@@ -406,16 +476,29 @@ function renderGoals(s) {
         <span class="gid">${esc(goal.id)}</span>
         <div>
           <div class="gname">${esc(goal.name)}</div>
-          <div class="gmeta">${goal.capabilities.active}/${goal.capabilities.total} capabilities active or in review</div>
+          <div class="gmeta">${esc(goalMeta(goal))}</div>
         </div>
-        <span class="gstatus chip ${goal.status === 'current' ? 'green' : goal.status === 'ongoing' ? 'blue' : 'amber'}">${esc(String(goal.status).replace('_', ' '))}</span>
+        <span class="gstatus chip ${goalTone(goal.status)}">${esc(String(goal.status).replace('_', ' '))}</span>
       </div>`,
     )
     .join('')
+  const dod = s.phase2DoD ?? { total: 0, done: 0, items: [] }
+  const dodPct = dod.total ? Math.round((dod.done / dod.total) * 100) : 0
+  const dodHtml = dod.total
+    ? `<div class="dod">
+        <div class="dod-head"><b>Phase 2 definition of done</b><span>${dod.done}/${dod.total} complete</span></div>
+        <div class="metric-bar"><i style="width:${dodPct}%"></i></div>
+        <details>
+          <summary>Show exit checklist</summary>
+          <ul>${dod.items.map((item) => `<li class="${item.checked ? 'done' : ''}"><span>${item.checked ? '✓' : '○'}</span>${esc(item.text)}</li>`).join('')}</ul>
+        </details>
+      </div>`
+    : ''
   return `
-    <section class="card">
+    <section class="card" id="goals">
       <header><h2>Goals</h2><span class="hint">${esc(s.phase ?? '')}</span></header>
       ${rows}
+      ${dodHtml}
       <div class="gmeta" style="margin-top:8px;color:var(--ink-faint);font-size:11.5px">Source: docs/GOALS.md + docs/kb/graph.json · only humans change goals</div>
     </section>`
 }
@@ -433,6 +516,9 @@ function render() {
     const cls = i < wip.wipActive ? 'on' : i < wip.wipActive + wip.wipQueued ? 'on queued' : ''
     return `<span class="${cls}"></span>`
   }).join('')
+  const conflictCount = s.openPrs.filter(
+    (pr) => pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY',
+  ).length
   const stats = [
     statCard({
       label: 'Agents working',
@@ -451,9 +537,12 @@ function render() {
       label: 'Open PRs',
       value: s.counts.openPrs,
       unit: 'awaiting merge',
-      foot: s.openPrs.length
-        ? `${s.openPrs.filter((pr) => pr.review === 'clean' && pr.alignment === 'aligned').length} clean + aligned`
-        : 'none yet',
+      attention: conflictCount > 0,
+      foot: conflictCount > 0
+        ? `${conflictCount} branch conflict${conflictCount === 1 ? '' : 's'} — rebase needed`
+        : s.openPrs.length
+          ? `${s.openPrs.filter((pr) => pr.review === 'clean' && pr.alignment === 'aligned').length} clean + aligned`
+          : 'none yet',
     }),
     statCard({
       label: 'Needs you',
@@ -479,12 +568,19 @@ function render() {
         <span class="sub">agent mission control · <a href="${esc(s.repoUrl)}" target="_blank" rel="noreferrer">${esc(s.repo)}</a></span>
       </div>
       <span class="spacer"></span>
-      <span class="live ${lastError ? 'error' : ''}"><span class="dot"></span>${lastError ? 'stale — refresh failed' : `live · updated ${timeAgo(s.generatedAt)}`}</span>
-      <a class="btn" href="#backlog">Backlog${s.counts.backlog ? ` (${s.counts.backlog})` : ''}</a>
-      <button class="btn" id="refresh" ${loading ? 'disabled' : ''}>${loading ? 'Refreshing…' : '↻ Refresh'}</button>
+      <span class="live ${lastError ? 'error' : ''}" aria-live="polite"><span class="dot"></span>${lastError ? 'stale — refresh failed' : `live · updated ${timeAgo(s.generatedAt)}`}</span>
+      <nav class="topnav" aria-label="Sections">
+        <a class="btn" href="#needs-you">Needs you${s.counts.needsAttention ? ` (${s.counts.needsAttention})` : ''}</a>
+        <a class="btn" href="#backlog">Backlog${s.counts.backlog ? ` (${s.counts.backlog})` : ''}</a>
+        <a class="btn" href="#pull-requests">PRs${s.counts.openPrs ? ` (${s.counts.openPrs})` : ''}</a>
+        <a class="btn" href="#pipeline">Pipeline</a>
+        <a class="btn" href="#goals">Goals</a>
+      </nav>
+      <button class="btn" id="refresh" aria-label="Refresh dashboard" ${loading ? 'disabled' : ''}>${loading ? 'Refreshing…' : '↻ Refresh'}</button>
     </header>
     ${lastError ? `<div class="error-banner"><b>Refresh failed:</b> ${esc(lastError)} — showing the last good snapshot.</div>` : ''}
     <section class="stats">${stats}</section>
+    ${renderPipeline(s)}
     <div class="grid">
       <div class="col">
         ${renderAgents(s)}
@@ -494,10 +590,9 @@ function render() {
       </div>
       <div class="col">
         ${renderNeeds(s)}
-        ${renderPipeline(s)}
         ${renderLatestBuild(s)}
-        ${renderMetrics(s)}
         ${renderGoals(s)}
+        ${renderMetrics(s)}
         ${renderActivity(s)}
       </div>
     </div>

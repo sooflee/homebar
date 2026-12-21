@@ -8,7 +8,7 @@ clean PRs.
 
 - Local mission control: `make dashboard` → **http://127.0.0.1:4310** (Agent Ops)
 - Repo: https://github.com/sooflee/homebar · Live app: https://homebar-8d5.pages.dev
-- Goals: [`docs/GOALS.md`](docs/GOALS.md) · System map: [`docs/kb/README.md`](docs/kb/README.md)
+- Goals: [`docs/GOALS.md`](docs/GOALS.md) (Phase 1 exit review: `docs/kb/decisions/0017`; Phase 2 DoD in GOALS) · System map: [`docs/kb/README.md`](docs/kb/README.md)
 
 ## 1. What only you can do (human-only gates)
 
@@ -44,10 +44,21 @@ something breaks.
   e2e pass locally; then checks re-run). If it can't, the PR gets `agent:needs-human` +
   `Auto-fix attempt` / `Auto-fix stopped` comments. Goal-alignment failures are never
   auto-fixed.
+- **Conflict repair** (`.github/workflows/conflict-repair.yml`): when an open PR conflicts
+  with `main` (on main push, every 4h, or manual `pr_number`), a write-mode agent merges
+  main into the branch, resolves conflict markers keeping both sides, verifies `make check`
+  + Playwright e2e, and pushes the merge commit with `AGENT_PUSH_TOKEN` (max 2 attempts/PR;
+  else comments + `agent:needs-human`). No human rebase needed for normal conflicts.
 - **Idea Scout** (daily 13:00 UTC): read-only → `idea` + `source:scout` issues from
-  goals/graph/backlog/`docs/inbox/`/code.
-- **UX simulation** (daily 15:00 UTC): personas act as users in Chromium + WebKit →
-  transcripts/screenshots → read-only critic → `idea` + `source:ux-sim` findings.
+  goals/graph/backlog/`docs/inbox/`/code plus deterministic signals appended by
+  `scripts/idea_signals.py` (capability gap audit, out-of-scope harvest from closed specs/PRs,
+  TODO/FIXME ledger, recent failed runs).
+- **UX simulation** (daily 15:00 UTC): 9 personas (incl. host setup, bartender rush,
+  guest group order) act as users in Chromium + WebKit → transcripts/screenshots → read-only
+  critic → `idea` + `source:ux-sim` findings.
+- **Quality/telemetry issues**: live smoke, flake check and security scan (non-PR failures)
+  open/comment deduped bug issues (`source:live-smoke`, `source:flake-check`,
+  `source:security`). G8 gap issues are filed with `source:goal-gap` until tracked.
 - **CI / Deploy / KB**: checks on PRs, deploy workflow when `DEPLOY_ENABLED=true`, KB/graph
   updates inside PRs and by the KB rule (see rule 12 in `AGENTS.md`).
 
@@ -61,7 +72,7 @@ idea ──auto-groom──► spec:ready-for-review ──HUMAN spec:approved�
                                     └── HUMAN resolves ──► continues
 ```
 
-Labels you will see: `idea`, `source:scout`, `source:ux-sim`, `idea:declined`,
+Labels you will see: `idea`, `source:scout`, `source:ux-sim`, `source:goal-gap`, `source:security`, `idea:declined`,
 `agent:grooming`, `spec:ready-for-review`, `spec:approved`, `needs-spec`,
 `blocked:conflict`, `blocked:dependency`, `agent:queued`, `agent:running`,
 `agent:reviewed`, `needs-revision`, `goal:aligned`, `needs-goal-confirmation`,
@@ -70,6 +81,11 @@ Labels you will see: `idea`, `source:scout`, `source:ux-sim`, `idea:declined`,
 ## 4. Daily playbooks
 
 ### A. Open Agent Ops (http://127.0.0.1:4310)
+
+**Triage discipline:** decide every raw idea within ~2–3 days (yes/no, don't let it linger);
+approve specs only after reading them against the five gates in §4B; keep the rolling window
+bounded (2–5 specs ready, ≤4–5 approved in flight); use `priority:p0/p1` and `depends_on`
+only to reflect a real ordering call; prune stale/duplicate ideas weekly with `idea:declined`.
 
 1. **Backlog — do we need it?** — the queue asking you questions. For each card:
    - Raw idea → **"Do we need this feature?"** → `✓ Yes — draft spec` (adds `groom`) or
@@ -158,6 +174,12 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 > re-run automatically), or an `Auto-fix stopped` / failed-attempt comment + PR label
 > `agent:needs-human`. You only act when the fixer stops or the cap (2 attempts/PR) is reached.
 
+- **Conflicts / `agent:needs-human` on a PR**: the **Conflict repair** workflow should have
+  attempted an automated merge+resolution on the last main push (comment `### Auto conflict
+  repair — resolved` with a pushed merge commit, or an attempt comment + `agent:needs-human`).
+  If it stopped or you want to force another try:
+  `gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=<N> -f force=true`.
+  Otherwise rebase/merge locally and push, or re-run the build.
 - **`agent:needs-human` on an issue** → a workflow step failed. Each failed run now posts
   (and updates) an **"⚠️ Agent run failed — needs a human"** comment on the issue with the
   failed step(s), a run link, and the specific fix it needs from you. Read that first, then
@@ -196,8 +218,14 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 
 ### F. Keep the queue & goals healthy
 
-- **Rolling window**: aim for 2–5 specs in `spec:ready-for-review` and ≤ 4–5 approved specs
-  waiting. Approve as you merge; don't bulk-approve the backlog.
+- **Rolling window / triage discipline**: aim for 2–5 specs in `spec:ready-for-review` and
+  ≤ 4–5 approved specs waiting. Approve as you merge; don't bulk-approve the backlog.
+  Raw ideas: answer **Yes — draft spec** or **Not now** (`idea:declined` + close) within a
+  few days; don't leave them undecided. Weekly: prune stale/duplicate ideas, check
+  `uv run python scripts/idea_signals.py --no-github` for untracked capability gaps, and
+  keep `priority:*` / `depends_on` accurate.
+- **Post-party feedback**: after a real party, run the **After a real party** ritual below
+  (§4H). Debriefs are the highest-value source of real-user feedback for G8.
 - **Dependencies / order**: if work should wait for another issue, add
   `{"from":"issue:A","to":"issue:B","rel":"depends_on"}` to `docs/kb/graph.json` (acyclic,
   validated by `make graph-check`). The Scheduler then holds A until B is closed.
@@ -257,12 +285,27 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 - **Do not** hand-edit migrations already applied to D1, commit `.env`/`.dev.vars`, or paste
   secrets in issues/PRs/chat.
 
+### H. After a real party (10 min)
+
+- [ ] Copy `docs/debriefs/TEMPLATE.md` to `docs/debriefs/YYYY-MM-DD-<bar>.md` (e.g.
+  `docs/debriefs/2026-12-21-demo-bar.md`).
+- [ ] Fill it out right after the party: one bullet per observation, and put anything
+  sensitive (guest names, order notes, tokens, contact details) under
+  `## Private notes (never exported)` — never in the shared sections.
+- [ ] Run the converter:
+  `uv run python scripts/debrief_to_inbox.py docs/debriefs/YYYY-MM-DD-<bar>.md`
+  (`--dry-run` previews, `--force` overwrites an existing note with the same source marker).
+- [ ] Review the resulting `docs/inbox/YYYY-MM-DD-<bar>-debrief.md` note; the Idea Scout
+  reads `docs/inbox/` on its next run and turns concrete items into triageable `idea`
+  issues. See [`docs/kb/workflow/party-debrief.md`](docs/kb/workflow/party-debrief.md).
+
 ## 5. Cadence
 
 | When | What (time) |
 |---|---|
 | **Daily** (10–15 min) | Agent Ops: clear **Backlog** calls; skim specs and approve 1–3; follow the **PM plan**; resolve **Needs you** (goal questions / failures); review & merge `risk:med/high` PRs (low-risk merges automatically); check **Throughput & run time** and any live-smoke/flake issues; confirm agents are running or the queue is intentionally idle |
-| **Weekly** (20–30 min) | Review Goals/graph statuses + open issues; check Actions minutes & API spend; skim Scout/UX findings + dependabot/CodeQL/flake issues for quality; prune stale ideas (`idea:declined`); adjust priorities/dependencies; confirm KB matches reality |
+| **Weekly** (20–30 min) | Review Goals/graph statuses + open issues; check Actions minutes & API spend; skim Scout/UX findings + dependabot/security/flake issues for quality; prune stale ideas (`idea:declined`); adjust priorities/dependencies; run `scripts/idea_signals.py` to catch untracked capability gaps; confirm KB matches reality |
+| **After every real party** (10 min) | Copy and fill `docs/debriefs/TEMPLATE.md` as `docs/debriefs/YYYY-MM-DD-<bar>.md`, run `scripts/debrief_to_inbox.py`, review the `docs/inbox/` note (Idea Scout reads it); check funnel/order timings if analytics is live |
 | **As needed** | Goal-change PRs (`GOALS.md` + graph), secret rotation, incident handling (§4E), capacity changes (`concurrency.json`), enabling auto-merge after branch protection |
 
 ## 6. Command cheat sheet
@@ -285,7 +328,9 @@ bash scripts/seed_demo_d1.sh                                         # re-seed t
 npm --prefix frontend run test:live                                  # local run of live smoke
 npm --prefix frontend run test:e2e:flake                             # e2e suite twice, no retries
 gh workflow run merge-gate.yml -R sooflee/homebar -f pr_number=N     # re-check low-risk merge gate
+gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=N -f force=true # retry auto conflict repair
 GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
+uv run python scripts/idea_signals.py --no-github            # capability gaps + TODO/failure signals
 make check && make graph-check && npm --prefix frontend run test:e2e # local verification
 make deploy                                      # deploy Worker + Pages
 ```
@@ -304,9 +349,10 @@ migrations already applied to D1 · tune WIP above what you can review/merge.
 
 ## 8. "Done for today" checklist
 
-- [ ] Agent Ops Backlog: no item awaiting my yes/no that I meant to decide today
+- [ ] Agent Ops Backlog: no item awaiting my yes/no that I meant to decide today (and no raw idea older than ~3 days)
 - [ ] `Needs you`: empty (or each item intentionally waiting on someone/something)
 - [ ] Every merged PR was clean (`agent:reviewed` + `goal:aligned`)
 - [ ] 1–3 specs approved and building, or builds running/queue intentionally healthy
 - [ ] No unexplained red runs, stale `agent:running`/`agent:grooming` labels, or runaway spend
-- [ ] Goals/graph/KB still match what I actually want next
+- [ ] Goals/graph/KB still match what I actually want next; every G8 gap has a tracked issue
+- [ ] After a real party: debrief filled and converted to a `docs/inbox/` note (`scripts/debrief_to_inbox.py`)

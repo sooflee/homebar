@@ -1,4 +1,5 @@
 name: Build spec
+run-name: "Build #${{ inputs.issue_number }}"
 
 # Dispatched by the Scheduler workflow (workflow_dispatch with an issue number) — approving a
 # spec (spec:approved label) queues it; the scheduler enforces WIP limits and file-conflict

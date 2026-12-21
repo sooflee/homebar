@@ -39,9 +39,12 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   endpoints here, never in `main.py`. `routes_public.py` serves
   `GET /api/bars/{slug}` (public menu, from issue #2), guest order routes, and
   `POST /api/bars/client-errors` (bounded client error reports stored in `client_errors` and
-  logged to `homebar.client_errors`, from issue #43).
-- **`src/menu.py`** — public read-only menu query (`fetch_public_menu`) returning bar,
-  categories, and drinks; Worker-safe (no `sqlite3`/`local_db`).
+  logged to `homebar.client_errors`, from issue #43); `routes_staff.py` serves shift sessions,
+  the order queue, and `/api/staff/menu/categories` + `/api/staff/menu/drinks` CRUD
+  (staff/admin, bar-scoped; issue #7).
+- **`src/menu.py`** — menu queries and serializers shared by public and staff routes:
+  `fetch_public_menu` (bar, categories, drinks) plus category/drink fetch + validation helpers
+  (`is_valid_image_url`); Worker-safe (no `sqlite3`/`local_db`).
 - **`src/error_logging.py`** — pure ASGI middleware installed in `create_app()`. An unhandled
   exception on `/api` or `/api/*` emits one sorted-JSON line to `homebar.server_errors`, best-
   effort inserts a bounded, redacted row into `server_errors` (nullable `bar_id` resolved from
@@ -59,7 +62,9 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   `frontend/src/pages/<Name>Page.tsx` exports `path` + a default component
   (`import.meta.glob` in `src/routes.tsx`); own CSS per page/component.
   `pages/GuestMenuPage.tsx` (`/b/:slug`) renders the read-only guest menu
-  (`GuestMenu.tsx` + `GuestMenu.css`).
+  (`GuestMenu.tsx` + `GuestMenu.css`); `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
+  the staff/admin menu manager (`MenuManager.tsx` + `MenuManager.css`), with shared
+  `money.ts` price formatting.
 - **`docs/kb/concurrency.json` + `.github/scripts/scheduler.py`** — WIP limit, conflict locks,
   hot paths, priorities; scheduler workflow dispatches builds.
 - **`frontend/e2e/`** — Playwright tests + `screenshot()` helper; config starts seeded API + Vite.

@@ -33,6 +33,14 @@ Free today: `bars.payments_enabled = 0`, orders are created with `payment_status
 modeled now so a payment provider (Stripe / tap-to-pay) can be added later behind the flag.
 No payment provider code exists yet — see `docs/PRD.md` "Payments (designed now, wired later)".
 
+Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
+cents + currency as `$12.50` (or `Free` for 0) and `formatPaymentStatus` maps the stored
+status codes to human labels (`No payment`, `Unpaid`, `Paid`, `Comp`, `Void`). The guest menu
+renders prices with `formatMoney`; the guest cart/order, staff queue, and admin history views
+should reuse these helpers as they grow. The only payment seam is the documented comment in
+that module — no provider code, pay button, or secrets belong in the frontend until
+`payments_enabled` is turned on in Phase 3.
+
 ## Non-goals (MVP)
 
 Inventory counts, recipes/modifiers, tabs/tips/refunds, push notifications/websockets, guest

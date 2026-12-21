@@ -2,6 +2,7 @@ name: Bug report
 description: Something is broken. A bug PR must include a test that fails before the fix and passes after.
 title: "[bug] "
 labels: ["bug", "lane:bug"]
+assignees: ["sooflee"]
 body:
   - type: textarea
     id: what

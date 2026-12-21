@@ -233,6 +233,7 @@ for finding in findings:
         continue
     proc = gh(
         "issue", "create", "--title", cand_title, "--body", body,
+        "--assignee", os.environ.get("ISSUE_ASSIGNEE", "sooflee"),
         "--label", "idea", "--label", f"lane:{finding['lane']}", "--label", "source:ux-sim",
     )
     if proc.returncode != 0:

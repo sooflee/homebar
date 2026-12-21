@@ -2,6 +2,7 @@ name: Rough idea
 description: A rough idea for Homebar. Add the `groom` label (or run the Groom spec workflow) to have the spec agent turn it into an agent-ready spec.
 title: "[idea] "
 labels: ["idea"]
+assignees: ["sooflee"]
 body:
   - type: markdown
     attributes:

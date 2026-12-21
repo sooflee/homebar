@@ -1,0 +1,55 @@
+# Conflict repair (bounded auto-resolution of PR merge conflicts)
+
+**Status:** Current
+
+When `main` moves while a PR is open, the PR branch can become conflicted ("This branch has
+conflicts that must be resolved"). A write-mode agent resolves those conflicts automatically
+instead of leaving the PR blocked until a human rebases it.
+
+## Components
+
+| Piece | Path | Role |
+|---|---|---|
+| Workflow | `.github/workflows/conflict-repair.yml` | Triggers on `push` to `main`, 4-hourly cron safety net, manual `workflow_dispatch` (`pr_number`, `force`); cheap conflict detection first; setup + agent only when conflicts exist; concurrency group `conflict-repair` |
+| Script | `.github/scripts/conflict-repair.sh` | For each conflicting PR: merge `origin/main` into the PR branch, run the conflict agent on conflicted files, check no markers remain, complete merge commit, run `make check` + Playwright e2e, push with `AGENT_PUSH_TOKEN`; on failure abort/reset, comment, add `agent:needs-human`; enforces attempt cap |
+| Prompt | `.github/agent/conflict-prompt.md` | Read-only intent + write-mode edit of conflicted files only: preserve both main's and PR's changes, merge `docs/kb/graph.json` nodes/edges without duplicates, no scope creep, no commits/pushes |
+| Decision | `docs/kb/decisions/0019-auto-conflict-repair.md` | Why + guardrails |
+
+## Flow
+
+1. **Detect:** open non-draft, non-fork PRs with `CONFLICTING`/`DIRTY` (via
+   `gh pr view --json mergeable,mergeStateStatus`); if none, the job stops before checkout.
+2. **Skip / cap:** forks, dependabot branches, closed/draft PRs, PRs already labeled
+   `agent:needs-human` (unless `force=true`), and PRs with 2 prior
+   `<!-- homebar-agent:conflict-repair -->` comments are skipped. Exhausted PRs get one
+   `<!-- homebar-agent:conflict-exhausted -->` comment + `agent:needs-human`.
+3. **Merge + resolve:** `git merge --no-edit origin/main` on the PR branch (merge commit, no
+   force-push), agent resolves conflict markers, harness verifies every conflicted file is
+   marker-free, stages and commits the merge, then runs `make check` + `npm --prefix frontend
+   run test:e2e`.
+4. **Push / comment:** on success pushes the merge commit with the PAT → CI/Review/Alignment/
+   Merge gate re-run, and posts `### Auto conflict repair — resolved` with the agent summary,
+   resolved files and pushed SHA.
+5. **Give up safely:** if the agent errors, leaves markers, checks fail, or push fails, the
+   merge is aborted and the branch reset (nothing broken pushed), a failure comment + local
+   check tail is posted, and `agent:needs-human` is added.
+
+## Manual use / retry
+
+```sh
+gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=57
+gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=57 -f force=true
+```
+
+Agent role variables: `AGENT_CONFLICT` / `AGENT_MODEL_CONFLICT` (fallback `AGENT_FIX` /
+`AGENT_MODEL_FIX` → `AGENT` / `AGENT_MODEL`; default DeepSeek via Claude Code).
+
+## Relationship to other loops
+
+- **Fix checks** (`fix-checks.sh`) repairs red CI/Review on an open PR; **Conflict repair**
+  fixes branch conflicts first (merge `main` + resolve markers + verify) and pushes so the
+  normal checks run on the merged branch.
+- **Merge gate** auto-merges only `risk:low` PRs that are `MERGEABLE` with green checks; it
+  no longer has to wait on a human for conflict resolution.
+- **Scheduler** still blocks *unbuilt* approved issues whose predicted files overlap open
+  PRs; conflict repair only updates already-open PR branches.

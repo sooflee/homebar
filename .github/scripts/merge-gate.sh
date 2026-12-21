@@ -81,7 +81,7 @@ if [ "$mergeable" = "CONFLICTING" ]; then
     *)
       gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$marker
 ### Merge gate: branch is out of date / conflicting
-This low-risk PR is ready by labels and checks but cannot be merged automatically because \`main\` moved and the branch conflicts. Please rebase/update the branch, or re-run the build to regenerate it." >/dev/null || true
+This low-risk PR is ready by labels and checks but cannot be merged automatically because \`main\` moved and the branch conflicts. The **Conflict repair** workflow will attempt an automated merge + agent conflict resolution; if it cannot resolve safely it will comment and flag \`agent:needs-human\` (or run it manually: \`gh workflow run conflict-repair.yml -R $GITHUB_REPOSITORY -f pr_number=$PR_NUMBER\`)." >/dev/null || true
       ;;
   esac
   skip "mergeable=CONFLICTING (needs rebase)"

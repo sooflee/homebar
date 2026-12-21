@@ -8,7 +8,7 @@ it points to stay where they are.
 
 | Area | Entry | What it covers |
 |---|---|---|
-| Goals | [`docs/GOALS.md`](../GOALS.md) + [goals-and-graph.md](goals-and-graph.md) | Human-owned goals (G1–G7), phases, non-goals; how the knowledge graph connects them |
+| Goals | [`docs/GOALS.md`](../GOALS.md) + [goals-and-graph.md](goals-and-graph.md) | Human-owned goals (G1–G8), phases, Phase 2 definition of done, non-goals; how the knowledge graph connects them |
 | Goals | [graph.json](graph.json) | Machine-readable knowledge graph (nodes/edges) validated by `scripts/check_graph.py` |
 | Product | [product/overview.md](product/overview.md) | What Homebar is, roles, core flows, payments-later status |
 | Product | [product/glossary.md](product/glossary.md) | Shared terms (bar, slug, guest token, shift code, spec, lane, repro gate, …) |
@@ -21,18 +21,24 @@ it points to stay where they are.
 | Workflow | [workflow/ui-validation.md](workflow/ui-validation.md) | Playwright user validation, demo seed, screenshot publishing |
 | Workflow | [workflow/goal-alignment.md](workflow/goal-alignment.md) | Goal alignment gate: every PR vs goals + graph; human confirmation when off-goal |
 | Workflow | [workflow/review-loop.md](workflow/review-loop.md) | Fresh reviewer (inline PR review) + up to 2 revision rounds; reuse-first ladder; labels |
-| Workflow | [workflow/idea-scout.md](workflow/idea-scout.md) | Idea Scout agent: scheduled read-only idea generation → `idea` + `source:scout` issues for triage (`docs/inbox/`) |
+| Workflow | [workflow/idea-scout.md](workflow/idea-scout.md) | Idea Scout agent: scheduled read-only idea generation + systematic signals (`scripts/idea_signals.py`) → `idea` + `source:scout` issues for triage (`docs/inbox/`) |
+| Workflow | [workflow/party-debrief.md](workflow/party-debrief.md) | Post-party debrief template + `scripts/debrief_to_inbox.py` converter → dated `docs/inbox/` note for Idea Scout; privacy rules, dedupe marker, HUMAN ritual |
 | Workflow | [workflow/auto-groom.md](workflow/auto-groom.md) | Auto-groom: `spec:approved` without spec → Groom spec auto-dispatched; approval cleared so spec returns for human review; `depends_on` dependency gate |
-| Workflow | [workflow/ux-sim.md](workflow/ux-sim.md) | UX persona simulation: personas act as users in Chromium → read-only critic → `idea`+`source:ux-sim` findings → Agent Ops Backlog yes/no |
+| Workflow | [workflow/ux-sim.md](workflow/ux-sim.md) | UX persona simulation: 9 personas act as users in Chromium + WebKit → read-only critic → `idea`+`source:ux-sim` findings → Agent Ops Backlog yes/no |
 | Workflow | [workflow/fixer-agent.md](workflow/fixer-agent.md) | Fixer agent: bounded auto-repair of build-phase and PR check failures (CI/Review), max 2 attempts → `agent:needs-human` |
+| Workflow | [workflow/conflict-repair.md](workflow/conflict-repair.md) | Conflict repair: auto-merge `main` into conflicting PR branches + agent resolves conflict markers, verifies, pushes; capped, flags `agent:needs-human` |
 | Workflow | [decisions/0013-multi-harness-per-role-agents.md](decisions/0013-multi-harness-per-role-agents.md) | Agent harnesses (Claude Code/DeepSeek, Claude, OpenCode, Codex) + per-role repo variables (`AGENT_BUILD`, `AGENT_REVIEW`, …) |
 | Workflow | [decisions/0014-observability-and-quality-automation.md](decisions/0014-observability-and-quality-automation.md) | Live smoke on production + demo bar in D1, 6 personas × Chromium/WebKit + axe, Dependabot/CodeQL/coverage/flake, G8 goals |
 | Workflow | [decisions/0015-merge-gate-pm-metrics.md](decisions/0015-merge-gate-pm-metrics.md) | Merge gate low-risk auto-merge (Free-plan workaround), golden-path e2e, PM plan + metrics panels |
 | Workflow | [decisions/0016-throughput-levers.md](decisions/0016-throughput-levers.md) | Throughput: WIP 5 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, lighter review/alignment models, daily Scout/UX |
+| Workflow | [decisions/0017-phase-1-exit-review.md](decisions/0017-phase-1-exit-review.md) | Phase 1 exit review (G1/G3 shipped; G2/G5 carry-over #7/#12) + full party-rehearsal golden path |
+| Workflow | [decisions/0018-systematic-idea-generation.md](decisions/0018-systematic-idea-generation.md) | G8 gap issues #52–#56, deterministic Scout signals, security failure issues, 3 dogfood personas, triage discipline |
+| Workflow | [decisions/0019-auto-conflict-repair.md](decisions/0019-auto-conflict-repair.md) | Conflict repair workflow: auto-merge main + agent conflict resolution on open PR branches, bounded, verifies before push |
 | Operations | [`HUMAN.md`](../../HUMAN.md) | The human ops manager role: gates you own, daily playbooks, cadence, commands, do/don't |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/performance-budgets.md](operations/performance-budgets.md) | Performance budgets gated in CI: gzip JS/CSS bundle size (250 KB) and LCP (≤2500ms) on landing + guest menu |
 | Operations | [operations/agent-dashboard.md](operations/agent-dashboard.md) | Local ops dashboard (`make dashboard`, http://127.0.0.1:4310): agents now, pipeline, PRs, gates, tests, goals |
+| Operations | [`docs/debriefs/TEMPLATE.md`](../debriefs/TEMPLATE.md) | Post-party debrief template → inbox note via `scripts/debrief_to_inbox.py` ([workflow/party-debrief.md](workflow/party-debrief.md), G8 feedback loop) |
 | Decisions | [decisions/](decisions/) | Short decision records (ADR-style) |
 
 Canonical documents (not duplicated here):
@@ -62,13 +68,16 @@ Canonical documents (not duplicated here):
 
 ## Current status snapshot
 
-- Product: walking skeleton live; feature backlog seeded as issues #1–#13; admin auth
-  (signup/login/session cookies, issue #1) and staff shift-code auth + role guards (issue #5)
-  implemented; guest tokens still planned.
+- Product: live on Cloudflare (Pages + Worker + D1). G1 guest ordering, G2 staff operations
+  (including menu management via `/api/staff/menu/*` + `/staff/menu`, issue #7), and G3 host
+  control are shipped; G5 payment-ready display (#12) is the remaining Phase 1 carry-over
+  once #7 merges (decision 0017). The golden path is the full party rehearsal (host setup →
+  guest order → staff serves → guest status → admin history).
 - Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
   a `Goals:` header from `docs/GOALS.md`).
 - Build pipeline: implemented (scheduler → agent → `make check` → repro gate → Playwright
-  validation → PR with screenshots → goal alignment check). Auto-merge is not enabled yet.
+  validation → PR with screenshots → review loop → goal alignment → Merge gate auto-merges
+  low-risk PRs; med/high stay human).
 - Parallel development: domain router slots (`src/routes_*.py`), auto-routed pages
   (`frontend/src/pages/`), timestamped migrations, and a WIP/conflict/hot-path
   **Scheduler** (`docs/kb/concurrency.json`). Specs run when the scheduler dispatches them.
@@ -84,17 +93,32 @@ Canonical documents (not duplicated here):
 - Idea Scout: scheduled read-only agent (daily 13:00 UTC + manual) proposes up to 4
   evidence-backed, goal-linked ideas as `idea`+`source:scout` issues; reads `docs/inbox/`;
   never writes code. See [workflow/idea-scout.md](workflow/idea-scout.md).
-- Auto-groom: `spec:approved` without a spec auto-dispatches Groom spec (2 at a time,
+- Auto-groom: `spec:approved` without a spec auto-dispatches Groom spec (up to 3 at a time,
   `agent:grooming`) and **clears the inherited approval** so the finished spec returns as
   `spec:ready-for-review` for human confirmation; raw `idea` issues are pre-groomed to
   `spec:ready-for-review` while fewer than 5 await review. Dependency gate via
   `depends_on` edges in the graph (`blocked:dependency`). No build ever runs without a spec
   and a human `spec:approved`. See [workflow/auto-groom.md](workflow/auto-groom.md).
-- UX simulation: personas run in Chromium (`frontend/personas/`), a read-only critic files up
-  to 3 evidence-backed findings as `idea`+`source:ux-sim` issues; Agent Ops **Backlog — do
-  we need it?** asks "Do we need this feature?" with Yes/Approve/Regenerate/Not now buttons
+- UX simulation: 9 personas run in Chromium + WebKit (`frontend/personas/`), including host
+  setup, bartender rush, and guest group order; a read-only critic files up to 4
+  evidence-backed findings as `idea`+`source:ux-sim` issues; Agent Ops **Backlog — do we
+  need it?** asks "Do we need this feature?" with Yes/Approve/Regenerate/Not now buttons
   (`POST /api/action`). See [workflow/ux-sim.md](workflow/ux-sim.md).
+- G8 party-proof reliability: live smoke, full golden path, WebKit/axe personas, frontend
+  error capture (#43) and performance budgets (#42, PR #51) shipped; G8 gap issues #52
+  (analytics), #53 (Worker error logging), #54 (error→issue pipeline), #55 (accessibility
+  closure), #56 (post-party debrief loop) plus #41 (feedback link) tracked in the graph;
+  Phase 2 DoD in `docs/GOALS.md`.
+- Systematic idea signals: `scripts/idea_signals.py` audits graph capability gaps,
+  out-of-scope bullets from closed specs/PRs, TODO/FIXME markers and recent failed runs, and
+  is appended to the Idea Scout prompt; security scan failures outside PRs open deduped
+  `source:security` issues; `docs/debriefs/TEMPLATE.md` captures real-party feedback.
 - Fixer agent: build-phase verification auto-fixes `make check`/repro/e2e failures up to 2
   times; the **Fix checks** workflow repairs red CI or `needs-revision` Review runs on open
   PRs (max 2 attempts per PR, pushes only when local checks pass, then `agent:needs-human`).
   Goal-alignment failures stay human. See [workflow/fixer-agent.md](workflow/fixer-agent.md).
+- Conflict repair: the **Conflict repair** workflow runs on main pushes, every 4h and
+  manually; when an open PR branch conflicts with main, a write-mode agent merges main into
+  the branch and resolves conflict markers (keeping both sides), verifies `make check` +
+  e2e, and pushes the merge commit; bounded to 2 attempts/PR then `agent:needs-human`. See
+  [workflow/conflict-repair.md](workflow/conflict-repair.md).

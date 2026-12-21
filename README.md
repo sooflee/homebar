@@ -104,25 +104,33 @@ merging), playbooks, and command cheat sheet.
    tests must fail on `main` and pass on the branch), and **Playwright user validation**
    (headless Chromium, mobile viewport, seeded demo bar). It then opens a PR (`Closes #N`)
    with the repro log, validation notes, and screenshots published to the `pr-assets` branch
-   and embedded in the PR body. PRs wait for human review — auto-merge is not enabled yet (see
-   `docs/kb/decisions/0004`). Parallel-safe structure: backend endpoints go in domain routers
+   and embedded in the PR body. Every PR gets a fresh review loop + goal-alignment check; the
+   **Merge gate** auto-merges `risk:low` PRs that are `agent:reviewed` + `goal:aligned` with
+   all checks green (`risk:med/high` still need a human — see `docs/kb/decisions/0015`).
+   Parallel-safe structure: backend endpoints go in domain routers
    (`src/routes_*.py`), frontend pages are new files in `frontend/src/pages/` (auto-routed),
    and new migrations use timestamped names.
    The **Idea Scout** (`.github/workflows/idea-scout.yml`, daily 13:00 UTC + manual) is a
-   read-only agent that reads goals/graph/backlog/`docs/inbox/`/code and opens a few
-   evidence-backed `idea` issues labeled `source:scout` for human triage. New raw ideas are
-   **auto-groomed** into specs while fewer than 5 await review. If you add `spec:approved` to
-   an issue that has no spec yet, the Scheduler auto-dispatches Groom spec first (2 at a
-   time, `agent:grooming`) and then builds it once the spec exists — no build ever runs
-   without a spec. To review a spec before any build, add `groom` first and only then
-   `spec:approved`.
+   read-only agent that reads goals/graph/backlog/`docs/inbox/`/code plus deterministic
+   signals from `scripts/idea_signals.py` (capability gaps, out-of-scope harvest, TODO
+   ledger, failed runs) and opens a few evidence-backed `idea` issues labeled `source:scout`
+   for human triage. **UX simulation** runs 9 personas (Chromium + WebKit) daily; **live
+   smoke**, **flake check** and **security scan** failures open deduped bug issues. G8 gap
+   issues are tracked with `source:goal-gap` (#52–#56). New raw ideas are **auto-groomed**
+   into specs while fewer than 5 await review. If you add `spec:approved` to an issue that
+   has no spec yet, the Scheduler auto-dispatches Groom spec first (up to 3 at a time,
+   `agent:grooming`) and then builds it once the spec exists — no build ever runs without a
+   spec. To review a spec before any build, add `groom` first and only then `spec:approved`.
    Every PR is also checked against [`docs/GOALS.md`](docs/GOALS.md) and the knowledge graph
    [`docs/kb/graph.json`](docs/kb/graph.json): aligned PRs get `goal:aligned`; unclear or
    off-goal PRs get `needs-goal-confirmation`, a comment with one question for a human, and a
    failing check until the goal is confirmed.
 5. Frontend changes must add/update a Playwright test under `frontend/e2e/` and capture
    screenshots via the `screenshot()` helper (`SHOT_DIR`). Run them locally with
-   `npm --prefix frontend run test:e2e`.
+   `npm --prefix frontend run test:e2e`. `frontend/e2e/golden-path.spec.ts` is the full
+   party rehearsal (host setup → guest order → staff serves → guest status → admin history).
+   After a real party, fill `docs/debriefs/TEMPLATE.md` and turn friction into inbox notes or
+   goal-linked issues.
 
 **Switching agents** — no workflow edits needed:
 
