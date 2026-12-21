@@ -965,6 +965,13 @@
       "url": "https://github.com/sooflee/homebar/issues/69"
     },
     {
+      "id": "issue:67",
+      "type": "issue",
+      "label": "Order and item notes on staff walk-up orders",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/67"
+    },
+    {
       "id": "cap:worker-error-logging",
       "type": "capability",
       "label": "Structured, redacted Worker/API server error logging (server_errors + Workers logs)",
@@ -2482,6 +2489,16 @@
       "from": "decision:0020-error-monitor-security-audit-release",
       "to": "goal:quality-operability",
       "rel": "supports"
+    },
+    {
+      "from": "issue:67",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:67",
+      "rel": "tracked_by"
     }
   ]
 }
