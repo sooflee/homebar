@@ -1,0 +1,601 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { formatPrice } from './money'
+import './MenuManager.css'
+
+type Bar = {
+  name: string
+  currency: string
+}
+
+type Category = {
+  id: string
+  name: string
+  sort_order: number
+}
+
+type Drink = {
+  id: string
+  category_id: string | null
+  name: string
+  description: string
+  price_cents: number
+  image_url: string | null
+  is_available: boolean
+  sort_order: number
+}
+
+type LoadStatus = 'loading' | 'unauthenticated' | 'error' | 'ready'
+
+type MutationResult = { kind: 'ok' } | { kind: 'unauth' } | { kind: 'error'; message: string }
+
+export default function MenuManager() {
+  const [status, setStatus] = useState<LoadStatus>('loading')
+  const [bar, setBar] = useState<Bar | null>(null)
+  const [categories, setCategories] = useState<Category[]>([])
+  const [drinks, setDrinks] = useState<Drink[]>([])
+
+  const [categoryName, setCategoryName] = useState('')
+  const [categorySortOrder, setCategorySortOrder] = useState('0')
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null)
+  const [categoryError, setCategoryError] = useState<string | null>(null)
+  const [categoryBusy, setCategoryBusy] = useState(false)
+
+  const [drinkName, setDrinkName] = useState('')
+  const [drinkCategoryId, setDrinkCategoryId] = useState('')
+  const [drinkDescription, setDrinkDescription] = useState('')
+  const [drinkPrice, setDrinkPrice] = useState('')
+  const [drinkImageUrl, setDrinkImageUrl] = useState('')
+  const [drinkSortOrder, setDrinkSortOrder] = useState('0')
+  const [drinkAvailable, setDrinkAvailable] = useState(true)
+  const [editingDrinkId, setEditingDrinkId] = useState<string | null>(null)
+  const [drinkError, setDrinkError] = useState<string | null>(null)
+  const [drinkBusy, setDrinkBusy] = useState(false)
+
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const meRes = await fetch('/api/staff/me')
+        if (cancelled) return
+        if (meRes.status === 401) {
+          setStatus('unauthenticated')
+          return
+        }
+        if (!meRes.ok) {
+          setStatus('error')
+          return
+        }
+        const me = (await meRes.json()) as { bar: Bar }
+        const [categoriesRes, drinksRes] = await Promise.all([
+          fetch('/api/staff/menu/categories'),
+          fetch('/api/staff/menu/drinks'),
+        ])
+        if (cancelled) return
+        if (categoriesRes.status === 401 || drinksRes.status === 401) {
+          setStatus('unauthenticated')
+          return
+        }
+        if (!categoriesRes.ok || !drinksRes.ok) {
+          setStatus('error')
+          return
+        }
+        const categoriesBody = (await categoriesRes.json()) as { categories: Category[] }
+        const drinksBody = (await drinksRes.json()) as { drinks: Drink[] }
+        if (cancelled) return
+        setBar(me.bar)
+        setCategories(categoriesBody.categories)
+        setDrinks(drinksBody.drinks)
+        setStatus('ready')
+      } catch {
+        if (!cancelled) {
+          setStatus('error')
+        }
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [reloadKey])
+
+  async function refreshLists(): Promise<'ok' | 'unauth' | 'error'> {
+    try {
+      const [categoriesRes, drinksRes] = await Promise.all([
+        fetch('/api/staff/menu/categories'),
+        fetch('/api/staff/menu/drinks'),
+      ])
+      if (categoriesRes.status === 401 || drinksRes.status === 401) {
+        setStatus('unauthenticated')
+        return 'unauth'
+      }
+      if (!categoriesRes.ok || !drinksRes.ok) {
+        return 'error'
+      }
+      const categoriesBody = (await categoriesRes.json()) as { categories: Category[] }
+      const drinksBody = (await drinksRes.json()) as { drinks: Drink[] }
+      setCategories(categoriesBody.categories)
+      setDrinks(drinksBody.drinks)
+      return 'ok'
+    } catch {
+      return 'error'
+    }
+  }
+
+  async function apiMutate(
+    url: string,
+    method: string,
+    body: unknown,
+    fallback: string,
+  ): Promise<MutationResult> {
+    try {
+      const init: RequestInit = { method }
+      if (body !== undefined) {
+        init.headers = { 'Content-Type': 'application/json' }
+        init.body = JSON.stringify(body)
+      }
+      const response = await fetch(url, init)
+      if (response.status === 401) {
+        setStatus('unauthenticated')
+        return { kind: 'unauth' }
+      }
+      if (!response.ok) {
+        let message = fallback
+        try {
+          const data = (await response.json()) as { detail?: unknown }
+          if (typeof data.detail === 'string') {
+            message = data.detail
+          }
+        } catch {
+          // Keep the generic message when the error body is not JSON.
+        }
+        return { kind: 'error', message }
+      }
+      const refreshed = await refreshLists()
+      if (refreshed === 'unauth') {
+        return { kind: 'unauth' }
+      }
+      if (refreshed === 'error') {
+        return { kind: 'error', message: 'Could not load menu.' }
+      }
+      return { kind: 'ok' }
+    } catch {
+      return { kind: 'error', message: fallback }
+    }
+  }
+
+  function resetCategoryForm() {
+    setCategoryName('')
+    setCategorySortOrder('0')
+    setEditingCategoryId(null)
+  }
+
+  function resetDrinkForm() {
+    setDrinkName('')
+    setDrinkCategoryId('')
+    setDrinkDescription('')
+    setDrinkPrice('')
+    setDrinkImageUrl('')
+    setDrinkSortOrder('0')
+    setDrinkAvailable(true)
+    setEditingDrinkId(null)
+  }
+
+  function startEditCategory(category: Category) {
+    setEditingCategoryId(category.id)
+    setCategoryName(category.name)
+    setCategorySortOrder(String(category.sort_order))
+    setCategoryError(null)
+  }
+
+  function startEditDrink(drink: Drink) {
+    setEditingDrinkId(drink.id)
+    setDrinkName(drink.name)
+    setDrinkCategoryId(drink.category_id ?? '')
+    setDrinkDescription(drink.description)
+    setDrinkPrice(String(drink.price_cents / 100))
+    setDrinkImageUrl(drink.image_url ?? '')
+    setDrinkSortOrder(String(drink.sort_order))
+    setDrinkAvailable(drink.is_available)
+    setDrinkError(null)
+  }
+
+  async function handleCategorySubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (categoryBusy) return
+    setCategoryError(null)
+    const sortOrder = categorySortOrder.trim() === '' ? 0 : Number(categorySortOrder)
+    if (!Number.isInteger(sortOrder)) {
+      setCategoryError('Sort order must be an integer')
+      return
+    }
+    setCategoryBusy(true)
+    const payload = { name: categoryName, sort_order: sortOrder }
+    const result =
+      editingCategoryId === null
+        ? await apiMutate('/api/staff/menu/categories', 'POST', payload, 'Could not add category.')
+        : await apiMutate(
+            `/api/staff/menu/categories/${encodeURIComponent(editingCategoryId)}`,
+            'PATCH',
+            payload,
+            'Could not save category.',
+          )
+    setCategoryBusy(false)
+    if (result.kind === 'error') {
+      setCategoryError(result.message)
+      return
+    }
+    if (result.kind === 'ok') {
+      resetCategoryForm()
+    }
+  }
+
+  async function deleteCategory(id: string) {
+    if (!window.confirm('Delete this category? Its drinks will become uncategorized.')) {
+      return
+    }
+    setCategoryError(null)
+    const result = await apiMutate(
+      `/api/staff/menu/categories/${encodeURIComponent(id)}`,
+      'DELETE',
+      undefined,
+      'Could not delete category.',
+    )
+    if (result.kind === 'error') {
+      setCategoryError(result.message)
+      return
+    }
+    if (result.kind === 'ok') {
+      if (editingCategoryId === id) {
+        resetCategoryForm()
+      }
+      if (drinkCategoryId === id) {
+        setDrinkCategoryId('')
+      }
+    }
+  }
+
+  async function handleDrinkSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (drinkBusy) return
+    setDrinkError(null)
+    const priceText = drinkPrice.trim()
+    const priceValue = priceText === '' ? Number.NaN : Number(priceText)
+    if (!Number.isFinite(priceValue) || priceValue < 0) {
+      setDrinkError('Enter a valid price of 0 or more.')
+      return
+    }
+    const sortOrder = drinkSortOrder.trim() === '' ? 0 : Number(drinkSortOrder)
+    if (!Number.isInteger(sortOrder)) {
+      setDrinkError('Sort order must be an integer')
+      return
+    }
+    const imageUrl = drinkImageUrl.trim()
+    const payload = {
+      name: drinkName,
+      category_id: drinkCategoryId === '' ? null : drinkCategoryId,
+      description: drinkDescription,
+      price_cents: Math.round(priceValue * 100),
+      image_url: imageUrl === '' ? null : imageUrl,
+      is_available: drinkAvailable,
+      sort_order: sortOrder,
+    }
+    setDrinkBusy(true)
+    const result =
+      editingDrinkId === null
+        ? await apiMutate('/api/staff/menu/drinks', 'POST', payload, 'Could not add drink.')
+        : await apiMutate(
+            `/api/staff/menu/drinks/${encodeURIComponent(editingDrinkId)}`,
+            'PATCH',
+            payload,
+            'Could not save drink.',
+          )
+    setDrinkBusy(false)
+    if (result.kind === 'error') {
+      setDrinkError(result.message)
+      return
+    }
+    if (result.kind === 'ok') {
+      resetDrinkForm()
+    }
+  }
+
+  async function toggleDrink(drink: Drink) {
+    setDrinkError(null)
+    const result = await apiMutate(
+      `/api/staff/menu/drinks/${encodeURIComponent(drink.id)}`,
+      'PATCH',
+      { is_available: !drink.is_available },
+      'Could not update availability.',
+    )
+    if (result.kind === 'error') {
+      setDrinkError(result.message)
+    }
+    if (result.kind === 'ok' && editingDrinkId === drink.id) {
+      setDrinkAvailable(!drink.is_available)
+    }
+  }
+
+  async function deleteDrink(id: string) {
+    if (!window.confirm('Delete this drink?')) {
+      return
+    }
+    setDrinkError(null)
+    const result = await apiMutate(
+      `/api/staff/menu/drinks/${encodeURIComponent(id)}`,
+      'DELETE',
+      undefined,
+      'Could not delete drink.',
+    )
+    if (result.kind === 'error') {
+      setDrinkError(result.message)
+      return
+    }
+    if (result.kind === 'ok' && editingDrinkId === id) {
+      resetDrinkForm()
+    }
+  }
+
+  const currency = bar?.currency ?? 'USD'
+
+  return (
+    <main className="menu-manager">
+      <header className="menu-manager-header">
+        <h1>Menu manager</h1>
+        {status === 'ready' && bar !== null && <p className="bar-name">{bar.name}</p>}
+      </header>
+
+      {status === 'loading' && <p className="loading">Loading menu…</p>}
+
+      {status === 'unauthenticated' && (
+        <div className="load-error">
+          <p role="alert">Sign in as staff or admin to manage the menu.</p>
+          <Link to="/staff">Staff sign in</Link>
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div className="load-error">
+          <p role="alert">Could not load menu.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setStatus('loading')
+              setReloadKey((key) => key + 1)
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {status === 'ready' && (
+        <>
+          <section className="menu-section" aria-labelledby="categories-heading">
+            <h2 id="categories-heading">Categories</h2>
+            <form className="menu-form" onSubmit={handleCategorySubmit}>
+              <div className="field">
+                <label htmlFor="category-name">Category name</label>
+                <input
+                  id="category-name"
+                  type="text"
+                  value={categoryName}
+                  onChange={(event) => setCategoryName(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="category-sort-order">Sort order</label>
+                <input
+                  id="category-sort-order"
+                  type="number"
+                  value={categorySortOrder}
+                  onChange={(event) => setCategorySortOrder(event.target.value)}
+                />
+              </div>
+              {categoryError !== null && (
+                <p className="error" role="alert">
+                  {categoryError}
+                </p>
+              )}
+              <div className="form-actions">
+                <button type="submit" disabled={categoryBusy}>
+                  {editingCategoryId === null ? 'Add category' : 'Save category'}
+                </button>
+                {editingCategoryId !== null && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      resetCategoryForm()
+                      setCategoryError(null)
+                    }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+
+            {categories.length === 0 ? (
+              <p className="empty">No categories yet.</p>
+            ) : (
+              <ul className="menu-list">
+                {categories.map((category) => (
+                  <li key={category.id} className="menu-item">
+                    <div className="item-main">
+                      <strong>{category.name}</strong>
+                      <span className="item-meta">Sort order {category.sort_order}</span>
+                    </div>
+                    <div className="item-actions">
+                      <button type="button" onClick={() => startEditCategory(category)}>
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => void deleteCategory(category.id)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="menu-section" aria-labelledby="drinks-heading">
+            <h2 id="drinks-heading">Drinks</h2>
+            <form className="menu-form" onSubmit={handleDrinkSubmit}>
+              <div className="field">
+                <label htmlFor="drink-name">Drink name</label>
+                <input
+                  id="drink-name"
+                  type="text"
+                  value={drinkName}
+                  onChange={(event) => setDrinkName(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="drink-category">Category</label>
+                <select
+                  id="drink-category"
+                  value={drinkCategoryId}
+                  onChange={(event) => setDrinkCategoryId(event.target.value)}
+                >
+                  <option value="">Uncategorized</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="drink-description">Description</label>
+                <textarea
+                  id="drink-description"
+                  rows={2}
+                  value={drinkDescription}
+                  onChange={(event) => setDrinkDescription(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="drink-price">Price</label>
+                <input
+                  id="drink-price"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  inputMode="decimal"
+                  value={drinkPrice}
+                  onChange={(event) => setDrinkPrice(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="drink-image-url">Image URL</label>
+                <input
+                  id="drink-image-url"
+                  type="text"
+                  value={drinkImageUrl}
+                  onChange={(event) => setDrinkImageUrl(event.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="drink-sort-order">Sort order</label>
+                <input
+                  id="drink-sort-order"
+                  type="number"
+                  value={drinkSortOrder}
+                  onChange={(event) => setDrinkSortOrder(event.target.value)}
+                />
+              </div>
+              <div className="field field-checkbox">
+                <input
+                  id="drink-available"
+                  type="checkbox"
+                  checked={drinkAvailable}
+                  onChange={(event) => setDrinkAvailable(event.target.checked)}
+                />
+                <label htmlFor="drink-available">Available</label>
+              </div>
+              {drinkError !== null && (
+                <p className="error" role="alert">
+                  {drinkError}
+                </p>
+              )}
+              <div className="form-actions">
+                <button type="submit" disabled={drinkBusy}>
+                  {editingDrinkId === null ? 'Add drink' : 'Save drink'}
+                </button>
+                {editingDrinkId !== null && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      resetDrinkForm()
+                      setDrinkError(null)
+                    }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
+
+            {drinks.length === 0 ? (
+              <p className="empty">No drinks yet.</p>
+            ) : (
+              <ul className="menu-list">
+                {drinks.map((drink) => {
+                  const categoryName =
+                    categories.find((category) => category.id === drink.category_id)?.name ??
+                    'Uncategorized'
+                  return (
+                    <li key={drink.id} className="menu-item">
+                      <div className="item-main">
+                        <strong>{drink.name}</strong>
+                        <span className="item-price">
+                          {formatPrice(drink.price_cents, currency)}
+                        </span>
+                        <span className="item-meta">{categoryName}</span>
+                        <span
+                          className={
+                            drink.is_available ? 'status status-available' : 'status status-soldout'
+                          }
+                        >
+                          {drink.is_available ? 'Available' : 'Sold out'}
+                        </span>
+                      </div>
+                      {drink.description !== '' && (
+                        <p className="item-description">{drink.description}</p>
+                      )}
+                      <div className="item-actions">
+                        <button type="button" onClick={() => void toggleDrink(drink)}>
+                          {drink.is_available ? 'Mark sold out' : 'Mark available'}
+                        </button>
+                        <button type="button" onClick={() => startEditDrink(drink)}>
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={() => void deleteDrink(drink.id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        </>
+      )}
+    </main>
+  )
+}

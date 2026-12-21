@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getGuestToken } from './guestToken'
+import { formatPrice } from './money'
 import './GuestMenu.css'
 
 type Bar = {
@@ -44,19 +45,6 @@ type PlacedOrder = {
   id: string
   status: string
   total_cents: number
-}
-
-function formatPrice(priceCents: number, currency: string): string {
-  if (priceCents === 0) {
-    return 'Free'
-  }
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(
-      priceCents / 100,
-    )
-  } catch {
-    return `${currency} ${(priceCents / 100).toFixed(2)}`
-  }
 }
 
 type Section = { id: string | null; name: string; drinks: Drink[] }

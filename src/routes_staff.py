@@ -7,24 +7,38 @@ in ``src/main.py``. Use ``db: DbSession`` from ``deps`` for database access.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr
 
 from auth import (
     STAFF_SESSION_COOKIE,
     STAFF_SESSION_MAX_AGE,
     hash_shift_code,
+    is_utf8_encodable,
     make_staff_token,
     normalize_shift_code,
+    require_staff_roles,
     require_staff_session,
     session_secret,
     utc_now,
 )
 from deps import DbSession
+from menu import (
+    CATEGORY_NAME_MAX,
+    DESCRIPTION_MAX,
+    DRINK_NAME_MAX,
+    category_json,
+    drink_json,
+    fetch_categories,
+    fetch_category,
+    fetch_drink,
+    fetch_drinks,
+    is_valid_image_url,
+)
 from routes_public import (
     OrderCreate,
     OrderItemIn,
@@ -285,3 +299,357 @@ async def create_staff_order(
         items=payload.items,
     )
     return await create_guest_order(db, bar["slug"], order, actor_role=session["role"])
+
+
+StaffSession = Annotated[
+    dict[str, Any], Depends(require_staff_roles("bartender", "server"))
+]
+
+
+class CategoryCreate(BaseModel):
+    name: StrictStr
+    sort_order: StrictInt = 0
+
+
+class CategoryUpdate(BaseModel):
+    name: StrictStr | None = None
+    sort_order: StrictInt | None = None
+
+
+class DrinkCreate(BaseModel):
+    name: StrictStr
+    category_id: StrictStr | None = None
+    description: StrictStr = ""
+    price_cents: StrictInt
+    image_url: StrictStr | None = None
+    is_available: StrictBool = True
+    sort_order: StrictInt = 0
+
+
+class DrinkUpdate(BaseModel):
+    name: StrictStr | None = None
+    category_id: StrictStr | None = None
+    description: StrictStr | None = None
+    price_cents: StrictInt | None = None
+    image_url: StrictStr | None = None
+    is_available: StrictBool | None = None
+    sort_order: StrictInt | None = None
+
+
+def _unprocessable(detail: str) -> JSONResponse:
+    return JSONResponse({"detail": detail}, status_code=422)
+
+
+def _clean_name(
+    value: Any, max_len: int, message: str
+) -> tuple[str | None, JSONResponse | None]:
+    if not isinstance(value, str):
+        return None, _unprocessable(message)
+    trimmed = value.strip()
+    if not 1 <= len(trimmed) <= max_len or not is_utf8_encodable(trimmed):
+        return None, _unprocessable(message)
+    return trimmed, None
+
+
+def _clean_description(value: Any) -> tuple[str | None, JSONResponse | None]:
+    message = f"Description must be 0-{DESCRIPTION_MAX} characters"
+    if not isinstance(value, str):
+        return None, _unprocessable(message)
+    trimmed = value.strip()
+    if len(trimmed) > DESCRIPTION_MAX or not is_utf8_encodable(trimmed):
+        return None, _unprocessable(message)
+    return trimmed, None
+
+
+def _clean_sort_order(value: Any) -> tuple[int | None, JSONResponse | None]:
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None, _unprocessable("sort_order must be an integer")
+    return value, None
+
+
+def _clean_price_cents(value: Any) -> tuple[int | None, JSONResponse | None]:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        return None, _unprocessable("price_cents must be an integer >= 0")
+    return value, None
+
+
+def _clean_is_available(value: Any) -> tuple[bool | None, JSONResponse | None]:
+    if not isinstance(value, bool):
+        return None, _unprocessable("is_available must be a boolean")
+    return value, None
+
+
+def _clean_image_url(value: Any) -> tuple[str | None, JSONResponse | None]:
+    message = "image_url must be an http(s) URL or null"
+    if value is None:
+        return None, None
+    if not isinstance(value, str):
+        return None, _unprocessable(message)
+    trimmed = value.strip()
+    if not trimmed:
+        return None, None
+    if not is_valid_image_url(trimmed):
+        return None, _unprocessable(message)
+    return trimmed, None
+
+
+async def _clean_category_id(
+    db: DbSession, bar_id: str, value: Any
+) -> tuple[str | None, JSONResponse | None]:
+    message = "Category must belong to this bar"
+    if value is None:
+        return None, None
+    if not isinstance(value, str):
+        return None, _unprocessable(message)
+    trimmed = value.strip()
+    if not trimmed:
+        return None, None
+    if await fetch_category(db, bar_id, trimmed) is None:
+        return None, _unprocessable(message)
+    return trimmed, None
+
+
+@router.get("/menu/categories")
+async def list_staff_categories(session: StaffSession, db: DbSession) -> JSONResponse:
+    rows = await fetch_categories(db, session["bar_id"])
+    return JSONResponse({"categories": [category_json(row) for row in rows]})
+
+
+@router.post("/menu/categories")
+async def create_staff_category(
+    payload: CategoryCreate, session: StaffSession, db: DbSession
+) -> JSONResponse:
+    name, error = _clean_name(
+        payload.name, CATEGORY_NAME_MAX, "Category name must be 1-80 characters"
+    )
+    if error is not None:
+        return error
+    sort_order, error = _clean_sort_order(payload.sort_order)
+    if error is not None:
+        return error
+    assert name is not None and sort_order is not None
+
+    category_id = uuid4().hex
+    now = utc_now()
+    await db.execute(
+        "INSERT INTO categories (id, bar_id, name, sort_order, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (category_id, session["bar_id"], name, sort_order, now, now),
+    )
+    row = await fetch_category(db, session["bar_id"], category_id)
+    assert row is not None
+    return JSONResponse({"category": category_json(row)}, status_code=201)
+
+
+@router.patch("/menu/categories/{category_id}")
+async def update_staff_category(
+    category_id: str,
+    payload: CategoryUpdate,
+    session: StaffSession,
+    db: DbSession,
+) -> JSONResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        return _unprocessable("No fields to update")
+    changes: dict[str, Any] = {}
+    if "name" in updates:
+        name, error = _clean_name(
+            updates["name"], CATEGORY_NAME_MAX, "Category name must be 1-80 characters"
+        )
+        if error is not None:
+            return error
+        changes["name"] = name
+    if "sort_order" in updates:
+        sort_order, error = _clean_sort_order(updates["sort_order"])
+        if error is not None:
+            return error
+        changes["sort_order"] = sort_order
+
+    row = await fetch_category(db, session["bar_id"], category_id)
+    if row is None:
+        return JSONResponse({"detail": "Category not found"}, status_code=404)
+    updated = {**row, **changes}
+    await db.execute(
+        "UPDATE categories SET name = ?, sort_order = ?, updated_at = ? "
+        "WHERE id = ? AND bar_id = ?",
+        (updated["name"], updated["sort_order"], utc_now(), category_id, session["bar_id"]),
+    )
+    return JSONResponse({"category": category_json(updated)})
+
+
+@router.delete("/menu/categories/{category_id}")
+async def delete_staff_category(
+    category_id: str, session: StaffSession, db: DbSession
+) -> Response:
+    row = await fetch_category(db, session["bar_id"], category_id)
+    if row is None:
+        return JSONResponse({"detail": "Category not found"}, status_code=404)
+    await db.execute_many(
+        [
+            (
+                "UPDATE drinks SET category_id = NULL, updated_at = ? "
+                "WHERE bar_id = ? AND category_id = ?",
+                (utc_now(), session["bar_id"], category_id),
+            ),
+            (
+                "DELETE FROM categories WHERE id = ? AND bar_id = ?",
+                (category_id, session["bar_id"]),
+            ),
+        ]
+    )
+    return Response(status_code=204)
+
+
+@router.get("/menu/drinks")
+async def list_staff_drinks(session: StaffSession, db: DbSession) -> JSONResponse:
+    rows = await fetch_drinks(db, session["bar_id"])
+    return JSONResponse({"drinks": [drink_json(row) for row in rows]})
+
+
+@router.post("/menu/drinks")
+async def create_staff_drink(
+    payload: DrinkCreate, session: StaffSession, db: DbSession
+) -> JSONResponse:
+    name, error = _clean_name(
+        payload.name, DRINK_NAME_MAX, "Drink name must be 1-80 characters"
+    )
+    if error is not None:
+        return error
+    category_id, error = await _clean_category_id(
+        db, session["bar_id"], payload.category_id
+    )
+    if error is not None:
+        return error
+    description, error = _clean_description(payload.description)
+    if error is not None:
+        return error
+    price_cents, error = _clean_price_cents(payload.price_cents)
+    if error is not None:
+        return error
+    image_url, error = _clean_image_url(payload.image_url)
+    if error is not None:
+        return error
+    is_available, error = _clean_is_available(payload.is_available)
+    if error is not None:
+        return error
+    sort_order, error = _clean_sort_order(payload.sort_order)
+    if error is not None:
+        return error
+    assert (
+        name is not None
+        and description is not None
+        and price_cents is not None
+        and is_available is not None
+        and sort_order is not None
+    )
+
+    drink_id = uuid4().hex
+    now = utc_now()
+    await db.execute(
+        "INSERT INTO drinks (id, bar_id, category_id, name, description, price_cents, "
+        "image_url, is_available, sort_order, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            drink_id,
+            session["bar_id"],
+            category_id,
+            name,
+            description,
+            price_cents,
+            image_url,
+            int(is_available),
+            sort_order,
+            now,
+            now,
+        ),
+    )
+    row = await fetch_drink(db, session["bar_id"], drink_id)
+    assert row is not None
+    return JSONResponse({"drink": drink_json(row)}, status_code=201)
+
+
+@router.patch("/menu/drinks/{drink_id}")
+async def update_staff_drink(
+    drink_id: str,
+    payload: DrinkUpdate,
+    session: StaffSession,
+    db: DbSession,
+) -> JSONResponse:
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        return _unprocessable("No fields to update")
+    changes: dict[str, Any] = {}
+    if "name" in updates:
+        name, error = _clean_name(
+            updates["name"], DRINK_NAME_MAX, "Drink name must be 1-80 characters"
+        )
+        if error is not None:
+            return error
+        changes["name"] = name
+    if "category_id" in updates:
+        category_id, error = await _clean_category_id(
+            db, session["bar_id"], updates["category_id"]
+        )
+        if error is not None:
+            return error
+        changes["category_id"] = category_id
+    if "description" in updates:
+        description, error = _clean_description(updates["description"])
+        if error is not None:
+            return error
+        changes["description"] = description
+    if "price_cents" in updates:
+        price_cents, error = _clean_price_cents(updates["price_cents"])
+        if error is not None:
+            return error
+        changes["price_cents"] = price_cents
+    if "image_url" in updates:
+        image_url, error = _clean_image_url(updates["image_url"])
+        if error is not None:
+            return error
+        changes["image_url"] = image_url
+    if "is_available" in updates:
+        is_available, error = _clean_is_available(updates["is_available"])
+        if error is not None:
+            return error
+        changes["is_available"] = int(is_available)
+    if "sort_order" in updates:
+        sort_order, error = _clean_sort_order(updates["sort_order"])
+        if error is not None:
+            return error
+        changes["sort_order"] = sort_order
+
+    row = await fetch_drink(db, session["bar_id"], drink_id)
+    if row is None:
+        return JSONResponse({"detail": "Drink not found"}, status_code=404)
+    updated = {**row, **changes}
+    await db.execute(
+        "UPDATE drinks SET category_id = ?, name = ?, description = ?, price_cents = ?, "
+        "image_url = ?, is_available = ?, sort_order = ?, updated_at = ? "
+        "WHERE id = ? AND bar_id = ?",
+        (
+            updated["category_id"],
+            updated["name"],
+            updated["description"],
+            updated["price_cents"],
+            updated["image_url"],
+            updated["is_available"],
+            updated["sort_order"],
+            utc_now(),
+            drink_id,
+            session["bar_id"],
+        ),
+    )
+    return JSONResponse({"drink": drink_json(updated)})
+
+
+@router.delete("/menu/drinks/{drink_id}")
+async def delete_staff_drink(drink_id: str, session: StaffSession, db: DbSession) -> Response:
+    row = await fetch_drink(db, session["bar_id"], drink_id)
+    if row is None:
+        return JSONResponse({"detail": "Drink not found"}, status_code=404)
+    await db.execute(
+        "DELETE FROM drinks WHERE id = ? AND bar_id = ?",
+        (drink_id, session["bar_id"]),
+    )
+    return Response(status_code=204)

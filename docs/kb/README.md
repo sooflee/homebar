@@ -65,11 +65,11 @@ Canonical documents (not duplicated here):
 
 ## Current status snapshot
 
-- Product: live on Cloudflare (Pages + Worker + D1). G1 guest ordering and G3 host control
-  shipped; G2 menu management (#7, PR #35 open/conflicting) and G5 payment-ready display
-  (#12, blocked behind #35) are Phase 1 carry-overs (decision 0017). The golden path is the
-  full party rehearsal (host setup → guest order → staff serves → guest status → admin
-  history).
+- Product: live on Cloudflare (Pages + Worker + D1). G1 guest ordering, G2 staff operations
+  (including menu management via `/api/staff/menu/*` + `/staff/menu`, issue #7), and G3 host
+  control are shipped; G5 payment-ready display (#12) is the remaining Phase 1 carry-over
+  once #7 merges (decision 0017). The golden path is the full party rehearsal (host setup →
+  guest order → staff serves → guest status → admin history).
 - Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
   a `Goals:` header from `docs/GOALS.md`).
 - Build pipeline: implemented (scheduler → agent → `make check` → repro gate → Playwright
