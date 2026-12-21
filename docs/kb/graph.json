@@ -119,7 +119,12 @@
       "id": "cap:qr-share",
       "type": "capability",
       "label": "QR code and guest share link",
-      "status": "in_progress"
+      "status": "done",
+      "paths": [
+        "frontend/src/pages/AdminPage.tsx",
+        "frontend/src/pages/AdminPage.css",
+        "frontend/e2e/admin-qr.spec.ts"
+      ]
     },
     {
       "id": "cap:shift-auth",
@@ -396,7 +401,7 @@
       "id": "issue:8",
       "type": "issue",
       "label": "QR code and share link for the guest menu",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/8"
     },
     {

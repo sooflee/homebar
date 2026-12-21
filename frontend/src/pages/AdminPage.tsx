@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { QRCodeSVG } from 'qrcode.react'
 import '../HostAuth.css'
+import './AdminPage.css'
 
 export const path = '/admin'
 
@@ -26,6 +28,7 @@ export default function AdminPage() {
   const navigate = useNavigate()
   const [state, setState] = useState<State>({ status: 'loading' })
   const [loggingOut, setLoggingOut] = useState(false)
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
 
   useEffect(() => {
     let active = true
@@ -73,7 +76,7 @@ export default function AdminPage() {
   if (state.status === 'loading') {
     return (
       <main className="host-auth">
-        <p className="host-auth-hint">Loading…</p>
+        <p className="host-auth-hint">Loading admin…</p>
       </main>
     )
   }
@@ -81,7 +84,7 @@ export default function AdminPage() {
   if (state.status === 'error') {
     return (
       <main className="host-auth">
-        <h1>Could not load your bar</h1>
+        <h1>Could not load admin</h1>
         <p className="host-auth-hint">We couldn&apos;t check your session. Please try again.</p>
         <p>
           <Link to="/login">Back to log in</Link>
@@ -92,15 +95,22 @@ export default function AdminPage() {
 
   const { user, bar } = state.me
   const guestPath = `/b/${encodeURIComponent(bar.slug)}`
+  const guestUrl = `${window.location.origin}${guestPath}`
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(guestUrl)
+      setCopyStatus('copied')
+    } catch {
+      setCopyStatus('failed')
+    }
+  }
 
   return (
-    <main className="host-auth admin-home">
+    <main className="host-auth admin-home admin-dashboard">
       <p className="kicker">Host admin</p>
       <h1>{bar.name}</h1>
       <p className="admin-signed-in">Signed in as {user.email}</p>
-      <p className="host-auth-hint">
-        Guests open your menu at <code>{guestPath}</code>.
-      </p>
       <p>
         <Link to={guestPath}>View guest menu</Link>
       </p>
@@ -109,9 +119,21 @@ export default function AdminPage() {
         <Link to="/admin/orders">Order history</Link>
         <Link to="/admin/shift-codes">Shift codes</Link>
       </nav>
+      <section className="admin-guest-share" aria-label="Guest menu link">
+        <h2>Guest menu link</h2>
+        <p className="admin-guest-url">
+          <a href={guestUrl}>{guestUrl}</a>
+        </p>
+        <button type="button" className="admin-copy-button" onClick={() => void handleCopy()}>
+          {copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Copy failed' : 'Copy link'}
+        </button>
+        <div className="admin-qr-code" role="img" aria-label={`QR code for ${guestUrl}`}>
+          <QRCodeSVG value={guestUrl} size={200} level="M" marginSize={4} />
+        </div>
+      </section>
       <section className="admin-coming-soon">
         <h2>Coming soon</h2>
-        <p>Menu management and QR/share are coming soon.</p>
+        <p>Menu management is coming soon.</p>
       </section>
       <button
         type="button"

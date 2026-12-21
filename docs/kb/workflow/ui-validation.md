@@ -11,7 +11,8 @@ what the user sees.
   headless Chromium, mobile viewport 390×844, testDir `frontend/e2e`.
 - **`webServer`** starts two servers automatically:
   1. `bash ../scripts/e2e-backend.sh` → seeds `/tmp/homebar-e2e.db` with the demo bar via
-     `scripts/seed_demo.py`, runs uvicorn on `127.0.0.1:8100` (`HOMEBAR_LOCAL_DB`).
+     `scripts/seed_demo.py`, exports a local-only fake `SESSION_SECRET` so auth works
+     in tests, and runs uvicorn on `127.0.0.1:8100` (`HOMEBAR_LOCAL_DB`).
   2. Vite dev server on `127.0.0.1:4173` (proxies `/api` → `127.0.0.1:8100`).
 - **Demo bar** (`scripts/seed_demo.py`, idempotent): slug `demo-bar`, "The Home Bar":
   - Classics: Negroni $12, Margarita $11, Old Fashioned $13
@@ -21,6 +22,9 @@ what the user sees.
     Margarita, total $23.00) and `order-served` (Alex, served, 2× Sparkling Water, Free).
     `order-other-guest` (Sam, pending, Red Wine) belongs to `other-guest-token` and must
     never appear for the demo guest.
+  - Admin host login: `demo@example.com` / `demo-password` (a fixed local demo/test
+    fixture seeded locally by `scripts/seed_demo.py`; local-only and never emitted by
+    `--emit-sql`, not a production secret).
 - **Local-only e2e fixtures** (`scripts/seed_demo.py --with-e2e-fixtures`, passed only by
   `scripts/e2e-backend.sh`; never emitted by `--emit-sql`): an isolated bar `history-bar`
   ("History Bar") with admin `history-host@example.com` / `history-password-123` and 24
