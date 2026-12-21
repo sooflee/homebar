@@ -17,7 +17,7 @@ Cloudflare Pages ── React SPA build (frontend/dist)
 Cloudflare Worker "homebar"  (https://homebar.priceguess.workers.dev)
    FastAPI app (src/main.py via src/worker.py, workers.asgi)
    ├── /api/* JSON routes
-   ├── /api/docs, /api/openapi.json
+   ├── /api/docs, /api/openapi.json (local-dev only: HOMEBAR_LOCAL_DB set; 404 in production)
    └── /{path:path} → env.ASSETS (SPA copy) or JSON 404 for unknown /api/*
    env.DB (D1 binding) → D1 database "homebar-db"
 ```
@@ -47,6 +47,13 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
 - **`src/menu.py`** — menu queries and serializers shared by public and staff routes:
   `fetch_public_menu` (bar, categories, drinks) plus category/drink fetch + validation helpers
   (`is_valid_image_url`); Worker-safe (no `sqlite3`/`local_db`).
+- **`src/security_headers.py`** — pure ASGI middleware installed in `create_app()` after error
+  logging (outermost), setting/replacing the canonical security headers (`Content-Security-Policy`
+  with `frame-ancestors 'none'`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`,
+  `Permissions-Policy`, `Strict-Transport-Security`) on every response including 404/500. The
+  same headers are applied by Pages Functions (`functions/_lib/security-headers.js`) and static
+  `frontend/public/_headers`. `/api/docs` + `/api/openapi.json` are enabled only when
+  `HOMEBAR_LOCAL_DB` is set (local dev); production returns JSON 404 (issue #82).
 - **`src/error_logging.py`** — pure ASGI middleware installed in `create_app()`. An unhandled
   exception on `/api` or `/api/*` emits one sorted-JSON line to `homebar.server_errors`, best-
   effort inserts a bounded, redacted row into `server_errors` (nullable `bar_id` resolved from

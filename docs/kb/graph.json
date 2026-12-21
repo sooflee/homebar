@@ -1120,6 +1120,28 @@
         "frontend/live/smoke.spec.ts",
         ".github/workflows/live-smoke.yml"
       ]
+    },
+    {
+      "id": "issue:82",
+      "type": "issue",
+      "label": "Add security headers/CSP and disable public API docs in production",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/82"
+    },
+    {
+      "id": "cap:security-headers",
+      "type": "capability",
+      "label": "Security headers/CSP at FastAPI, Pages Functions, and Pages _headers; API docs local-dev only",
+      "status": "in_progress",
+      "paths": [
+        "src/security_headers.py",
+        "functions/_lib/security-headers.js",
+        "functions/[[path]].js",
+        "functions/api/[[path]].js",
+        "frontend/public/_headers",
+        "tests/test_security_headers.py",
+        "frontend/scripts/security-headers.test.ts"
+      ]
     }
   ],
   "edges": [
@@ -2482,6 +2504,16 @@
       "from": "decision:0020-error-monitor-security-audit-release",
       "to": "goal:quality-operability",
       "rel": "supports"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:security-headers",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:security-headers",
+      "to": "issue:82",
+      "rel": "tracked_by"
     }
   ]
 }
