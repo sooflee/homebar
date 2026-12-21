@@ -16,6 +16,24 @@ Local dev uses ports **8100** (FastAPI) and **5173** (Vite), plus 4173 for Playw
 server. Project docs: `docs/PRD.md`, `ARCHITECTURE.md`, and the knowledge base at
 `docs/kb/README.md`.
 
+## Before writing code: the reuse-first ladder (ponytail)
+
+Write only what the task needs — the best code is the code you never wrote. Walk this ladder
+and stop at the first rung that holds:
+
+1. **Does this need to exist at all?** (re-check the spec and goals)
+2. **Is it already in this codebase?** Look for an existing helper/component/route first.
+3. **Does the standard library do it?** (Python stdlib / browser platform APIs)
+4. **Is there a native platform feature?** (e.g. `<input type="date">`, `Intl.NumberFormat`)
+5. **Does an installed dependency already do it?** Reuse it; don't add a new one.
+6. **Can it be one line?**
+7. **Only then:** the minimum that works, plus one small test if it has logic (a branch, loop,
+   parser, money, or security).
+
+Lazy about the solution, never about reading or safety: never cut validation, error handling,
+security, or accessibility. In the PR summary, say what you skipped or did not check and any
+risk worth knowing.
+
 ## Non-negotiable rules
 
 1. **One spec per PR, small diffs.** Keep PRs under ~300 changed lines; if a spec is bigger,
@@ -79,6 +97,11 @@ server. Project docs: `docs/PRD.md`, `ARCHITECTURE.md`, and the knowledge base a
     keep the spec's `Touches:` list accurate (exact paths); avoid touching hot/serialized paths
     (listed in `docs/kb/concurrency.json`) unless your spec explicitly owns them. See
     `docs/kb/workflow/parallel-development.md`.
+15. **Reviewer findings.** Every PR gets a fresh-context reviewer (bugs, security, missing
+    tests, reuse/minimalism, spec fidelity). `must_fix` findings block; the harness runs up to
+    two revision rounds. Fix must_fix properly (tests first for bugs), fix or answer
+    should_fix, and never expand scope or add features to satisfy a reviewer. Never weaken
+    tests. `clean` PRs get `agent:reviewed`; otherwise `needs-revision`.
 
 ## PR description
 

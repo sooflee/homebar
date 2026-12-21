@@ -31,6 +31,9 @@ issue #${ISSUE_NUMBER} in a throwaway checkout on an ephemeral CI runner.
 - Write the failing test(s) from the spec's test plan first, then make them pass.
 - Run `make check` and ensure it passes.
 - Keep the change inside the spec's In scope; do not implement Out of scope items.
+- Follow the reuse-first ladder in `AGENTS.md` (already in the codebase → stdlib → native
+  platform → installed dependency → one line → minimum that works + one small test). Do not
+  add dependencies or abstractions unless the spec clearly needs them.
 - Stay on goal: every change must serve a goal in `docs/GOALS.md` and respect its non-goals
   and the constraints in `docs/kb/graph.json`. If the spec conflicts with a goal/non-goal or
   implies a new goal, do NOT silently expand scope — implement only the aligned part and list

@@ -38,15 +38,25 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
      Playwright e2e), UI validation paragraph + screenshots
    - creates or updates the PR, copies `lane:*` labels from the issue, adds `risk:<level>`
    - removes `agent:running`.
-8. **Goal alignment check:** `.github/scripts/alignment-check.sh` reviews the new PR against
-   `docs/GOALS.md` and `docs/kb/graph.json` (see [goal-alignment.md](goal-alignment.md)).
-   Aligned → label `goal:aligned`; not aligned/unclear → label `needs-goal-confirmation`, a
-   PR comment with one human question, and the build job fails (so the issue also gets
-   `agent:needs-human`) until a human resolves the goal.
-9. On failure (agent, checks, repro gate, e2e, PR creation, or alignment):
-   `agent:needs-human` is added to the issue (stdout/stderr tails are in the failed step log)
-   and `agent:running`/`agent:queued` are removed; the scheduler skips `agent:needs-human`
-   issues until a human removes that label.
+8. **Review loop:** `.github/scripts/review-loop.sh` runs a fresh-context reviewer
+   (`review-check.sh` → `.github/agent/review-prompt.md`) on the PR. `clean` → label
+   `agent:reviewed`; `needs_revision` → label `needs-revision`, then a write-mode revision
+   agent (`revision-prompt.md`) fixes/answers the findings, the harness re-runs `make check`,
+   repro gate, and e2e, `open-pr.sh` updates the PR, and a second fresh review runs (max 2
+   rounds, `MAX_REVIEW_ROUNDS`). Still `needs_revision` after the last round → build fails.
+   See [review-loop.md](review-loop.md).
+9. **Goal alignment check:** `.github/scripts/alignment-check.sh` reviews the final PR state
+   against `docs/GOALS.md` and `docs/kb/graph.json` (see
+   [goal-alignment.md](goal-alignment.md)). Aligned → label `goal:aligned`; not aligned/unclear
+   → label `needs-goal-confirmation`, a PR comment with one human question, and the build job
+   fails until a human resolves the goal.
+10. On failure (agent, checks, repro gate, e2e, PR creation, review loop, or alignment):
+    `agent:needs-human` is added to the issue (stdout/stderr tails are in the failed step log)
+    and `agent:running`/`agent:queued` are removed; the scheduler skips `agent:needs-human`
+    issues until a human removes that label.
+
+Every PR also gets the standalone **Review** workflow on PR events (human PRs or PAT-pushed
+branches): fresh review + inline comments + `agent:reviewed`/`needs-revision` labels.
 
 Agents must read `docs/GOALS.md` + `docs/kb/graph.json` before building and list any
 `goal_conflicts` in the result JSON; the PR body surfaces them under "⚠️ Goal conflicts

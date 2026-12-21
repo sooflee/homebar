@@ -164,6 +164,13 @@
       "paths": [".github/workflows/alignment.yml", ".github/agent/alignment-prompt.md", ".github/scripts/alignment-check.sh", "scripts/check_graph.py"]
     },
     {
+      "id": "cap:review-loop",
+      "type": "capability",
+      "label": "Fresh reviewer loop (inline PR review + revision rounds)",
+      "status": "in_progress",
+      "paths": [".github/agent/review-prompt.md", ".github/agent/revision-prompt.md", ".github/scripts/review-check.sh", ".github/scripts/review-loop.sh", ".github/workflows/review.yml"]
+    },
+    {
       "id": "cap:ci-cd",
       "type": "capability",
       "label": "CI (api, web, e2e) and Cloudflare deploy",
@@ -385,6 +392,14 @@
     },
 
     {
+      "id": "decision:0007-review-loop",
+      "type": "decision",
+      "label": "Fresh reviewer loop with inline comments, revision rounds, and reuse-first ladder (ponytail-informed)",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0007-review-loop.md"
+    },
+
+    {
       "id": "constraint:no-live-payments",
       "type": "constraint",
       "label": "No real payments in the MVP (payments_enabled stays 0; no provider calls)",
@@ -445,6 +460,7 @@
     {"from": "goal:agent-workflow", "to": "cap:build-pipeline", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "cap:ui-validation", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "cap:goal-alignment", "rel": "requires"},
+    {"from": "goal:agent-workflow", "to": "cap:review-loop", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "constraint:human-owned-goals", "rel": "requires"},
 
     {"from": "goal:quality-operability", "to": "cap:ci-cd", "rel": "requires"},
@@ -489,6 +505,7 @@
     {"from": "cap:spec-pipeline", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:build-pipeline", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:goal-alignment", "to": "comp:agent-workflow", "rel": "implemented_in"},
+    {"from": "cap:review-loop", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:kb-docs", "to": "comp:docs", "rel": "implemented_in"},
     {"from": "cap:ci-cd", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:ci-cd", "to": "comp:infra", "rel": "implemented_in"},
@@ -505,6 +522,8 @@
     {"from": "decision:0006-parallel-development-and-scheduler", "to": "comp:backend", "rel": "affects"},
     {"from": "decision:0006-parallel-development-and-scheduler", "to": "comp:frontend", "rel": "affects"},
     {"from": "decision:0006-parallel-development-and-scheduler", "to": "goal:agent-workflow", "rel": "supports"},
+    {"from": "decision:0007-review-loop", "to": "cap:review-loop", "rel": "affects"},
+    {"from": "decision:0007-review-loop", "to": "goal:agent-workflow", "rel": "supports"},
 
     {"from": "constraint:worker-safety", "to": "comp:backend", "rel": "constrains"},
     {"from": "constraint:small-prs", "to": "cap:build-pipeline", "rel": "constrains"},

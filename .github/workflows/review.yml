@@ -1,0 +1,65 @@
+name: Review
+
+# Fresh reviewer for every PR (human or agent branches pushed with a token that triggers
+# workflows). Agent PRs created by build.yml are reviewed inside build.yml's review loop, since
+# GITHUB_TOKEN-created PRs do not trigger pull_request workflows. Aligned/clean PRs get
+# `agent:reviewed`; must-fix findings get `needs-revision` and a failing check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to review
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: review-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+      AGENT: ${{ vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Save reviewer harness from main
+        run: cp -r .github /tmp/harness
+
+      - name: Check out PR head
+        run: |
+          git fetch -q origin "refs/pull/${PR_NUMBER}/head"
+          git checkout -q FETCH_HEAD
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install agent CLI
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          if [ "$AGENT" = "opencode" ]; then
+            npm install -g opencode-ai
+          fi
+
+      - name: Fresh review (inline comments + verdict)
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          REVIEW_RESULT_FILE: /tmp/review-result.json
+        run: bash /tmp/harness/scripts/review-check.sh "$PR_NUMBER"

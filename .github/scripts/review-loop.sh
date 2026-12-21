@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Build-workflow review loop: fresh reviewer -> revision rounds -> re-review.
+#
+# Round 1: review the PR created by the build agent.
+# If the verdict is needs_revision, run a write-mode revision agent with the findings, re-run
+# make check + repro gate + e2e, update the PR, then review again (round 2).
+# Exits 0 when a review comes back clean; exits 1 if findings remain after the last round or
+# any harness/agent step fails.
+#
+# Env: ISSUE_NUMBER, PR_NUMBER (or derived from branch agent/issue-<N>), AGENT_RESULT_FILE,
+#      SHOT_DIR, REPRO_LOG, GH_TOKEN, GITHUB_REPOSITORY, AGENT, AGENT_MODEL,
+#      MAX_REVIEW_ROUNDS (default 2), REVIEW_RESULT_FILE (default /tmp/review-result.json)
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+: "${ISSUE_NUMBER:?ISSUE_NUMBER must be set}"
+: "${AGENT_RESULT_FILE:?AGENT_RESULT_FILE must be set}"
+: "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
+: "${GH_TOKEN:?GH_TOKEN must be set}"
+
+REVIEW_RESULT_FILE="${REVIEW_RESULT_FILE:-/tmp/review-result.json}"
+MAX_ROUNDS="${MAX_REVIEW_ROUNDS:-2}"
+SHOT_DIR="${SHOT_DIR:-/tmp/ui-shots}"
+REPRO_LOG="${REPRO_LOG:-/tmp/repro-gate.log}"
+PR_NUMBER="${PR_NUMBER:-$(gh pr view "agent/issue-${ISSUE_NUMBER}" --json number -q .number)}"
+
+round=1
+while true; do
+  echo "=== Review round ${round}/${MAX_ROUNDS} on PR #${PR_NUMBER} ==="
+  set +e
+  REVIEW_RESULT_FILE="$REVIEW_RESULT_FILE" "$SCRIPT_DIR/review-check.sh" "$PR_NUMBER"
+  rc=$?
+  set -e
+  if [ "$rc" -eq 0 ]; then
+    echo "Review clean on round ${round}"
+    exit 0
+  fi
+  if [ "$rc" -ne 1 ]; then
+    echo "Review harness failed (exit $rc)" >&2
+    exit 1
+  fi
+  if [ "$round" -ge "$MAX_ROUNDS" ]; then
+    echo "Review still needs revision after ${MAX_ROUNDS} rounds — leaving needs-revision for a human" >&2
+    exit 1
+  fi
+
+  echo "=== Revision round ${round}: addressing reviewer findings ==="
+  revision_prompt="$(mktemp)"
+  sed 's/${PR_NUMBER}/'"$PR_NUMBER"'/g; s/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' \
+    "$SCRIPT_DIR/../agent/revision-prompt.md" > "$revision_prompt"
+  {
+    printf '\n\n## Reviewer findings (JSON)\n\n```json\n'
+    cat "$REVIEW_RESULT_FILE"
+    printf '\n```\n'
+  } >> "$revision_prompt"
+
+  set +e
+  AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$revision_prompt" \
+    > /tmp/revision-stdout.log 2> /tmp/revision-stderr.log
+  rev_rc=$?
+  set -e
+  if [ "$rev_rc" -ne 0 ]; then
+    echo "Revision agent failed (exit $rev_rc)" >&2
+    tail -n 30 /tmp/revision-stdout.log /tmp/revision-stderr.log >&2 || true
+    exit 1
+  fi
+  jq . "$AGENT_RESULT_FILE" >/dev/null
+
+  echo "--- make check (after revision)"
+  make check
+
+  echo "--- repro gate (after revision)"
+  set +e
+  "$SCRIPT_DIR/repro-gate.sh" "$AGENT_RESULT_FILE" 2>&1 | tee "$REPRO_LOG"
+  gate_rc=${PIPESTATUS[0]}
+  set -e
+  if [ "$gate_rc" -ne 0 ]; then
+    echo "Repro gate failed after revision" >&2
+    exit 1
+  fi
+
+  cmd="$(jq -r '.e2e_command // ""' "$AGENT_RESULT_FILE")"
+  if [ -n "$cmd" ]; then
+    echo "--- Playwright e2e (after revision): $cmd"
+    SHOT_DIR="$SHOT_DIR" bash -c "$cmd"
+  fi
+
+  echo "--- updating PR"
+  SHOT_DIR="$SHOT_DIR" REPRO_LOG="$REPRO_LOG" "$SCRIPT_DIR/open-pr.sh" > /tmp/pr-url.txt
+  round=$((round + 1))
+done

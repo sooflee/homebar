@@ -43,6 +43,9 @@ coding agent can execute in a single small PR.
   their own CSS file (never `App.tsx`/`routes.tsx`/`App.css`); new migrations use
   `migrations/<YYYYMMDDHHMM>_issue-<N>_<slug>.sql`. Avoid hot paths in
   `docs/kb/concurrency.json` unless the spec is explicitly about them.
+- Prefer the smallest solution: reuse existing helpers/components; no new dependency unless
+  the spec truly needs it (reuse-first ladder in `AGENTS.md`). Name existing code to reuse in
+  the spec where relevant.
 - If the spec touches `frontend/`, fill in the "UI validation" section: name the Playwright
   e2e spec file under `frontend/e2e/`, the user-level flow and assertions, and the screenshot
   file names captured via the `screenshot(page, "<name>.png")` helper (the build workflow sets

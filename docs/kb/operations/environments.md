@@ -36,6 +36,7 @@ Workflows in `.github/workflows/`:
 | `scheduler.yml` | issue label events, Build spec completion, PR close, 30-min cron, manual | single dispatcher: WIP limit + conflict locks + hot paths + priority → `gh workflow run build.yml` |
 | `build.yml` | `workflow_dispatch` by scheduler (or manual `issue_number`) | implements spec, repro gate, Playwright validation, PR with screenshots, goal alignment check |
 | `alignment.yml` | every PR (opened/synchronize/reopened/ready_for_review/edited) or manual `pr_number` | checks PR against `docs/GOALS.md` + `docs/kb/graph.json`; labels `goal:aligned` or `needs-goal-confirmation` with a human question |
+| `review.yml` | every non-draft PR (opened/synchronize/reopened/ready_for_review) or manual `pr_number` | fresh reviewer → inline PR review + `agent:reviewed` (clean) or `needs-revision` (must-fix findings, check fails); harness copied from main |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
 Repo secrets / variables:
@@ -59,6 +60,9 @@ Repo secrets / variables:
 - Issue/branch naming: build branch `agent/issue-<N>`, PR title `Implement #<N>: <issue title>`.
 - Goal alignment labels: `goal:aligned`, `needs-goal-confirmation`. Goal questions are
   answered by a human on the PR, then the alignment workflow is re-run.
+- Review labels: `agent:reviewed` (fresh reviewer verdict clean), `needs-revision` (must_fix
+  findings; blocks merge). Up to 2 review rounds run inside `build.yml` (fresh reviewer →
+  revision agent → re-review); the standalone `Review` workflow runs review only.
 - Scheduler labels: `priority:p0`, `priority:p1` (optional), `agent:queued`, `blocked:conflict`
   (scheduler-managed); config `docs/kb/concurrency.json` (`wip_limit` 3, `serialize_paths`,
   `shared_overlap_paths`). Dry-run: `GITHUB_REPOSITORY=sooflee/homebar python3

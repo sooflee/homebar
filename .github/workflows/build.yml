@@ -117,6 +117,16 @@ jobs:
         shell: bash -euo pipefail {0}
         run: .github/scripts/open-pr.sh | tee /tmp/pr-url.txt
 
+      # Fresh reviewer -> inline PR review -> up to 2 revision rounds (write agent fixes
+      # findings, checks + repro gate + e2e re-run, PR updated) -> re-review.
+      - name: Review loop (fresh reviewer + revision rounds)
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          MAX_REVIEW_ROUNDS: "2"
+        run: .github/scripts/review-loop.sh
+
       # GITHUB_TOKEN-created PRs do not trigger pull_request workflows, so run the goal
       # alignment gate here too. A human must confirm the goal if the PR is off-goal/unclear.
       - name: Goal alignment check (goals + knowledge graph)

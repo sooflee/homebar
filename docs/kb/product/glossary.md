@@ -39,3 +39,9 @@
 | **`priority:p0` / `priority:p1`** | Optional scheduling priority labels (p0 before p1 before default, then issue number). |
 | **Router slot** | Domain router module (`src/routes_auth.py`, `routes_public.py`, `routes_staff.py`, `routes_admin.py`) registered once in `src/main.py`; features add endpoints there. |
 | **Page module** | `frontend/src/pages/<Name>Page.tsx` exporting `path` + default component; auto-registered by `import.meta.glob` in `routes.tsx`. |
+| **Fresh reviewer** | Read-only agent with no builder chat history that reviews a PR for bugs, security, missing tests, unnecessary code, and spec fidelity; outputs strict JSON + inline PR review comments. |
+| **`agent:reviewed`** | Label: fresh reviewer verdict `clean` (no must_fix findings). |
+| **`needs-revision`** | Label: reviewer found `must_fix` issues; the build workflow runs a revision round, or a human must act if rounds are exhausted. |
+| **Revision round** | Write-mode agent pass that fixes/answers reviewer findings, re-runs checks/repro gate/e2e, and updates the PR before re-review (max 2 rounds). |
+| **Reuse-first ladder** | Ponytail rule before writing code: need it? → already in codebase? → stdlib? → native platform? → installed dependency? → one line? → minimum + small test. Never cut validation/security/a11y. |
+| **must_fix / should_fix / nit** | Reviewer finding severities: only `must_fix` blocks the PR. |

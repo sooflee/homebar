@@ -20,6 +20,7 @@ it points to stay where they are.
 | Workflow | [workflow/parallel-development.md](workflow/parallel-development.md) | Parallel-safe structure, scheduler, WIP limit, conflict locks, hot paths, priorities |
 | Workflow | [workflow/ui-validation.md](workflow/ui-validation.md) | Playwright user validation, demo seed, screenshot publishing |
 | Workflow | [workflow/goal-alignment.md](workflow/goal-alignment.md) | Goal alignment gate: every PR vs goals + graph; human confirmation when off-goal |
+| Workflow | [workflow/review-loop.md](workflow/review-loop.md) | Fresh reviewer (inline PR review) + up to 2 revision rounds; reuse-first ladder; labels |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Decisions | [decisions/](decisions/) | Short decision records (ADR-style) |
 
@@ -60,3 +61,6 @@ Canonical documents (not duplicated here):
 - Goal alignment: every PR checked against `docs/GOALS.md` + `docs/kb/graph.json`;
   `goal:aligned` or `needs-goal-confirmation` (+ human question). See
   [workflow/goal-alignment.md](workflow/goal-alignment.md).
+- Review loop: fresh reviewer posts inline PR review + verdict; up to 2 revision rounds in
+  the build workflow; `agent:reviewed` or `needs-revision`. Reuse-first ladder (ponytail) in
+  `AGENTS.md`. See [workflow/review-loop.md](workflow/review-loop.md).
