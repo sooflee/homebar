@@ -412,3 +412,16 @@
   background: #b8ada0;
   cursor: not-allowed;
 }
+
+.reorder-notice {
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  background: #f7e9d6;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+.cart-dialog .reorder-notice {
+  margin: 0;
+}

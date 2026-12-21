@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import FeedbackForm from './FeedbackForm'
 import { trackFunnelEvent } from './funnelAnalytics'
 import { getGuestToken } from './guestToken'
@@ -50,7 +50,56 @@ type PlacedOrder = {
   total_cents: number
 }
 
+type ReorderItem = {
+  drink_id: string | null
+  drink_name: string
+  quantity: number
+}
+
+type ReorderOrder = {
+  items: ReorderItem[]
+}
+
 type Section = { id: string | null; name: string; drinks: Drink[] }
+
+function parseReorderOrder(data: unknown): ReorderOrder | null {
+  if (typeof data !== 'object' || data === null) return null
+  const items = (data as { items?: unknown }).items
+  if (!Array.isArray(items)) return null
+  const parsed: ReorderItem[] = []
+  for (const raw of items) {
+    if (typeof raw !== 'object' || raw === null) return null
+    const item = raw as Record<string, unknown>
+    const drinkId = item.drink_id
+    const drinkName = item.drink_name
+    const quantity = item.quantity
+    if (drinkId !== null && typeof drinkId !== 'string') return null
+    if (typeof drinkName !== 'string') return null
+    if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) {
+      return null
+    }
+    parsed.push({ drink_id: drinkId, drink_name: drinkName, quantity })
+  }
+  return { items: parsed }
+}
+
+function buildReorderCart(
+  order: ReorderOrder,
+  menu: Menu,
+): { cart: Record<string, number>; skipped: string[] } {
+  const drinksById = new Map(menu.drinks.map((drink) => [drink.id, drink]))
+  const cart: Record<string, number> = {}
+  const skipped: string[] = []
+  for (const item of order.items) {
+    const drink = item.drink_id ? drinksById.get(item.drink_id) : undefined
+    if (!drink || !drink.is_available) {
+      skipped.push(drink ? drink.name : item.drink_name)
+      continue
+    }
+    cart[drink.id] = Math.min((cart[drink.id] ?? 0) + item.quantity, 99)
+  }
+  return { cart, skipped }
+}
 
 function groupDrinks(menu: Menu): Section[] {
   const knownCategoryIds = new Set(menu.categories.map((category) => category.id))
@@ -80,7 +129,85 @@ function GuestMenu({ slug }: { slug: string }) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [placedOrder, setPlacedOrder] = useState<PlacedOrder | null>(null)
+  const [reorderNotice, setReorderNotice] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const reorderId = searchParams.get('reorder')
   const trackedMenuSlug = useRef<string | null>(null)
+  const reorderHandled = useRef<string | null>(null)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (state.status !== 'ready' || !reorderId) return
+    const key = `${slug}:${reorderId}`
+    if (reorderHandled.current === key) return
+    reorderHandled.current = key
+
+    const menu = state.menu
+    const requestedReorderId = reorderId
+    function clearReorderParam() {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current)
+          next.delete('reorder')
+          return next
+        },
+        { replace: true },
+      )
+    }
+
+    function failReorder() {
+      if (!mountedRef.current) return
+      setReorderNotice('Could not load that order.')
+      clearReorderParam()
+    }
+
+    async function loadReorder() {
+      try {
+        const token = getGuestToken()
+        const res = await fetch(
+          `/api/bars/${encodeURIComponent(slug)}/orders/${encodeURIComponent(requestedReorderId)}?guest_token=${encodeURIComponent(token)}`,
+        )
+        if (!res.ok) {
+          failReorder()
+          return
+        }
+        let order: ReorderOrder | null
+        try {
+          order = parseReorderOrder(await res.json())
+        } catch {
+          failReorder()
+          return
+        }
+        if (order === null) {
+          failReorder()
+          return
+        }
+        if (!mountedRef.current) return
+        const { cart: prefill, skipped } = buildReorderCart(order, menu)
+        setReorderNotice(
+          skipped.length > 0 ? `Unavailable items skipped: ${skipped.join(', ')}` : '',
+        )
+        if (Object.keys(prefill).length > 0) {
+          setCart(prefill)
+          setError('')
+          setCartOpen(true)
+          trackFunnelEvent('cart_opened', slug)
+        }
+        clearReorderParam()
+      } catch {
+        failReorder()
+      }
+    }
+
+    void loadReorder()
+  }, [state, reorderId, slug, setSearchParams])
 
   useEffect(() => {
     let cancelled = false
@@ -258,6 +385,12 @@ function GuestMenu({ slug }: { slug: string }) {
         </div>
       </header>
 
+      {reorderNotice && !cartOpen && (
+        <p className="reorder-notice" role="status">
+          {reorderNotice}
+        </p>
+      )}
+
       {placedOrder && (
         <section className="order-success" role="status">
           <h2>Order placed</h2>
@@ -339,6 +472,11 @@ function GuestMenu({ slug }: { slug: string }) {
                 Close
               </button>
             </div>
+            {reorderNotice && (
+              <p className="reorder-notice" role="status">
+                {reorderNotice}
+              </p>
+            )}
             <ul className="cart-lines">
               {cartLines.map(({ drink, quantity }) => (
                 <li key={drink.id} className="cart-line">
