@@ -1,0 +1,245 @@
+# Homebar runbook
+
+Step-by-step local development, verification, deployment, troubleshooting, and agent-workflow
+commands. This is the operational companion to [`ARCHITECTURE.md`](../ARCHITECTURE.md) and the
+knowledge base at [`docs/kb/README.md`](kb/README.md); when this runbook and repo config
+disagree, the config (`Makefile`, `frontend/vite.config.ts`, `frontend/playwright.config.ts`,
+`wrangler.jsonc`, `.github/workflows/*.yml`) is the source of truth.
+
+## Local development
+
+### Prerequisites
+
+- `uv` with Python 3.13+
+- Node 22+ (npm 11)
+- Install dependencies:
+
+  ```sh
+  make install   # uv sync + npm install in frontend/
+  ```
+
+- Playwright Chromium (for e2e and UI validation):
+
+  ```sh
+  cd frontend && npx playwright install chromium
+  ```
+
+### API on :8100 (local SQLite)
+
+```sh
+make api-dev
+```
+
+This runs `PYTHONPATH=src HOMEBAR_LOCAL_DB=homebar.db uv run uvicorn main:app --reload --port 8100`.
+The local database is the ignored SQLite file `homebar.db`; every `migrations/*.sql` file is
+applied in sorted order automatically on startup, so no manual migration step is needed. Check
+`http://127.0.0.1:8100/api/health` and Swagger docs at `http://127.0.0.1:8100/api/docs`.
+
+### Frontend on :5173
+
+```sh
+make web-dev
+```
+
+Starts Vite on `:5173` and proxies `/api` to `http://127.0.0.1:8100` (see
+`frontend/vite.config.ts`; the `:8000` text in `make help` is stale). Run `make api-dev` in a
+second terminal.
+
+### Real Workers runtime on :8787
+
+```sh
+make db-migrate-local
+make worker-dev
+```
+
+`make worker-dev` runs `uv run pywrangler dev`: the real Cloudflare Workers runtime on `:8787`
+with local D1 and static assets from `frontend/dist` (run `make web-build` first if assets are
+missing). Apply local D1 migrations with `make db-migrate-local` before first use.
+
+### Migrations
+
+- **Local SQLite (`make api-dev`):** `LocalDatabase` auto-applies every `migrations/*.sql` in
+  sorted order on startup — no manual step.
+- **Local D1 (`make worker-dev`):** `make db-migrate-local`, which runs
+  `npx wrangler d1 migrations apply homebar-db --local`.
+- **Remote D1:** `make db-migrate-remote`, which runs
+  `npx wrangler d1 migrations apply homebar-db --remote`.
+- **New migrations:** name files `migrations/<UTC YYYYMMDDHHMM>_issue-<N>_<slug>.sql` (for
+  example `202612211530_issue-3_create_orders.sql`). They are append-only and idempotent
+  (`IF NOT EXISTS`); never edit an applied migration.
+
+### Resetting `homebar.db`
+
+Stop the API server, delete the file, and restart so migrations re-apply:
+
+```sh
+rm -f homebar.db
+make api-dev
+```
+
+Optionally seed the demo bar (`/b/demo-bar`) beforehand:
+
+```sh
+PYTHONPATH=src uv run python scripts/seed_demo.py --db homebar.db
+```
+
+## Checks and tests
+
+### `make check` (what CI runs)
+
+```sh
+make check   # lint + test + graph-check + web-build + web-lint
+```
+
+Components:
+
+- `make lint` — `uv run ruff check .`
+- `make test` — `uv run pytest -q`
+- `make graph-check` — `uv run python scripts/check_graph.py`
+- `make web-build` — `cd frontend && npm run build` (`tsc -b && vite build`)
+- `make web-lint` — `cd frontend && npm run lint` (oxlint)
+
+### Backend
+
+```sh
+uv run pytest -q                        # full suite
+uv run pytest tests/test_menu.py -q     # one file
+```
+
+Tests use the `client` and `db` fixtures from `tests/conftest.py` against in-memory SQLite.
+
+### Frontend
+
+```sh
+make web-build              # or: cd frontend && npm run build
+make web-lint               # or: cd frontend && npm run lint
+```
+
+### E2E (Playwright)
+
+```sh
+make e2e
+# same as: npm --prefix frontend run test:e2e
+cd frontend && npx playwright test e2e/guest-menu.spec.ts   # single file
+```
+
+Playwright auto-starts the seeded API (`scripts/e2e-backend.sh`, database
+`/tmp/homebar-e2e.db` on port 8100) and Vite on port 4173, mobile viewport Chromium. The demo
+bar is `/b/demo-bar` from `scripts/seed_demo.py`. Set `SHOT_DIR=/tmp/shots` to have the
+`screenshot()` helper save full-page screenshots.
+
+### CI
+
+`.github/workflows/ci.yml` runs three jobs: `api` (ruff, graph check, pytest), `web` (oxlint,
+build), and `e2e` (Playwright against the seeded demo bar).
+
+## Cloudflare deployment
+
+### Topology and resources
+
+- **Pages project `homebar`** → https://homebar-8d5.pages.dev — React SPA build plus
+  `functions/` (SPA fallback + `/api/*` proxy).
+- **Worker `homebar`** → https://homebar.priceguess.workers.dev — FastAPI Worker.
+- **D1 database `homebar-db`** bound as `DB` in `wrangler.jsonc`; migrations live in
+  `migrations/`.
+
+See [`ARCHITECTURE.md`](../ARCHITECTURE.md) and
+[`docs/kb/operations/environments.md`](kb/operations/environments.md) for details.
+
+### Authentication and secrets
+
+```sh
+npx wrangler login
+npx wrangler whoami
+npx wrangler secret put SESSION_SECRET
+```
+
+`SESSION_SECRET` is required before auth ships. Never commit `.env` or `.dev.vars`, and never
+print or paste secret values.
+
+### Manual deploy
+
+```sh
+make db-migrate-remote   # apply schema changes first — make deploy does NOT run migrations
+make deploy              # deploy-worker + deploy-pages
+```
+
+Individual targets: `make deploy-worker` (build frontend + `pywrangler deploy`) and
+`make deploy-pages` (build frontend + `wrangler pages deploy`).
+
+### GitHub Actions deploy
+
+`.github/workflows/deploy.yml` runs on push to `main` when repo variable
+`DEPLOY_ENABLED=true`, and on manual `workflow_dispatch` regardless of the variable. It needs
+repo secrets:
+
+- `CLOUDFLARE_API_TOKEN` — Cloudflare API token with Workers Scripts, Pages, and D1 edit
+- `CLOUDFLARE_ACCOUNT_ID`
+
+Steps: build frontend (`npm ci && npm run build`), `uv sync --frozen`, apply D1 migrations
+(`wrangler d1 migrations apply homebar-db --remote`), `uv run pywrangler deploy`, then
+`wrangler pages deploy frontend/dist --project-name homebar --branch main`.
+
+## Troubleshooting
+
+### Pyodide / Workers constraints
+
+- No `sqlite3` or native C wheels on the Worker path (Pyodide runs Python in WebAssembly).
+- Keep `src/` modules flat with absolute imports; no package-relative imports.
+- Never import `local_db` or `sqlite3` at top level on the Worker path — lazy-import only in
+  the local lifespan branch.
+- Add any new flat module name to `pyproject.toml` `known-first-party` so ruff/isort is happy.
+- Smoke-test runtime-specific code with `make worker-dev`.
+
+### D1 migrations
+
+- Local: `npx wrangler d1 migrations apply homebar-db --local`
+- Remote: `npx wrangler d1 migrations apply homebar-db --remote`
+- Inspect applied remote migrations: `npx wrangler d1 migrations list homebar-db --remote`
+- Never edit an applied migration — add a new timestamped idempotent file.
+
+### `pywrangler` artifacts
+
+`.wrangler/`, `.venv-workers/`, `python_modules/`, and `pylock.toml` are generated and
+gitignored. They are safe to delete and recreate via `make worker-dev` or
+`make deploy-worker`. If `pywrangler` is missing, run `uv sync`.
+
+### Common local issues
+
+- Port 8100 or 4173 already in use: stop the other server (or another agent's dev server).
+- Missing Playwright browser: `cd frontend && npx playwright install chromium`.
+- Stale e2e database: `scripts/e2e-backend.sh` removes and re-seeds `/tmp/homebar-e2e.db` on
+  each start.
+- `make help` still says Vite proxies `/api` to `:8000`; the real target is
+  `127.0.0.1:8100` in `frontend/vite.config.ts`.
+
+## Agent workflow quick reference
+
+1. Open an issue, then add the `groom` label (or dispatch **Groom spec** with `issue_number`).
+   The workflow posts a spec comment and sets `spec:ready-for-review`.
+2. A human reviews and adds `spec:approved`.
+3. The **Scheduler** enforces WIP limit 3, file locks, hot paths, and priorities from
+   `docs/kb/concurrency.json`, then dispatches the build.
+4. The build runs `make check`, the repro gate, and Playwright user validation, then a fresh
+   reviewer loop and the goal-alignment check.
+5. The PR awaits human review — auto-merge is not enabled yet (decision 0004).
+
+Labels: `idea`, `groom`, `spec:ready-for-review`, `spec:approved`, `lane:*`, `risk:*`,
+`priority:p0`, `priority:p1`, `agent:queued`, `agent:running`, `agent:needs-human`,
+`blocked:conflict`, `agent:reviewed`, `needs-revision`, `goal:aligned`,
+`needs-goal-confirmation`.
+
+Switching agents via repo variables (no workflow edits): `AGENT` = `deepseek` (default),
+`claude`, or `opencode`; optional `AGENT_MODEL` (e.g. `deepseek-chat`). Secrets:
+`DEEPSEEK_API_KEY` and/or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`. Grooming runs
+read-only; builds run write-mode. "Allow GitHub Actions to create and approve pull requests"
+must stay enabled in repo settings.
+
+Scheduler dry-run:
+
+```sh
+GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
+```
+
+Details: [`docs/kb/workflow/`](kb/workflow/) (spec pipeline, build pipeline, parallel
+development, UI validation, review loop, goal alignment).
