@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getGuestToken } from './guestToken'
 import { formatMoney } from './money'
+import { statusLabel } from './orderStatus'
 import './GuestMenu.css'
 
 type Bar = {
@@ -248,15 +249,23 @@ function GuestMenu({ slug }: { slug: string }) {
       {placedOrder && (
         <section className="order-success" role="status">
           <h2>Order placed</h2>
-          <p>Status: {placedOrder.status}</p>
+          <p>Status: {statusLabel(placedOrder.status)}</p>
           <p>Total: {formatMoney(placedOrder.total_cents, menu.bar.currency)}</p>
-          <button
-            type="button"
-            className="order-success-button"
-            onClick={() => setPlacedOrder(null)}
-          >
-            Back to menu
-          </button>
+          <div className="order-success-actions">
+            <Link
+              to={`/b/${encodeURIComponent(slug)}/orders`}
+              className="order-success-primary"
+            >
+              Track order
+            </Link>
+            <button
+              type="button"
+              className="order-success-button"
+              onClick={() => setPlacedOrder(null)}
+            >
+              Back to menu
+            </button>
+          </div>
         </section>
       )}
 

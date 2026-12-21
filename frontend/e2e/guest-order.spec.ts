@@ -37,13 +37,23 @@ test('guest builds a cart, submits an order, and sees the success state', async 
   const success = page.getByRole('status')
   await expect(success).toBeVisible()
   await expect(success.getByRole('heading', { name: 'Order placed' })).toBeVisible()
-  await expect(success).toContainText('Status: pending')
+  await expect(success).toContainText('Status: Pending')
   await expect(success).toContainText('Total: $24.00')
   await expect(page.getByRole('button', { name: 'Cart', exact: true })).toBeDisabled()
 
   const token = await page.evaluate(() => localStorage.getItem('homebar_guest_token'))
   expect(token).toBeTruthy()
   await screenshot(page, 'guest-order-success.png')
+
+  const track = success.getByRole('link', { name: 'Track order' })
+  await expect(track).toHaveAttribute('href', '/b/demo-bar/orders')
+  await track.click()
+
+  await expect(page).toHaveURL(/\/b\/demo-bar\/orders$/)
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+  const newOrderCard = page.locator('.order-card').first()
+  await expect(newOrderCard.locator('.order-status-badge')).toHaveText('Pending')
+  await screenshot(page, 'guest-order-tracked.png')
 })
 
 test('guest sees a server error and keeps the cart when ordering fails', async ({ page }) => {

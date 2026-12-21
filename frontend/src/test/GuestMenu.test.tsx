@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import GuestMenu from '../GuestMenu'
@@ -83,5 +83,47 @@ describe('GuestMenu', () => {
 
     const cartButton = screen.getByRole('button', { name: 'Cart' }) as HTMLButtonElement
     expect(cartButton.disabled).toBe(true)
+  })
+
+  it('shows a formatted status, link to live status, and dismisses on Back to menu', async () => {
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => menuPayload,
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({ id: 'order-1', status: 'pending', total_cents: 1200 }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toContain('Status: Pending')
+    const track = within(status).getByRole('link', { name: 'Track order' })
+    expect(track.getAttribute('href')).toBe('/b/demo-bar/orders')
+
+    fireEvent.click(within(status).getByRole('button', { name: 'Back to menu' }))
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).toBeNull()
+    })
   })
 })

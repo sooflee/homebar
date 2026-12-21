@@ -56,7 +56,9 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   `frontend/src/pages/<Name>Page.tsx` exports `path` + a default component
   (`import.meta.glob` in `src/routes.tsx`); own CSS per page/component.
   `pages/GuestMenuPage.tsx` (`/b/:slug`) renders the read-only guest menu
-  (`GuestMenu.tsx` + `GuestMenu.css`); `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
+  (`GuestMenu.tsx` + `GuestMenu.css`); its order confirmation card shows a human-readable
+  status and links to live status (`/b/:slug/orders`), sharing `orderStatus.ts` status labels
+  with `pages/GuestOrdersPage.tsx`. `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
   the staff/admin menu manager (`MenuManager.tsx` + `MenuManager.css`), with shared
   `money.ts` price formatting.
 - **`docs/kb/concurrency.json` + `.github/scripts/scheduler.py`** — WIP limit, conflict locks,
