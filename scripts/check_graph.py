@@ -42,6 +42,7 @@ ALLOWED_RELS = {
     "affects",
     "limits",
     "supports",
+    "depends_on",
 }
 ID_RE = re.compile(r"^[a-z]+:[a-z0-9][a-z0-9-]*$")
 ISSUE_URL_RE = re.compile(r"^https://github\.com/sooflee/homebar/issues/\d+$")
@@ -108,6 +109,7 @@ def validate(graph: dict, goals_text: str, root: Path = ROOT) -> list[str]:
             if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
                 errors.append(f"{node_id}: paths must be a list of strings")
 
+    deps: dict[str, set[str]] = {}
     for i, edge in enumerate(edges):
         if not isinstance(edge, dict):
             errors.append(f"edge[{i}] is not an object")
@@ -119,6 +121,28 @@ def validate(graph: dict, goals_text: str, root: Path = ROOT) -> list[str]:
             errors.append(f"edge[{i}]: unknown 'to' node {dst!r}")
         if rel not in ALLOWED_RELS:
             errors.append(f"edge[{i}]: unknown rel {rel!r}")
+        if rel == "depends_on":
+            if not (str(src).startswith("issue:") and str(dst).startswith("issue:")):
+                errors.append(f"edge[{i}]: depends_on must connect issue -> issue")
+            deps.setdefault(str(src), set()).add(str(dst))
+
+    # depends_on must be acyclic (a ring would deadlock the scheduler forever).
+    state: dict[str, int] = {}
+
+    def visit(node: str, trail: list[str]) -> None:
+        if state.get(node) == 2:
+            return
+        if state.get(node) == 1:
+            cycle = " -> ".join(trail + [node])
+            errors.append(f"depends_on cycle: {cycle}")
+            return
+        state[node] = 1
+        for nxt in sorted(deps.get(node, set())):
+            visit(nxt, trail + [node])
+        state[node] = 2
+
+    for node_id in sorted(deps):
+        visit(node_id, [])
 
     return errors
 

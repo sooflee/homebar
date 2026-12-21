@@ -432,6 +432,14 @@
     },
 
     {
+      "id": "decision:0010-human-confirmed-auto-groom-and-dependencies",
+      "type": "decision",
+      "label": "Auto-groom returns specs for human approval; dependency-gated scheduling via depends_on edges",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0010-human-confirmed-auto-groom-and-dependencies.md"
+    },
+
+    {
       "id": "constraint:no-live-payments",
       "type": "constraint",
       "label": "No real payments in the MVP (payments_enabled stays 0; no provider calls)",
@@ -530,6 +538,19 @@
     {"from": "issue:12", "to": "goal:payments-ready", "rel": "serves"},
     {"from": "issue:13", "to": "goal:quality-operability", "rel": "serves"},
 
+    {"from": "issue:5", "to": "issue:1", "rel": "depends_on"},
+    {"from": "issue:7", "to": "issue:5", "rel": "depends_on"},
+    {"from": "issue:3", "to": "issue:2", "rel": "depends_on"},
+    {"from": "issue:4", "to": "issue:3", "rel": "depends_on"},
+    {"from": "issue:6", "to": "issue:3", "rel": "depends_on"},
+    {"from": "issue:6", "to": "issue:5", "rel": "depends_on"},
+    {"from": "issue:9", "to": "issue:5", "rel": "depends_on"},
+    {"from": "issue:10", "to": "issue:1", "rel": "depends_on"},
+    {"from": "issue:10", "to": "issue:3", "rel": "depends_on"},
+    {"from": "issue:8", "to": "issue:1", "rel": "depends_on"},
+    {"from": "issue:12", "to": "issue:3", "rel": "depends_on"},
+    {"from": "issue:12", "to": "issue:6", "rel": "depends_on"},
+
     {"from": "cap:public-menu", "to": "comp:backend", "rel": "implemented_in"},
     {"from": "cap:public-menu", "to": "comp:frontend", "rel": "implemented_in"},
     {"from": "cap:admin-auth", "to": "comp:backend", "rel": "implemented_in"},
@@ -563,6 +584,8 @@
     {"from": "decision:0008-idea-scout", "to": "goal:agent-workflow", "rel": "supports"},
     {"from": "decision:0009-auto-groom", "to": "cap:spec-pipeline", "rel": "affects"},
     {"from": "decision:0009-auto-groom", "to": "goal:agent-workflow", "rel": "supports"},
+    {"from": "decision:0010-human-confirmed-auto-groom-and-dependencies", "to": "cap:spec-pipeline", "rel": "affects"},
+    {"from": "decision:0010-human-confirmed-auto-groom-and-dependencies", "to": "goal:agent-workflow", "rel": "supports"},
 
     {"from": "constraint:worker-safety", "to": "comp:backend", "rel": "constrains"},
     {"from": "constraint:small-prs", "to": "cap:build-pipeline", "rel": "constrains"},

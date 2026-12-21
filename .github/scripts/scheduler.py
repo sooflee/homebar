@@ -126,6 +126,23 @@ def extract_spec_paths(spec: str) -> set[str]:
     return paths
 
 
+def load_issue_dependencies() -> dict[int, set[int]]:
+    """issue:N depends_on issue:M edges from the knowledge graph."""
+    try:
+        graph = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    deps: dict[int, set[int]] = {}
+    for edge in graph.get("edges", []):
+        if edge.get("rel") != "depends_on":
+            continue
+        src = re.match(r"^issue:(\d+)$", str(edge.get("from", "")))
+        dst = re.match(r"^issue:(\d+)$", str(edge.get("to", "")))
+        if src and dst:
+            deps.setdefault(int(src.group(1)), set()).add(int(dst.group(1)))
+    return deps
+
+
 def graph_paths_for_issue(issue_number: int) -> set[str]:
     try:
         graph = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
@@ -209,6 +226,19 @@ def main() -> int:
                        "number,headRefName,files,title,labels") or []
     open_runs = gh_json("run", "list", "--workflow", BUILD_WORKFLOW, "--limit", "50",
                         "--json", "databaseId,status,displayTitle") or []
+    issue_dependencies = load_issue_dependencies()
+    all_issue_states = (
+        gh_json("issue", "list", "--state", "all", "--limit", "200", "--json", "number,state") or []
+    )
+    closed_issues = {
+        int(item["number"]) for item in all_issue_states if item.get("state") == "CLOSED"
+    }
+
+    def unmet_dependencies(number: int) -> list[int]:
+        return sorted(
+            dep for dep in issue_dependencies.get(number, set()) if dep not in closed_issues
+        )
+
     active_statuses = {"queued", "in_progress", "waiting", "requested", "pending"}
     runs_active = [r for r in open_runs if r.get("status") in active_statuses]
 
@@ -256,6 +286,7 @@ def main() -> int:
     dispatched: list[int] = []
     blocked_conflict: set[int] = set()
     blocked_capacity: set[int] = set()
+    blocked_dependency: set[int] = set()
     missing_spec: set[int] = set()
     auto_groomed: list[int] = []
     raw_groomed: list[int] = []
@@ -269,9 +300,18 @@ def main() -> int:
         hard_reasons: list[str] = []
         capacity_reasons: list[str] = []
 
+        # Hard dependency gate: an issue starts only after everything it depends_on is closed
+        # (merged). Dependencies live in docs/kb/graph.json as `issue:N depends_on issue:M`.
+        unmet = unmet_dependencies(number)
+        if unmet:
+            blocked_dependency.add(number)
+            print(f"  #{number}: BLOCKED (depends on {', '.join(f'#{d}' for d in unmet)})")
+            continue
+
         # Approval only means something once a groomed spec comment exists. If there is no
-        # spec yet, auto-groom first (bounded by groom_wip_limit); once the spec exists the
-        # next scheduler run builds it (spec:approved is already present).
+        # spec yet, auto-groom first (bounded by groom_wip_limit). Inherited pre-spec
+        # approval is cleared when auto-grooming so the finished spec returns to the human as
+        # spec:ready-for-review for confirmation before any build.
         if SPEC_MARKER not in spec_cache.get(number, ""):
             if "agent:grooming" in labels:
                 grooming_wait.append(number)
@@ -280,9 +320,13 @@ def main() -> int:
             if groom_slots > 0:
                 auto_groomed.append(number)
                 groom_slots -= 1
-                print(f"  #{number}: AUTO-GROOM (approved without spec — dispatching Groom spec)")
+                print(
+                    f"  #{number}: AUTO-GROOM (approved without spec — dispatching Groom spec; "
+                    "spec returns for human approval)"
+                )
                 if not dry:
                     remove_label(number, "needs-spec", dry)
+                    remove_label(number, "spec:approved", dry)
                     add_label(number, "agent:grooming", dry)
                     try:
                         gh("workflow", "run", "groom.yml", "-f", f"issue_number={number}")
@@ -386,6 +430,13 @@ def main() -> int:
                 if groom_slots <= 0 or pending_review >= spec_review_buffer:
                     break
                 n = int(idea["number"])
+                idea_unmet = unmet_dependencies(n)
+                if idea_unmet:
+                    print(
+                        f"  #{n}: idea waits on {', '.join(f'#{d}' for d in idea_unmet)} "
+                        "(dependency order)"
+                    )
+                    continue
                 if n not in spec_cache:
                     spec_cache[n] = spec_for_issue(n)
                 if SPEC_MARKER in spec_cache[n]:
@@ -415,6 +466,7 @@ def main() -> int:
         labels = labels_of(issue)
         for label, should_have in (
             ("blocked:conflict", number in blocked_conflict),
+            ("blocked:dependency", number in blocked_dependency),
             ("needs-spec", number in missing_spec),
         ):
             has_label = label in labels
@@ -426,6 +478,7 @@ def main() -> int:
     print(
         f"scheduler: summary dispatched={dispatched} auto_groomed={auto_groomed} "
         f"idea_groomed={raw_groomed} blocked_conflict={sorted(blocked_conflict)} "
+        f"blocked_dependency={sorted(blocked_dependency)} "
         f"missing_spec={sorted(missing_spec)} grooming={grooming_wait} "
         f"waiting_capacity={sorted(blocked_capacity)} remaining_slots={free_slots} "
         f"evaluated={len(evaluated)}"

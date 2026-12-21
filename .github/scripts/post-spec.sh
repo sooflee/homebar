@@ -31,7 +31,20 @@ else
   echo "Posted spec comment on #$ISSUE_NUMBER"
 fi
 
+was_auto_groom=0
+if gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" --jq '.[].name' 2>/dev/null \
+  | grep -qx 'agent:grooming'; then
+  was_auto_groom=1
+fi
+
 gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
   -f "labels[]=spec:ready-for-review" >/dev/null
 gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/groom" >/dev/null 2>&1 || true
 gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:grooming" >/dev/null 2>&1 || true
+
+# Auto-groomed specs never inherit a pre-spec approval: clear spec:approved so the spec
+# returns to the human as spec:ready-for-review for confirmation before any build.
+if [ "$was_auto_groom" -eq 1 ]; then
+  gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/spec:approved" >/dev/null 2>&1 || true
+  echo "post-spec: auto-groomed spec — cleared inherited spec:approved; awaiting human approval"
+fi
