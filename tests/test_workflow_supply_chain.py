@@ -24,6 +24,7 @@ AGENT_WORKFLOWS = [
     "fix.yml",
     "groom.yml",
     "idea-scout.yml",
+    "prod-audit.yml",
     "review.yml",
     "security-audit.yml",
     "ux-sim.yml",
@@ -140,11 +141,23 @@ def test_agent_cli_install_script_pinned_and_used() -> None:
         assert match, f"{const} must be an exact X.Y.Z string constant"
         versions[const] = match.group(1)
 
+    checksum_match = re.search(
+        r'^OPENCODE_LINUX_X64_SHA256="([0-9a-f]{64})"$', script, re.MULTILINE
+    )
+    assert checksum_match, "OPENCODE_LINUX_X64_SHA256 must be a 64-char hex constant"
+    opencode_sha = checksum_match.group(1)
+    assert "opencode-ai@" not in script, "opencode must not come from the v1 npm package"
+    assert (
+        "https://github.com/anomalyco/opencode/releases/download/"
+        "v${OPENCODE_VERSION}/opencode-linux-x64.tar.gz"
+    ) in script
+    assert "sha256sum -c -" in script
+    assert "${OPENCODE_LINUX_X64_SHA256}" in script
+
     packages = {
         "claude": ("@anthropic-ai/claude-code", "CLAUDE_CODE_VERSION"),
         "deepseek": ("@anthropic-ai/claude-code", "CLAUDE_CODE_VERSION"),
         "codex": ("@openai/codex", "CODEX_VERSION"),
-        "opencode": ("opencode-ai", "OPENCODE_VERSION"),
     }
     for _, (package, const) in packages.items():
         assert f"{package}@${{{const}}}" in script
@@ -190,6 +203,70 @@ def test_agent_cli_install_script_pinned_and_used() -> None:
     default_proc, default_log = run_with_fake_npm(None)
     assert default_proc.returncode == 0, default_proc.stderr
     assert f"@anthropic-ai/claude-code@{versions['CLAUDE_CODE_VERSION']}" in default_log
+
+    # opencode: pinned official v2 release tarball, SHA-256 verified, no npm/curl-pipe.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        log = tmp_path / "tools.log"
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        home = tmp_path / "home"
+        home.mkdir()
+        github_path = tmp_path / "github_path"
+
+        def write_tool(name: str, body: str) -> None:
+            tool = bin_dir / name
+            tool.write_text("#!/usr/bin/env bash\n" + body)
+            tool.chmod(0o755)
+
+        write_tool("npm", f'printf "npm %s\\n" "$*" >> "{log}"; exit 1\n')
+        write_tool(
+            "uname",
+            'case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+        )
+        write_tool(
+            "curl",
+            f'printf "curl %s\\n" "$*" >> "{log}"\n'
+            'out=""; prev=""\n'
+            'for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done\n'
+            '[ -n "$out" ] && printf dummy > "$out"\n',
+        )
+        write_tool(
+            "sha256sum",
+            f'printf "sha256sum %s\\n" "$*" >> "{log}"; cat >> "{log}"\n',
+        )
+        write_tool(
+            "tar",
+            f'printf "tar %s\\n" "$*" >> "{log}"\n'
+            'dest=""; prev=""\n'
+            'for a in "$@"; do [ "$prev" = "-C" ] && dest="$a"; prev="$a"; done\n'
+            'printf "#!/bin/sh\\nexit 0\\n" > "$dest/opencode"\n',
+        )
+
+        env = os.environ.copy()
+        env["PATH"] = f"{bin_dir}:{env['PATH']}"
+        env["HOME"] = str(home)
+        env["GITHUB_PATH"] = str(github_path)
+        env["AGENT"] = "opencode"
+        proc = subprocess.run(
+            [bash, str(INSTALL_SCRIPT)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        logged = log.read_text() if log.exists() else ""
+        installed = home / ".opencode" / "bin" / "opencode"
+        assert proc.returncode == 0, proc.stderr
+        assert "npm " not in logged, "opencode must not invoke npm"
+        assert (
+            "https://github.com/anomalyco/opencode/releases/download/"
+            f"v{versions['OPENCODE_VERSION']}/opencode-linux-x64.tar.gz"
+        ) in logged
+        assert opencode_sha in logged
+        assert "sha256sum -c -" in logged
+        assert installed.is_file() and os.access(installed, os.X_OK)
+        assert str(home / ".opencode" / "bin") in github_path.read_text()
 
 
 def test_wrangler_pinned_and_invoked_locally() -> None:
@@ -310,3 +387,19 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
     assert env_for("flake-check.yml").get("GH_TOKEN") == {
         "Open or update a deduped flake issue on failure"
     }
+    assert env_for("prod-audit.yml").get("GH_TOKEN") == {
+        "Ensure production audit label exists",
+        "Run read-only production persona audit and file findings",
+    }
+
+
+def test_harness_workflows_copy_from_main() -> None:
+    checkout_main = re.compile(
+        r"uses:\s+actions/checkout@[0-9a-f]{40}[^\n]*\n"
+        r"(?:[ \t]+if:[^\n]*\n)?"
+        r"[ \t]+with:\s*\n[ \t]+ref:\s*main\b"
+    )
+    for name in ("fix.yml", "conflict-repair.yml", "review.yml"):
+        text = (WORKFLOWS / name).read_text(encoding="utf-8")
+        assert checkout_main.search(text), f"{name} must check out main for /tmp/harness"
+        assert text.index("ref: main") < text.index("/tmp/harness")

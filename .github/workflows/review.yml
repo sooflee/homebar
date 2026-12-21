@@ -47,6 +47,8 @@ jobs:
       AGENT_MODEL: ${{ inputs.agent_model || vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
 
       - name: Save reviewer harness from main
         run: cp -r .github /tmp/harness

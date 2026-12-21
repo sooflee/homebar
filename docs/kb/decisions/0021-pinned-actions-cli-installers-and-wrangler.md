@@ -20,10 +20,14 @@ installer could therefore push code, merge PRs, or exfiltrate secrets.
    existing `github-actions` grouping keeps the pins updated.
 2. **One pinned agent-CLI installer.** `.github/scripts/install-agent-cli.sh` installs the CLI
    selected by `AGENT` (default `deepseek`) using exact versions pinned as constants
-   (`CLAUDE_CODE_VERSION`, `CODEX_VERSION`, `OPENCODE_VERSION`), with no ranges or `curl | bash`
-   (opencode comes from the `opencode-ai` npm package). All nine agent workflows call it; the
-   three that copy `.github` to `/tmp/harness` (fix, conflict-repair, review) call the trusted
-   copy there.
+   (`CLAUDE_CODE_VERSION`, `CODEX_VERSION`, `OPENCODE_VERSION`), with no ranges or `curl | bash`.
+   Claude Code and Codex come from exact npm versions. OpenCode's npm `opencode-ai` package
+   still ships the v1 CLI without `--standalone`, so OpenCode is installed from the official
+   `anomalyco/opencode` v2.6.6 Linux x64 release tarball after verifying its pinned SHA-256
+   checksum (`OPENCODE_LINUX_X64_SHA256`). All ten agent workflows call it; the three that
+   copy `.github` to `/tmp/harness` (fix, conflict-repair, review) call the trusted copy there.
+   Those three check out `main` before copying (review explicitly sets `ref: main` on its
+   first checkout) so PR-controlled scripts are never executed with privileged tokens.
 3. **Pinned wrangler.** `wrangler` is an exact `devDependencies` entry in
    `frontend/package.json` (locked in `frontend/package-lock.json`), and both
    `.github/workflows/deploy.yml` and `Makefile` invoke `frontend/node_modules/.bin/wrangler`
@@ -43,4 +47,4 @@ installer could therefore push code, merge PRs, or exfiltrate secrets.
 - Local `make db-migrate-local` / `db-migrate-remote` / `deploy-pages` now require
   `npm --prefix frontend ci` (or `npm install`) first so the pinned local wrangler binary exists.
 - Out of scope: pinning `uvx bandit` (unprivileged job), tighter `permissions:` blocks, token
-  rotation, and release-binary checksums for agent CLIs.
+  rotation, and release-binary checksums for the npm-installed agent CLIs (Claude Code, Codex).
