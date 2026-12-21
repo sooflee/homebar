@@ -1,4 +1,4 @@
-"""Public read-only bar menu queries.
+"""Bar menu queries and validation helpers shared by public and staff routes.
 
 Worker-safe: uses only the ``Database`` protocol, never a native database module.
 """
@@ -6,10 +6,54 @@ Worker-safe: uses only the ``Database`` protocol, never a native database module
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from db import Database
 
 ORDER_BY = "ORDER BY sort_order ASC, name COLLATE NOCASE ASC, id ASC"
+
+CATEGORY_NAME_MAX = 80
+DRINK_NAME_MAX = 80
+DESCRIPTION_MAX = 500
+IMAGE_URL_MAX = 2048
+
+
+def category_json(row: dict[str, Any]) -> dict[str, Any]:
+    """Serialize a ``categories`` row to the menu API shape."""
+    return {"id": row["id"], "name": row["name"], "sort_order": row["sort_order"]}
+
+
+def drink_json(row: dict[str, Any]) -> dict[str, Any]:
+    """Serialize a ``drinks`` row to the menu API shape."""
+    return {
+        "id": row["id"],
+        "category_id": row["category_id"],
+        "name": row["name"],
+        "description": row["description"],
+        "price_cents": row["price_cents"],
+        "image_url": row["image_url"],
+        "is_available": bool(row["is_available"]),
+        "sort_order": row["sort_order"],
+    }
+
+
+def is_valid_image_url(value: str) -> bool:
+    """Return whether ``value`` is a usable http(s) image URL with a host."""
+    if not isinstance(value, str):
+        return False
+    url = value.strip()
+    if not url or len(url) > IMAGE_URL_MAX:
+        return False
+    try:
+        url.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    try:
+        parts = urlsplit(url)
+        hostname = parts.hostname
+    except ValueError:
+        return False
+    return parts.scheme in {"http", "https"} and bool(parts.netloc) and bool(hostname)
 
 
 async def fetch_bar_by_slug(db: Database, slug: str) -> dict[str, Any] | None:
@@ -21,21 +65,46 @@ async def fetch_bar_by_slug(db: Database, slug: str) -> dict[str, Any] | None:
     )
 
 
+async def fetch_categories(db: Database, bar_id: str) -> list[dict[str, Any]]:
+    return await db.fetch_all(
+        f"SELECT id, name, sort_order FROM categories WHERE bar_id = ? {ORDER_BY}",
+        (bar_id,),
+    )
+
+
+async def fetch_drinks(db: Database, bar_id: str) -> list[dict[str, Any]]:
+    return await db.fetch_all(
+        "SELECT id, category_id, name, description, price_cents, image_url, is_available, "
+        f"sort_order FROM drinks WHERE bar_id = ? {ORDER_BY}",
+        (bar_id,),
+    )
+
+
+async def fetch_category(
+    db: Database, bar_id: str, category_id: str
+) -> dict[str, Any] | None:
+    return await db.fetch_one(
+        "SELECT id, name, sort_order FROM categories WHERE id = ? AND bar_id = ?",
+        (category_id, bar_id),
+    )
+
+
+async def fetch_drink(db: Database, bar_id: str, drink_id: str) -> dict[str, Any] | None:
+    return await db.fetch_one(
+        "SELECT id, category_id, name, description, price_cents, image_url, is_available, "
+        "sort_order FROM drinks WHERE id = ? AND bar_id = ?",
+        (drink_id, bar_id),
+    )
+
+
 async def fetch_public_menu(db: Database, slug: str) -> dict[str, Any] | None:
     """Return the public menu for ``slug`` (case-insensitive), or ``None`` if no bar."""
     bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return None
 
-    categories = await db.fetch_all(
-        f"SELECT id, name, sort_order FROM categories WHERE bar_id = ? {ORDER_BY}",
-        (bar["id"],),
-    )
-    drinks = await db.fetch_all(
-        "SELECT id, category_id, name, description, price_cents, image_url, is_available, "
-        f"sort_order FROM drinks WHERE bar_id = ? {ORDER_BY}",
-        (bar["id"],),
-    )
+    categories = await fetch_categories(db, bar["id"])
+    drinks = await fetch_drinks(db, bar["id"])
 
     return {
         "bar": {
@@ -45,21 +114,6 @@ async def fetch_public_menu(db: Database, slug: str) -> dict[str, Any] | None:
             "currency": bar["currency"],
             "payments_enabled": bool(bar["payments_enabled"]),
         },
-        "categories": [
-            {"id": row["id"], "name": row["name"], "sort_order": row["sort_order"]}
-            for row in categories
-        ],
-        "drinks": [
-            {
-                "id": row["id"],
-                "category_id": row["category_id"],
-                "name": row["name"],
-                "description": row["description"],
-                "price_cents": row["price_cents"],
-                "image_url": row["image_url"],
-                "is_available": bool(row["is_available"]),
-                "sort_order": row["sort_order"],
-            }
-            for row in drinks
-        ],
+        "categories": [category_json(row) for row in categories],
+        "drinks": [drink_json(row) for row in drinks],
     }

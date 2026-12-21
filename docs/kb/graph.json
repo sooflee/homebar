@@ -159,7 +159,15 @@
       "id": "cap:menu-management",
       "type": "capability",
       "label": "Menu management (categories, drinks, availability)",
-      "status": "in_progress"
+      "status": "done",
+      "paths": [
+        "src/menu.py",
+        "src/routes_staff.py",
+        "tests/test_menu_management.py",
+        "frontend/src/MenuManager.tsx",
+        "frontend/src/pages/MenuManagerPage.tsx",
+        "frontend/e2e/menu-manager.spec.ts"
+      ]
     },
     {
       "id": "cap:shift-code-admin",
@@ -395,7 +403,7 @@
       "id": "issue:7",
       "type": "issue",
       "label": "Menu management API and UI (categories, drinks, availability)",
-      "status": "in_progress",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/7"
     },
     {
@@ -2140,6 +2148,21 @@
       "from": "cap:error-monitoring",
       "to": "issue:54",
       "rel": "tracked_by"
+    },
+    {
+      "from": "cap:menu-management",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:menu-management",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:menu-management",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
     }
   ]
 }
