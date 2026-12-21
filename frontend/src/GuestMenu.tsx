@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getGuestToken } from './guestToken'
-import { formatPrice } from './money'
+import { formatMoney } from './money'
 import './GuestMenu.css'
 
 type Bar = {
@@ -249,7 +249,7 @@ function GuestMenu({ slug }: { slug: string }) {
         <section className="order-success" role="status">
           <h2>Order placed</h2>
           <p>Status: {placedOrder.status}</p>
-          <p>Total: {formatPrice(placedOrder.total_cents, menu.bar.currency)}</p>
+          <p>Total: {formatMoney(placedOrder.total_cents, menu.bar.currency)}</p>
           <button
             type="button"
             className="order-success-button"
@@ -285,7 +285,7 @@ function GuestMenu({ slug }: { slug: string }) {
                     )}
                   </div>
                   <span className="drink-price">
-                    {formatPrice(drink.price_cents, menu.bar.currency)}
+                    {formatMoney(drink.price_cents, menu.bar.currency)}
                   </span>
                   {drink.is_available && (
                     <button
@@ -324,7 +324,7 @@ function GuestMenu({ slug }: { slug: string }) {
                   <div className="cart-line-info">
                     <span className="cart-line-name">{drink.name}</span>
                     <span className="cart-line-price">
-                      {formatPrice(drink.price_cents * quantity, menu.bar.currency)}
+                      {formatMoney(drink.price_cents * quantity, menu.bar.currency)}
                     </span>
                   </div>
                   <div className="cart-stepper">
@@ -351,7 +351,7 @@ function GuestMenu({ slug }: { slug: string }) {
             <div className="cart-total-row">
               <span>Total</span>
               <span className="cart-total">
-                {formatPrice(cartTotalCents, menu.bar.currency)}
+                {formatMoney(cartTotalCents, menu.bar.currency)}
               </span>
             </div>
             <div className="cart-field">
@@ -379,6 +379,8 @@ function GuestMenu({ slug }: { slug: string }) {
                 {error}
               </p>
             )}
+            {/* A future pay/checkout button goes here, gated on menu.bar.payments_enabled.
+                No payment provider exists yet, so no pay control is rendered today. */}
             <button
               type="button"
               className="place-order-button"
