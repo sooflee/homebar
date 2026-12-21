@@ -35,6 +35,15 @@ jobs:
       SHOT_DIR: /tmp/ui-shots
       REPRO_LOG: /tmp/repro-gate.log
     steps:
+      - name: Require groomed spec
+        run: |
+          if ! gh issue view "$ISSUE_NUMBER" -R "$GITHUB_REPOSITORY" --json comments --jq '.comments[].body' \
+            | grep -q 'homebar-agent:spec'; then
+            echo "Issue #$ISSUE_NUMBER has no groomed spec comment." >&2
+            echo "Add the 'groom' label, review the drafted spec, then add 'spec:approved'." >&2
+            exit 1
+          fi
+
       - name: Mark issue running
         run: |
           for label in agent:queued blocked:conflict agent:needs-human agent:running; do

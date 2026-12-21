@@ -194,6 +194,11 @@ def main() -> int:
         return 1
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     wip_limit = int(os.environ.get("SCHEDULER_WIP_LIMIT") or config.get("wip_limit", 3))
+    groom_wip_limit = int(
+        os.environ.get("SCHEDULER_GROOM_WIP_LIMIT") or config.get("groom_wip_limit", 2)
+    )
+    auto_groom_ideas = bool(config.get("auto_groom_ideas", True))
+    spec_review_buffer = int(config.get("spec_review_buffer", 3))
     serialize_paths = {normalize_path(p) for p in config.get("serialize_paths", [])}
     shared_ok = {normalize_path(p) for p in config.get("shared_overlap_paths", [])}
 
@@ -221,6 +226,8 @@ def main() -> int:
     inflight = [i for i in all_open if labels_of(i) & {"agent:running", "agent:queued"}]
     wip = len(inflight)
     free_slots = max(0, wip_limit - wip)
+    active_grooms = [i for i in all_open if "agent:grooming" in labels_of(i)]
+    groom_slots = max(0, groom_wip_limit - len(active_grooms))
 
     candidates = []
     for issue in all_open:
@@ -249,6 +256,10 @@ def main() -> int:
     dispatched: list[int] = []
     blocked_conflict: set[int] = set()
     blocked_capacity: set[int] = set()
+    missing_spec: set[int] = set()
+    auto_groomed: list[int] = []
+    raw_groomed: list[int] = []
+    grooming_wait: list[int] = []
     planned_paths: list[tuple[int, set[str]]] = []
 
     for issue in candidates:
@@ -257,6 +268,33 @@ def main() -> int:
         paths = predicted_paths(number, spec_cache)
         hard_reasons: list[str] = []
         capacity_reasons: list[str] = []
+
+        # Approval only means something once a groomed spec comment exists. If there is no
+        # spec yet, auto-groom first (bounded by groom_wip_limit); once the spec exists the
+        # next scheduler run builds it (spec:approved is already present).
+        if SPEC_MARKER not in spec_cache.get(number, ""):
+            if "agent:grooming" in labels:
+                grooming_wait.append(number)
+                print(f"  #{number}: GROOMING (spec being drafted)")
+                continue
+            if groom_slots > 0:
+                auto_groomed.append(number)
+                groom_slots -= 1
+                print(f"  #{number}: AUTO-GROOM (approved without spec — dispatching Groom spec)")
+                if not dry:
+                    remove_label(number, "needs-spec", dry)
+                    add_label(number, "agent:grooming", dry)
+                    try:
+                        gh("workflow", "run", "groom.yml", "-f", f"issue_number={number}")
+                    except RuntimeError as exc:
+                        print(f"  #{number}: groom dispatch failed: {exc}", file=sys.stderr)
+                        remove_label(number, "agent:grooming", dry)
+                        auto_groomed.remove(number)
+                        groom_slots += 1
+                continue
+            missing_spec.add(number)
+            print(f"  #{number}: WAIT (groom capacity — {groom_wip_limit} grooms in flight)")
+            continue
 
         # 1. Conflicts with files changed in open PRs (except shared-overlap docs).
         for pr_num, files in sorted(pr_files.items()):
@@ -305,6 +343,7 @@ def main() -> int:
         print(f"  #{number}: DISPATCH (paths: {', '.join(sorted(paths)[:6]) or 'n/a'})")
         if not dry:
             remove_label(number, "blocked:conflict", dry)
+            remove_label(number, "needs-spec", dry)
             add_label(number, "agent:queued", dry)
             try:
                 gh("workflow", "run", BUILD_WORKFLOW, "-f", f"issue_number={number}")
@@ -316,19 +355,78 @@ def main() -> int:
             print("  (hot path dispatched: no further dispatches this run)")
             break
 
-    # Keep blocked:conflict labels in sync for all candidates we evaluated.
+    # Conservatively pre-groom raw `idea` issues into specs for human review, only while the
+    # review buffer (spec:ready-for-review not yet approved) is below spec_review_buffer.
+    if auto_groom_ideas and groom_slots > 0:
+        pending_review = sum(
+            1
+            for i in all_open
+            if "spec:ready-for-review" in labels_of(i) and "spec:approved" not in labels_of(i)
+        )
+        if pending_review < spec_review_buffer:
+            raw_ideas = [
+                i
+                for i in all_open
+                if "idea" in labels_of(i)
+                and not (
+                    labels_of(i)
+                    & {
+                        "spec:ready-for-review",
+                        "spec:approved",
+                        "agent:grooming",
+                        "agent:needs-human",
+                        "agent:running",
+                        "agent:queued",
+                    }
+                )
+                and int(i["number"]) not in pr_by_issue
+            ]
+            raw_ideas.sort(key=lambda i: issue_priority(labels_of(i), int(i["number"])))
+            for idea in raw_ideas:
+                if groom_slots <= 0 or pending_review >= spec_review_buffer:
+                    break
+                n = int(idea["number"])
+                if n not in spec_cache:
+                    spec_cache[n] = spec_for_issue(n)
+                if SPEC_MARKER in spec_cache[n]:
+                    continue
+                print(
+                    f"  #{n}: AUTO-GROOM IDEA "
+                    f"(spec review buffer {pending_review}/{spec_review_buffer})"
+                )
+                raw_groomed.append(n)
+                groom_slots -= 1
+                pending_review += 1
+                if not dry:
+                    add_label(n, "agent:grooming", dry)
+                    try:
+                        gh("workflow", "run", "groom.yml", "-f", f"issue_number={n}")
+                    except RuntimeError as exc:
+                        print(f"  #{n}: groom dispatch failed: {exc}", file=sys.stderr)
+                        remove_label(n, "agent:grooming", dry)
+                        raw_groomed.remove(n)
+                        groom_slots += 1
+                        pending_review -= 1
+
+    # Keep blocked:conflict / needs-spec labels in sync for all candidates we evaluated.
     evaluated = set(candidate_numbers)
     for issue in candidates:
         number = int(issue["number"])
-        has_label = "blocked:conflict" in labels_of(issue)
-        should_have = number in blocked_conflict
-        if should_have and not has_label:
-            add_label(number, "blocked:conflict", dry)
-        elif has_label and not should_have:
-            remove_label(number, "blocked:conflict", dry)
+        labels = labels_of(issue)
+        for label, should_have in (
+            ("blocked:conflict", number in blocked_conflict),
+            ("needs-spec", number in missing_spec),
+        ):
+            has_label = label in labels
+            if should_have and not has_label:
+                add_label(number, label, dry)
+            elif has_label and not should_have:
+                remove_label(number, label, dry)
 
     print(
-        f"scheduler: summary dispatched={dispatched} blocked_conflict={sorted(blocked_conflict)} "
+        f"scheduler: summary dispatched={dispatched} auto_groomed={auto_groomed} "
+        f"idea_groomed={raw_groomed} blocked_conflict={sorted(blocked_conflict)} "
+        f"missing_spec={sorted(missing_spec)} grooming={grooming_wait} "
         f"waiting_capacity={sorted(blocked_capacity)} remaining_slots={free_slots} "
         f"evaluated={len(evaluated)}"
     )

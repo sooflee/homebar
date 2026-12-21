@@ -7,7 +7,7 @@ on:
   issues:
     types: [labeled, unlabeled]
   workflow_run:
-    workflows: ["Build spec"]
+    workflows: ["Build spec", "Groom spec"]
     types: [completed]
   pull_request:
     types: [closed]

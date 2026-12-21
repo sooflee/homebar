@@ -67,3 +67,10 @@ jobs:
 
       - name: Post spec comment and update labels
         run: .github/scripts/post-spec.sh /tmp/spec.md
+
+      - name: Mark issue needs human (on failure)
+        if: failure()
+        run: |
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:grooming" >/dev/null 2>&1 || true
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
+            -f "labels[]=agent:needs-human" >/dev/null || true

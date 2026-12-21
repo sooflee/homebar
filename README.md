@@ -103,6 +103,14 @@ an agent into a PR with verification and UI screenshots. The organized knowledge
    `docs/kb/decisions/0004`). Parallel-safe structure: backend endpoints go in domain routers
    (`src/routes_*.py`), frontend pages are new files in `frontend/src/pages/` (auto-routed),
    and new migrations use timestamped names.
+   The **Idea Scout** (`.github/workflows/idea-scout.yml`, Mon/Wed/Fri + manual) is a
+   read-only agent that reads goals/graph/backlog/`docs/inbox/`/code and opens a few
+   evidence-backed `idea` issues labeled `source:scout` for human triage. New raw ideas are
+   **auto-groomed** into specs while fewer than 3 await review. If you add `spec:approved` to
+   an issue that has no spec yet, the Scheduler auto-dispatches Groom spec first (2 at a
+   time, `agent:grooming`) and then builds it once the spec exists — no build ever runs
+   without a spec. To review a spec before any build, add `groom` first and only then
+   `spec:approved`.
    Every PR is also checked against [`docs/GOALS.md`](docs/GOALS.md) and the knowledge graph
    [`docs/kb/graph.json`](docs/kb/graph.json): aligned PRs get `goal:aligned`; unclear or
    off-goal PRs get `needs-goal-confirmation`, a comment with one question for a human, and a

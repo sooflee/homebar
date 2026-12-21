@@ -55,6 +55,12 @@ instructed to do this.
 ### Decision order (candidates = open issues with `spec:approved`, not `agent:running` /
 `agent:queued` / `agent:needs-human`, and with no open `agent/issue-<N>` PR)
 
+0. **Spec required, auto-groomed if missing:** a candidate needs a groomed spec comment
+   (`<!-- homebar-agent:spec -->`). If `spec:approved` is present without one, the scheduler
+   auto-dispatches **Groom spec** (up to `groom_wip_limit` = 2 concurrent, issue labeled
+   `agent:grooming`; others wait with `needs-spec`) and never sends it to the builder until
+   the spec exists. Raw `idea` issues are also pre-groomed to `spec:ready-for-review` while
+   fewer than `spec_review_buffer` (3) await review. See [auto-groom.md](auto-groom.md).
 1. Sort by `priority:p0` > `priority:p1` > default, then issue number.
 2. Block the issue (`blocked:conflict` label) if:
    - any predicted path overlaps files changed in an open PR (except `shared_overlap_paths`,

@@ -45,3 +45,9 @@
 | **Revision round** | Write-mode agent pass that fixes/answers reviewer findings, re-runs checks/repro gate/e2e, and updates the PR before re-review (max 2 rounds). |
 | **Reuse-first ladder** | Ponytail rule before writing code: need it? → already in codebase? → stdlib? → native platform? → installed dependency? → one line? → minimum + small test. Never cut validation/security/a11y. |
 | **must_fix / should_fix / nit** | Reviewer finding severities: only `must_fix` blocks the PR. |
+| **Idea Scout** | Scheduled read-only agent (`idea-scout.yml`) that reads goals/graph/backlog/inbox/code and opens a few evidence-backed ideas for human triage; never writes code. |
+| **`source:scout`** | Label on idea issues opened by the Idea Scout. |
+| **`docs/inbox/`** | Folder of human notes the Idea Scout reads on each run. |
+| **Auto-groom** | Scheduler behavior: a `spec:approved` issue without a spec comment auto-dispatches Groom spec (bounded by `groom_wip_limit`), then gets built once the spec posts; raw ideas are pre-groomed into `spec:ready-for-review` while the review buffer is low. |
+| **`agent:grooming`** | Label: Groom spec has been dispatched and the spec comment is being drafted (removed on completion or failure). |
+| **`needs-spec`** | Label: approved issue waiting for a free auto-groom slot (no spec comment yet). |

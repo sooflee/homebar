@@ -21,6 +21,8 @@ it points to stay where they are.
 | Workflow | [workflow/ui-validation.md](workflow/ui-validation.md) | Playwright user validation, demo seed, screenshot publishing |
 | Workflow | [workflow/goal-alignment.md](workflow/goal-alignment.md) | Goal alignment gate: every PR vs goals + graph; human confirmation when off-goal |
 | Workflow | [workflow/review-loop.md](workflow/review-loop.md) | Fresh reviewer (inline PR review) + up to 2 revision rounds; reuse-first ladder; labels |
+| Workflow | [workflow/idea-scout.md](workflow/idea-scout.md) | Idea Scout agent: scheduled read-only idea generation → `idea` + `source:scout` issues for triage (`docs/inbox/`) |
+| Workflow | [workflow/auto-groom.md](workflow/auto-groom.md) | Auto-groom: `spec:approved` without spec → Groom spec auto-dispatched; raw ideas pre-groomed up to a 3-spec review buffer |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/agent-dashboard.md](operations/agent-dashboard.md) | Local ops dashboard (`make dashboard`, http://127.0.0.1:4310): agents now, pipeline, PRs, gates, tests, goals |
 | Decisions | [decisions/](decisions/) | Short decision records (ADR-style) |
@@ -65,3 +67,10 @@ Canonical documents (not duplicated here):
 - Review loop: fresh reviewer posts inline PR review + verdict; up to 2 revision rounds in
   the build workflow; `agent:reviewed` or `needs-revision`. Reuse-first ladder (ponytail) in
   `AGENTS.md`. See [workflow/review-loop.md](workflow/review-loop.md).
+- Idea Scout: scheduled read-only agent (Mon/Wed/Fri + manual) proposes up to 3
+  evidence-backed, goal-linked ideas as `idea`+`source:scout` issues; reads `docs/inbox/`;
+  never writes code. See [workflow/idea-scout.md](workflow/idea-scout.md).
+- Auto-groom: `spec:approved` without a spec auto-dispatches Groom spec (2 at a time,
+  `agent:grooming`), then the Scheduler builds once the spec exists; raw `idea` issues are
+  pre-groomed to `spec:ready-for-review` while fewer than 3 await human review. No build
+  ever runs without a spec. See [workflow/auto-groom.md](workflow/auto-groom.md).

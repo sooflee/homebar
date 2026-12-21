@@ -11,6 +11,9 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
 
 ## Flow
 
+0. **Require a groomed spec** — fails fast with a clear message if the issue has no
+   `<!-- homebar-agent:spec -->` comment (the Scheduler skips such issues and labels them
+   `needs-spec`).
 1. Remove `agent:queued`, `blocked:conflict`, `agent:needs-human`; label the issue
    `agent:running`.
 2. Checkout `main` (full history), install uv + Node 22, `uv sync --frozen`,

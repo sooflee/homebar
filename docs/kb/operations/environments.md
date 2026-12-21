@@ -33,10 +33,11 @@ Workflows in `.github/workflows/`:
 |---|---|---|
 | `ci.yml` | PR + push to main | `api` (ruff + pytest), `web` (oxlint + build), `e2e` (Playwright vs seeded demo) |
 | `groom.yml` | issue labeled `groom` or manual `issue_number` | drafts/updates the spec comment |
-| `scheduler.yml` | issue label events, Build spec completion, PR close, 30-min cron, manual | single dispatcher: WIP limit + conflict locks + hot paths + priority → `gh workflow run build.yml` |
+| `scheduler.yml` | issue label events, Build spec / Groom spec completion, PR close, 30-min cron, manual | single dispatcher: WIP limit + conflict locks + hot paths + priority → `build.yml`; auto-grooms `spec:approved` issues without a spec and raw ideas (bounded) via `groom.yml` |
 | `build.yml` | `workflow_dispatch` by scheduler (or manual `issue_number`) | implements spec, repro gate, Playwright validation, PR with screenshots, goal alignment check |
 | `alignment.yml` | every PR (opened/synchronize/reopened/ready_for_review/edited) or manual `pr_number` | checks PR against `docs/GOALS.md` + `docs/kb/graph.json`; labels `goal:aligned` or `needs-goal-confirmation` with a human question |
 | `review.yml` | every non-draft PR (opened/synchronize/reopened/ready_for_review) or manual `pr_number` | fresh reviewer → inline PR review + `agent:reviewed` (clean) or `needs-revision` (must-fix findings, check fails); harness copied from main |
+| `idea-scout.yml` | Mon/Wed/Fri 13:00 UTC cron or manual `max_ideas` | read-only Idea Scout reads goals/graph/backlog/inbox/code → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
 Repo secrets / variables:
@@ -63,6 +64,12 @@ Repo secrets / variables:
 - Review labels: `agent:reviewed` (fresh reviewer verdict clean), `needs-revision` (must_fix
   findings; blocks merge). Up to 2 review rounds run inside `build.yml` (fresh reviewer →
   revision agent → re-review); the standalone `Review` workflow runs review only.
+- Idea Scout labels: `source:scout` (on Scout-opened ideas); `docs/inbox/` holds notes for
+  the Scout.
+- Auto-groom labels: `agent:grooming` (scheduler dispatched Groom spec; removed when the spec
+  posts or on failure → `agent:needs-human`), `needs-spec` (approved, waiting for a free
+  groom slot). Config: `groom_wip_limit: 2`, `auto_groom_ideas: true`,
+  `spec_review_buffer: 3` in `docs/kb/concurrency.json`.
 - Scheduler labels: `priority:p0`, `priority:p1` (optional), `agent:queued`, `blocked:conflict`
   (scheduler-managed); config `docs/kb/concurrency.json` (`wip_limit` 3, `serialize_paths`,
   `shared_overlap_paths`). Dry-run: `GITHUB_REPOSITORY=sooflee/homebar python3

@@ -114,6 +114,8 @@ function miniIssue(item) {
     item.priority ? `<span class="chip ${item.priority === 'p0' ? 'red' : 'amber'}">${esc(item.priority.toUpperCase())}</span>` : '',
     laneChip(item.lane),
     item.blocked ? '<span class="chip red">conflict</span>' : '',
+    item.labels.includes('agent:grooming') ? '<span class="chip purple">grooming…</span>' : '',
+    item.labels.includes('needs-spec') ? '<span class="chip amber">waiting for groom</span>' : '',
     item.queue === 'queued' ? '<span class="chip blue">queued</span>' : '',
   ]
     .filter(Boolean)

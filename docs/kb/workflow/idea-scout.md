@@ -1,0 +1,75 @@
+# Idea Scout (the "ideas" agent)
+
+**Status:** Current
+
+The Idea Scout is a read-only agent that periodically looks for a few high-value,
+evidence-backed ideas and opens them as `idea` issues for human triage. It never writes code,
+never opens PRs, and never approves anything — it feeds the top of the funnel.
+
+## How it runs
+
+- Workflow: `.github/workflows/idea-scout.yml`
+  - Scheduled **Mon/Wed/Fri 13:00 UTC** (conservative cadence) + manual `workflow_dispatch`
+    with optional `max_ideas` (default 3).
+  - Copies the agent runtime (Claude Code CLI; `AGENT=deepseek` now, swap with repo variables
+    like the other agents) and runs `.github/scripts/idea-scout.sh`.
+- Prompt: `.github/agent/idea-prompt.md` — tells the Scout what to read and the bar an idea
+  must clear.
+- Script: `.github/scripts/idea-scout.sh` — runs the agent **read-only** (`AGENT_MODE=read`:
+  Read/Grep/Glob + `gh issue/pr/label list/view`), validates the JSON (one repair retry on
+  invalid JSON), drops invalid ideas, dedupes against every open/closed issue and within the
+  run (title-token Jaccard), then creates issues. `DRY_RUN=1` / `--dry-run` prints without
+  creating.
+
+## What the Scout reads
+
+1. `docs/GOALS.md` (G1–G7, current phase, non-goals)
+2. `docs/kb/graph.json` + KB index
+3. `docs/PRD.md`, `ARCHITECTURE.md`
+4. `docs/inbox/` — human notes/sketches dropped for it (one Markdown file each)
+5. Open + closed issues (dedupe), recent merged PRs
+6. The shipped app and its checks: `frontend/src/`, `frontend/e2e/`, `scripts/seed_demo.py`,
+   `tests/`, `src/`, `functions/`
+
+## The bar (anti-busywork)
+
+- Must serve a goal id from `GOALS.md` and focus on the current phase's core flows
+  (guest ordering, staff ops, host control, bar isolation).
+- Must cite **concrete evidence** (file path/line, missing PRD step, e2e gap, TODO, inbox
+  note, bug in code). Vague wishes and "improve UX" are dropped by the script.
+- Small (one PR, < ~300 lines), user-visible or unblocking.
+- Not a duplicate/variation of any open/closed issue or graph capability.
+- Never: doc-only chores, refactors without a visible/blocking reason, generic test fills,
+  new dependencies, real payments/Stripe/tips/inventory/guest accounts (MVP non-goals).
+- **Zero ideas is a valid, good result.** The agent is told to return `ideas: []` rather than
+  pad the backlog.
+
+## Output
+
+Each accepted idea becomes a GitHub issue:
+
+- Labels: `idea`, `lane:<feature|bug|test|refactor>`, **`source:scout`**
+- Body: problem, **Why now / evidence** bullets, proposed outcome, if we do nothing,
+  goal ids, priority hint (p0–p2), rough size, confidence, dedupe check, and the note that
+  nothing is built without human approval.
+- Optional `goal_questions` (new directions/conflicts with non-goals) are printed to the
+  workflow summary for a human instead of being opened as issues.
+
+## Triage → build (human in the loop)
+
+1. Read new `source:scout` issues (or the ops dashboard's **Work pipeline → Ideas & triage**).
+2. New raw ideas are **auto-groomed** by the Scheduler into `spec:ready-for-review` while the
+   review buffer (3) has room — you can also add `groom` manually anytime.
+3. Review the spec, then add **`spec:approved`** — the Scheduler builds it within WIP/conflict
+   limits. (If you add `spec:approved` before a spec exists, auto-groom runs first and then
+   builds automatically — see [auto-groom.md](auto-groom.md).)
+
+Close or leave the rest. The Scout dedupes future runs against all open/closed issues.
+
+## Tuning
+
+- Cadence: edit the cron in `idea-scout.yml`.
+- Volume cap: `max_ideas` dispatch input / `MAX_IDEAS_PER_RUN` env (default 3).
+- Focus: add a note in `docs/inbox/` (e.g. "this week: focus on host onboarding friction") —
+  the Scout reads every file there.
+- Dedupe threshold: token-Jaccard `>= 0.68` in `idea-scout.sh` (plus exact normalized match).
