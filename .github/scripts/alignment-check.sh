@@ -14,12 +14,14 @@ pr_number="${1:?usage: alignment-check.sh <pr_number>}"
 : "${GH_TOKEN:?GH_TOKEN must be set}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 prompt_file="$(mktemp)"
 raw_out="$(mktemp)"
 verdict_json="$(mktemp)"
 body_file="$(mktemp)"
 
-sed 's/${PR_NUMBER}/'"$pr_number"'/g' .github/agent/alignment-prompt.md > "$prompt_file"
+sed 's/${PR_NUMBER}/'"$pr_number"'/g' "$SCRIPT_DIR/../agent/alignment-prompt.md" > "$prompt_file"
+bash "$SCRIPT_DIR/pr-context.sh" "$pr_number" >> "$prompt_file"
 
 parse_err_file="$(mktemp)"
 
@@ -80,7 +82,8 @@ while true; do
   fi
 
   set +e
-  AGENT_MODE="${AGENT_MODE:-read}" .github/scripts/agent-run.sh "$current_prompt" > "$raw_out"
+  env -u GH_TOKEN -u GITHUB_TOKEN AGENT_MODE="${AGENT_MODE:-read}" \
+    "$SCRIPT_DIR/agent-run.sh" "$current_prompt" > "$raw_out"
   rc=$?
   set -e
   if [ "$rc" -ne 0 ]; then

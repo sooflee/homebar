@@ -26,6 +26,7 @@ verdict_json="$(mktemp)"
 parse_err_file="$(mktemp)"
 
 sed 's/${PR_NUMBER}/'"$pr_number"'/g' "$PROMPT_SRC" > "$prompt_file"
+bash "$SCRIPT_DIR/pr-context.sh" "$pr_number" >> "$prompt_file"
 
 # Parse and validate the reviewer JSON (tolerating accidental code fences).
 parse_verdict() {
@@ -101,7 +102,8 @@ while true; do
   fi
 
   set +e
-  AGENT_MODE=read "$SCRIPT_DIR/agent-run.sh" "$current_prompt" > "$raw_out"
+  env -u GH_TOKEN -u GITHUB_TOKEN AGENT_MODE=read "$SCRIPT_DIR/agent-run.sh" \
+    "$current_prompt" > "$raw_out"
   rc=$?
   set -e
   if [ "$rc" -ne 0 ]; then
