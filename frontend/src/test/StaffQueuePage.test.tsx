@@ -155,6 +155,40 @@ describe('StaffQueuePage header navigation', () => {
   })
 })
 
+describe('StaffQueuePage auth and headings', () => {
+  it('renders a heading and only checks auth when signed out', async () => {
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse({ detail: 'Not authenticated' }, 401)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Staff sign in required' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe('Not signed in')
+    const link = screen.getByRole('link', { name: 'Staff sign in' })
+    expect(link.getAttribute('href')).toBe('/staff')
+    expect(calls.filter((call) => call.method === 'GET')).toEqual([
+      { url: '/api/staff/me', method: 'GET', body: undefined },
+    ])
+  })
+
+  it('renders the order queue heading on load errors without fetching orders', async () => {
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse({ detail: 'Server error' }, 500)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Order queue' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe('Could not load queue')
+    expect(calls.some((call) => call.url === '/api/staff/orders')).toBe(false)
+  })
+})
+
 describe('StaffQueuePage walk-up order form', () => {
   it('opens the walk-up form and only lists available drinks', async () => {
     const { calls } = installFetch((url, method) => {
