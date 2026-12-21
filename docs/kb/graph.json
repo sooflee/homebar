@@ -112,7 +112,8 @@
       "id": "cap:order-queue",
       "type": "capability",
       "label": "Staff order queue and status transitions",
-      "status": "backlog"
+      "status": "done",
+      "paths": ["src/routes_staff.py", "src/routes_public.py", "tests/test_staff_queue.py", "frontend/src/pages/StaffQueuePage.tsx", "frontend/src/pages/StaffQueuePage.css", "frontend/e2e/staff-queue.spec.ts"]
     },
     {
       "id": "cap:menu-management",
@@ -279,7 +280,7 @@
       "id": "issue:6",
       "type": "issue",
       "label": "Staff order queue with status transitions",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/6"
     },
     {
@@ -641,6 +642,9 @@
     {"from": "cap:guest-order-status", "to": "comp:backend", "rel": "implemented_in"},
     {"from": "cap:guest-order-status", "to": "comp:frontend", "rel": "implemented_in"},
     {"from": "cap:guest-order-status", "to": "comp:e2e", "rel": "implemented_in"},
+    {"from": "cap:order-queue", "to": "comp:backend", "rel": "implemented_in"},
+    {"from": "cap:order-queue", "to": "comp:frontend", "rel": "implemented_in"},
+    {"from": "cap:order-queue", "to": "comp:e2e", "rel": "implemented_in"},
     {"from": "cap:ui-validation", "to": "comp:e2e", "rel": "implemented_in"},
     {"from": "cap:ui-validation", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:spec-pipeline", "to": "comp:agent-workflow", "rel": "implemented_in"},

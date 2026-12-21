@@ -51,7 +51,9 @@ async def public_menu(slug: str, db: DbSession) -> JSONResponse:
     return JSONResponse(menu)
 
 
-async def create_guest_order(db: DbSession, slug: str, payload: OrderCreate) -> JSONResponse:
+async def create_guest_order(
+    db: DbSession, slug: str, payload: OrderCreate, *, actor_role: str = "guest"
+) -> JSONResponse:
     bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
@@ -123,8 +125,8 @@ async def create_guest_order(db: DbSession, slug: str, payload: OrderCreate) -> 
     statements.append(
         (
             "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
-            "VALUES (?, ?, 'pending', 'guest', ?)",
-            (uuid4().hex, order_id, now),
+            "VALUES (?, ?, 'pending', ?, ?)",
+            (uuid4().hex, order_id, actor_role, now),
         )
     )
     await db.batch(statements)

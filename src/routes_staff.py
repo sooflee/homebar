@@ -7,11 +7,12 @@ in ``src/main.py``. Use ``db: DbSession`` from ``deps`` for database access.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
+from uuid import uuid4
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from auth import (
     STAFF_SESSION_COOKIE,
@@ -24,6 +25,13 @@ from auth import (
     utc_now,
 )
 from deps import DbSession
+from routes_public import (
+    OrderCreate,
+    OrderItemIn,
+    TrimmedNote,
+    TrimmedShort,
+    create_guest_order,
+)
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
 
@@ -118,3 +126,152 @@ async def staff_me(request: Request, db: DbSession) -> JSONResponse:
     return JSONResponse(
         {"bar": _bar_json(bar), "role": session["role"], "label": session["label"]}
     )
+
+
+ACTIVE_STATUSES = ("pending", "accepted", "preparing", "ready")
+OrderStatus = Literal["pending", "accepted", "preparing", "ready", "served", "cancelled"]
+QueueStatus = Literal[
+    "pending", "accepted", "preparing", "ready", "served", "cancelled", "all"
+]
+ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
+    "pending": frozenset({"accepted", "cancelled"}),
+    "accepted": frozenset({"preparing", "cancelled"}),
+    "preparing": frozenset({"ready", "cancelled"}),
+    "ready": frozenset({"served"}),
+    "served": frozenset(),
+    "cancelled": frozenset(),
+}
+ORDER_COLUMNS = (
+    "id, guest_name, status, payment_status, total_cents, note, created_at, updated_at"
+)
+
+
+class StaffOrderCreate(BaseModel):
+    guest_name: TrimmedShort = ""
+    note: TrimmedNote = ""
+    items: list[OrderItemIn] = Field(min_length=1, max_length=100)
+
+
+class OrderStatusUpdate(BaseModel):
+    status: OrderStatus
+
+
+async def _orders_json(db: DbSession, orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not orders:
+        return []
+    order_ids = [order["id"] for order in orders]
+    placeholders = ", ".join("?" for _ in order_ids)
+    rows = await db.fetch_all(
+        "SELECT order_id, id, drink_id, drink_name, unit_price_cents, quantity, note "
+        f"FROM order_items WHERE order_id IN ({placeholders}) ORDER BY rowid ASC",
+        tuple(order_ids),
+    )
+    items_by_order: dict[str, list[dict[str, Any]]] = {order_id: [] for order_id in order_ids}
+    for row in rows:
+        items_by_order.setdefault(row["order_id"], []).append(
+            {
+                "id": row["id"],
+                "drink_id": row["drink_id"],
+                "drink_name": row["drink_name"],
+                "unit_price_cents": row["unit_price_cents"],
+                "quantity": row["quantity"],
+                "note": row["note"],
+            }
+        )
+    return [
+        {
+            "id": order["id"],
+            "guest_name": order["guest_name"],
+            "status": order["status"],
+            "payment_status": order["payment_status"],
+            "total_cents": order["total_cents"],
+            "note": order["note"],
+            "created_at": order["created_at"],
+            "updated_at": order["updated_at"],
+            "items": items_by_order.get(order["id"], []),
+        }
+        for order in orders
+    ]
+
+
+@router.get("/orders")
+async def list_staff_orders(
+    request: Request,
+    db: DbSession,
+    status: QueueStatus | None = None,
+    limit: int | None = Query(default=None, ge=1, le=200),
+) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    if status is None:
+        placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
+        sql = (
+            f"SELECT {ORDER_COLUMNS} FROM orders WHERE bar_id = ? "
+            f"AND status IN ({placeholders}) ORDER BY created_at ASC, id ASC"
+        )
+        params: list[Any] = [session["bar_id"], *ACTIVE_STATUSES]
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+    else:
+        sql = f"SELECT {ORDER_COLUMNS} FROM orders WHERE bar_id = ?"
+        params = [session["bar_id"]]
+        if status != "all":
+            sql += " AND status = ?"
+            params.append(status)
+        sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        params.append(limit if limit is not None else 50)
+    orders = await db.fetch_all(sql, tuple(params))
+    return JSONResponse({"orders": await _orders_json(db, orders)})
+
+
+@router.patch("/orders/{order_id}")
+async def update_staff_order(
+    order_id: str, payload: OrderStatusUpdate, request: Request, db: DbSession
+) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    order = await db.fetch_one(
+        "SELECT id, bar_id, status FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, session["bar_id"]),
+    )
+    if order is None:
+        return JSONResponse({"detail": "Order not found"}, status_code=404)
+    if payload.status not in ALLOWED_TRANSITIONS[order["status"]]:
+        return JSONResponse({"detail": "Invalid status transition"}, status_code=409)
+
+    timestamp = utc_now()
+    await db.execute_many(
+        [
+            (
+                "UPDATE orders SET status = ?, updated_at = ? WHERE id = ? AND bar_id = ?",
+                (payload.status, timestamp, order_id, session["bar_id"]),
+            ),
+            (
+                "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (uuid4().hex, order_id, payload.status, session["role"], timestamp),
+            ),
+        ]
+    )
+    updated = await db.fetch_one(
+        f"SELECT {ORDER_COLUMNS} FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, session["bar_id"]),
+    )
+    assert updated is not None
+    return JSONResponse((await _orders_json(db, [updated]))[0])
+
+
+@router.post("/orders")
+async def create_staff_order(
+    payload: StaffOrderCreate, request: Request, db: DbSession
+) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    bar = await db.fetch_one("SELECT slug FROM bars WHERE id = ?", (session["bar_id"],))
+    if bar is None:
+        return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    order = OrderCreate(
+        guest_token=uuid4().hex,
+        guest_name=payload.guest_name,
+        note=payload.note,
+        items=payload.items,
+    )
+    return await create_guest_order(db, bar["slug"], order, actor_role=session["role"])
