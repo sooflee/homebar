@@ -29,6 +29,21 @@ def _insert_bar(db: LocalDatabase, bar_id: str, slug: str, name: str = "My Bar")
     )
 
 
+def _count(db: LocalDatabase, table: str) -> int:
+    row = asyncio.run(db.fetch_one(f"SELECT COUNT(*) AS count FROM {table}"))
+    assert row is not None
+    return row["count"]
+
+
+def _post_json_ascii(client: TestClient, path: str, body: dict):
+    """Send JSON with ``\\uXXXX`` escapes (httpx's json= uses ensure_ascii=False)."""
+    return client.post(
+        path,
+        content=json.dumps(body).encode("ascii"),
+        headers={"Content-Type": "application/json"},
+    )
+
+
 def _client_error_logs(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         record.getMessage()
@@ -347,3 +362,32 @@ def test_report_client_error_rate_limits_flood_and_preserves_rows(
     after_window = client.post("/api/bars/client-errors", json=body, headers=headers)
     assert after_window.status_code == 202
     assert len(_client_error_logs(caplog)) == error_store.CLIENT_ERROR_RATE_LIMIT + 2
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"route": "/\ud800"},
+        {"error_name": "Error\ud800"},
+        {"error_message": "boom\ud800"},
+        {"bar_slug": "demo\ud800"},
+        {"release": "dev\ud800"},
+        {"route": "/" + "x" * 200 + "\ud800"},
+    ],
+)
+def test_report_client_error_rejects_non_utf8_encodable_strings(
+    client: TestClient, db: LocalDatabase, overrides: dict
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+    body = {
+        "route": "/b/demo-bar",
+        "error_name": "TypeError",
+        "error_message": "boom",
+        **overrides,
+    }
+
+    response = _post_json_ascii(client, "/api/bars/client-errors", body)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid UTF-8 string"}
+    assert _count(db, "client_errors") == 0
+    assert _count(db, "server_errors") == 0

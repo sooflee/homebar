@@ -41,7 +41,10 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   endpoints here, never in `main.py`. `routes_public.py` serves
   `GET /api/bars/{slug}` (public menu, from issue #2), guest order routes, and
   `POST /api/bars/client-errors` (bounded client error reports stored in `client_errors` and
-  logged to `homebar.client_errors`, from issue #43); `routes_staff.py` serves shift sessions,
+  logged to `homebar.client_errors`, from issue #43; the four public write routes reject
+  lone-surrogate JSON strings in keys or values with a static `422{"detail":
+  "Invalid UTF-8 string"}` before Pydantic validation or any DB write, issue #104);
+  `routes_staff.py` serves shift sessions,
   the order queue, and `/api/staff/menu/categories` + `/api/staff/menu/drinks` CRUD
   (staff/admin, bar-scoped; issue #7).
 - **`src/menu.py`** — menu queries and serializers shared by public and staff routes:
