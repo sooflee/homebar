@@ -707,7 +707,7 @@
     {
       "id": "cap:golden-path-e2e",
       "type": "capability",
-      "label": "Full party-rehearsal golden-path e2e on Chromium + WebKit (host setup → guest orders → staff serves → guest status → admin history)",
+      "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup → shift code → staff menu → guest order → staff serves → guest status → admin history)",
       "status": "current",
       "paths": [
         "frontend/e2e/golden-path.spec.ts",

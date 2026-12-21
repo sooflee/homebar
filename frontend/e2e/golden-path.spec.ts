@@ -2,12 +2,12 @@ import { expect, test } from '@playwright/test'
 
 import { screenshot } from './helpers'
 
-// North-star "party rehearsal": the full real-party chain across separate devices:
-// host signup + admin + shift code → guest orders from the landing page → staff signs in
-// with a shift code and serves the order → guest tracks it to Served → admin order history.
-// The newly signed-up host has no menu yet (menu management #7 is still open), so the guest
-// order runs against the seeded demo bar while the signup/shift-code slice proves host setup.
-test('golden path: full party rehearsal from host setup to guest served and admin history', async ({
+// North-star "party rehearsal": one newly signed-up bar runs the full real-party chain
+// across separate devices: host signup + admin + shift code → staff signs in and builds
+// the menu (category + available drink) via /staff/menu → guest opens the new bar from the
+// landing page and orders → staff serves the order through the queue → guest tracks it to
+// Served → admin order history shows the order and its items on the same bar.
+test('golden path: single-bar party rehearsal from signup and menu to served and admin history', async ({
   browser,
   request,
 }, testInfo) => {
@@ -17,6 +17,8 @@ test('golden path: full party rehearsal from host setup to guest served and admi
   const barName = `Golden Party Bar ${suffix}`
   const slug = `golden-party-${suffix}`
   const email = `golden-host-${suffix}@example.com`
+  const categoryName = `Party Cocktails ${suffix}`
+  const drinkName = `Golden Spritz ${suffix}`
 
   const hostContext = await browser.newContext({
     baseURL,
@@ -49,11 +51,7 @@ test('golden path: full party rehearsal from host setup to guest served and admi
       `/b/${slug}`,
     )
     await expect(hostPage.getByRole('region', { name: 'Guest menu link' })).toBeVisible()
-
-    // The new bar's guest menu opens with its name (drinks arrive with menu management #7).
-    await hostPage.getByRole('link', { name: 'View guest menu' }).click()
-    await expect(hostPage.getByRole('heading', { name: barName })).toBeVisible()
-    await hostPage.goBack()
+    await screenshot(hostPage, 'golden-path-host-admin.png')
 
     await hostPage.getByRole('link', { name: 'Shift codes' }).click()
     await expect(hostPage).toHaveURL(/\/admin\/shift-codes$/)
@@ -65,42 +63,76 @@ test('golden path: full party rehearsal from host setup to guest served and admi
     await expect(newShiftCode.locator('code')).toHaveText(
       /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/,
     )
+    const shiftCode = (await newShiftCode.locator('code').innerText()).trim()
     await screenshot(hostPage, 'golden-path-host-shift-code.png')
 
-    // Switch this host browser to the seeded demo bar's admin for the party order/history.
-    await hostPage.goto('/admin')
-    await hostPage.getByRole('button', { name: 'Log out' }).click()
-    await expect(hostPage).toHaveURL(/\/login$/)
-    await hostPage.getByLabel('Email').fill('demo@example.com')
-    await hostPage.getByLabel('Password').fill('demo-password')
-    await hostPage.getByRole('button', { name: 'Log in' }).click()
-    await expect(hostPage).toHaveURL(/\/admin$/)
-    await expect(hostPage.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
-    await screenshot(hostPage, 'golden-path-host-admin.png')
+    // 2. Staff signs in with the new bar's shift code and builds its menu.
+    const staffPage = await staffContext.newPage()
+    await staffPage.goto('/staff')
+    await staffPage.getByLabel('Shift code').fill(shiftCode)
+    await staffPage.getByRole('button', { name: 'Start shift' }).click()
+    await expect(staffPage).toHaveURL(/\/staff\/queue$/)
+    await expect(staffPage.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+    await expect(staffPage.getByText(barName)).toBeVisible()
 
-    // 2. Guest lands on `/`, enters the bar code, orders drinks and sees Pending.
+    await staffPage.goto('/staff/menu')
+    await expect(staffPage.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+    await expect(staffPage.getByText(barName)).toBeVisible()
+    await expect(staffPage.getByText('No categories yet.')).toBeVisible()
+
+    const categoriesSection = staffPage
+      .locator('section')
+      .filter({ has: staffPage.getByRole('heading', { name: 'Categories' }) })
+    const drinksSection = staffPage
+      .locator('section')
+      .filter({ has: staffPage.getByRole('heading', { name: 'Drinks' }) })
+
+    await categoriesSection.getByLabel('Category name').fill(categoryName)
+    await categoriesSection.getByRole('button', { name: 'Add category' }).click()
+    await expect(
+      categoriesSection.getByRole('listitem').filter({ hasText: categoryName }),
+    ).toBeVisible()
+
+    await drinksSection.getByLabel('Drink name').fill(drinkName)
+    await drinksSection.getByLabel('Category').selectOption({ label: categoryName })
+    await drinksSection.getByLabel('Price').fill('9.50')
+    await expect(drinksSection.getByLabel('Available')).toBeChecked()
+    await drinksSection.getByRole('button', { name: 'Add drink' }).click()
+    const createdDrink = drinksSection.getByRole('listitem').filter({ hasText: drinkName })
+    await expect(createdDrink).toBeVisible()
+    await expect(createdDrink).toContainText('$9.50')
+    await expect(createdDrink).toContainText('Available')
+    await expect(createdDrink).toContainText(categoryName)
+    await screenshot(staffPage, 'golden-path-staff-menu.png')
+
+    // 3. Guest lands on `/`, enters the new bar code, orders drinks and sees Pending.
     const guestPage = await guestContext.newPage()
     await guestPage.goto('/')
     await expect(guestPage.getByRole('heading', { name: 'Homebar' })).toBeVisible()
-    await guestPage.getByLabel('Bar code').fill('demo-bar')
+    await guestPage.getByLabel('Bar code').fill(slug)
     await guestPage.getByRole('button', { name: 'Open menu' }).click()
-    await expect(guestPage.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
-    await guestPage.getByRole('button', { name: 'Add Negroni' }).click()
-    await guestPage.getByRole('button', { name: 'Add Margarita' }).click()
+    await expect(guestPage.getByRole('heading', { name: barName })).toBeVisible()
+    await expect(guestPage.getByRole('heading', { name: categoryName })).toBeVisible()
+    const guestDrink = guestPage.getByRole('listitem').filter({ hasText: drinkName })
+    await expect(guestDrink).toBeVisible()
+    await expect(guestDrink).toContainText('$9.50')
+
+    await guestPage.getByRole('button', { name: `Add ${drinkName}` }).click()
+    await guestPage.getByRole('button', { name: `Add ${drinkName}` }).click()
     await guestPage.getByRole('button', { name: 'Cart (2)' }).click()
     const dialog = guestPage.getByRole('dialog', { name: 'Your cart' })
     await dialog.getByLabel('Name (optional)').fill(guestName)
     await dialog.getByRole('button', { name: 'Place order' }).click()
     const success = guestPage.getByRole('status')
     await expect(success.getByRole('heading', { name: 'Order placed' })).toBeVisible()
-    await expect(success).toContainText('Total: $23.00')
+    await expect(success).toContainText('Total: $19.00')
     await screenshot(guestPage, 'golden-path-order-placed.png')
 
-    // 3. Server-side order snapshot: pending, payment not required (free now), totals + items.
+    // Server-side order snapshot: pending, payment not required (free now), totals + items.
     const token = await guestPage.evaluate(() => localStorage.getItem('homebar_guest_token'))
     expect(token).toBeTruthy()
     const apiOrders = await request.get(
-      `/api/bars/demo-bar/orders?guest_token=${encodeURIComponent(token ?? '')}`,
+      `/api/bars/${slug}/orders?guest_token=${encodeURIComponent(token ?? '')}`,
     )
     expect(apiOrders.ok()).toBeTruthy()
     const data = await apiOrders.json()
@@ -108,7 +140,7 @@ test('golden path: full party rehearsal from host setup to guest served and admi
     expect(newest).toMatchObject({
       status: 'pending',
       payment_status: 'not_required',
-      total_cents: 2300,
+      total_cents: 1900,
       guest_name: guestName,
     })
     expect(
@@ -119,23 +151,16 @@ test('golden path: full party rehearsal from host setup to guest served and admi
           item.quantity,
         ],
       ),
-    ).toEqual([
-      ['Negroni', 1200, 1],
-      ['Margarita', 1100, 1],
-    ])
+    ).toEqual([[drinkName, 950, 2]])
 
     await guestPage.getByRole('link', { name: 'My orders' }).click()
     await expect(guestPage.getByRole('heading', { name: 'Your orders' })).toBeVisible()
-    const guestCard = guestPage.locator('.order-card').filter({ hasText: 'Negroni' }).first()
+    const guestCard = guestPage.locator('.order-card').filter({ hasText: drinkName }).first()
     await expect(guestCard.locator('.order-status-badge')).toHaveText('Pending')
     await screenshot(guestPage, 'golden-path-my-orders.png')
 
-    // 4. Staff signs in with the seeded shift code and works the order through served.
-    const staffPage = await staffContext.newPage()
-    await staffPage.goto('/staff')
-    await staffPage.getByLabel('Shift code').fill('DEMO-2345-6789')
-    await staffPage.getByRole('button', { name: 'Start shift' }).click()
-    await expect(staffPage).toHaveURL(/\/staff\/queue$/)
+    // 4. Staff works the order through the queue until served.
+    await staffPage.goto('/staff/queue')
     await expect(staffPage.getByRole('heading', { name: 'Order queue' })).toBeVisible()
     const staffCard = staffPage.getByRole('listitem').filter({ hasText: guestName }).last()
     await expect(staffCard).toBeVisible()
@@ -148,6 +173,7 @@ test('golden path: full party rehearsal from host setup to guest served and admi
     await screenshot(staffPage, 'golden-path-staff-ready.png')
     await staffCard.getByRole('button', { name: 'Mark served' }).click()
     await expect(staffPage.getByRole('listitem').filter({ hasText: guestName })).toHaveCount(0)
+    await expect(staffPage.getByText('No active orders')).toBeVisible()
     await screenshot(staffPage, 'golden-path-staff-served.png')
 
     // 5. Guest's My orders polls and shows Served with the status history.
@@ -157,7 +183,9 @@ test('golden path: full party rehearsal from host setup to guest served and admi
     await expect(guestCard.locator('.order-history')).toContainText('Served')
     await screenshot(guestPage, 'golden-path-my-orders-served.png')
 
-    // 6. Admin order history shows the served order with its items.
+    // 6. Admin order history shows the served order with its items on the same bar.
+    await hostPage.goto('/admin')
+    await expect(hostPage.getByRole('heading', { name: barName })).toBeVisible()
     await hostPage.getByRole('link', { name: 'Order history' }).click()
     await expect(hostPage).toHaveURL(/\/admin\/orders$/)
     await expect(hostPage.getByRole('heading', { name: 'Order history' })).toBeVisible()
@@ -169,10 +197,9 @@ test('golden path: full party rehearsal from host setup to guest served and admi
       .first()
     await expect(row).toBeVisible()
     await expect(row).toContainText('Served')
-    await expect(row).toContainText('$23.00')
+    await expect(row).toContainText('$19.00')
     await row.locator('summary').click()
-    await expect(row).toContainText('Negroni')
-    await expect(row).toContainText('Margarita')
+    await expect(row).toContainText(drinkName)
     await screenshot(hostPage, 'golden-path-admin-history.png')
   } finally {
     await hostContext.close()
