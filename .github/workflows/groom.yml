@@ -1,0 +1,69 @@
+name: Groom spec
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Issue number to groom
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: groom-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  groom:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.label.name == 'groom')
+    runs-on: ubuntu-latest
+    env:
+      ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+      GH_TOKEN: ${{ github.token }}
+      AGENT: ${{ vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install agent CLI
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          if [ "$AGENT" = "opencode" ]; then
+            npm install -g opencode-ai
+          fi
+
+      - name: Build prompt
+        run: sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' .github/agent/groom-prompt.md > /tmp/groom-prompt.md
+
+      - name: Draft spec with agent
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: .github/scripts/agent-run.sh /tmp/groom-prompt.md > /tmp/spec.md
+
+      - name: Validate spec output
+        run: |
+          if [ ! -s /tmp/spec.md ]; then
+            echo "agent produced no output" >&2
+            exit 1
+          fi
+          if ! grep -q '^# Spec:' /tmp/spec.md; then
+            echo "agent output does not look like a spec (missing '# Spec:' heading):" >&2
+            head -n 20 /tmp/spec.md >&2
+            exit 1
+          fi
+
+      - name: Post spec comment and update labels
+        run: .github/scripts/post-spec.sh /tmp/spec.md

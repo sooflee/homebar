@@ -1,0 +1,34 @@
+name: Rough idea
+description: A rough idea for Homebar. Add the `groom` label (or run the Groom spec workflow) to have the spec agent turn it into an agent-ready spec.
+title: "[idea] "
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: Rough is fine — the spec agent reads the repo docs and fills in the details.
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What do you want Homebar to do, and why?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Examples, constraints, or links
+      description: Optional sketches, edge cases, or anything you already know.
+  - type: dropdown
+    id: lane
+    attributes:
+      label: Lane
+      options:
+        - feature
+        - bug
+        - test
+        - docs
+        - deps
+        - refactor
+      default: 0
+    validations:
+      required: true

@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local database / env
+*.db
+*.sqlite
+*.sqlite3
+.env
+.dev.vars
+
+# Cloudflare (linux artifacts created by `pywrangler dev` / `deploy`)
+.wrangler/
+.venv-workers/
+python_modules/
+pylock.toml
+node_modules/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

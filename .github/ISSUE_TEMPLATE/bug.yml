@@ -1,0 +1,34 @@
+name: Bug report
+description: Something is broken. A bug PR must include a test that fails before the fix and passes after.
+title: "[bug] "
+labels: ["bug", "lane:bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What went wrong, where (guest / staff / admin / API)?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps or command to reproduce
+      description: Exact steps, URL/API call, or test command. Include the observed result.
+      placeholder: |
+        1. ...
+        2. ...
+        or: curl ... / uv run pytest ...
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Extra context
+      description: Optional logs, screenshots, browser/device, or guesses at the cause.

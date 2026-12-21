@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "homebar",
+  "main": "src/worker.py",
+  "compatibility_date": "2026-12-21",
+  "compatibility_flags": ["python_workers"],
+  "assets": {
+    "directory": "./frontend/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "homebar-db",
+      "database_id": "4bfdb132-9130-479a-b2e6-997a9e0d1ee2",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
