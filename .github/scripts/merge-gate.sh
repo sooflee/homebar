@@ -34,8 +34,9 @@ if [ -z "$PR_NUMBER" ]; then
 fi
 
 info="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
-  --json state,isDraft,labels,mergeable,mergeStateStatus,headRefName,statusCheckRollup)"
+  --json state,isDraft,labels,mergeable,mergeStateStatus,headRefName,headRefOid)"
 state="$(printf '%s' "$info" | jq -r '.state')"
+head_sha="$(printf '%s' "$info" | jq -r '.headRefOid')"
 draft="$(printf '%s' "$info" | jq -r '.isDraft')"
 branch="$(printf '%s' "$info" | jq -r '.headRefName')"
 mergeable="$(printf '%s' "$info" | jq -r '.mergeable')"
@@ -86,19 +87,30 @@ This low-risk PR is ready by labels and checks but cannot be merged automaticall
   skip "mergeable=CONFLICTING (needs rebase)"
 fi
 
-# Every required check must exist and be SUCCESS. statusCheckRollup items are either
-# CheckRun (name + conclusion/status) or StatusContext (context + state).
+# Every required check must exist and be SUCCESS. Read check-runs + commit statuses via REST
+# (GraphQL statusCheckRollup needs extra Actions access for checkSuite.workflowRun).
+checks_file="$(mktemp)"
+gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$head_sha/check-runs?per_page=100" \
+  --jq '.check_runs[] | "\(.name)\t\(.status)\t\(.conclusion // "")"' > "$checks_file" 2>/dev/null || true
+gh api "repos/$GITHUB_REPOSITORY/commits/$head_sha/status" \
+  --jq '.statuses[] | "\(.context)\tcompleted\t\(.state)"' >> "$checks_file" 2>/dev/null || true
+
 missing=""
 for check in $REQUIRED_CHECKS; do
-  status="$(printf '%s' "$info" | jq -r --arg name "$check" '
-    (.statusCheckRollup // [])
-    | map(select((.name // .context // "") == $name))
-    | map(if .conclusion then (.conclusion | ascii_downcase) else ((.state // "pending") | ascii_downcase) end)
-    | if length == 0 then "missing"
-      elif all(. == "success") then "success"
-      else (map(select(. != "success")) | join(","))
-      end
-  ')"
+  status="$(python3 - "$check" "$checks_file" <<'PYCHECK'
+import sys
+name, path = sys.argv[1], sys.argv[2]
+rows = [line.split("\t") for line in open(path, encoding="utf-8").read().splitlines() if line.strip()]
+matches = [r for r in rows if r and r[0] == name]
+if not matches:
+    print("missing")
+elif all(len(r) >= 3 and r[1] == "completed" and r[2].lower() == "success" for r in matches):
+    print("success")
+else:
+    bad = [f"{r[1]}/{r[2] if len(r) > 2 else '?'}" for r in matches if not (len(r) >= 3 and r[1] == "completed" and r[2].lower() == "success")]
+    print(",".join(bad) or "pending")
+PYCHECK
+)"
   if [ "$status" != "success" ]; then
     missing="$missing $check=$status"
   fi
