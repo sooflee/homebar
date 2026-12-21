@@ -3,7 +3,8 @@
 #
 # Usage:
 #   .github/scripts/agent-run.sh <prompt-file | -> [extra args passed to the CLI]
-# Reads a prompt (from a file or stdin) and prints the agent's final text to stdout.
+# Reads a prompt (from a file or stdin) and prints the agent's final text to stdout. The prompt
+# is fed to the CLI on stdin (not argv) so large prefetched PR context cannot exceed argv limits.
 #
 # AGENT values:
 #   deepseek  Claude Code CLI pointed at DeepSeek's Anthropic-compatible API
@@ -40,10 +41,11 @@ esac
 prompt_source="${1:--}"
 shift || true
 
+prompt_file="$(mktemp)"
 if [ "$prompt_source" = "-" ]; then
-  prompt="$(cat)"
+  cat > "$prompt_file"
 else
-  prompt="$(cat "$prompt_source")"
+  cat "$prompt_source" > "$prompt_file"
 fi
 
 agent="${AGENT:-}"
@@ -92,7 +94,7 @@ case "$agent" in
     elif [ "$mode" = "write" ]; then
       cli_args+=(--dangerously-skip-permissions)
     fi
-    claude -p "$prompt" "${cli_args[@]}" "$@"
+    claude -p "${cli_args[@]}" "$@" < "$prompt_file"
     ;;
   opencode)
     if ! command -v opencode >/dev/null 2>&1; then
@@ -101,8 +103,8 @@ case "$agent" in
     fi
     model="${AGENT_MODEL:-deepseek/deepseek-v4-pro}"
     # --standalone runs a private server (required in CI; the curl installer provides the
-    # current v2 CLI which supports it). A timeout guard prevents silent hangs; stdin is
-    # closed so it never waits on input.
+    # current v2 CLI which supports it). A timeout guard prevents silent hangs; the prompt
+    # is piped on stdin and no positional message is passed.
     timeout_secs="${AGENT_TIMEOUT:-900}"
     if [ "$mode" = "read" ]; then
       # Read mode: deny shell/edit/network/task tools via a private config and never pass
@@ -121,15 +123,15 @@ case "$agent" in
 }
 JSON
       export OPENCODE_CONFIG="$readonly_config"
-      run_cmd=(opencode run --standalone --model "$model" "$prompt" "$@")
+      run_cmd=(opencode run --standalone --model "$model" "$@")
     elif [ "$mode" = "write" ]; then
       # --auto approves tool permissions not explicitly denied.
-      run_cmd=(opencode run --standalone --auto --model "$model" "$prompt" "$@")
+      run_cmd=(opencode run --standalone --auto --model "$model" "$@")
     fi
     if command -v timeout >/dev/null 2>&1; then
-      timeout "$timeout_secs" "${run_cmd[@]}" < /dev/null
+      timeout "$timeout_secs" "${run_cmd[@]}" < "$prompt_file"
     else
-      "${run_cmd[@]}" < /dev/null
+      "${run_cmd[@]}" < "$prompt_file"
     fi
     ;;
   codex)
@@ -166,7 +168,7 @@ EOF
       sandbox_args=(-s danger-full-access)
     fi
     if ! codex exec --skip-git-repo-check -a never "${sandbox_args[@]}" -m "$model" \
-      --output-last-message "$out_file" "$prompt" "$@" > "$log_file" 2>&1; then
+      --output-last-message "$out_file" - "$@" > "$log_file" 2>&1 < "$prompt_file"; then
       tail -n 40 "$log_file" >&2 || true
       exit 1
     fi

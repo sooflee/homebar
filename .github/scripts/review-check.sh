@@ -105,7 +105,7 @@ while true; do
   fi
 
   set +e
-  env -u GH_TOKEN -u GITHUB_TOKEN AGENT_MODE=read "$SCRIPT_DIR/agent-run.sh" \
+  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE=read "$SCRIPT_DIR/agent-run.sh" \
     "$current_prompt" > "$raw_out"
   rc=$?
   set -e

@@ -19,7 +19,7 @@ pr_diff="$(gh pr diff "$pr_number" --repo "$GITHUB_REPOSITORY")"
 pr_body="$(printf '%s' "$pr_json" | jq -r '.body // ""')"
 issue_numbers="$(
   printf '%s' "$pr_body" \
-    | { grep -Eoi '(closes|fixes|resolves)[[:space:]]+#[0-9]+' || true; } \
+    | { grep -Eoi '(^|[^[:alnum:]_])(closes|fixes|resolves)[[:space:]]+#[0-9]+' || true; } \
     | sed -E 's/.*#([0-9]+)/\1/' \
     | awk '!seen[$0]++'
 )"

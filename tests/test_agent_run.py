@@ -29,6 +29,16 @@ MARKER_STUB = """#!/usr/bin/env bash
 touch "{marker}"
 """
 
+STDIN_STUB = """#!/usr/bin/env bash
+prompt="$(cat)"
+printf 'ARGS=%s\n' "$*"
+printf 'PROMPT_BYTES=%s\n' "$(printf '%s' "$prompt" | wc -c)"
+case "$prompt" in
+  *BIG_PROMPT_MARKER*) printf 'HAS_MARKER=yes\n' ;;
+  *) printf 'HAS_MARKER=no\n' ;;
+esac
+"""
+
 GH_STUB = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$GH_LOG"
 case "${1:-}" in
@@ -70,10 +80,11 @@ esac
 """
 
 CAPTURE_CLAUDE_STUB = """#!/usr/bin/env bash
-prompt="$2"
+prompt="$(cat)"
 if [ -n "${AGENT_CAPTURE_DIR:-}" ]; then
   printf '%s' "${GH_TOKEN:-<unset>}" > "$AGENT_CAPTURE_DIR/gh_token"
   printf '%s' "${GITHUB_TOKEN:-<unset>}" > "$AGENT_CAPTURE_DIR/github_token"
+  printf '%s' "${PUSH_TOKEN:-<unset>}" > "$AGENT_CAPTURE_DIR/push_token"
   printf '%s' "$prompt" > "$AGENT_CAPTURE_DIR/prompt"
 fi
 if [[ "$prompt" == *"goal-alignment reviewer"* ]]; then
@@ -105,7 +116,15 @@ def _write_executable(path: Path, body: str) -> Path:
 def _base_env(tmp_path: Path, **extra: str) -> dict[str, str]:
     env = os.environ.copy()
     env["PATH"] = f"{tmp_path / 'bin'}:{env['PATH']}"
-    for key in ("AGENT", "AGENT_MODE", "AGENT_MODEL", "OPENCODE_CONFIG", "GH_TOKEN"):
+    for key in (
+        "AGENT",
+        "AGENT_MODE",
+        "AGENT_MODEL",
+        "OPENCODE_CONFIG",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "PUSH_TOKEN",
+    ):
         env.pop(key, None)
     env.update(extra)
     return env
@@ -336,6 +355,7 @@ def test_readonly_checks_strip_github_tokens_and_append_prefetched_context(
         AGENT="claude",
         ANTHROPIC_API_KEY="dummy",
         GITHUB_TOKEN="other-secret",
+        PUSH_TOKEN="push-secret",
         AGENT_CAPTURE_DIR=str(capture),
         REVIEW_RESULT_FILE=str(tmp_path / "review-result.json"),
     )
@@ -351,6 +371,7 @@ def test_readonly_checks_strip_github_tokens_and_append_prefetched_context(
     assert review.returncode == 0, review.stderr
     assert (capture / "gh_token").read_text(encoding="utf-8") == "<unset>"
     assert (capture / "github_token").read_text(encoding="utf-8") == "<unset>"
+    assert (capture / "push_token").read_text(encoding="utf-8") == "<unset>"
     prompt = (capture / "prompt").read_text(encoding="utf-8")
     assert "## Pre-fetched PR context (harness)" in prompt
     assert 'print("hello")' in prompt
@@ -366,6 +387,7 @@ def test_readonly_checks_strip_github_tokens_and_append_prefetched_context(
     assert alignment.returncode == 0, alignment.stderr
     assert (capture / "gh_token").read_text(encoding="utf-8") == "<unset>"
     assert (capture / "github_token").read_text(encoding="utf-8") == "<unset>"
+    assert (capture / "push_token").read_text(encoding="utf-8") == "<unset>"
     prompt = (capture / "prompt").read_text(encoding="utf-8")
     assert "## Pre-fetched PR context (harness)" in prompt
     assert 'print("hello")' in prompt
@@ -393,3 +415,61 @@ def test_review_check_maps_prefetch_failure_to_exit_2(tmp_path: Path) -> None:
     assert review.returncode == 2
     assert "failed to pre-fetch PR context" in review.stderr
     assert not marker.exists()
+
+
+def test_pr_context_script_requires_keyword_word_boundary(tmp_path: Path) -> None:
+    env = _gh_env(tmp_path, pr_body="This discloses #7, prefixes #8, and unresolves #9.")
+    result = _run_pr_context(tmp_path, env)
+    assert result.returncode == 0, result.stderr
+    log = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "issue view" not in log
+
+
+def test_alignment_check_maps_prefetch_failure_to_exit_2(tmp_path: Path) -> None:
+    marker = tmp_path / "invoked"
+    _write_executable(tmp_path / "bin" / "claude", MARKER_STUB.format(marker=marker))
+    env = _gh_env(
+        tmp_path,
+        pr_body="Closes #7",
+        GH_FAIL="pr view",
+        AGENT="claude",
+        ANTHROPIC_API_KEY="dummy",
+    )
+    alignment = subprocess.run(
+        ["bash", str(SCRIPTS / "alignment-check.sh"), "42"],
+        text=True,
+        capture_output=True,
+        env=env,
+        cwd=ROOT,
+    )
+    assert alignment.returncode == 2
+    assert "failed to pre-fetch PR context" in alignment.stderr
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("agent", ["claude", "opencode", "codex"])
+def test_large_prompt_is_passed_on_stdin_not_argv(tmp_path: Path, agent: str) -> None:
+    for name in ("claude", "opencode", "codex"):
+        _write_executable(tmp_path / "bin" / name, STDIN_STUB)
+    prompt = "BIG_PROMPT_MARKER\n" + ("x" * 200_000)
+    env = _base_env(
+        tmp_path,
+        AGENT=agent,
+        AGENT_MODE="read",
+        DEEPSEEK_API_KEY="dummy",
+        ANTHROPIC_API_KEY="dummy",
+        CODEX_HOME=str(tmp_path / "codex-home"),
+    )
+    result = subprocess.run(
+        ["bash", str(AGENT_RUN), "-"],
+        input=prompt,
+        text=True,
+        capture_output=True,
+        env=env,
+        cwd=ROOT,
+    )
+    assert result.returncode == 0, result.stderr
+    args = _stdout_value(result.stdout, "ARGS=")
+    assert "BIG_PROMPT_MARKER" not in args
+    assert _stdout_value(result.stdout, "HAS_MARKER=") == "yes"
+    assert int(_stdout_value(result.stdout, "PROMPT_BYTES=")) >= len(prompt)

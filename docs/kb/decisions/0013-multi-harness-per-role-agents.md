@@ -56,10 +56,14 @@ other harnesses are usable and how to switch per role.
 5. **Read-only review/alignment context is pre-fetched**: `.github/scripts/pr-context.sh`
    fetches PR metadata, the diff, and linked issues (`Closes/Fixes/Resolves #N`) and fails
    closed on any `gh` error. `review-check.sh` and `alignment-check.sh` append that section
-   (clearly marked untrusted data) to the prompt, and run `agent-run.sh` with `GH_TOKEN` and
-   `GITHUB_TOKEN` unset via `env -u`, so the agent has no shell/network or write token while
-   the harness keeps its own token for posting comments/labels. The prompts no longer ask
-   the agent to run `gh`.
+   (clearly marked untrusted data) to the prompt, and run `agent-run.sh` with `GH_TOKEN`,
+   `GITHUB_TOKEN`, and `PUSH_TOKEN` unset via `env -u`, while the harness keeps its own token
+   for posting comments/labels. `agent-run.sh` feeds the prompt on stdin (never as one argv
+   argument), so large prefetched diffs stay under OS argv limits. The prompts no longer ask
+   the agent to run `gh`. Residual risk: `review.yml` and `alignment.yml` still use
+   `actions/checkout@v7` without `persist-credentials: false`, so the checkout-persisted
+   workflow token file remains readable on disk by a read-only agent; fixing that needs a
+   workflow edit (out of scope for #102) or a follow-up issue.
 
 ## Alternatives considered
 
@@ -74,8 +78,10 @@ other harnesses are usable and how to switch per role.
 - Codex/OpenCode write mode runs with relaxed approvals on ephemeral CI runners; read mode
   is enforced by the harness (`-s read-only` for Codex; `OPENCODE_CONFIG` deny permissions +
   no `--auto` for OpenCode; `--allowedTools` for Claude Code), not by prompt text. Review and
-  alignment agents get pre-fetched untrusted context and no GitHub token; their harness and
-  parsers validate outputs. Read-only roles that still rely on `gh` shell commands
+  alignment agents get pre-fetched untrusted context with `GH_TOKEN`/`GITHUB_TOKEN`/
+  `PUSH_TOKEN` unset (though the checkout-persisted token file noted above remains a known
+  gap until the workflow sets `persist-credentials: false`); their harness and parsers
+  validate outputs. Read-only roles that still rely on `gh` shell commands
   (groom/idea-scout/audits) default to Claude Code until their context is pre-fetched.
 - Codex config assumes the `@openai/codex` CLI flag names (`exec`, `-a never`, `-s
   danger-full-access`, `-m`, `--output-last-message`); adjust the adapter if a future CLI

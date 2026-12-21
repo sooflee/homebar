@@ -21,8 +21,8 @@ human must confirm the goal before the PR can proceed.
 2. `.github/scripts/alignment-check.sh <pr>` renders `.github/agent/alignment-prompt.md`
    (`${PR_NUMBER}` substituted), appends `pr-context.sh` pre-fetched PR metadata/diff/linked
    issue/spec (marked as untrusted data), and runs `agent-run.sh` in **read-only** mode with
-   `GH_TOKEN`/`GITHUB_TOKEN` unset for the agent process (the script keeps its own token for
-   the comment/label update). Read-only mode is enforced per harness: Claude Code
+   `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset for the agent process (the script keeps its
+   own token for the comment/label update; prefetch failures exit 2). Read-only mode is enforced per harness: Claude Code
    `--allowedTools`, OpenCode `OPENCODE_CONFIG` denying `bash`/`edit`/`webfetch`/`task`/
    `external_directory` with no `--auto`, Codex `-s read-only` — so the agent needs no shell
    and no network; invalid `AGENT_MODE` fails closed with exit 2.

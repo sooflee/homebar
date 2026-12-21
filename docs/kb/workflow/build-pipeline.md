@@ -105,6 +105,7 @@ Write mode uses `--dangerously-skip-permissions` (Claude Code), `--auto` (OpenCo
 
 Review and alignment read-only runs get pre-fetched PR metadata, diff, and linked issue/spec
 from `.github/scripts/pr-context.sh` appended to their prompt as untrusted data, and the
-agent process runs with `GH_TOKEN`/`GITHUB_TOKEN` unset (the scripts keep their own token to
-post the review/comment and labels). Other read-only roles default to Claude Code and its
-read-only `gh` commands.
+agent process runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (the scripts keep their
+own token to post the review/comment and labels), and the prompt is piped on stdin so large
+diffs do not hit argv limits. Other read-only roles default to Claude Code and its read-only
+`gh` commands.

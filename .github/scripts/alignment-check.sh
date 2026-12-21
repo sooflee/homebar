@@ -5,6 +5,7 @@
 # a PR comment, and sets the labels:
 #   goal:aligned              + exit 0  when the PR is aligned with docs/GOALS.md + graph.json
 #   needs-goal-confirmation   + exit 1  when a human must confirm or define the goal
+#   harness/prefetch errors     exit 2
 #
 # Usage: .github/scripts/alignment-check.sh <pr_number>
 # Requires: GH_TOKEN, GITHUB_REPOSITORY; agent credentials via agent-run.sh env.
@@ -21,7 +22,10 @@ verdict_json="$(mktemp)"
 body_file="$(mktemp)"
 
 sed 's/${PR_NUMBER}/'"$pr_number"'/g' "$SCRIPT_DIR/../agent/alignment-prompt.md" > "$prompt_file"
-bash "$SCRIPT_DIR/pr-context.sh" "$pr_number" >> "$prompt_file"
+if ! bash "$SCRIPT_DIR/pr-context.sh" "$pr_number" >> "$prompt_file"; then
+  echo "alignment: failed to pre-fetch PR context" >&2
+  exit 2
+fi
 
 parse_err_file="$(mktemp)"
 
@@ -82,7 +86,7 @@ while true; do
   fi
 
   set +e
-  env -u GH_TOKEN -u GITHUB_TOKEN AGENT_MODE="${AGENT_MODE:-read}" \
+  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE="${AGENT_MODE:-read}" \
     "$SCRIPT_DIR/agent-run.sh" "$current_prompt" > "$raw_out"
   rc=$?
   set -e
