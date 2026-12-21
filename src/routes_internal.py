@@ -34,13 +34,14 @@ def _monitor_token(request: Request) -> str | None:
 
 def _authorized(request: Request) -> bool:
     expected = _monitor_token(request)
-    if not expected:
+    if not expected or not expected.isascii():
         return False
     header = request.headers.get("authorization", "")
     scheme, _, value = header.partition(" ")
-    if scheme.lower() != "bearer" or not value.strip():
+    candidate = value.strip()
+    if scheme.lower() != "bearer" or not candidate or not candidate.isascii():
         return False
-    return hmac.compare_digest(value.strip(), expected)
+    return hmac.compare_digest(candidate, expected)
 
 
 def _fingerprint(
