@@ -1,7 +1,9 @@
 # Auth model
 
 **Status:** Current for admin auth (issue #1: `src/auth.py`, `src/routes_auth.py`,
-`tests/test_auth.py`), admin bar settings (issue #21: `src/routes_admin.py`,
+`tests/test_auth.py`), host auth UI (issue #20: `frontend/src/HostAuthForm.tsx`,
+`frontend/src/pages/SignupPage.tsx`, `frontend/src/pages/LoginPage.tsx`,
+`frontend/src/pages/AdminPage.tsx`), admin bar settings (issue #21: `src/routes_admin.py`,
 `src/auth.py`, `tests/test_admin_bar.py`) and staff shift-code sessions (issue #5:
 `src/auth.py`, `src/routes_admin.py`, `src/routes_staff.py`, `tests/test_shift_auth.py`,
 `frontend/src/pages/StaffLoginPage.tsx`); guest tokens are planned (#3, #4).
@@ -39,6 +41,24 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - Known limitation: sessions are stateless signed cookies. Logout clears the browser cookie,
   but a copied token remains valid until its `exp` (no server-side revocation table in the
   MVP; rate limiting/login lockout is also out of scope).
+
+## Host auth UI (implemented)
+
+- Auto-routed pages: `/signup` (`frontend/src/pages/SignupPage.tsx`) and `/login`
+  (`frontend/src/pages/LoginPage.tsx`) share `frontend/src/HostAuthForm.tsx`; `/admin`
+  (`frontend/src/pages/AdminPage.tsx`) is the minimal host entry point.
+- Forms use `noValidate` and submit snake_case JSON to `/api/auth/signup` or `/api/auth/login`;
+  on success they navigate to `/admin`. Any non-OK response shows the server `detail` verbatim
+  inline in `role="alert"` (422 validation, 409 conflicts, 401 bad credentials, 500 missing
+  `SESSION_SECRET`), falling back to a generic message for non-JSON bodies; network failures
+  show `Could not reach the server. Please try again.` without navigating.
+- `/admin` calls `GET /api/auth/me` on mount: 401 redirects to `/login`, other errors show an
+  error state with a link back to `/login`, and success renders the bar name, signed-in email,
+  `/b/<slug>` guest link, and a `Log out` button (`POST /api/auth/logout`).
+- The landing page links to `Sign up`, `Log in`, and `Staff entry`.
+- Playwright e2e (`frontend/e2e/host-auth.spec.ts`) runs against `scripts/e2e-backend.sh`,
+  which exports a fixed non-production test `SESSION_SECRET` so auth calls work under
+  Playwright; no production secret is committed.
 
 ## Admin bar settings (implemented)
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import './LandingPage.css'
 
 export const path = '/'
@@ -75,6 +75,11 @@ export default function LandingPage() {
       <p className="status" data-state={state}>
         {message}
       </p>
+      <nav className="host-links" aria-label="Get started">
+        <Link to="/signup">Sign up</Link>
+        <Link to="/login">Log in</Link>
+        <Link to="/staff">Staff entry</Link>
+      </nav>
     </main>
   )
 }
