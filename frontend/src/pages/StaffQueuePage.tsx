@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import './StaffQueuePage.css'
 
 type Bar = {
+  slug: string
   name: string
   currency: string
 }
@@ -36,7 +38,34 @@ type QueueState =
   | { kind: 'loading' }
   | { kind: 'signed-out' }
   | { kind: 'error' }
-  | { kind: 'ready'; barName: string; currency: string; orders: Order[] }
+  | { kind: 'ready'; barSlug: string; barName: string; currency: string; orders: Order[] }
+
+type MenuCategory = {
+  id: string
+  name: string
+  sort_order: number
+}
+
+type MenuDrink = {
+  id: string
+  category_id: string | null
+  name: string
+  price_cents: number
+  is_available: boolean
+  sort_order: number
+}
+
+type BarMenu = {
+  categories: MenuCategory[]
+  drinks: MenuDrink[]
+}
+
+type MenuState =
+  | { kind: 'loading' }
+  | { kind: 'error' }
+  | { kind: 'ready'; menu: BarMenu }
+
+type DrinkSection = { id: string | null; name: string; drinks: MenuDrink[] }
 
 type Action = { label: string; target: string }
 
@@ -78,12 +107,246 @@ function formatTime(timestamp: string): string {
   return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString()
 }
 
+function parseQuantity(raw: string): number {
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return 0
+  const quantity = Number(trimmed)
+  return quantity >= 1 && quantity <= 99 ? quantity : 0
+}
+
+function groupAvailableDrinks(menu: BarMenu): DrinkSection[] {
+  const available = menu.drinks.filter((drink) => drink.is_available)
+  const knownCategoryIds = new Set(menu.categories.map((category) => category.id))
+  const sections: DrinkSection[] = menu.categories
+    .map((category) => ({
+      id: category.id,
+      name: category.name,
+      drinks: available.filter((drink) => drink.category_id === category.id),
+    }))
+    .filter((section) => section.drinks.length > 0)
+
+  const otherDrinks = available.filter(
+    (drink) => drink.category_id === null || !knownCategoryIds.has(drink.category_id),
+  )
+  if (otherDrinks.length > 0) {
+    sections.push({ id: null, name: 'Other', drinks: otherDrinks })
+  }
+  return sections
+}
+
+function WalkUpOrderForm({
+  slug,
+  currency,
+  onCreated,
+  onUnauthorized,
+}: {
+  slug: string
+  currency: string
+  onCreated: () => Promise<void>
+  onUnauthorized: () => void
+}) {
+  const [menuState, setMenuState] = useState<MenuState>({ kind: 'loading' })
+  const [quantities, setQuantities] = useState<Record<string, string>>({})
+  const [guestName, setGuestName] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const submittingRef = useRef(false)
+  const aliveRef = useRef(true)
+
+  useEffect(() => {
+    let cancelled = false
+    aliveRef.current = true
+
+    async function loadMenu() {
+      try {
+        const res = await fetch(`/api/bars/${encodeURIComponent(slug)}`)
+        if (cancelled) return
+        if (!res.ok) {
+          setMenuState({ kind: 'error' })
+          return
+        }
+        const menu = (await res.json()) as BarMenu
+        if (!cancelled) {
+          setMenuState({ kind: 'ready', menu })
+        }
+      } catch {
+        if (!cancelled) {
+          setMenuState({ kind: 'error' })
+        }
+      }
+    }
+
+    void loadMenu()
+    return () => {
+      cancelled = true
+      aliveRef.current = false
+    }
+  }, [slug])
+
+  if (menuState.kind === 'loading') {
+    return (
+      <section
+        id="walkup-panel"
+        className="walkup-form"
+        aria-labelledby="walkup-heading"
+      >
+        <h2 id="walkup-heading">New walk-up order</h2>
+        <p className="walkup-status">Loading menu…</p>
+      </section>
+    )
+  }
+
+  if (menuState.kind === 'error') {
+    return (
+      <section
+        id="walkup-panel"
+        className="walkup-form"
+        aria-labelledby="walkup-heading"
+      >
+        <h2 id="walkup-heading">New walk-up order</h2>
+        <p className="queue-alert" role="alert">
+          Could not load menu
+        </p>
+      </section>
+    )
+  }
+
+  const sections = groupAvailableDrinks(menuState.menu)
+  const items = sections
+    .flatMap((section) => section.drinks)
+    .map((drink) => ({ drink, quantity: parseQuantity(quantities[drink.id] ?? '') }))
+    .filter((item) => item.quantity > 0)
+  const totalCents = items.reduce(
+    (sum, item) => sum + item.drink.price_cents * item.quantity,
+    0,
+  )
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submittingRef.current || items.length === 0) return
+    submittingRef.current = true
+    setSubmitting(true)
+    setSubmitError('')
+    try {
+      const res = await fetch('/api/staff/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          guest_name: guestName.trim(),
+          items: items.map((item) => ({
+            drink_id: item.drink.id,
+            quantity: item.quantity,
+          })),
+        }),
+      })
+      if (res.status === 401) {
+        onUnauthorized()
+        return
+      }
+      if (res.ok) {
+        await onCreated()
+        return
+      }
+      let detail = ''
+      try {
+        const data = (await res.json()) as { detail?: unknown }
+        if (typeof data.detail === 'string' && data.detail.trim() !== '') {
+          detail = data.detail
+        }
+      } catch {
+        // Non-JSON error body falls back to the generic message.
+      }
+      if (aliveRef.current) {
+        setSubmitError(detail || 'Could not create order')
+      }
+    } catch {
+      if (aliveRef.current) {
+        setSubmitError('Could not create order')
+      }
+    } finally {
+      submittingRef.current = false
+      if (aliveRef.current) {
+        setSubmitting(false)
+      }
+    }
+  }
+
+  return (
+    <section id="walkup-panel" className="walkup-form" aria-labelledby="walkup-heading">
+      <h2 id="walkup-heading">New walk-up order</h2>
+      <form onSubmit={(event) => void handleSubmit(event)}>
+        {sections.length === 0 && <p className="walkup-status">No drinks available</p>}
+        {sections.map((section) => (
+          <fieldset key={section.id ?? 'other'} className="walkup-group">
+            <legend>{section.name}</legend>
+            <ul className="walkup-drinks">
+              {section.drinks.map((drink) => {
+                const inputId = `walkup-qty-${drink.id}`
+                return (
+                  <li key={drink.id} className="walkup-drink">
+                    <div className="walkup-drink-row">
+                      <span className="walkup-drink-name">{drink.name}</span>
+                      <span className="walkup-drink-price">
+                        {formatPrice(drink.price_cents, currency)}
+                      </span>
+                    </div>
+                    <div className="walkup-qty-field">
+                      <label htmlFor={inputId}>Quantity for {drink.name}</label>
+                      <input
+                        id={inputId}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={99}
+                        step={1}
+                        value={quantities[drink.id] ?? ''}
+                        onChange={(event) =>
+                          setQuantities((current) => ({
+                            ...current,
+                            [drink.id]: event.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </fieldset>
+        ))}
+        <div className="walkup-field">
+          <label htmlFor="walkup-guest-name">Guest name (optional)</label>
+          <input
+            id="walkup-guest-name"
+            type="text"
+            maxLength={100}
+            value={guestName}
+            onChange={(event) => setGuestName(event.target.value)}
+          />
+        </div>
+        <p className="walkup-total" aria-live="polite">
+          Total: {formatPrice(totalCents, currency)}
+        </p>
+        {submitError && (
+          <p className="queue-alert" role="alert">
+            {submitError}
+          </p>
+        )}
+        <button type="submit" className="walkup-submit" disabled={submitting || items.length === 0}>
+          Submit order
+        </button>
+      </form>
+    </section>
+  )
+}
+
 export const path = '/staff/queue'
 
 export default function StaffQueuePage() {
   const [state, setState] = useState<QueueState>({ kind: 'loading' })
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
+  const [formOpen, setFormOpen] = useState(false)
   const refreshRef = useRef<() => Promise<boolean>>(async () => false)
   const busyRef = useRef<Set<string>>(new Set())
   const aliveRef = useRef(true)
@@ -135,6 +398,7 @@ export default function StaffQueuePage() {
         if (cancelled) return
         setState({
           kind: 'ready',
+          barSlug: me.bar.slug,
           barName: me.bar.name,
           currency: me.bar.currency,
           orders: data.orders,
@@ -158,6 +422,11 @@ export default function StaffQueuePage() {
       }
     }
   }, [])
+
+  async function handleOrderCreated() {
+    await refreshRef.current()
+    setFormOpen(false)
+  }
 
   function setBusy(orderId: string, busy: boolean) {
     if (busy) {
@@ -243,9 +512,30 @@ export default function StaffQueuePage() {
   return (
     <main className="staff-queue">
       <header className="queue-header">
-        <h1>Order queue</h1>
-        {state.barName && <p className="queue-bar-name">{state.barName}</p>}
+        <div className="queue-header-top">
+          <div>
+            <h1>Order queue</h1>
+            {state.barName && <p className="queue-bar-name">{state.barName}</p>}
+          </div>
+          <button
+            type="button"
+            className="walkup-toggle"
+            aria-expanded={formOpen}
+            aria-controls="walkup-panel"
+            onClick={() => setFormOpen((open) => !open)}
+          >
+            New walk-up order
+          </button>
+        </div>
       </header>
+      {formOpen && (
+        <WalkUpOrderForm
+          slug={state.barSlug}
+          currency={state.currency}
+          onCreated={handleOrderCreated}
+          onUnauthorized={() => setState({ kind: 'signed-out' })}
+        />
+      )}
       {actionError && (
         <p className="queue-alert" role="alert">
           {actionError}
