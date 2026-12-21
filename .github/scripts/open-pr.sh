@@ -12,6 +12,10 @@ set -euo pipefail
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 : "${GH_TOKEN:?GH_TOKEN must be set}"
 
+# gh repo clone below talks to GitHub over https; in CI no git credential helper is set up
+# by default, so wire gh's helper (it uses GH_TOKEN from the environment).
+gh auth setup-git >/dev/null 2>&1 || true
+
 REPRO_LOG="${REPRO_LOG:-}"
 SHOT_DIR="${SHOT_DIR:-}"
 BASE_BRANCH="${BASE_BRANCH:-main}"
