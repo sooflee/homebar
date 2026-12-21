@@ -18,7 +18,11 @@ if [ -n "$run_id" ]; then
     --jq '[.jobs[] | .steps[]? | select(.conclusion=="failure") | .name] | unique | join(", ")' \
     2>/dev/null || true)"
 fi
-[ -z "$failed_steps" ] && failed_steps="unknown step"
+# If the jobs API was unreadable (e.g. missing actions: read permission) or returned
+# something that is not a plain step list, fall back to a readable placeholder.
+case "$failed_steps" in
+  ""|*"{"*|*"message"*|*"documentation_url"*) failed_steps="unknown step (could not read run jobs)" ;;
+esac
 
 case "$failed_steps" in
   *"Require groomed spec"*)
