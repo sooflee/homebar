@@ -724,8 +724,8 @@
     {
       "id": "cap:error-monitoring",
       "type": "capability",
-      "label": "Frontend error recovery screen + client error capture (#43); Worker/API logging (#53) done; error→issue pipeline (#54) pending",
-      "status": "in_progress",
+      "label": "Frontend error recovery + Worker/API logging + deduped error→issue pipeline (#43, #53, #54)",
+      "status": "done",
       "paths": [
         "src/routes_public.py",
         "migrations/202612211600_issue-43_client_errors.sql",
@@ -914,7 +914,7 @@
       "id": "issue:54",
       "type": "issue",
       "label": "Auto-file deduped bug issues from captured client and Worker errors",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/54"
     },
     {
@@ -954,11 +954,13 @@
       "id": "cap:error-issue-pipeline",
       "type": "capability",
       "label": "Deduped error→issue pipeline (frontend + Worker errors)",
-      "status": "backlog",
+      "status": "current",
       "paths": [
-        ".github/workflows/",
-        "scripts/",
-        "migrations/"
+        ".github/workflows/error-monitor.yml",
+        ".github/scripts/error_monitor.py",
+        "src/routes_internal.py",
+        "tests/test_error_monitor.py",
+        "tests/test_routes_internal.py"
       ]
     },
     {
