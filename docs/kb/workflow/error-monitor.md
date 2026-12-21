@@ -16,7 +16,7 @@ the scheduled **Error monitor** workflow.
 | Worker/API capture | `src/error_logging.py` (`ServerErrorLoggingMiddleware`) | Unhandled `/api/*` exceptions → generic 500 + structured log + `server_errors` row (bounded/redacted, `release`, best-effort bar resolution) |
 | Retention | `src/error_store.py` (`prune_error_table`) | Best-effort prune after each insert: delete rows older than **30 days** and cap each table at the newest **1000 rows**; failures never break error capture |
 | Release stamp | `vite.config.ts` + `src/release.py` | Build injects `__APP_RELEASE__` + `<meta name="homebar-release">`; Worker exports `RELEASE` in `/api/health`; both normalize full git SHAs to 7-char short SHAs |
-| Digest endpoint | `src/routes_internal.py` (`GET /api/internal/error-digest`) | Bearer `ERROR_MONITOR_TOKEN` required; groups within a window (1–168h) by SHA-256 fingerprint over `(source, release, route, error_name, error_message)`, returns count/first/last/sample, supports `min_count`, max 50 groups |
+| Digest endpoint | `src/routes_internal.py` (`GET /api/internal/error-digest`) | Bearer `ERROR_MONITOR_TOKEN` required; non-ASCII bearer values or configured tokens fail closed with `401` before comparison (no `server_errors` row); groups within a window (1–168h) by SHA-256 fingerprint over `(source, release, route, error_name, error_message)`, returns count/first/last/sample, supports `min_count`, max 50 groups |
 
 ## Error monitor workflow
 
@@ -51,7 +51,7 @@ fails live smoke and triggers the deduped `source:live-smoke` issue. Deploy pass
 
 - `ERROR_MONITOR_TOKEN`: random Worker secret (`wrangler secret put ERROR_MONITOR_TOKEN`)
   and GitHub Actions secret of the same name; the endpoint returns 503 if unset, 401 for
-  missing/wrong bearer.
+  missing/wrong or non-ASCII bearer values.
 - Migrations `202612211600_issue-43_client_errors.sql` and
   `202612211700_issue-53_server_errors.sql` include the `release` column + release index
   (they were not yet applied to production D1 when #75 shipped; fresh/local D1 gets them).

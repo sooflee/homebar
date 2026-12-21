@@ -1129,7 +1129,8 @@
         "src/routes_public.py",
         "migrations/202612211900_issue-79_client_error_rate_limits.sql",
         "tests/test_client_errors.py",
-        "tests/test_error_monitor.py"
+        "tests/test_error_monitor.py",
+        "tests/test_routes_internal.py"
       ]
     },
     {
