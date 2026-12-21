@@ -33,15 +33,12 @@ jobs:
       AGENT_MODEL: ${{ vars.AGENT_MODEL }}
       AGENT_MODE: read
     steps:
+      # Always run from main: docs/GOALS.md and docs/kb/graph.json on main are the human-owned
+      # source of truth. The agent reads the PR itself via `gh pr view` / `gh pr diff`.
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
-
-      - name: Check out PR head
-        run: |
-          sha="$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)"
-          git fetch -q origin "$sha" || true
-          git checkout -q "$sha"
 
       - uses: actions/setup-node@v4
         with:

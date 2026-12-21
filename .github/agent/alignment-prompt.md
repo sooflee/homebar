@@ -16,7 +16,11 @@ phase — or whether a human must confirm or define the goal first.
 4. The linked issue and its spec, if any (`Closes #N` in the PR body):
    `gh issue view N --json number,title,body,labels,comments` — the
    `<!-- homebar-agent:spec -->` comment is the contract.
-5. The actual changes — read files from the PR head checkout as needed.
+5. The actual changes — the checked-out working tree is `main` (authoritative goals, graph,
+   and docs). `gh pr diff ${PR_NUMBER}` is authoritative for what the PR changes; do not
+   assume working-tree files show the PR's edits. If the diff edits `docs/GOALS.md`, the
+   Goals section, or goal nodes in `docs/kb/graph.json`, that alone requires
+   `needs_goal_confirmation` (goal changes are human-only).
 
 ## How to decide
 
