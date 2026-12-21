@@ -778,13 +778,15 @@
     {
       "id": "cap:performance-budgets",
       "type": "capability",
-      "label": "Performance budgets (LCP, bundle size) gated in CI",
+      "label": "Performance budgets (LCP, bundle size, API latency) gated in CI",
       "status": "done",
       "doc": "docs/kb/operations/performance-budgets.md",
       "paths": [
         "frontend/scripts/check-bundle-budget.mjs",
         "frontend/scripts/check-bundle-budget.test.ts",
         "frontend/perf/performance.spec.ts",
+        "frontend/perf/apiLatency.ts",
+        "frontend/perf/api-latency.spec.ts",
         "frontend/playwright.perf.config.ts",
         "frontend/vite.config.ts",
         "frontend/vitest.config.ts",
@@ -937,6 +939,13 @@
       "label": "Golden-path party rehearsal on WebKit in CI",
       "status": "backlog",
       "url": "https://github.com/sooflee/homebar/issues/65"
+    },
+    {
+      "id": "issue:69",
+      "type": "issue",
+      "label": "API latency budgets for core endpoints in CI",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/69"
     },
     {
       "id": "cap:worker-error-logging",
@@ -1956,6 +1965,11 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:performance-budgets",
+      "to": "issue:69",
+      "rel": "tracked_by"
+    },
+    {
       "from": "cap:error-monitoring",
       "to": "issue:43",
       "rel": "tracked_by"
@@ -2057,6 +2071,16 @@
     },
     {
       "from": "issue:65",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:69",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:69",
       "to": "goal:quality-operability",
       "rel": "serves"
     },
