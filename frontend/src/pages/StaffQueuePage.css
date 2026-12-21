@@ -1,0 +1,178 @@
+.staff-queue {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 2.5rem;
+}
+
+.queue-status-text,
+.queue-empty {
+  margin: 3rem 0;
+  text-align: center;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.queue-header {
+  padding: 0.5rem 0.25rem 1rem;
+  border-bottom: 1px solid #e4d6c3;
+}
+
+.queue-header h1 {
+  margin: 0;
+  font-size: clamp(1.8rem, 7vw, 2.4rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.queue-bar-name {
+  margin: 0.4rem 0 0;
+  font-size: 0.95rem;
+  color: var(--ink-soft);
+}
+
+.queue-alert {
+  margin: 1rem 0 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #f7e2dc;
+  color: #8c3527;
+  font-size: 0.9rem;
+}
+
+.staff-queue a {
+  display: inline-block;
+  margin-top: 1rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.queue-list {
+  margin: 1.25rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.queue-card {
+  padding: 1rem;
+  border-radius: 0.75rem;
+  background: #fffaf1;
+  border: 1px solid #eadbc6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.queue-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.queue-card-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.queue-card-header time {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.queue-status {
+  flex: none;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: #eadbc6;
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.queue-status[data-status='ready'] {
+  background: #d7e8c7;
+  color: #2f5a1f;
+}
+
+.queue-status[data-status='cancelled'] {
+  background: #f7e1dd;
+  color: #8a2f22;
+}
+
+.queue-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.queue-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-weight: 600;
+}
+
+.queue-item-note {
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.queue-note {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.queue-total {
+  margin: 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid #eadbc6;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.queue-actions button {
+  min-height: 2.75rem;
+  padding: 0.55rem 0.95rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.queue-actions button.queue-cancel {
+  background: #fffaf1;
+  border: 1px solid #d8c8b2;
+  color: var(--ink);
+}
+
+.queue-actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.queue-actions button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
