@@ -176,3 +176,165 @@
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
+
+.queue-header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.walkup-toggle {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.95rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.walkup-toggle:focus-visible,
+.walkup-form button:focus-visible,
+.walkup-form input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.walkup-form {
+  margin-top: 1rem;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  background: #fffaf1;
+  border: 1px solid #eadbc6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.walkup-form h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.walkup-form form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.walkup-status {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+.walkup-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.walkup-group legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.walkup-drinks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.walkup-drink {
+  margin: 0;
+  padding: 0.6rem 0.7rem;
+  border-radius: 0.5rem;
+  background: #fff;
+  border: 1px solid #eadbc6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.walkup-drink-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.walkup-drink-name {
+  font-weight: 600;
+}
+
+.walkup-drink-price {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.walkup-qty-field,
+.walkup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.walkup-form label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.walkup-form input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #d8c8b2;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.walkup-total {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.walkup-form .queue-alert {
+  margin: 0;
+}
+
+.walkup-submit {
+  min-height: 2.75rem;
+  padding: 0.55rem 0.95rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.walkup-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

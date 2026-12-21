@@ -139,7 +139,16 @@
       "id": "cap:order-queue",
       "type": "capability",
       "label": "Staff order queue and status transitions",
-      "status": "done"
+      "status": "done",
+      "paths": [
+        "src/routes_staff.py",
+        "tests/test_staff_queue.py",
+        "frontend/src/pages/StaffQueuePage.tsx",
+        "frontend/src/pages/StaffQueuePage.css",
+        "frontend/src/test/StaffQueuePage.test.tsx",
+        "frontend/e2e/staff-queue.spec.ts",
+        "frontend/e2e/staff-walkup-order.spec.ts"
+      ]
     },
     {
       "id": "cap:menu-management",
@@ -753,6 +762,13 @@
       "label": "Host signup and login pages with landing entry links",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/20"
+    },
+    {
+      "id": "issue:38",
+      "type": "issue",
+      "label": "Staff walk-up order creation form in the order queue",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/38"
     }
   ],
   "edges": [
@@ -1560,6 +1576,21 @@
       "from": "cap:order-queue",
       "to": "comp:e2e",
       "rel": "implemented_in"
+    },
+    {
+      "from": "issue:38",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:38",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:38",
+      "to": "issue:6",
+      "rel": "depends_on"
     }
   ]
 }

@@ -1,0 +1,85 @@
+import { expect, test } from '@playwright/test'
+
+import { screenshot } from './helpers'
+
+test.use({ viewport: { width: 768, height: 1024 } })
+
+test('staff creates a walk-up order from the queue UI', async ({ page }) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const guestName = `Walk-up ${suffix}`
+
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+  const toggle = page.getByRole('button', { name: 'New walk-up order' })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+  const form = page.getByRole('region', { name: 'New walk-up order' })
+  await expect(form).toBeVisible()
+  await expect(form.getByRole('heading', { name: 'New walk-up order' })).toBeVisible()
+
+  await expect(form.getByText('Margarita', { exact: true })).toBeVisible()
+  await expect(form.getByText('House Lager', { exact: true })).toHaveCount(0)
+
+  await form.getByLabel('Guest name (optional)').fill(guestName)
+  await form.getByLabel('Quantity for Margarita').fill('2')
+  await form.getByLabel('Quantity for Sparkling Water').fill('1')
+  await expect(form).toContainText('$22.00')
+  await screenshot(page, 'staff-walkup-form.png')
+
+  await form.getByRole('button', { name: 'Submit order' }).click()
+
+  await expect(form).toHaveCount(0)
+  const card = page.locator('.queue-card').filter({ hasText: guestName })
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('2 × Margarita')
+  await expect(card).toContainText('1 × Sparkling Water')
+  await expect(card.locator('.queue-status')).toHaveText('pending')
+  await expect(card.getByRole('button', { name: 'Accept' })).toBeVisible()
+  await screenshot(page, 'staff-walkup-queued.png')
+
+  await card.getByRole('button', { name: 'Accept' }).click()
+  await expect(card.locator('.queue-status')).toHaveText('accepted')
+})
+
+test('staff sees an inline error when order creation fails', async ({ page }) => {
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  await page.route('**/api/staff/orders', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue()
+      return
+    }
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ detail: 'Drink is not available' }),
+    })
+  })
+
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  await page.getByRole('button', { name: 'New walk-up order' }).click()
+
+  const form = page.getByRole('region', { name: 'New walk-up order' })
+  await expect(form.getByText('Negroni', { exact: true })).toBeVisible()
+  await form.getByLabel('Guest name (optional)').fill('Retry Guest')
+  await form.getByLabel('Quantity for Negroni').fill('1')
+  await form.getByRole('button', { name: 'Submit order' }).click()
+
+  await expect(form.getByRole('alert')).toHaveText('Drink is not available')
+  await expect(form).toBeVisible()
+  await expect(form.getByLabel('Guest name (optional)')).toHaveValue('Retry Guest')
+  await expect(form.getByLabel('Quantity for Negroni')).toHaveValue('1')
+  await screenshot(page, 'staff-walkup-error.png')
+})

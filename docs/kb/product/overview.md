@@ -19,7 +19,9 @@ deployment — bars are isolated by slug and staff sessions.
 ## Flow
 
 1. Host signs up, gets a bar slug, adds menu and creates shift codes.
-2. Guests order from `/b/{slug}`; orders land in the queue as `pending`.
+2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. Staff can also
+   create a walk-up order for a guest from `/staff/queue` using the inline "New walk-up order"
+   form (optional guest name, available menu drinks and quantities).
 3. Staff advance `pending → accepted → preparing → ready → served` (or `cancelled` before
    served). Each transition is recorded in `order_events`.
 4. Guests track their own orders on the same device.
