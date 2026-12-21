@@ -71,7 +71,11 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   `pages/GuestMenuPage.tsx` (`/b/:slug`) renders the read-only guest menu
   (`GuestMenu.tsx` + `GuestMenu.css`); its order confirmation card shows a human-readable
   status and links to live status (`/b/:slug/orders`), sharing `orderStatus.ts` status labels
-  with `pages/GuestOrdersPage.tsx`. `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
+  with `pages/GuestOrdersPage.tsx`. Each order card on My orders has an `Order again` link to
+  `/b/:slug?reorder=<order_id>`; GuestMenu reuses the guest-scoped
+  `GET /api/bars/{slug}/orders/{order_id}` endpoint to prefill available drinks at current
+  menu prices, opens the cart for confirmation without auto-submitting, and reports
+  unavailable items that were skipped. `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
   the staff/admin menu manager (`MenuManager.tsx` + `MenuManager.css`), with shared
   `money.ts` price formatting; the admin dashboard (`pages/AdminPage.tsx`, `/admin`) links
   to `/staff/menu` from its `Admin sections` nav.
