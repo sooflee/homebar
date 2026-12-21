@@ -186,6 +186,16 @@
   gap: 0.5rem;
 }
 
+.drink-group + .drink-group {
+  margin-top: 1.25rem;
+}
+
+.drink-group-heading {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+  line-height: 1.2;
+}
+
 .menu-list {
   display: flex;
   flex-direction: column;
