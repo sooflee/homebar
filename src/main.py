@@ -27,6 +27,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from deps import DbSession
+from error_logging import install_server_error_logging
 from routes_admin import router as admin_router
 from routes_auth import router as auth_router
 from routes_public import router as public_router
@@ -55,6 +56,8 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
     )
+
+    install_server_error_logging(app)
 
     # Domain routers first (registered once here). Add new endpoints in these modules.
     app.include_router(auth_router)
