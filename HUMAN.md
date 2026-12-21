@@ -213,9 +213,8 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
   few days; don't leave them undecided. Weekly: prune stale/duplicate ideas, check
   `uv run python scripts/idea_signals.py --no-github` for untracked capability gaps, and
   keep `priority:*` / `depends_on` accurate.
-- **Post-party feedback**: after a real party, fill `docs/debriefs/TEMPLATE.md` and turn
-  concrete friction into `docs/inbox/` notes or goal-linked issues (see the template's
-  Follow-ups section). Debriefs are the highest-value source of real-user feedback for G8.
+- **Post-party feedback**: after a real party, run the **After a real party** ritual below
+  (§4H). Debriefs are the highest-value source of real-user feedback for G8.
 - **Dependencies / order**: if work should wait for another issue, add
   `{"from":"issue:A","to":"issue:B","rel":"depends_on"}` to `docs/kb/graph.json` (acyclic,
   validated by `make graph-check`). The Scheduler then holds A until B is closed.
@@ -275,13 +274,27 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 - **Do not** hand-edit migrations already applied to D1, commit `.env`/`.dev.vars`, or paste
   secrets in issues/PRs/chat.
 
+### H. After a real party (10 min)
+
+- [ ] Copy `docs/debriefs/TEMPLATE.md` to `docs/debriefs/YYYY-MM-DD-<bar>.md` (e.g.
+  `docs/debriefs/2026-12-21-demo-bar.md`).
+- [ ] Fill it out right after the party: one bullet per observation, and put anything
+  sensitive (guest names, order notes, tokens, contact details) under
+  `## Private notes (never exported)` — never in the shared sections.
+- [ ] Run the converter:
+  `uv run python scripts/debrief_to_inbox.py docs/debriefs/YYYY-MM-DD-<bar>.md`
+  (`--dry-run` previews, `--force` overwrites an existing note with the same source marker).
+- [ ] Review the resulting `docs/inbox/YYYY-MM-DD-<bar>-debrief.md` note; the Idea Scout
+  reads `docs/inbox/` on its next run and turns concrete items into triageable `idea`
+  issues. See [`docs/kb/workflow/party-debrief.md`](docs/kb/workflow/party-debrief.md).
+
 ## 5. Cadence
 
 | When | What (time) |
 |---|---|
 | **Daily** (10–15 min) | Agent Ops: clear **Backlog** calls; skim specs and approve 1–3; follow the **PM plan**; resolve **Needs you** (goal questions / failures); review & merge `risk:med/high` PRs (low-risk merges automatically); check **Throughput & run time** and any live-smoke/flake issues; confirm agents are running or the queue is intentionally idle |
 | **Weekly** (20–30 min) | Review Goals/graph statuses + open issues; check Actions minutes & API spend; skim Scout/UX findings + dependabot/security/flake issues for quality; prune stale ideas (`idea:declined`); adjust priorities/dependencies; run `scripts/idea_signals.py` to catch untracked capability gaps; confirm KB matches reality |
-| **After every real party** (10 min) | Fill `docs/debriefs/TEMPLATE.md`; turn each friction item into a `docs/inbox/` note or goal-linked idea; check funnel/order timings if analytics is live |
+| **After every real party** (10 min) | Copy and fill `docs/debriefs/TEMPLATE.md` as `docs/debriefs/YYYY-MM-DD-<bar>.md`, run `scripts/debrief_to_inbox.py`, review the `docs/inbox/` note (Idea Scout reads it); check funnel/order timings if analytics is live |
 | **As needed** | Goal-change PRs (`GOALS.md` + graph), secret rotation, incident handling (§4E), capacity changes (`concurrency.json`), enabling auto-merge after branch protection |
 
 ## 6. Command cheat sheet
@@ -330,4 +343,4 @@ migrations already applied to D1 · tune WIP above what you can review/merge.
 - [ ] 1–3 specs approved and building, or builds running/queue intentionally healthy
 - [ ] No unexplained red runs, stale `agent:running`/`agent:grooming` labels, or runaway spend
 - [ ] Goals/graph/KB still match what I actually want next; every G8 gap has a tracked issue
-- [ ] After a real party: debrief filled and converted to inbox notes/issues
+- [ ] After a real party: debrief filled and converted to a `docs/inbox/` note (`scripts/debrief_to_inbox.py`)

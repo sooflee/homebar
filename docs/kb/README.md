@@ -22,6 +22,7 @@ it points to stay where they are.
 | Workflow | [workflow/goal-alignment.md](workflow/goal-alignment.md) | Goal alignment gate: every PR vs goals + graph; human confirmation when off-goal |
 | Workflow | [workflow/review-loop.md](workflow/review-loop.md) | Fresh reviewer (inline PR review) + up to 2 revision rounds; reuse-first ladder; labels |
 | Workflow | [workflow/idea-scout.md](workflow/idea-scout.md) | Idea Scout agent: scheduled read-only idea generation + systematic signals (`scripts/idea_signals.py`) → `idea` + `source:scout` issues for triage (`docs/inbox/`) |
+| Workflow | [workflow/party-debrief.md](workflow/party-debrief.md) | Post-party debrief template + `scripts/debrief_to_inbox.py` converter → dated `docs/inbox/` note for Idea Scout; privacy rules, dedupe marker, HUMAN ritual |
 | Workflow | [workflow/auto-groom.md](workflow/auto-groom.md) | Auto-groom: `spec:approved` without spec → Groom spec auto-dispatched; approval cleared so spec returns for human review; `depends_on` dependency gate |
 | Workflow | [workflow/ux-sim.md](workflow/ux-sim.md) | UX persona simulation: 9 personas act as users in Chromium + WebKit → read-only critic → `idea`+`source:ux-sim` findings → Agent Ops Backlog yes/no |
 | Workflow | [workflow/fixer-agent.md](workflow/fixer-agent.md) | Fixer agent: bounded auto-repair of build-phase and PR check failures (CI/Review), max 2 attempts → `agent:needs-human` |
@@ -35,7 +36,7 @@ it points to stay where they are.
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/performance-budgets.md](operations/performance-budgets.md) | Performance budgets gated in CI: gzip JS/CSS bundle size (250 KB) and LCP (≤2500ms) on landing + guest menu |
 | Operations | [operations/agent-dashboard.md](operations/agent-dashboard.md) | Local ops dashboard (`make dashboard`, http://127.0.0.1:4310): agents now, pipeline, PRs, gates, tests, goals |
-| Operations | [`docs/debriefs/TEMPLATE.md`](../debriefs/TEMPLATE.md) | Post-party debrief template → inbox notes/issues (G8 feedback loop) |
+| Operations | [`docs/debriefs/TEMPLATE.md`](../debriefs/TEMPLATE.md) | Post-party debrief template → inbox note via `scripts/debrief_to_inbox.py` ([workflow/party-debrief.md](workflow/party-debrief.md), G8 feedback loop) |
 | Decisions | [decisions/](decisions/) | Short decision records (ADR-style) |
 
 Canonical documents (not duplicated here):
