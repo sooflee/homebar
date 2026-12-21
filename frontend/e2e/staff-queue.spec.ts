@@ -5,6 +5,11 @@ import { screenshot } from './helpers'
 test('staff works the order queue end to end and sees new orders via polling', async ({
   page,
 }) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const guestAName = `Queue Guest A ${suffix}`
+  const guestBName = `Queue Guest B ${suffix}`
+  const guestCName = `Queue Guest C ${suffix}`
+
   const login = await page.request.post('/api/staff/session', {
     data: { code: 'DEMO-2345-6789' },
   })
@@ -12,8 +17,8 @@ test('staff works the order queue end to end and sees new orders via polling', a
 
   const guestOrder = await page.request.post('/api/bars/demo-bar/orders', {
     data: {
-      guest_token: 'queue-e2e-a',
-      guest_name: 'Queue Guest A',
+      guest_token: `queue-e2e-a-${suffix}`,
+      guest_name: guestAName,
       note: 'No ice',
       items: [{ drink_id: 'drink-negroni', quantity: 1, note: 'extra orange' }],
     },
@@ -22,7 +27,7 @@ test('staff works the order queue end to end and sees new orders via polling', a
 
   const staffOrder = await page.request.post('/api/staff/orders', {
     data: {
-      guest_name: 'Queue Guest B',
+      guest_name: guestBName,
       items: [{ drink_id: 'drink-margarita', quantity: 1 }],
     },
   })
@@ -31,7 +36,7 @@ test('staff works the order queue end to end and sees new orders via polling', a
   await page.goto('/staff/queue')
   await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
 
-  const cardA = page.getByRole('listitem').filter({ hasText: 'Queue Guest A' }).last()
+  const cardA = page.getByRole('listitem').filter({ hasText: guestAName }).last()
   await expect(cardA).toBeVisible()
   await expect(cardA).toContainText('1 × Negroni')
   await expect(cardA).toContainText('extra orange')
@@ -40,7 +45,7 @@ test('staff works the order queue end to end and sees new orders via polling', a
   await expect(cardA.getByRole('button', { name: 'Accept' })).toBeVisible()
   await expect(cardA.getByRole('button', { name: 'Cancel' })).toBeVisible()
 
-  const cardB = page.getByRole('listitem').filter({ hasText: 'Queue Guest B' }).last()
+  const cardB = page.getByRole('listitem').filter({ hasText: guestBName }).last()
   await expect(cardB).toBeVisible()
   await expect(cardB).toContainText('1 × Margarita')
   await expect(cardB.getByRole('button', { name: 'Accept' })).toBeVisible()
@@ -63,21 +68,21 @@ test('staff works the order queue end to end and sees new orders via polling', a
   await screenshot(page, 'staff-queue-advanced.png')
 
   await cardA.getByRole('button', { name: 'Mark served' }).click()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Queue Guest A' })).toHaveCount(0)
+  await expect(page.getByRole('listitem').filter({ hasText: guestAName })).toHaveCount(0)
 
   await cardB.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Queue Guest B' })).toHaveCount(0)
+  await expect(page.getByRole('listitem').filter({ hasText: guestBName })).toHaveCount(0)
 
   const polledOrder = await page.request.post('/api/bars/demo-bar/orders', {
     data: {
-      guest_token: 'queue-e2e-c',
-      guest_name: 'Queue Guest C',
+      guest_token: `queue-e2e-c-${suffix}`,
+      guest_name: guestCName,
       items: [{ drink_id: 'drink-negroni', quantity: 2 }],
     },
   })
   expect(polledOrder.status()).toBe(201)
 
-  const cardC = page.getByRole('listitem').filter({ hasText: 'Queue Guest C' }).last()
+  const cardC = page.getByRole('listitem').filter({ hasText: guestCName }).last()
   await expect(cardC).toBeVisible({ timeout: 10000 })
   await expect(cardC).toContainText('2 × Negroni')
   await screenshot(page, 'staff-queue-polled.png')

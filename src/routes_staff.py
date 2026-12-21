@@ -160,13 +160,18 @@ async def _orders_json(db: DbSession, orders: list[dict[str, Any]]) -> list[dict
     if not orders:
         return []
     order_ids = [order["id"] for order in orders]
-    placeholders = ", ".join("?" for _ in order_ids)
-    rows = await db.fetch_all(
-        "SELECT order_id, id, drink_id, drink_name, unit_price_cents, quantity, note "
-        f"FROM order_items WHERE order_id IN ({placeholders}) ORDER BY rowid ASC",
-        tuple(order_ids),
-    )
     items_by_order: dict[str, list[dict[str, Any]]] = {order_id: [] for order_id in order_ids}
+    rows: list[dict[str, Any]] = []
+    for start in range(0, len(order_ids), 100):
+        chunk = order_ids[start : start + 100]
+        placeholders = ", ".join("?" for _ in chunk)
+        rows.extend(
+            await db.fetch_all(
+                "SELECT order_id, id, drink_id, drink_name, unit_price_cents, quantity, note "
+                f"FROM order_items WHERE order_id IN ({placeholders}) ORDER BY rowid ASC",
+                tuple(chunk),
+            )
+        )
     for row in rows:
         items_by_order.setdefault(row["order_id"], []).append(
             {
@@ -239,18 +244,23 @@ async def update_staff_order(
         return JSONResponse({"detail": "Invalid status transition"}, status_code=409)
 
     timestamp = utc_now()
-    await db.execute_many(
-        [
-            (
-                "UPDATE orders SET status = ?, updated_at = ? WHERE id = ? AND bar_id = ?",
-                (payload.status, timestamp, order_id, session["bar_id"]),
-            ),
-            (
-                "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (uuid4().hex, order_id, payload.status, session["role"], timestamp),
-            ),
-        ]
+    changed = await db.execute(
+        "UPDATE orders SET status = ?, updated_at = ? "
+        "WHERE id = ? AND bar_id = ? AND status = ?",
+        (payload.status, timestamp, order_id, session["bar_id"], order["status"]),
+    )
+    if changed == 0:
+        still_exists = await db.fetch_one(
+            "SELECT id FROM orders WHERE id = ? AND bar_id = ?",
+            (order_id, session["bar_id"]),
+        )
+        if still_exists is None:
+            return JSONResponse({"detail": "Order not found"}, status_code=404)
+        return JSONResponse({"detail": "Invalid status transition"}, status_code=409)
+    await db.execute(
+        "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (uuid4().hex, order_id, payload.status, session["role"], timestamp),
     )
     updated = await db.fetch_one(
         f"SELECT {ORDER_COLUMNS} FROM orders WHERE id = ? AND bar_id = ?",

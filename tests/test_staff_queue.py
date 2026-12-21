@@ -690,3 +690,104 @@ def test_staff_create_order_rejects_bad_items_unavailable_and_cross_bar_drinks(
         assert response.status_code == 404
         assert response.json() == {"detail": "Drink not found"}
         assert _counts(db) == (0, 0, 0)
+
+
+def test_patch_order_does_not_overwrite_concurrent_status_change(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0010")
+    _insert_order(db, "order-race", "bar-1", status="pending")
+    _insert_event(db, "event-0", "order-race", "pending")
+
+    class _RacingDb:
+        """Simulate another device cancelling the order after this request's read."""
+
+        def __init__(self, inner: LocalDatabase) -> None:
+            self._inner = inner
+            self._raced = False
+
+        async def fetch_one(self, sql: str, params=()):
+            row = await self._inner.fetch_one(sql, params)
+            if sql.startswith("SELECT id, bar_id, status FROM orders") and not self._raced:
+                self._raced = True
+                await self._inner.execute(
+                    "UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?",
+                    ("2026-12-21T00:00:05Z", params[0]),
+                )
+                await self._inner.execute(
+                    "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
+                    "VALUES (?, ?, 'cancelled', 'bartender', ?)",
+                    ("event-race", params[0], "2026-12-21T00:00:05Z"),
+                )
+            return row
+
+        async def fetch_all(self, sql: str, params=()):
+            return await self._inner.fetch_all(sql, params)
+
+        async def execute(self, sql: str, params=()) -> int:
+            return await self._inner.execute(sql, params)
+
+        async def execute_many(self, statements) -> None:
+            await self._inner.execute_many(statements)
+
+        async def batch(self, statements) -> None:
+            await self._inner.batch(statements)
+
+    racing_db = _RacingDb(db)
+    client = _client(racing_db)
+    login = client.post("/api/staff/session", json={"code": "BAR1-CODE-0010"})
+    assert login.status_code == 200
+
+    response = client.patch("/api/staff/orders/order-race", json={"status": "accepted"})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Invalid status transition"}
+    order = asyncio.run(
+        db.fetch_one("SELECT status FROM orders WHERE id = 'order-race'")
+    )
+    assert order is not None and order["status"] == "cancelled"
+    events = asyncio.run(
+        db.fetch_all(
+            "SELECT status FROM order_events WHERE order_id = 'order-race' ORDER BY rowid ASC"
+        )
+    )
+    assert [event["status"] for event in events] == ["pending", "cancelled"]
+
+
+def test_list_orders_loads_items_for_more_than_100_orders(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-negroni", "bar-1", "Negroni")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0011")
+    order_statements = []
+    item_statements = []
+    for i in range(101):
+        created_at = f"2026-01-01T00:{i // 60:02d}:{i % 60:02d}Z"
+        order_statements.append(
+            (
+                "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
+                "payment_status, total_cents, note, created_at, updated_at) "
+                "VALUES (?, 'bar-1', 'token', ?, 'pending', 'not_required', 1200, '', ?, ?)",
+                (f"order-{i:03d}", f"G{i}", created_at, created_at),
+            )
+        )
+        item_statements.append(
+            (
+                "INSERT INTO order_items (id, order_id, drink_id, drink_name, "
+                "unit_price_cents, quantity, note) "
+                "VALUES (?, ?, 'drink-negroni', 'Negroni', 1200, 1, '')",
+                (f"item-{i:03d}", f"order-{i:03d}"),
+            )
+        )
+    asyncio.run(db.execute_many(order_statements + item_statements))
+
+    client = _staff_client(db, "BAR1-CODE-0011")
+    response = client.get("/api/staff/orders", params={"status": "all", "limit": 200})
+
+    assert response.status_code == 200
+    orders = response.json()["orders"]
+    assert len(orders) == 101
+    for order in orders:
+        assert [item["id"] for item in order["items"]] == [
+            order["id"].replace("order-", "item-")
+        ]

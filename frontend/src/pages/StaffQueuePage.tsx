@@ -84,7 +84,7 @@ export default function StaffQueuePage() {
   const [state, setState] = useState<QueueState>({ kind: 'loading' })
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
-  const refreshRef = useRef<() => Promise<void>>(async () => {})
+  const refreshRef = useRef<() => Promise<boolean>>(async () => false)
   const busyRef = useRef<Set<string>>(new Set())
   const aliveRef = useRef(true)
 
@@ -93,22 +93,24 @@ export default function StaffQueuePage() {
     let interval: ReturnType<typeof setInterval> | undefined
     aliveRef.current = true
 
-    async function refresh() {
+    async function refresh(): Promise<boolean> {
       try {
         const res = await fetch('/api/staff/orders')
-        if (cancelled) return
+        if (cancelled) return false
         if (res.status === 401) {
           setState({ kind: 'signed-out' })
-          return
+          return false
         }
-        if (!res.ok) return
+        if (!res.ok) return false
         const data = (await res.json()) as OrdersResponse
-        if (cancelled) return
+        if (cancelled) return false
         setState((current) =>
           current.kind === 'ready' ? { ...current, orders: data.orders } : current,
         )
+        return true
       } catch {
         // Keep the current queue on transient polling failures.
+        return false
       }
     }
     refreshRef.current = refresh
@@ -183,7 +185,9 @@ export default function StaffQueuePage() {
       }
       if (res.status === 409) {
         setActionError('Order changed — refreshing')
-        await refreshRef.current()
+        if (await refreshRef.current()) {
+          if (aliveRef.current) setActionError(null)
+        }
         return
       }
       if (!res.ok) {
