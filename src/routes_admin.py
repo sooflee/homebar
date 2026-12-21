@@ -7,12 +7,13 @@ in ``src/main.py``. Use ``db: DbSession`` from ``deps`` for database access.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -74,6 +75,18 @@ async def _admin_user(
     if session is None:
         return None, JSONResponse({"detail": "Not authenticated"}, status_code=401)
     return session[0], None
+
+
+async def _require_admin(request: Request, db: DbSession) -> dict[str, Any]:
+    """Auth dependency: runs before FastAPI validates query parameters."""
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        raise HTTPException(
+            status_code=error.status_code or 500,
+            detail=json.loads(error.body)["detail"],
+        )
+    assert user is not None
+    return user
 
 
 @router.post("/shift-codes")
@@ -157,7 +170,7 @@ def _parse_date_bound(value: str, *, end_of_day: bool) -> str | None:
 
 @router.get("/orders")
 async def list_admin_orders(
-    request: Request,
+    user: Annotated[dict[str, Any], Depends(_require_admin)],
     db: DbSession,
     status: OrderStatus | None = None,
     start: str | None = None,
@@ -165,10 +178,6 @@ async def list_admin_orders(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0, le=2**63 - 1),
 ) -> JSONResponse:
-    user, error = await _admin_user(request, db)
-    if error is not None:
-        return error
-
     start_bound = _parse_date_bound(start, end_of_day=False) if start is not None else None
     if start is not None and start_bound is None:
         return JSONResponse({"detail": "Invalid start date"}, status_code=422)
@@ -195,53 +204,56 @@ async def list_admin_orders(
         f"SELECT COUNT(*) AS total FROM orders o WHERE {where_sql}", tuple(params)
     )
     total = count_row["total"] if count_row is not None else 0
+    # Fetch the page and its items in a single statement so the page cannot drift
+    # between queries, and the bound-parameter count stays well under D1's 100 cap.
     rows = await db.fetch_all(
-        "SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, o.note, "
-        f"o.created_at, o.updated_at FROM orders o WHERE {where_sql} "
-        "ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?",
-        (*params, limit, offset),
+        "SELECT p.id, p.guest_name, p.status, p.payment_status, p.total_cents, p.note, "
+        "p.created_at, p.updated_at, oi.id AS item_id, oi.drink_id, oi.drink_name, "
+        "oi.unit_price_cents, oi.quantity, oi.note AS item_note "
+        f"FROM (SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, "
+        f"o.note, o.created_at, o.updated_at FROM orders o WHERE {where_sql} "
+        "ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?) p "
+        "JOIN orders o ON o.id = p.id AND o.bar_id = ? "
+        "LEFT JOIN order_items oi ON oi.order_id = p.id "
+        "ORDER BY p.created_at DESC, p.id DESC, oi.rowid ASC",
+        (*params, limit, offset, user["bar_id"]),
     )
 
-    items_by_order: dict[str, list[dict[str, Any]]] = {row["id"]: [] for row in rows}
-    if rows:
-        # Select the page inside the query so the bound-parameter count stays small
-        # (D1 caps bound parameters at 100 per statement; limit can be 100).
-        item_rows = await db.fetch_all(
-            "SELECT oi.id, oi.order_id, oi.drink_id, oi.drink_name, oi.unit_price_cents, "
-            "oi.quantity, oi.note FROM order_items oi JOIN orders o ON o.id = oi.order_id "
-            f"WHERE o.bar_id = ? AND oi.order_id IN (SELECT o.id FROM orders o "
-            f"WHERE {where_sql} ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?) "
-            "ORDER BY oi.rowid ASC",
-            (user["bar_id"], *params, limit, offset),
-        )
-        for item in item_rows:
-            items_by_order[item["order_id"]].append(
+    orders_by_id: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        order = orders_by_id.get(row["id"])
+        if order is None:
+            order = {
+                "id": row["id"],
+                "guest_name": row["guest_name"],
+                "status": row["status"],
+                "payment_status": row["payment_status"],
+                "total_cents": row["total_cents"],
+                "note": row["note"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+                "items": [],
+            }
+            orders_by_id[row["id"]] = order
+        if row["item_id"] is not None:
+            order["items"].append(
                 {
-                    "id": item["id"],
-                    "drink_id": item["drink_id"],
-                    "drink_name": item["drink_name"],
-                    "unit_price_cents": item["unit_price_cents"],
-                    "quantity": item["quantity"],
-                    "note": item["note"],
+                    "id": row["item_id"],
+                    "drink_id": row["drink_id"],
+                    "drink_name": row["drink_name"],
+                    "unit_price_cents": row["unit_price_cents"],
+                    "quantity": row["quantity"],
+                    "note": row["item_note"],
                 }
             )
 
-    orders = [
-        {
-            "id": row["id"],
-            "guest_name": row["guest_name"],
-            "status": row["status"],
-            "payment_status": row["payment_status"],
-            "total_cents": row["total_cents"],
-            "note": row["note"],
-            "created_at": row["created_at"],
-            "updated_at": row["updated_at"],
-            "items": items_by_order[row["id"]],
-        }
-        for row in rows
-    ]
     return JSONResponse(
-        {"orders": orders, "total": total, "limit": limit, "offset": offset}
+        {
+            "orders": list(orders_by_id.values()),
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
     )
 
 

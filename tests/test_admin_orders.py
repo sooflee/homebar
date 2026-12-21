@@ -106,6 +106,12 @@ def test_list_orders_requires_admin_session(
     assert response.status_code == 401
     assert response.json() == {"detail": "Not authenticated"}
 
+    # Auth is enforced before query-parameter validation.
+    for query in ("?status=bogus", "?limit=0", "?limit=101", "?offset=-1"):
+        response = client.get(f"/api/admin/orders{query}")
+        assert response.status_code == 401, query
+        assert response.json() == {"detail": "Not authenticated"}
+
     _, token = _signup(client)
 
     tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
@@ -326,6 +332,63 @@ def test_list_orders_full_page_stays_within_d1_parameter_limit(
     body = response.json()
     assert len(body["orders"]) == 100
     assert all(len(order["items"]) == 1 for order in body["orders"])
+
+
+def test_list_orders_items_remain_consistent_if_new_order_arrives_between_queries(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bar_id, token = _signup(client)
+    _insert_order(db, "order-old", bar_id, created_at="2026-12-21T10:00:00Z")
+    _insert_item(db, "item-old", "order-old")
+
+    original_fetch_all = db.fetch_all
+    calls = 0
+
+    async def drifting_fetch_all(sql, params=()):
+        nonlocal calls
+        calls += 1
+        result = await original_fetch_all(sql, params)
+        if calls == 1:
+            # A guest submits a newer order after the first query returns.
+            await db.execute(
+                "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
+                "payment_status, total_cents, note, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    "order-new",
+                    bar_id,
+                    "guest-secret",
+                    "",
+                    "pending",
+                    "not_required",
+                    1200,
+                    "",
+                    "2026-12-22T00:00:00Z",
+                    "2026-12-22T00:00:00Z",
+                ),
+            )
+            await db.execute(
+                "INSERT INTO order_items (id, order_id, drink_id, drink_name, "
+                "unit_price_cents, quantity, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                ("item-new", "order-new", None, "Negroni", 1200, 1, ""),
+            )
+        return result
+
+    monkeypatch.setattr(db, "fetch_all", drifting_fetch_all)
+    response = client.get("/api/admin/orders", headers=_auth(token))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [o["id"] for o in body["orders"]] == ["order-old"]
+    assert body["orders"][0]["items"] == [
+        {
+            "id": "item-old",
+            "drink_id": None,
+            "drink_name": "Negroni",
+            "unit_price_cents": 1200,
+            "quantity": 1,
+            "note": "",
+        }
+    ]
 
 
 def test_list_orders_empty_bar_returns_empty_list(
