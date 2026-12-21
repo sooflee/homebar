@@ -930,6 +930,13 @@
       "url": "https://github.com/sooflee/homebar/issues/56"
     },
     {
+      "id": "issue:63",
+      "type": "issue",
+      "label": "Staff navigation between queue and menu manager + menu-manager sign-out",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/63"
+    },
+    {
       "id": "cap:worker-error-logging",
       "type": "capability",
       "label": "Structured, redacted Worker/API server error logging (server_errors + Workers logs)",
@@ -1975,6 +1982,21 @@
       "from": "cap:post-party-feedback",
       "to": "issue:56",
       "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:63",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:menu-management",
+      "to": "issue:63",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:63",
+      "to": "goal:staff-operations",
+      "rel": "serves"
     },
     {
       "from": "issue:36",

@@ -73,7 +73,10 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   status and links to live status (`/b/:slug/orders`), sharing `orderStatus.ts` status labels
   with `pages/GuestOrdersPage.tsx`. `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
   the staff/admin menu manager (`MenuManager.tsx` + `MenuManager.css`), with shared
-  `money.ts` price formatting.
+  `money.ts` price formatting; its signed-in header cross-links to `/staff/queue` (`Order
+  queue`) and offers `Sign out` (staff → `DELETE /api/staff/session` → `/staff`; admin →
+  `POST /api/auth/logout` → `/login`), matching the `/staff/queue` header's `Menu` link
+  (issue #63).
 - **`docs/kb/concurrency.json` + `.github/scripts/scheduler.py`** — WIP limit, conflict locks,
   hot paths, priorities; scheduler workflow dispatches builds.
 - **`frontend/e2e/`** — Playwright tests + `screenshot()` helper; config starts seeded API + Vite.
