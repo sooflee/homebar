@@ -122,7 +122,8 @@
       "id": "cap:order-history",
       "type": "capability",
       "label": "Admin order history",
-      "status": "backlog"
+      "status": "backlog",
+      "paths": ["src/routes_admin.py", "tests/test_admin_orders.py"]
     },
     {
       "id": "cap:payment-display",

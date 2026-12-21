@@ -7,12 +7,13 @@ in ``src/main.py``. Use ``db: DbSession`` from ``deps`` for database access.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -30,6 +31,10 @@ from deps import DbSession
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 _EXPIRES_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+OrderStatus = Literal[
+    "pending", "accepted", "preparing", "ready", "served", "cancelled"
+]
 
 
 class ShiftCodeCreateRequest(BaseModel):
@@ -70,6 +75,18 @@ async def _admin_user(
     if session is None:
         return None, JSONResponse({"detail": "Not authenticated"}, status_code=401)
     return session[0], None
+
+
+async def _require_admin(request: Request, db: DbSession) -> dict[str, Any]:
+    """Auth dependency: runs before FastAPI validates query parameters."""
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        raise HTTPException(
+            status_code=error.status_code or 500,
+            detail=json.loads(error.body)["detail"],
+        )
+    assert user is not None
+    return user
 
 
 @router.post("/shift-codes")
@@ -132,6 +149,112 @@ async def list_shift_codes(request: Request, db: DbSession) -> JSONResponse:
         (user["bar_id"],),
     )
     return JSONResponse({"shift_codes": [_shift_code_json(row) for row in rows]})
+
+
+def _parse_date_bound(value: str, *, end_of_day: bool) -> str | None:
+    """Normalize a date (YYYY-MM-DD) or UTC timestamp bound; None if malformed."""
+    if _DATE_RE.fullmatch(value):
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError:
+            return None
+        return value + ("T23:59:59Z" if end_of_day else "T00:00:00Z")
+    if _EXPIRES_RE.fullmatch(value):
+        try:
+            datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            return None
+        return value
+    return None
+
+
+@router.get("/orders")
+async def list_admin_orders(
+    user: Annotated[dict[str, Any], Depends(_require_admin)],
+    db: DbSession,
+    status: OrderStatus | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
+) -> JSONResponse:
+    start_bound = _parse_date_bound(start, end_of_day=False) if start is not None else None
+    if start is not None and start_bound is None:
+        return JSONResponse({"detail": "Invalid start date"}, status_code=422)
+    end_bound = _parse_date_bound(end, end_of_day=True) if end is not None else None
+    if end is not None and end_bound is None:
+        return JSONResponse({"detail": "Invalid end date"}, status_code=422)
+    if start_bound is not None and end_bound is not None and start_bound > end_bound:
+        return JSONResponse({"detail": "start must be before end"}, status_code=422)
+
+    where = ["o.bar_id = ?"]
+    params: list[Any] = [user["bar_id"]]
+    if status is not None:
+        where.append("o.status = ?")
+        params.append(status)
+    if start_bound is not None:
+        where.append("o.created_at >= ?")
+        params.append(start_bound)
+    if end_bound is not None:
+        where.append("o.created_at <= ?")
+        params.append(end_bound)
+    where_sql = " AND ".join(where)
+
+    count_row = await db.fetch_one(
+        f"SELECT COUNT(*) AS total FROM orders o WHERE {where_sql}", tuple(params)
+    )
+    total = count_row["total"] if count_row is not None else 0
+    # Fetch the page and its items in a single statement so the page cannot drift
+    # between queries, and the bound-parameter count stays well under D1's 100 cap.
+    rows = await db.fetch_all(
+        "SELECT p.id, p.guest_name, p.status, p.payment_status, p.total_cents, p.note, "
+        "p.created_at, p.updated_at, oi.id AS item_id, oi.drink_id, oi.drink_name, "
+        "oi.unit_price_cents, oi.quantity, oi.note AS item_note "
+        f"FROM (SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, "
+        f"o.note, o.created_at, o.updated_at FROM orders o WHERE {where_sql} "
+        "ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?) p "
+        "JOIN orders o ON o.id = p.id AND o.bar_id = ? "
+        "LEFT JOIN order_items oi ON oi.order_id = p.id "
+        "ORDER BY p.created_at DESC, p.id DESC, oi.rowid ASC",
+        (*params, limit, offset, user["bar_id"]),
+    )
+
+    orders_by_id: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        order = orders_by_id.get(row["id"])
+        if order is None:
+            order = {
+                "id": row["id"],
+                "guest_name": row["guest_name"],
+                "status": row["status"],
+                "payment_status": row["payment_status"],
+                "total_cents": row["total_cents"],
+                "note": row["note"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+                "items": [],
+            }
+            orders_by_id[row["id"]] = order
+        if row["item_id"] is not None:
+            order["items"].append(
+                {
+                    "id": row["item_id"],
+                    "drink_id": row["drink_id"],
+                    "drink_name": row["drink_name"],
+                    "unit_price_cents": row["unit_price_cents"],
+                    "quantity": row["quantity"],
+                    "note": row["item_note"],
+                }
+            )
+
+    return JSONResponse(
+        {
+            "orders": list(orders_by_id.values()),
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
+    )
 
 
 @router.delete("/shift-codes/{shift_code_id}")
