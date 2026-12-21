@@ -110,24 +110,6 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.admin-coming-soon {
-  margin-top: 2rem;
-  padding: 1rem;
-  border: 1px solid #d9ccb8;
-  border-radius: 0.5rem;
-}
-
-.admin-coming-soon h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1rem;
-  color: var(--ink);
-}
-
-.admin-coming-soon p {
-  margin: 0;
-  color: var(--ink-soft);
-}
-
 .admin-logout {
   align-self: flex-start;
   min-height: 44px;

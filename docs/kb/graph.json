@@ -168,6 +168,7 @@
         "tests/test_menu_management.py",
         "frontend/src/MenuManager.tsx",
         "frontend/src/pages/MenuManagerPage.tsx",
+        "frontend/src/pages/AdminPage.tsx",
         "frontend/e2e/menu-manager.spec.ts"
       ]
     },
