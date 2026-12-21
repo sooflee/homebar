@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import asyncio
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from auth import hash_shift_code
+from local_db import LocalDatabase
+from main import create_app
+
+SECRET = "test-session-secret"
+NOW = "2026-12-21T00:00:00Z"
+UUID4_HEX = re.compile(r"^[0-9a-f]{32}$")
+TIMESTAMP_Z = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+FEEDBACK_KEYS = {"id", "bar_id", "source", "kind", "message", "created_at"}
+
+
+@pytest.fixture(autouse=True)
+def session_secret_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SESSION_SECRET", SECRET)
+
+
+def _insert_bar(db: LocalDatabase, bar_id: str, slug: str) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (bar_id, slug, "My Bar", "", "USD", 0, NOW, NOW),
+        )
+    )
+
+
+def _insert_shift_code(db: LocalDatabase, bar_id: str, code: str) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO shift_codes (id, bar_id, code_hash, label, role, created_by, "
+            "created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL)",
+            (f"shift-{bar_id}", bar_id, hash_shift_code(code), "Bartender", "bartender", NOW),
+        )
+    )
+
+
+def _feedback_count(db: LocalDatabase, bar_id: str | None = None) -> int:
+    if bar_id is None:
+        row = asyncio.run(db.fetch_one("SELECT COUNT(*) AS count FROM feedback"))
+    else:
+        row = asyncio.run(
+            db.fetch_one("SELECT COUNT(*) AS count FROM feedback WHERE bar_id = ?", (bar_id,))
+        )
+    assert row is not None
+    return row["count"]
+
+
+def test_guest_feedback_persists_without_pii_or_guest_token(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+
+    response = client.post(
+        "/api/bars/demo-bar/feedback",
+        json={
+            "message": "  Please add a cider  ",
+            "guest_token": "secret-guest-token",
+        },
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert set(payload) == FEEDBACK_KEYS
+    assert UUID4_HEX.match(payload["id"])
+    assert payload["bar_id"] == "bar-demo"
+    assert payload["source"] == "guest"
+    assert payload["kind"] == "bug"
+    assert payload["message"] == "Please add a cider"
+    assert TIMESTAMP_Z.match(payload["created_at"])
+
+    row = asyncio.run(db.fetch_one("SELECT * FROM feedback WHERE id = ?", (payload["id"],)))
+    assert row is not None
+    assert set(row) == FEEDBACK_KEYS
+    assert row["bar_id"] == "bar-demo"
+    assert row["source"] == "guest"
+    assert row["kind"] == "bug"
+    assert row["message"] == "Please add a cider"
+    assert row["created_at"] == payload["created_at"]
+    assert "secret-guest-token" not in " ".join(str(value) for value in row.values())
+
+    columns = asyncio.run(db.fetch_all("PRAGMA table_info(feedback)"))
+    assert {column["name"] for column in columns} == FEEDBACK_KEYS
+
+
+def test_guest_feedback_rejects_unknown_bar_and_invalid_payloads(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+
+    unknown_bar = client.post(
+        "/api/bars/no-such-bar/feedback", json={"kind": "bug", "message": "test"}
+    )
+    assert unknown_bar.status_code == 404
+    assert unknown_bar.json() == {"detail": "Bar not found"}
+
+    for body in (
+        {"kind": "bug", "message": ""},
+        {"kind": "bug", "message": "   "},
+        {"kind": "bug", "message": "x" * 501},
+        {"kind": "other", "message": "test"},
+    ):
+        response = client.post("/api/bars/demo-bar/feedback", json=body)
+        assert response.status_code == 422
+        assert "detail" in response.json()
+
+    assert _feedback_count(db) == 0
+
+
+def test_staff_feedback_requires_session(client: TestClient, db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+
+    response = client.post("/api/staff/feedback", json={"kind": "idea", "message": "test"})
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Not authenticated"}
+    assert _feedback_count(db) == 0
+
+
+def test_staff_feedback_uses_session_bar(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "bar-one")
+    _insert_bar(db, "bar-2", "bar-two")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0001")
+
+    app = create_app()
+    app.state.db = db
+    with TestClient(app) as staff_client:
+        login = staff_client.post("/api/staff/session", json={"code": "BAR1-CODE-0001"})
+        assert login.status_code == 200
+        response = staff_client.post(
+            "/api/staff/feedback",
+            json={"kind": "idea", "message": "  Queue cards are great  ", "bar_id": "bar-2"},
+        )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert set(payload) == FEEDBACK_KEYS
+    assert UUID4_HEX.match(payload["id"])
+    assert payload["bar_id"] == "bar-1"
+    assert payload["source"] == "staff"
+    assert payload["kind"] == "idea"
+    assert payload["message"] == "Queue cards are great"
+    assert TIMESTAMP_Z.match(payload["created_at"])
+
+    row = asyncio.run(db.fetch_one("SELECT * FROM feedback WHERE id = ?", (payload["id"],)))
+    assert row is not None
+    assert row["bar_id"] == "bar-1"
+    assert row["source"] == "staff"
+    assert row["message"] == "Queue cards are great"
+    assert _feedback_count(db, "bar-2") == 0

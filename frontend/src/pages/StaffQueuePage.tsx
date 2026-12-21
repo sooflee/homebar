@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import FeedbackForm from '../FeedbackForm'
 import './StaffQueuePage.css'
 
 type Bar = {
@@ -539,6 +540,7 @@ export default function StaffQueuePage() {
           >
             New walk-up order
           </button>
+          <FeedbackForm endpoint="/api/staff/feedback" />
           <button
             type="button"
             className="sign-out-button"
