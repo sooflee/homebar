@@ -16,9 +16,9 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   same attributes (does not require `SESSION_SECRET`).
 - Token: `<base64url(payload)>.<base64url(HMAC-SHA256(payload_b64, SESSION_SECRET))>`, both
   unpadded; payload is compact sorted-key JSON `{sub, bar_id, role, iat, exp}` with
-  `role = "admin"` and a 7-day expiry. `verify_session` rejects malformed/expired/wrong-role
-  tokens; `load_admin_session` also requires the `users` row to exist with role `admin` and
-  matching `bar_id`.
+  `role = "admin"` and a 7-day expiry. `verify_session` rejects malformed (including
+  non-ASCII, bad base64/JSON), expired, or wrong-role tokens; `load_admin_session` also
+  requires the `users` row to exist with role `admin` and matching `bar_id`.
 - Passwords: `hash_password` stores
   `pbkdf2_sha256$600000$<base64url(salt)>$<base64url(hash)>` (16-byte random salt,
   `hashlib.pbkdf2_hmac("sha256", …)`); `verify_password` recomputes with the stored iteration
@@ -26,9 +26,10 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   computation against a fixed dummy salt before returning the same 401 detail.
 - Validation: signup requires a valid email (trimmed, lowercase, ≤254 chars), password 8–128
   chars (not trimmed), bar name 1–80 chars after trim, and slug 2–40 lowercase URL-safe chars
-  with single hyphens, not in `{api, staff, admin, b, login, signup}`. Duplicate email
-  (case-insensitive) or slug returns 409. Bar + admin user are inserted atomically via
-  `db.execute_many` (D1 `batch()`, local SQLite transaction).
+  with single hyphens, not in `{api, staff, admin, b, login, signup}`; all strings must be
+  UTF-8 encodable (lone surrogates are rejected). Duplicate email (case-insensitive) or slug
+  returns 409, including when a concurrent signup wins the insert race. Bar + admin user are
+  inserted atomically via `db.execute_many` (D1 `batch()`, local SQLite transaction).
 - Secret: `SESSION_SECRET` comes from the Workers env binding (`request.scope["env"]`) or
   `os.environ`; when unset, signup/login/me fail closed with 500
   `{"detail": "SESSION_SECRET is not configured"}` — there is no default secret.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -43,6 +44,67 @@ def _count(db: LocalDatabase, table: str) -> int:
 
 def _me(client: TestClient, token: str):
     return client.get("/api/auth/me", headers={"Cookie": f"{SESSION_COOKIE}={token}"})
+
+
+def _post_json_ascii(client: TestClient, path: str, body: dict):
+    """Send JSON with ``\\uXXXX`` escapes (httpx's json= uses ensure_ascii=False)."""
+    return client.post(
+        path,
+        content=json.dumps(body).encode("ascii"),
+        headers={"Content-Type": "application/json"},
+    )
+
+
+async def _asgi_get(app, path: str, headers: list[tuple[bytes, bytes]]) -> tuple[int, bytes]:
+    """Drive the ASGI app directly so raw (non-ASCII latin-1) headers can be sent."""
+    messages: list[dict] = []
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict) -> None:
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": headers,
+        "client": ("test", 1),
+        "server": ("test", 80),
+    }
+    await app(scope, receive, send)
+    start = next(m for m in messages if m["type"] == "http.response.start")
+    body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
+    return start["status"], body
+
+
+class _ConflictingDatabase:
+    """Wraps LocalDatabase and inserts a competing row right before execute_many."""
+
+    def __init__(self, inner: LocalDatabase, competing: list[tuple[str, tuple]]) -> None:
+        self._inner = inner
+        self._competing = competing
+
+    async def fetch_all(self, sql, params=()):
+        return await self._inner.fetch_all(sql, params)
+
+    async def fetch_one(self, sql, params=()):
+        return await self._inner.fetch_one(sql, params)
+
+    async def execute(self, sql, params=()):
+        return await self._inner.execute(sql, params)
+
+    async def execute_many(self, statements):
+        for sql, params in self._competing:
+            await self._inner.execute(sql, params)
+        await self._inner.execute_many(statements)
 
 
 def test_signup_creates_bar_and_admin_and_sets_session_cookie(
@@ -369,3 +431,112 @@ def test_password_and_session_helpers_reject_malformed_input() -> None:
     stored = hash_password("password123")
     assert verify_password("password123", stored) is True
     assert verify_password("wrong", stored) is False
+    assert verify_password("\ud800" * 8, stored) is False
+
+
+def test_verify_session_rejects_non_ascii_tokens() -> None:
+    assert verify_session("abc.\u00e9", SECRET) is None
+    assert verify_session("\u00e9.abc", SECRET) is None
+    assert verify_session("pi\u00f1ata.signature", SECRET) is None
+    assert verify_session("abc." + "\u00e9" * 43, SECRET) is None
+    assert verify_session("abc.def", "\u00e9" * 32) is None
+    assert verify_session("abc.def", "\ud800") is None
+
+
+def test_me_rejects_non_ascii_cookie_without_500(client: TestClient) -> None:
+    for cookie in (
+        b"homebar_admin=abc.\xe9",
+        b"homebar_admin=\xff.\xfe",
+        b"homebar_admin=\xc3\xa9.sig",
+    ):
+        status, body = asyncio.run(
+            _asgi_get(client.app, "/api/auth/me", [(b"cookie", cookie)])
+        )
+        assert status == 401
+        assert body == b'{"detail":"Not authenticated"}'
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"email": "\ud800host@example.com"},
+        {"password": "\ud800" * 8},
+        {"bar_name": "Bad\ud800Bar"},
+    ],
+)
+def test_signup_rejects_non_utf8_encodable_strings(
+    client: TestClient, db: LocalDatabase, overrides: dict
+) -> None:
+    response = _post_json_ascii(client, "/api/auth/signup", {**SIGNUP, **overrides})
+
+    assert response.status_code == 422
+    assert "detail" in response.json()
+    assert _count(db, "bars") == 0
+    assert _count(db, "users") == 0
+
+
+def test_login_rejects_non_utf8_encodable_strings(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    assert _signup(client).status_code == 201
+    assert client.post("/api/auth/logout").status_code == 204
+
+    for body in (
+        {"email": "host@example.com", "password": "\ud800" * 8},
+        {"email": "\ud800@example.com", "password": SIGNUP["password"]},
+    ):
+        response = _post_json_ascii(client, "/api/auth/login", body)
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Invalid email or password"}
+        assert "set-cookie" not in response.headers
+
+
+def test_signup_concurrent_duplicate_email_returns_409(db: LocalDatabase) -> None:
+    app = create_app()
+    app.state.db = _ConflictingDatabase(
+        db,
+        [
+            (
+                "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
+                "created_at, updated_at) VALUES ('racebar', 'race-bar', 'Race', '', 'USD', 0, "
+                "'2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                (),
+            ),
+            (
+                "INSERT INTO users (id, bar_id, email, password_hash, role, created_at) "
+                "VALUES ('raceuser', 'racebar', 'host@example.com', 'x', 'admin', "
+                "'2026-01-01T00:00:00Z')",
+                (),
+            ),
+        ],
+    )
+    with TestClient(app) as race_client:
+        response = _signup(race_client)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Email is already registered"}
+    assert asyncio.run(db.fetch_all("SELECT id FROM bars WHERE slug = 'my-bar'")) == []
+    assert _count(db, "bars") == 1
+    assert _count(db, "users") == 1
+
+
+def test_signup_concurrent_duplicate_slug_returns_409(db: LocalDatabase) -> None:
+    app = create_app()
+    app.state.db = _ConflictingDatabase(
+        db,
+        [
+            (
+                "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
+                "created_at, updated_at) VALUES ('racebar', 'my-bar', 'Race', '', 'USD', 0, "
+                "'2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                (),
+            )
+        ],
+    )
+    with TestClient(app) as race_client:
+        response = _signup(race_client)
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Slug is already taken"}
+    assert _count(db, "bars") == 1
+    assert _count(db, "users") == 0

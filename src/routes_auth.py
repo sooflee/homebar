@@ -20,6 +20,7 @@ from auth import (
     SESSION_MAX_AGE,
     dummy_password_check,
     hash_password,
+    is_utf8_encodable,
     is_valid_email,
     is_valid_slug,
     load_admin_session,
@@ -107,9 +108,9 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
     slug = payload.slug
     if not is_valid_email(email):
         return JSONResponse({"detail": "Invalid email"}, status_code=422)
-    if not 8 <= len(payload.password) <= 128:
+    if not 8 <= len(payload.password) <= 128 or not is_utf8_encodable(payload.password):
         return JSONResponse({"detail": "Password must be 8-128 characters"}, status_code=422)
-    if not 1 <= len(bar_name) <= 80:
+    if not 1 <= len(bar_name) <= 80 or not is_utf8_encodable(bar_name):
         return JSONResponse({"detail": "Bar name must be 1-80 characters"}, status_code=422)
     if slug in RESERVED_SLUGS:
         return JSONResponse({"detail": "Slug is reserved"}, status_code=422)
@@ -137,20 +138,35 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
         "payments_enabled": 0,
     }
     user = {"id": user_id, "email": email, "role": "admin", "bar_id": bar_id}
-    await db.execute_many(
-        [
-            (
-                "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
-                "created_at, updated_at) VALUES (?, ?, ?, '', 'USD', 0, ?, ?)",
-                (bar_id, slug, bar_name, now, now),
-            ),
-            (
-                "INSERT INTO users (id, bar_id, email, password_hash, role, created_at) "
-                "VALUES (?, ?, ?, ?, 'admin', ?)",
-                (user_id, bar_id, email, hash_password(payload.password), now),
-            ),
-        ]
-    )
+    try:
+        await db.execute_many(
+            [
+                (
+                    "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
+                    "created_at, updated_at) VALUES (?, ?, ?, '', 'USD', 0, ?, ?)",
+                    (bar_id, slug, bar_name, now, now),
+                ),
+                (
+                    "INSERT INTO users (id, bar_id, email, password_hash, role, created_at) "
+                    "VALUES (?, ?, ?, ?, 'admin', ?)",
+                    (user_id, bar_id, email, hash_password(payload.password), now),
+                ),
+            ]
+        )
+    except Exception:
+        # A concurrent signup can win between the SELECT checks and the insert; surface the
+        # conflicting field as 409 instead of an unhandled constraint error (500). Re-raise
+        # anything that is not a duplicate.
+        if (
+            await db.fetch_one(
+                "SELECT id FROM users WHERE email = ? COLLATE NOCASE", (email,)
+            )
+            is not None
+        ):
+            return JSONResponse({"detail": "Email is already registered"}, status_code=409)
+        if await db.fetch_one("SELECT id FROM bars WHERE slug = ?", (slug,)) is not None:
+            return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
+        raise
     response = JSONResponse(
         {"user": _user_json(user), "bar": _bar_json(bar)}, status_code=201
     )
@@ -165,6 +181,8 @@ async def login(payload: LoginRequest, request: Request, db: DbSession) -> JSONR
         return _secret_error()
 
     email = normalize_email(payload.email)
+    if not is_utf8_encodable(email) or not is_utf8_encodable(payload.password):
+        return JSONResponse({"detail": "Invalid email or password"}, status_code=401)
     user = await db.fetch_one(
         "SELECT id, bar_id, email, password_hash, role FROM users "
         "WHERE email = ? COLLATE NOCASE AND role = 'admin'",

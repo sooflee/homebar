@@ -7,6 +7,7 @@ HMAC-SHA256 signed session tokens. Never import sqlite3/local_db here.
 from __future__ import annotations
 
 import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -58,11 +59,12 @@ def verify_password(password: str, stored: str) -> bool:
             return False
         salt = _b64url_decode(salt_b64)
         expected = _b64url_decode(hash_b64)
-    except (AttributeError, ValueError, TypeError):
+        password_bytes = password.encode()
+    except (AttributeError, ValueError, TypeError, binascii.Error):
         return False
     if not salt or not expected:
         return False
-    actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
+    actual = hashlib.pbkdf2_hmac("sha256", password_bytes, salt, iterations)
     return hmac.compare_digest(actual, expected)
 
 
@@ -83,16 +85,20 @@ def sign_session(payload: dict[str, Any], secret: str) -> str:
 
 
 def verify_session(token: str, secret: str) -> dict[str, Any] | None:
-    if not isinstance(token, str) or token.count(".") != 1:
+    if not isinstance(token, str) or not token.isascii() or token.count(".") != 1:
         return None
     payload_b64, sig_b64 = token.split(".")
     if not payload_b64 or not sig_b64:
         return None
-    if not hmac.compare_digest(_sign(payload_b64, secret), sig_b64):
+    try:
+        expected_sig = _sign(payload_b64, secret)
+    except (UnicodeEncodeError, TypeError):
+        return None
+    if not hmac.compare_digest(expected_sig.encode(), sig_b64.encode()):
         return None
     try:
         payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, binascii.Error):
         return None
     if not isinstance(payload, dict):
         return None
@@ -138,12 +144,24 @@ async def load_admin_session(request: Request, db: Database) -> tuple[dict[str, 
     return user, token
 
 
+def is_utf8_encodable(value: str) -> bool:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
 def is_valid_email(email: str) -> bool:
-    return len(email) <= 254 and _EMAIL_RE.fullmatch(email) is not None
+    return (
+        len(email) <= 254
+        and is_utf8_encodable(email)
+        and _EMAIL_RE.fullmatch(email) is not None
+    )
 
 
 def is_valid_slug(slug: str) -> bool:
