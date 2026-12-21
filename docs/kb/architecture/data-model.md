@@ -33,6 +33,7 @@ corresponding specs ship)
   EXISTS`). `0001_initial.sql` is the applied baseline; new files are named
   `migrations/<UTC YYYYMMDDHHMM>_issue-<N>_<slug>.sql` so parallel PRs never collide. Never
   edit an applied migration. Apply remote: `make db-migrate-remote` (wrangler D1 migrations).
-- **Access layer:** no ORM. `Database` protocol: `fetch_all`, `fetch_one`, `execute`; `?`
-  placeholders; dict rows. Atomic multi-row writes need an adapter extension on both sides
-  (D1 `batch()`, `LocalDatabase.execute_many`).
+- **Access layer:** no ORM. `Database` protocol: `fetch_all`, `fetch_one`, `execute`,
+  `execute_many`, `batch`; `?` placeholders; dict rows. `batch(statements)` runs atomic
+  multi-statement writes: D1's `batch()` / `LocalDatabase.execute_many` (one transaction;
+  any failure rolls the whole batch back).
