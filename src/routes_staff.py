@@ -40,10 +40,12 @@ from menu import (
     is_valid_image_url,
 )
 from routes_public import (
+    FeedbackCreate,
     OrderCreate,
     OrderItemIn,
     TrimmedNote,
     TrimmedShort,
+    create_feedback_record,
     create_guest_order,
 )
 
@@ -140,6 +142,14 @@ async def staff_me(request: Request, db: DbSession) -> JSONResponse:
     return JSONResponse(
         {"bar": _bar_json(bar), "role": session["role"], "label": session["label"]}
     )
+
+
+@router.post("/feedback", status_code=201)
+async def create_staff_feedback(
+    payload: FeedbackCreate, request: Request, db: DbSession
+) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    return await create_feedback_record(db, session["bar_id"], payload, source="staff")
 
 
 ACTIVE_STATUSES = ("pending", "accepted", "preparing", "ready")

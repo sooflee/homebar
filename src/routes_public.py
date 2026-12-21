@@ -11,7 +11,7 @@ import json
 import logging
 import re
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter
@@ -57,6 +57,13 @@ class OrderItemIn(BaseModel):
     drink_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     quantity: int = Field(ge=1, le=99)
     note: TrimmedItemNote = ""
+
+
+class FeedbackCreate(BaseModel):
+    kind: Literal["bug", "idea"] = "bug"
+    message: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
 
 
 class OrderCreate(BaseModel):
@@ -113,6 +120,39 @@ async def public_menu(slug: str, db: DbSession) -> JSONResponse:
     if menu is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
     return JSONResponse(menu)
+
+
+async def create_feedback_record(
+    db: DbSession, bar_id: str, payload: FeedbackCreate, *, source: str
+) -> JSONResponse:
+    feedback_id = uuid4().hex
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    await db.execute(
+        "INSERT INTO feedback (id, bar_id, source, kind, message, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (feedback_id, bar_id, source, payload.kind, payload.message, now),
+    )
+    return JSONResponse(
+        {
+            "id": feedback_id,
+            "bar_id": bar_id,
+            "source": source,
+            "kind": payload.kind,
+            "message": payload.message,
+            "created_at": now,
+        },
+        status_code=201,
+    )
+
+
+@router.post("/{slug}/feedback", status_code=201)
+async def create_guest_feedback(
+    slug: str, payload: FeedbackCreate, db: DbSession
+) -> JSONResponse:
+    bar = await fetch_bar_by_slug(db, slug)
+    if bar is None:
+        return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    return await create_feedback_record(db, bar["id"], payload, source="guest")
 
 
 async def create_guest_order(

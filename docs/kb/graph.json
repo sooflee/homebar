@@ -747,7 +747,16 @@
       "id": "cap:feedback-channel",
       "type": "capability",
       "label": "In-app feedback link/form on guest & staff pages",
-      "status": "backlog"
+      "status": "done",
+      "paths": [
+        "migrations/202612211530_issue-41_create_feedback.sql",
+        "src/routes_public.py",
+        "src/routes_staff.py",
+        "frontend/src/FeedbackForm.tsx",
+        "frontend/src/FeedbackForm.css",
+        "frontend/e2e/feedback.spec.ts",
+        "tests/test_feedback.py"
+      ]
     },
     {
       "id": "cap:performance-budgets",
@@ -851,7 +860,7 @@
       "id": "issue:41",
       "type": "issue",
       "label": "In-app feedback link/form on guest and staff pages",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/41"
     },
     {

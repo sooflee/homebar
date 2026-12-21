@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
+import FeedbackForm from '../FeedbackForm'
 import { getGuestToken } from '../guestToken'
 import { statusLabel } from '../orderStatus'
 import './GuestOrdersPage.css'
@@ -238,9 +239,12 @@ export default function GuestOrdersPage() {
           <h1>Your orders</h1>
           {state.barName && <p className="orders-bar-name">{state.barName}</p>}
         </div>
-        <Link to={`/b/${encodeURIComponent(slug)}`} className="orders-back-link">
-          Back to menu
-        </Link>
+        <div className="feedback-header-group">
+          <Link to={`/b/${encodeURIComponent(slug)}`} className="orders-back-link">
+            Back to menu
+          </Link>
+          <FeedbackForm endpoint={`/api/bars/${encodeURIComponent(slug)}/feedback`} />
+        </div>
       </header>
       {state.orders.length === 0 ? (
         <p className="orders-empty">No orders yet</p>
