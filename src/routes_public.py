@@ -14,10 +14,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from auth import is_utf8_encodable
 from deps import DbSession
 from error_store import allow_client_error_report, prune_error_table
 from menu import fetch_bar_by_slug, fetch_public_menu
@@ -47,6 +48,31 @@ ROUTE_RE = re.compile(r"/[A-Za-z0-9._~%/-]*")
 ERROR_NAME_RE = re.compile(r"[A-Za-z0-9_.$: -]+")
 RELEASE_RE = re.compile(r"dev|[0-9a-fA-F]{7,40}")
 ERROR_MESSAGE_MAX_LEN = 500
+
+
+def _contains_non_utf8(value: Any) -> bool:
+    if isinstance(value, str):
+        return not is_utf8_encodable(value)
+    if isinstance(value, dict):
+        return any(
+            _contains_non_utf8(key) or _contains_non_utf8(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return any(_contains_non_utf8(item) for item in value)
+    return False
+
+
+async def _reject_non_utf8_json(request: Request) -> None:
+    body = await request.body()
+    if not body:
+        return
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return
+    if _contains_non_utf8(payload):
+        raise HTTPException(status_code=422, detail="Invalid UTF-8 string")
 
 
 def _clean_error_message(value: str) -> str:
@@ -149,7 +175,7 @@ def _client_ip(request: Request) -> str:
     return (client.host if client is not None and client.host else None) or "unknown"
 
 
-@router.post("/client-errors", status_code=202)
+@router.post("/client-errors", status_code=202, dependencies=[Depends(_reject_non_utf8_json)])
 async def report_client_error(
     payload: ClientErrorReport, request: Request, db: DbSession
 ) -> JSONResponse:
@@ -193,7 +219,7 @@ async def report_client_error(
     return JSONResponse({"id": error_id}, status_code=202)
 
 
-@router.post("/funnel-events", status_code=202)
+@router.post("/funnel-events", status_code=202, dependencies=[Depends(_reject_non_utf8_json)])
 async def record_funnel_event(payload: FunnelEventIn, db: DbSession) -> JSONResponse:
     bar_id: str | None = None
     if payload.bar_slug:
@@ -268,7 +294,7 @@ async def create_feedback_record(
     )
 
 
-@router.post("/{slug}/feedback", status_code=201)
+@router.post("/{slug}/feedback", status_code=201, dependencies=[Depends(_reject_non_utf8_json)])
 async def create_guest_feedback(
     slug: str, payload: FeedbackCreate, db: DbSession
 ) -> JSONResponse:
@@ -387,7 +413,7 @@ async def create_guest_order(
     )
 
 
-@router.post("/{slug}/orders", status_code=201)
+@router.post("/{slug}/orders", status_code=201, dependencies=[Depends(_reject_non_utf8_json)])
 async def create_order(slug: str, payload: OrderCreate, db: DbSession) -> JSONResponse:
     return await create_guest_order(db, slug, payload)
 
