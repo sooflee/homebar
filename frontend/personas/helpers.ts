@@ -1,0 +1,104 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+import type { Page } from '@playwright/test'
+
+export const ARTIFACT_DIR = process.env.UX_ARTIFACT_DIR || '/tmp/ux-artifacts'
+
+type StepRecord = { action: string; observation: string; ms: number }
+
+type PersonaRecord = {
+  persona: string
+  description: string
+  viewport: { width: number; height: number }
+  startedAt: string
+  steps: StepRecord[]
+  consoleErrors: string[]
+  pageErrors: string[]
+  screenshots: string[]
+}
+
+export type PageDigest = {
+  url: string
+  title: string
+  lang: string
+  headings: string[]
+  buttons: string[]
+  links: string[]
+  text: string
+  horizontalOverflow: boolean
+}
+
+export function personaSession(page: Page, persona: string, description: string) {
+  fs.mkdirSync(ARTIFACT_DIR, { recursive: true })
+  const record: PersonaRecord = {
+    persona,
+    description,
+    viewport: page.viewportSize() ?? { width: 0, height: 0 },
+    startedAt: new Date().toISOString(),
+    steps: [],
+    consoleErrors: [],
+    pageErrors: [],
+    screenshots: [],
+  }
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') record.consoleErrors.push(msg.text())
+  })
+  page.on('pageerror', (error) => record.pageErrors.push(String(error)))
+
+  async function step(action: string, run: () => Promise<string>) {
+    const started = Date.now()
+    let observation = ''
+    try {
+      observation = await run()
+    } catch (error) {
+      observation = `ERROR: ${String(error)}`
+    }
+    record.steps.push({
+      action,
+      observation: observation.replace(/\s+/g, ' ').trim().slice(0, 1500),
+      ms: Date.now() - started,
+    })
+  }
+
+  async function shot(label: string) {
+    const file = `${persona}-${label}.png`
+    await page.screenshot({ path: path.join(ARTIFACT_DIR, file), fullPage: true })
+    record.screenshots.push(file)
+  }
+
+  function save() {
+    fs.writeFileSync(
+      path.join(ARTIFACT_DIR, `persona-${persona}.json`),
+      JSON.stringify(record, null, 2),
+      'utf-8',
+    )
+  }
+
+  return { record, step, shot, save }
+}
+
+export async function pageDigest(page: Page): Promise<PageDigest> {
+  return page.evaluate(() => {
+    const clean = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim()
+    const headings = [...document.querySelectorAll('h1,h2,h3,h4,h5')].map(
+      (el) => `${el.tagName.toLowerCase()}: ${clean(el.textContent)}`,
+    )
+    const buttons = [...document.querySelectorAll('button')].map(
+      (el) => `${clean(el.textContent)}${(el as HTMLButtonElement).disabled ? ' [disabled]' : ''}`,
+    )
+    const links = [...document.querySelectorAll('a')].map(
+      (el) => `${clean(el.textContent)} -> ${el.getAttribute('href')}`,
+    )
+    return {
+      url: location.pathname + location.search,
+      title: document.title,
+      lang: document.documentElement.lang || '(none)',
+      headings,
+      buttons,
+      links,
+      text: clean(document.body.innerText).slice(0, 1500),
+      horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+    }
+  })
+}

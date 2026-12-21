@@ -15,11 +15,11 @@ Candidate = open issue with `spec:approved`, no `<!-- homebar-agent:spec -->` co
   issue **`agent:grooming`**.
 - `groom.yml` drafts the spec, `post-spec.sh` posts/updates the spec comment,
   `spec:ready-for-review` is added, `agent:grooming`/`groom` are removed.
-- Because `spec:approved` is **already on the issue**, once the spec exists the Scheduler's
-  next run (triggered by `Groom spec` completing) builds it under the normal WIP/conflict
-  rules. Approval-before-spec therefore means: auto-groom → auto-build (no separate spec
-  review stop). If you want to review the spec before any build, add `groom` first, review,
-  then `spec:approved` — or remove `spec:approved` after seeing the draft.
+- **Inherited approval is cleared (decision 0010):** when the Scheduler auto-grooms an
+  approved issue that had no spec, it removes `spec:approved` at dispatch, and
+  `post-spec.sh` also strips `spec:approved` when it sees `agent:grooming`. The finished spec
+  returns as `spec:ready-for-review`; a human must add `spec:approved` after reading it.
+  Manual `groom` flow is unchanged.
 - If there are no groom slots free, the issue gets **`needs-spec`** ("waiting for groom
   capacity") and keeps its place; it is never dispatched to the builder without a spec
   (builder also has its own "Require groomed spec" guard in `build.yml`).
@@ -36,7 +36,19 @@ When `auto_groom_ideas` is true (default), the Scheduler may pre-groom raw `idea
 
 This means new template ideas and Idea Scout issues get a drafted spec waiting for your
 review: you just skim and add `spec:approved` (no need to add `groom`). It will never flood
-you: the ready-for-review buffer is capped at 3.
+you: the ready-for-review buffer is capped at 3. Dependency order is respected: ideas whose
+`depends_on` issues are not closed yet are skipped until their prerequisites are done.
+
+## Dependency gate (`depends_on`)
+
+`docs/kb/graph.json` carries `issue:N depends_on issue:M` edges (validated acyclic by
+`scripts/check_graph.py`). A dependency counts as satisfied only when that issue is closed.
+- Scheduler candidates with unmet dependencies are held and labeled **`blocked:dependency`**
+  (never auto-groomed or built until prerequisites merge).
+- Raw idea auto-groom skips ideas with unmet dependencies (printed as "idea waits on #…").
+- Scheduler triggers on issue close, so dependents pick up as soon as prerequisites finish.
+Current edges: #5→#1, #7→#5, #3→#2, #4→#3, #6→#3+#5, #9→#5, #10→#1+#3, #8→#1,
+#12→#3+#6.
 
 ## Config (`docs/kb/concurrency.json`)
 

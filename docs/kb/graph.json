@@ -178,6 +178,13 @@
       "paths": [".github/agent/idea-prompt.md", ".github/scripts/idea-scout.sh", ".github/workflows/idea-scout.yml", "docs/inbox/"]
     },
     {
+      "id": "cap:ux-sim",
+      "type": "capability",
+      "label": "UX persona simulation agents (Chromium journeys + read-only critic → backlog ideas)",
+      "status": "current",
+      "paths": ["frontend/personas/", "frontend/playwright.personas.config.ts", ".github/agent/ux-critic-prompt.md", ".github/scripts/ux-sim.sh", ".github/workflows/ux-sim.yml"]
+    },
+    {
       "id": "cap:ops-dashboard",
       "type": "capability",
       "label": "Local agent ops dashboard (agents now, pipeline, PRs, gates, tests, goals)",
@@ -440,6 +447,14 @@
     },
 
     {
+      "id": "decision:0011-ux-persona-simulation",
+      "type": "decision",
+      "label": "UX persona simulation agents + Agent Ops Backlog yes/no triage actions",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0011-ux-persona-simulation.md"
+    },
+
+    {
       "id": "constraint:no-live-payments",
       "type": "constraint",
       "label": "No real payments in the MVP (payments_enabled stays 0; no provider calls)",
@@ -503,6 +518,7 @@
     {"from": "goal:agent-workflow", "to": "cap:review-loop", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "cap:ops-dashboard", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "cap:idea-scout", "rel": "requires"},
+    {"from": "goal:agent-workflow", "to": "cap:ux-sim", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "constraint:human-owned-goals", "rel": "requires"},
 
     {"from": "goal:quality-operability", "to": "cap:ci-cd", "rel": "requires"},
@@ -562,6 +578,8 @@
     {"from": "cap:goal-alignment", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:review-loop", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:idea-scout", "to": "comp:agent-workflow", "rel": "implemented_in"},
+    {"from": "cap:ux-sim", "to": "comp:agent-workflow", "rel": "implemented_in"},
+    {"from": "cap:ux-sim", "to": "comp:e2e", "rel": "implemented_in"},
     {"from": "cap:kb-docs", "to": "comp:docs", "rel": "implemented_in"},
     {"from": "cap:ci-cd", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:ci-cd", "to": "comp:infra", "rel": "implemented_in"},
@@ -586,6 +604,9 @@
     {"from": "decision:0009-auto-groom", "to": "goal:agent-workflow", "rel": "supports"},
     {"from": "decision:0010-human-confirmed-auto-groom-and-dependencies", "to": "cap:spec-pipeline", "rel": "affects"},
     {"from": "decision:0010-human-confirmed-auto-groom-and-dependencies", "to": "goal:agent-workflow", "rel": "supports"},
+    {"from": "decision:0011-ux-persona-simulation", "to": "cap:ux-sim", "rel": "affects"},
+    {"from": "decision:0011-ux-persona-simulation", "to": "cap:ops-dashboard", "rel": "affects"},
+    {"from": "decision:0011-ux-persona-simulation", "to": "goal:agent-workflow", "rel": "supports"},
 
     {"from": "constraint:worker-safety", "to": "comp:backend", "rel": "constrains"},
     {"from": "constraint:small-prs", "to": "cap:build-pipeline", "rel": "constrains"},

@@ -621,6 +621,119 @@ a:hover {
   font-size: 12.5px;
 }
 
+/* ---------------------------------------------------------------- backlog decisions */
+.btn.small {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.btn.primary {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fffaf1;
+}
+
+.btn.primary:hover {
+  background: #266a43;
+}
+
+.btn.danger {
+  color: #8c3325;
+  border-color: #e8c3bb;
+  background: #fff8f6;
+}
+
+.btn.danger:hover {
+  background: var(--red-bg);
+}
+
+.backlog-item {
+  border: 1px solid var(--line);
+  background: var(--paper-2);
+  border-radius: 12px;
+  padding: 11px 12px;
+}
+
+.backlog-item + .backlog-item {
+  margin-top: 9px;
+}
+
+.backlog-item.spec_review {
+  border-color: #c5dfcc;
+  background: linear-gradient(180deg, #fffaf1, #f4faf5);
+}
+
+.bl-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--ink-faint);
+}
+
+.bl-stage {
+  color: var(--green);
+}
+
+.backlog-item.idea .bl-stage {
+  color: var(--blue);
+}
+
+.bl-source {
+  color: var(--purple);
+}
+
+.bl-age {
+  margin-left: auto;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.bl-title {
+  margin-top: 4px;
+  font-weight: 650;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.bl-title .num {
+  color: var(--ink-soft);
+  margin-right: 4px;
+}
+
+.bl-problem {
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.bl-meta {
+  margin-top: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bl-question {
+  margin-top: 9px;
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.bl-actions {
+  margin-top: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* ---------------------------------------------------------------- pipeline steps */
 .steps {
   list-style: none;

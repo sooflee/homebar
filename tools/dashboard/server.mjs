@@ -111,6 +111,45 @@ function extractReviewSummary(body) {
   return match ? match[1].trim() : ''
 }
 
+function extractSpecMeta(body) {
+  const text = String(body ?? '')
+  const goalsLine = /^-\s*Goals:\s*(.+)$/m.exec(text)
+  const goalIds = [...new Set((goalsLine?.[1] ?? '').match(/G\d+/g) ?? [])]
+  const problemMatch = /(?:^|\n)##\s+Problem\s*\n([\s\S]*?)(?=\n##\s|$)/.exec(text)
+  const problem = (problemMatch?.[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+  return { goalIds, problem }
+}
+
+function extractIdeaMeta(body) {
+  const text = String(body ?? '')
+  const goalIds = [...new Set(text.match(/\bG[1-7]\b/g) ?? [])]
+  const paragraph =
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .find(
+        (line) =>
+          line &&
+          !line.startsWith('#') &&
+          !line.startsWith('**') &&
+          !line.startsWith('-') &&
+          !line.startsWith('_') &&
+          !line.startsWith('>'),
+      ) ?? ''
+  return { goalIds, problem: paragraph.replace(/\s+/g, ' ').slice(0, 300) }
+}
+
+async function readBody(req) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > 10_000) throw new Error('request body too large')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
 async function fetchGoals() {
   const [graph, goalsText] = await Promise.all([
     readFile(path.join(ROOT, 'docs/kb/graph.json'), 'utf8').then(JSON.parse),
@@ -182,7 +221,7 @@ async function fetchState() {
       '--limit',
       '100',
       '--json',
-      'number,title,labels,createdAt,updatedAt,url',
+      'number,title,labels,createdAt,updatedAt,url,body',
     ),
     ghJson(
       'pr',
@@ -329,6 +368,86 @@ async function fetchState() {
       }))
     : []
 
+  // Backlog decisions: specs awaiting human approval, and raw ideas waiting for yes/no.
+  const backlog = []
+  const specReviewIssues = issues.filter(
+    (issue) => hasLabel(issue, 'spec:ready-for-review') && !hasLabel(issue, 'spec:approved'),
+  )
+  const specMeta = new Map()
+  await Promise.all(
+    specReviewIssues.map(async (issue) => {
+      try {
+        const data = await ghJson('issue', 'view', String(issue.number), '--json', 'comments')
+        const specComment = (data.comments ?? [])
+          .filter((item) => String(item.body).includes('homebar-agent:spec'))
+          .pop()
+        specMeta.set(issue.number, extractSpecMeta(specComment?.body))
+      } catch {
+        specMeta.set(issue.number, { goalIds: [], problem: '' })
+      }
+    }),
+  )
+  const EXCLUDED_FOR_RAW_IDEA = [
+    'spec:ready-for-review',
+    'spec:approved',
+    'agent:grooming',
+    'agent:running',
+    'agent:queued',
+    'agent:needs-human',
+    'blocked:dependency',
+  ]
+  const rawIdeaIssues = issues.filter((issue) => {
+    const labels = labelsOf(issue)
+    return (
+      labels.includes('idea') &&
+      !EXCLUDED_FOR_RAW_IDEA.some((label) => labels.includes(label)) &&
+      !prForIssue.has(Number(issue.number))
+    )
+  })
+  const sourceOf = (labels) =>
+    labels.includes('source:scout') ? 'scout' : labels.includes('source:ux-sim') ? 'ux-sim' : 'human'
+
+  for (const issue of specReviewIssues) {
+    const meta = specMeta.get(issue.number) ?? { goalIds: [], problem: '' }
+    const labels = labelsOf(issue)
+    backlog.push({
+      stage: 'spec_review',
+      question: 'Do we need this feature? Approve its spec to start the build.',
+      actions: ['approve', 'regenerate', 'decline'],
+      number: issue.number,
+      title: issue.title,
+      url: issue.url,
+      labels,
+      lane: labels.find((label) => label.startsWith('lane:'))?.slice(5) ?? null,
+      source: sourceOf(labels),
+      goalIds: meta.goalIds,
+      problem: meta.problem,
+      ageDays: Math.max(0, Math.floor((Date.now() - Date.parse(issue.createdAt)) / 86_400_000)),
+    })
+  }
+  for (const issue of rawIdeaIssues) {
+    const labels = labelsOf(issue)
+    const meta = extractIdeaMeta(issue.body)
+    backlog.push({
+      stage: 'idea',
+      question: 'Do we need this feature?',
+      actions: ['need', 'decline'],
+      number: issue.number,
+      title: issue.title,
+      url: issue.url,
+      labels,
+      lane: labels.find((label) => label.startsWith('lane:'))?.slice(5) ?? null,
+      source: sourceOf(labels),
+      goalIds: meta.goalIds,
+      problem: meta.problem,
+      ageDays: Math.max(0, Math.floor((Date.now() - Date.parse(issue.createdAt)) / 86_400_000)),
+    })
+  }
+  backlog.sort((a, b) => {
+    if (a.stage !== b.stage) return a.stage === 'spec_review' ? -1 : 1
+    return a.stage === 'spec_review' ? a.number - b.number : b.number - a.number
+  })
+
   const openPrs = prs.map((pr) => {
     const labels = labelsOf(pr)
     const issueMatch = /^agent\/issue-(\d+)$/.exec(pr.headRefName ?? '')
@@ -440,10 +559,12 @@ async function fetchState() {
       infraActive: infraActive.length,
       openPrs: openPrs.length,
       needsAttention: needsAttention.length,
+      backlog: backlog.length,
       sessions: pipeline.ideas.length + pipeline.spec_review.length,
     },
     agentsWorking,
     infraActive,
+    backlog,
     needsAttention,
     pipeline,
     openPrs,
@@ -502,6 +623,48 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify(data))
       return
     }
+    if (url.pathname === '/api/action') {
+      if (req.method !== 'POST') {
+        res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ error: 'Method not allowed' }))
+        return
+      }
+      let payload
+      try {
+        payload = JSON.parse(await readBody(req))
+      } catch {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ error: 'Invalid JSON body' }))
+        return
+      }
+      const issueNumber = Number(payload?.issue)
+      const action = String(payload?.action ?? '')
+      const validActions = new Set(['approve', 'need', 'regenerate', 'decline'])
+      if (!Number.isInteger(issueNumber) || issueNumber <= 0 || !validActions.has(action)) {
+        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ error: 'Expected {issue: <positive int>, action: one of approve|need|regenerate|decline}' }))
+        return
+      }
+      const issueInfo = await ghJson('issue', 'view', String(issueNumber), '--json', 'state')
+      if (issueInfo?.state !== 'OPEN') {
+        res.writeHead(409, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ error: `Issue #${issueNumber} is not open` }))
+        return
+      }
+      if (action === 'approve') {
+        await gh('issue', 'edit', String(issueNumber), '--add-label', 'spec:approved')
+      } else if (action === 'need' || action === 'regenerate') {
+        await gh('issue', 'edit', String(issueNumber), '--add-label', 'groom')
+      } else if (action === 'decline') {
+        await gh('issue', 'edit', String(issueNumber), '--add-label', 'idea:declined')
+        await gh('issue', 'comment', String(issueNumber), '--body', 'Not now — declined via Agent Ops.')
+        await gh('issue', 'close', String(issueNumber), '--reason', 'not planned')
+      }
+      cache = { at: 0, data: null }
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: true, action, issue: issueNumber }))
+      return
+    }
     if (req.method !== 'GET') {
       res.writeHead(405, { 'content-type': 'text/plain' })
       res.end('Method not allowed')
@@ -527,5 +690,5 @@ const server = createServer(async (req, res) => {
 })
 
 server.listen(PORT, HOST, () => {
-  console.log(`Homebar ops dashboard → http://${HOST}:${PORT}  (repo: ${REPO}, Ctrl-C to stop)`)
+  console.log(`Agent Ops dashboard → http://${HOST}:${PORT}  (repo: ${REPO}, Ctrl-C to stop)`)
 })

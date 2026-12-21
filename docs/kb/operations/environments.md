@@ -38,6 +38,7 @@ Workflows in `.github/workflows/`:
 | `alignment.yml` | every PR (opened/synchronize/reopened/ready_for_review/edited) or manual `pr_number` | checks PR against `docs/GOALS.md` + `docs/kb/graph.json`; labels `goal:aligned` or `needs-goal-confirmation` with a human question |
 | `review.yml` | every non-draft PR (opened/synchronize/reopened/ready_for_review) or manual `pr_number` | fresh reviewer → inline PR review + `agent:reviewed` (clean) or `needs-revision` (must-fix findings, check fails); harness copied from main |
 | `idea-scout.yml` | Mon/Wed/Fri 13:00 UTC cron or manual `max_ideas` | read-only Idea Scout reads goals/graph/backlog/inbox/code → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
+| `ux-sim.yml` | Tue/Thu/Sat 15:00 UTC cron or manual `max_findings` | persona Playwright journeys → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
 Repo secrets / variables:
@@ -66,6 +67,9 @@ Repo secrets / variables:
   revision agent → re-review); the standalone `Review` workflow runs review only.
 - Idea Scout labels: `source:scout` (on Scout-opened ideas); `docs/inbox/` holds notes for
   the Scout.
+- UX simulation labels: `source:ux-sim`; artifacts uploaded as `ux-sim-artifacts`.
+- Backlog decision labels: `idea:declined` (declined via Agent Ops → comment + closed as not
+  planned); `blocked:dependency` (scheduler waits for `depends_on` issues to close).
 - Auto-groom labels: `agent:grooming` (scheduler dispatched Groom spec; removed when the spec
   posts or on failure → `agent:needs-human`), `needs-spec` (approved, waiting for a free
   groom slot). Config: `groom_wip_limit: 2`, `auto_groom_ideas: true`,
@@ -82,7 +86,8 @@ Repo secrets / variables:
 - Dev ports: FastAPI **8100**, Vite **5173**, Playwright Vite **4173** (8000 may be taken by
   other local tools).
 - Local DB: `homebar.db` (ignored) for `make api-dev`; `/tmp/homebar-e2e.db` for e2e.
-- Local ops dashboard: `make dashboard` → http://127.0.0.1:4310 (reads GitHub via `gh`; see
+- Local ops dashboard **Agent Ops**: `make dashboard` → http://127.0.0.1:4310 (reads GitHub
+  via `gh`; Backlog buttons mutate only groom/approve/decline via `POST /api/action`; see
   [agent-dashboard.md](agent-dashboard.md)).
 - Cloudflare wrangler OAuth login on this Mac; agent detection causes
   `wrangler pages project create` to delegate to Workers — that is why the Pages project was

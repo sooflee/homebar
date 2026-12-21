@@ -51,3 +51,8 @@
 | **Auto-groom** | Scheduler behavior: a `spec:approved` issue without a spec comment auto-dispatches Groom spec (bounded by `groom_wip_limit`), then gets built once the spec posts; raw ideas are pre-groomed into `spec:ready-for-review` while the review buffer is low. |
 | **`agent:grooming`** | Label: Groom spec has been dispatched and the spec comment is being drafted (removed on completion or failure). |
 | **`needs-spec`** | Label: approved issue waiting for a free auto-groom slot (no spec comment yet). |
+| **`blocked:dependency`** | Label: scheduler holds an issue until its `depends_on` issues in the graph are closed. |
+| **UX simulation** | Persona journeys in `frontend/personas/` run in headless Chromium, recorded to `UX_ARTIFACT_DIR`, reviewed by the read-only UX critic into `idea`+`source:ux-sim` findings. |
+| **`source:ux-sim`** | Label on issues opened by the UX simulation critic. |
+| **`idea:declined`** | Label added when a backlog idea is declined ("Not now") via Agent Ops; issue is closed as not planned. |
+| **Agent Ops** | The local operations dashboard at http://127.0.0.1:4310 (`make dashboard`, `tools/dashboard/`) — agents now, pipeline, PRs/gates, Backlog yes/no decisions, build steps, goals. |

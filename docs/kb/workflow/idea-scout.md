@@ -57,12 +57,16 @@ Each accepted idea becomes a GitHub issue:
 
 ## Triage → build (human in the loop)
 
-1. Read new `source:scout` issues (or the ops dashboard's **Work pipeline → Ideas & triage**).
+1. Scout issues appear in the **Backlog — do we need it?** panel of Agent Ops
+   (`http://127.0.0.1:4310`), which asks **"Do we need this feature?"** for each item
+   (specs ready for review and raw ideas), with Yes / Approve / Regenerate / Not now buttons
+   (and in the Work pipeline → Ideas & triage column).
 2. New raw ideas are **auto-groomed** by the Scheduler into `spec:ready-for-review` while the
-   review buffer (3) has room — you can also add `groom` manually anytime.
-3. Review the spec, then add **`spec:approved`** — the Scheduler builds it within WIP/conflict
-   limits. (If you add `spec:approved` before a spec exists, auto-groom runs first and then
-   builds automatically — see [auto-groom.md](auto-groom.md).)
+   review buffer (3) has room (respecting `depends_on` order) — you can also answer
+   "Yes — draft spec" (`groom`) or "Not now" (decline) from the dashboard.
+3. Review the spec, then click **✓ Approve spec & build** (adds `spec:approved`) — the
+   Scheduler builds it within WIP/conflict limits. Auto-groom never inherits a pre-spec
+   approval: specs always come back to you as `spec:ready-for-review` first.
 
 Close or leave the rest. The Scout dedupes future runs against all open/closed issues.
 

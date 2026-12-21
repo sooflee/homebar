@@ -22,7 +22,8 @@ it points to stay where they are.
 | Workflow | [workflow/goal-alignment.md](workflow/goal-alignment.md) | Goal alignment gate: every PR vs goals + graph; human confirmation when off-goal |
 | Workflow | [workflow/review-loop.md](workflow/review-loop.md) | Fresh reviewer (inline PR review) + up to 2 revision rounds; reuse-first ladder; labels |
 | Workflow | [workflow/idea-scout.md](workflow/idea-scout.md) | Idea Scout agent: scheduled read-only idea generation → `idea` + `source:scout` issues for triage (`docs/inbox/`) |
-| Workflow | [workflow/auto-groom.md](workflow/auto-groom.md) | Auto-groom: `spec:approved` without spec → Groom spec auto-dispatched; raw ideas pre-groomed up to a 3-spec review buffer |
+| Workflow | [workflow/auto-groom.md](workflow/auto-groom.md) | Auto-groom: `spec:approved` without spec → Groom spec auto-dispatched; approval cleared so spec returns for human review; `depends_on` dependency gate |
+| Workflow | [workflow/ux-sim.md](workflow/ux-sim.md) | UX persona simulation: personas act as users in Chromium → read-only critic → `idea`+`source:ux-sim` findings → Agent Ops Backlog yes/no |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/agent-dashboard.md](operations/agent-dashboard.md) | Local ops dashboard (`make dashboard`, http://127.0.0.1:4310): agents now, pipeline, PRs, gates, tests, goals |
 | Decisions | [decisions/](decisions/) | Short decision records (ADR-style) |
@@ -71,6 +72,12 @@ Canonical documents (not duplicated here):
   evidence-backed, goal-linked ideas as `idea`+`source:scout` issues; reads `docs/inbox/`;
   never writes code. See [workflow/idea-scout.md](workflow/idea-scout.md).
 - Auto-groom: `spec:approved` without a spec auto-dispatches Groom spec (2 at a time,
-  `agent:grooming`), then the Scheduler builds once the spec exists; raw `idea` issues are
-  pre-groomed to `spec:ready-for-review` while fewer than 3 await human review. No build
-  ever runs without a spec. See [workflow/auto-groom.md](workflow/auto-groom.md).
+  `agent:grooming`) and **clears the inherited approval** so the finished spec returns as
+  `spec:ready-for-review` for human confirmation; raw `idea` issues are pre-groomed to
+  `spec:ready-for-review` while fewer than 3 await review. Dependency gate via
+  `depends_on` edges in the graph (`blocked:dependency`). No build ever runs without a spec
+  and a human `spec:approved`. See [workflow/auto-groom.md](workflow/auto-groom.md).
+- UX simulation: personas run in Chromium (`frontend/personas/`), a read-only critic files up
+  to 3 evidence-backed findings as `idea`+`source:ux-sim` issues; Agent Ops **Backlog — do
+  we need it?** asks "Do we need this feature?" with Yes/Approve/Regenerate/Not now buttons
+  (`POST /api/action`). See [workflow/ux-sim.md](workflow/ux-sim.md).

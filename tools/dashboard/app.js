@@ -1,9 +1,11 @@
-// Homebar Ops local dashboard frontend (vanilla JS, no build step).
+// Agent Ops local dashboard frontend (vanilla JS, no build step).
 const REFRESH_MS = 10_000
 const app = document.getElementById('app')
 
 let state = null
 let lastError = null
+let actionError = null
+let actionBusy = null
 let loading = false
 let timer = null
 
@@ -113,6 +115,8 @@ function miniIssue(item) {
   const chips = [
     item.priority ? `<span class="chip ${item.priority === 'p0' ? 'red' : 'amber'}">${esc(item.priority.toUpperCase())}</span>` : '',
     laneChip(item.lane),
+    item.labels.includes('source:scout') ? '<span class="chip purple">scout</span>' : '',
+    item.labels.includes('source:ux-sim') ? '<span class="chip blue">ux sim</span>' : '',
     item.blocked ? '<span class="chip red">conflict</span>' : '',
     item.labels.includes('agent:grooming') ? '<span class="chip purple">grooming…</span>' : '',
     item.labels.includes('needs-spec') ? '<span class="chip amber">waiting for groom</span>' : '',
@@ -203,6 +207,59 @@ function renderPRs(s) {
   return `
     <section class="card">
       <header><h2>Open pull requests</h2><span class="count">${prs.length}</span><span class="hint">gates: review · goals · CI</span></header>
+      ${body}
+    </section>`
+}
+
+function renderBacklog(s) {
+  const items = s.backlog ?? []
+  const sourceLabel = { scout: '✦ Idea Scout', 'ux-sim': '👤 UX simulation', human: 'Idea' }
+  const body = items.length
+    ? items
+        .map((item) => {
+          const busy = actionBusy === item.number
+          const buttons = []
+          if (item.actions.includes('approve')) {
+            buttons.push(
+              `<button class="btn primary small decision-btn" data-action="approve" data-issue="${item.number}" ${busy ? 'disabled' : ''}>✓ Approve spec &amp; build</button>`,
+            )
+          }
+          if (item.actions.includes('need')) {
+            buttons.push(
+              `<button class="btn primary small decision-btn" data-action="need" data-issue="${item.number}" ${busy ? 'disabled' : ''}>✓ Yes — draft spec</button>`,
+            )
+          }
+          if (item.actions.includes('regenerate')) {
+            buttons.push(
+              `<button class="btn small decision-btn" data-action="regenerate" data-issue="${item.number}" ${busy ? 'disabled' : ''}>↻ Regenerate</button>`,
+            )
+          }
+          buttons.push(
+            `<button class="btn small danger decision-btn" data-action="decline" data-issue="${item.number}" ${busy ? 'disabled' : ''}>✕ Not now</button>`,
+          )
+          return `
+        <div class="backlog-item ${item.stage}">
+          <div class="bl-top">
+            <span class="bl-stage">${item.stage === 'spec_review' ? 'spec ready' : 'new idea'}</span>
+            <span class="bl-source">${esc(sourceLabel[item.source] ?? 'Idea')}</span>
+            <span class="bl-age">${item.ageDays === 0 ? 'today' : `${item.ageDays}d old`}</span>
+          </div>
+          <div class="bl-title"><span class="num">#${item.number}</span><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(shortTitle(item.title))}</a></div>
+          ${item.problem ? `<p class="bl-problem">${esc(item.problem)}</p>` : ''}
+          <div class="bl-meta">
+            ${laneChip(item.lane)}
+            ${(item.goalIds ?? []).map((g) => `<span class="chip">${esc(g)}</span>`).join('')}
+          </div>
+          <div class="bl-question">${esc(item.question)}</div>
+          <div class="bl-actions">${buttons.join('')}</div>
+        </div>`
+        })
+        .join('')
+    : '<div class="empty">No backlog items waiting for your call. The Idea Scout and UX sim agents add suggestions here.</div>'
+  return `
+    <section class="card" id="backlog">
+      <header><h2>Backlog — do we need it?</h2><span class="count">${items.length}</span><span class="hint">your yes / no decides</span></header>
+      ${actionError ? `<div class="error-banner"><b>Action failed:</b> ${esc(actionError)}</div>` : ''}
       ${body}
     </section>`
 }
@@ -358,21 +415,22 @@ function render() {
         : 'no human blockers',
     }),
     statCard({
-      label: 'Ideas & specs',
-      value: s.counts.sessions,
-      unit: 'in pipeline',
-      foot: `${s.pipeline.spec_review.length} awaiting review · ${s.pipeline.approved.length} queued`,
+      label: 'Backlog calls',
+      value: s.counts.backlog,
+      unit: 'to decide',
+      foot: `${s.pipeline.ideas.length} raw ideas · ${s.pipeline.spec_review.length} specs waiting`,
     }),
   ].join('')
 
   app.innerHTML = `
     <header class="topbar">
       <div class="brand">
-        <h1>Homebar Ops</h1>
+        <h1>Agent Ops</h1>
         <span class="sub">agent mission control · <a href="${esc(s.repoUrl)}" target="_blank" rel="noreferrer">${esc(s.repo)}</a></span>
       </div>
       <span class="spacer"></span>
       <span class="live ${lastError ? 'error' : ''}"><span class="dot"></span>${lastError ? 'stale — refresh failed' : `live · updated ${timeAgo(s.generatedAt)}`}</span>
+      <a class="btn" href="#backlog">Backlog${s.counts.backlog ? ` (${s.counts.backlog})` : ''}</a>
       <button class="btn" id="refresh" ${loading ? 'disabled' : ''}>${loading ? 'Refreshing…' : '↻ Refresh'}</button>
     </header>
     ${lastError ? `<div class="error-banner"><b>Refresh failed:</b> ${esc(lastError)} — showing the last good snapshot.</div>` : ''}
@@ -384,6 +442,7 @@ function render() {
         ${renderPRs(s)}
       </div>
       <div class="col">
+        ${renderBacklog(s)}
         ${renderNeeds(s)}
         ${renderLatestBuild(s)}
         ${renderGoals(s)}
@@ -393,6 +452,33 @@ function render() {
     <footer class="foot">Local only (${esc(location.host)}) · reads GitHub via your <code>gh</code> login · refreshes every ${REFRESH_MS / 1000}s · <code>make dashboard</code></footer>
   `
   document.getElementById('refresh')?.addEventListener('click', () => load(true))
+  document.querySelectorAll('.decision-btn').forEach((button) => {
+    button.addEventListener('click', () => {
+      runAction(Number(button.dataset.issue), String(button.dataset.action))
+    })
+  })
+}
+
+async function runAction(issue, action) {
+  if (actionBusy) return
+  actionBusy = issue
+  actionError = null
+  render()
+  try {
+    const res = await fetch('/api/action', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ issue, action }),
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
+    actionBusy = null
+    await load(true)
+  } catch (error) {
+    actionError = String(error?.message ?? error)
+    actionBusy = null
+    render()
+  }
 }
 
 async function load(force = false) {

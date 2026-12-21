@@ -1,0 +1,77 @@
+name: UX simulation
+
+# Persona agents act as users in headless Chromium against the seeded app (landing, guest
+# menu, error states), capture transcripts + screenshots, then a read-only UX critic opens a
+# few evidence-backed findings as `idea` issues labeled `lane:*` + `source:ux-sim` for human
+# triage (they appear in the ops dashboard Backlog). Never writes code or opens PRs.
+on:
+  schedule:
+    - cron: "0 15 * * 2,4,6"
+  workflow_dispatch:
+    inputs:
+      max_findings:
+        description: Maximum findings to open this run (1-5)
+        required: false
+        default: "3"
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ux-sim
+  cancel-in-progress: false
+
+jobs:
+  simulate:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+      AGENT: ${{ vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      MAX_FINDINGS: ${{ inputs.max_findings || '3' }}
+      UX_ARTIFACT_DIR: /tmp/ux-artifacts
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Install frontend dependencies and Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Install agent CLI
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          if [ "$AGENT" = "opencode" ]; then
+            npm install -g opencode-ai
+          fi
+
+      - name: Run persona simulations and file findings
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: .github/scripts/ux-sim.sh
+
+      - name: Upload persona artifacts (transcripts + screenshots)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ux-sim-artifacts
+          path: /tmp/ux-artifacts
+          if-no-files-found: ignore
