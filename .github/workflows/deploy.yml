@@ -34,5 +34,7 @@ jobs:
         run: uv sync --frozen
       - name: Apply D1 migrations
         run: npx --yes wrangler d1 migrations apply homebar-db --remote
-      - name: Deploy Worker
+      - name: Deploy Worker (FastAPI API)
         run: uv run pywrangler deploy
+      - name: Deploy Pages (React SPA + /api proxy)
+        run: npx --yes wrangler pages deploy frontend/dist --project-name homebar --branch main

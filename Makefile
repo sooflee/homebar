@@ -1,4 +1,4 @@
-.PHONY: help install api-dev worker-dev web-dev test lint web-build web-lint check db-migrate-local db-migrate-remote deploy
+.PHONY: help install api-dev worker-dev web-dev test lint web-build web-lint check db-migrate-local db-migrate-remote deploy deploy-worker deploy-pages
 
 help:
 	@echo "make install            install Python + frontend dependencies"
@@ -12,7 +12,9 @@ help:
 	@echo "make check              lint + test + web-build + web-lint (what CI runs)"
 	@echo "make db-migrate-local   apply migrations to the local D1 (pywrangler dev)"
 	@echo "make db-migrate-remote  apply migrations to the remote D1 database"
-	@echo "make deploy             build frontend and deploy the Worker (needs Cloudflare auth)"
+	@echo "make deploy             build frontend, deploy Worker + Pages (needs Cloudflare auth)"
+	@echo "make deploy-worker      build frontend and deploy the FastAPI Worker only"
+	@echo "make deploy-pages       build frontend and deploy the Pages project (homebar-8d5.pages.dev)"
 
 install:
 	uv sync
@@ -47,6 +49,11 @@ db-migrate-local:
 db-migrate-remote:
 	npx wrangler d1 migrations apply homebar-db --remote
 
-deploy: web-build
+deploy: deploy-worker deploy-pages
+
+deploy-worker: web-build
 	uv sync
 	uv run pywrangler deploy
+
+deploy-pages: web-build
+	npx wrangler pages deploy frontend/dist --project-name homebar --branch main

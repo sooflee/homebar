@@ -78,6 +78,10 @@ def create_app() -> FastAPI:
     # from the static-assets binding. Locally Vite serves the SPA instead.
     @app.get("/{path:path}", include_in_schema=False)
     async def static_assets(path: str, request: Request) -> Response:
+        # Unknown API routes must stay JSON 404s; only non-API paths are SPA routes.
+        if path.startswith("api/"):
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+
         env = request.scope.get("env")
         assets = getattr(env, "ASSETS", None) if env is not None else None
         if assets is None:

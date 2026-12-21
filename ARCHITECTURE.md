@@ -1,23 +1,32 @@
 # Architecture
 
-Homebar is a single Cloudflare Worker serving both a JSON API and a React SPA, backed by a
-D1 (SQLite-compatible) database. Local development and tests run the same FastAPI app on
+Homebar is a React SPA on Cloudflare Pages plus a fastapi API on a Cloudflare Worker backed
+by a D1 (SQLite-compatible) database. Both live behind one public origin,
+`https://homebar-8d5.pages.dev`. Local development and tests run the same FastAPI app on
 uvicorn against a local SQLite file.
 
 ```text
 Guest phone / staff tablet / admin laptop
-                │  HTTPS (one origin: https://homebar.priceguess.workers.dev)
+                │  HTTPS  https://homebar-8d5.pages.dev  (Pages project "homebar")
                 ▼
-        Cloudflare Worker "homebar"
+        Cloudflare Pages ── static SPA build (frontend/dist)
+        │  functions/[[path]].js      -> static asset or index.html (SPA fallback)
+        │  functions/api/[[path]].js  -> proxy /api/* anonymously
+        ▼
+        Cloudflare Worker "homebar"  (https://homebar.priceguess.workers.dev)
         ┌──────────────────────────────────────────────┐
         │ FastAPI app (src/main.py, workers.asgi)      │
-        │   /api/*          -> JSON API routes         │
-        │   /api/docs       -> OpenAPI docs            │
-        │   /{path:path}    -> env.ASSETS.fetch(...)   │
-        │                      └─ React SPA build      │
-        │ env.DB (D1 binding) ──► D1 "homebar-db"      │
+        │   /api/*          -> JSON API routes          │
+        │   /api/docs       -> OpenAPI docs             │
+        │   /{path:path}    -> env.ASSETS.fetch(...)    │
+        │                      └─ SPA copy + 404 for /api │
+        │ env.DB (D1 binding) ──► D1 "homebar-db"       │
         └──────────────────────────────────────────────┘
 ```
+
+Because `/api/*` is proxied on the same Pages origin, cookies set by FastAPI are first-party
+on the `pages.dev` domain and the frontend keeps using relative `/api/...` URLs. The Worker's
+own `workers.dev` URL (and its bundled SPA) still works directly for smoke checks.
 
 Locally:
 
@@ -86,16 +95,20 @@ EXISTS`, `CREATE INDEX IF NOT EXISTS`). Never edit a migration that has been app
 
 `frontend/` is a React 19 + Vite + TypeScript SPA with strict TS (`tsc -b` in `npm run build`)
 and oxlint. Vite proxies `/api` to `http://localhost:8000` in dev. In production the build in
-`frontend/dist` is uploaded as Workers Static Assets, and the backend's catch-all route serves
-`index.html` for client-side routes (e.g. `/b/some-slug`). API calls are same-origin relative
-paths (`/api/...`) and cookies ride along automatically. Guest token lives in `localStorage`.
+`frontend/dist` is uploaded to the Cloudflare Pages project `homebar`; `functions/[[path]].js`
+serves the matching asset or falls back to `index.html` for client-side routes (e.g.
+`/b/some-slug`), and `functions/api/[[path]].js` forwards `/api/*` to the FastAPI Worker
+(`https://homebar.priceguess.workers.dev`). Pages Functions are plain JS on the Workers
+runtime; keep them tiny and free of business logic. API calls are same-origin relative paths
+(`/api/...`) and cookies ride along automatically. Guest token lives in `localStorage`.
 
 ## CI / CD
 
 - `.github/workflows/ci.yml` — on PR and push to `main`: `ruff check`, `pytest`,
   frontend `npm run lint` + `npm run build`.
 - `.github/workflows/deploy.yml` — on push to `main` when repo variable `DEPLOY_ENABLED` is
-  `true`: apply D1 migrations, build frontend, `pywrangler deploy`.
+  `true`: apply D1 migrations, build frontend, `pywrangler deploy` (Worker), then
+  `wrangler pages deploy frontend/dist` (Pages SPA + Functions).
 - `.github/workflows/groom.yml` — issues labeled `groom` get an agent-drafted spec comment.
 - `.github/scripts/agent-run.sh` — interchangeable agent CLI adapter (deepseek / claude /
   opencode), used by GitHub workflows.

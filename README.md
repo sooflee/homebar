@@ -10,9 +10,10 @@ and settings. A few friends can each run their own bar from the same deployment.
 Free to use today. Prices and payment status are modeled in the data from day one so guests
 can pay for drinks (Stripe / tap-to-pay) in a later milestone.
 
-- **Live:** https://homebar.priceguess.workers.dev
+- **Live:** https://homebar-8d5.pages.dev (Cloudflare Pages project `homebar`; its `/api/*`
+  proxy Function forwards to the FastAPI Worker at https://homebar.priceguess.workers.dev)
 - **Stack:** FastAPI (Cloudflare Python Worker) + D1 (SQLite) + React/Vite (TypeScript) served
-  as Workers Static Assets
+  from Cloudflare Pages with a Pages Function for SPA fallback and API proxying
 - **Repo:** `sooflee/homebar` (private)
 
 ## Quick start
@@ -42,6 +43,7 @@ src/                  FastAPI backend (flat modules — see ARCHITECTURE.md)
 tests/                pytest tests (run against LocalDatabase in memory)
 migrations/           Append-only SQL migrations (also applied to D1)
 frontend/             React + Vite + TypeScript SPA
+functions/            Pages Functions: /api/* proxy to the Worker + SPA fallback
 .github/              CI, deploy, agent spec-grooming pipeline, issue forms
 docs/PRD.md           Product requirements: roles, flows, data model, backlog
 ARCHITECTURE.md       How the system fits together + conventions
@@ -50,19 +52,24 @@ AGENTS.md             Rules for coding agents working in this repo
 
 ## Deployment
 
-Cloudflare resources already provisioned:
+Two Cloudflare pieces behind one public origin:
 
-- Worker `homebar` → https://homebar.priceguess.workers.dev
-- D1 database `homebar-db` (id in `wrangler.jsonc`), schema applied with
-  `make db-migrate-remote`
+- **Pages project `homebar`** → https://homebar-8d5.pages.dev — serves the React SPA build
+  (`frontend/dist`). `functions/api/[[path]].js` proxies `/api/*` to the FastAPI Worker, and
+  `functions/[[path]].js` falls back to `index.html` for client-side routes (so cookies and
+  API calls stay same-origin).
+- **Worker `homebar`** → https://homebar.priceguess.workers.dev — FastAPI + the D1 database
+  `homebar-db` (id in `wrangler.jsonc`; schema applied with `make db-migrate-remote`).
 
 ```sh
-make deploy         # build frontend + pywrangler deploy (needs local wrangler login)
+make deploy          # build frontend, deploy Worker, deploy Pages (needs local wrangler login)
+make deploy-worker   # FastAPI Worker only
+make deploy-pages    # Pages SPA + Functions only
 ```
 
 GitHub Actions can deploy too: set repo secrets `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID`, add the Worker secret `SESSION_SECRET`
-(`npx wrangler secret put SESSION_SECRET`), then set repo variable
+`CLOUDFLARE_ACCOUNT_ID` (token needs Workers Scripts + Pages edit), add the Worker secret
+`SESSION_SECRET` (`npx wrangler secret put SESSION_SECRET`), then set repo variable
 `DEPLOY_ENABLED=true`. Until then the deploy job is skipped.
 
 ## Agentic workflow (spec intake first)
