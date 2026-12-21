@@ -16,8 +16,8 @@ though no money moves yet.
 | Role | How they authenticate | What they can do |
 |---|---|---|
 | **Guest** | No login. Opens `/b/{slug}` (QR/link). Gets a random `guest_token` in `localStorage`. | View the bar's public menu; create orders; view status of their own orders |
-| **Server** | Shift code (`/staff`) → staff session cookie | View the bar's order queue; advance order status; create an order on a guest's behalf; view/edit the menu and drinks |
-| **Bartender** | Shift code (`/staff`) → staff session cookie | Everything a server can do, plus manage categories and menu/availability |
+| **Server** | Shift code (`/staff`) → staff session cookie | Work the bar's order queue (advance status); create an order on a guest's behalf; view and update drinks, categories, and menu availability |
+| **Bartender** | Shift code (`/staff`) → staff session cookie | Same capabilities as a server; the separate role label is for display and future differentiation |
 | **Admin (host)** | Email + password (`/login`) → admin session cookie | Everything staff can do, plus bar settings, staff shift codes, order history, and (later) payment settings. Owns exactly one bar |
 
 Multi-bar: each admin signs up and creates a bar with a unique slug. Bars are fully isolated
@@ -48,7 +48,7 @@ Multi-bar: each admin signs up and creates a bar with a unique slug. Bars are fu
   queue like any other order.
 
 ### Menu management
-- Admin and staff (server/bartender) can create/edit/delete categories and drinks, and
+- Admin and staff (server or bartender) can create/edit/delete categories and drinks, and
   toggle a drink's availability (e.g. 86'd / sold out) with one action.
 - Drink fields: category (optional), name, description, price_cents (>= 0), image_url
   (optional), is_available, sort_order.
@@ -115,7 +115,7 @@ Staff (shift session):
 - `POST /api/staff/orders` — create an order on a guest's behalf
 - `PATCH /api/staff/orders/{id}` — `{status}` with transition validation
 - `GET/POST/PATCH/DELETE /api/staff/menu/categories`, `/api/staff/menu/drinks`
-  (roles server + bartender; admin allowed)
+  (any staff session: server, bartender, or admin)
 - `GET /api/staff/me` — current bar + role
 
 Admin (admin session):
