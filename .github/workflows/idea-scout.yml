@@ -34,6 +34,7 @@ jobs:
       AGENT: ${{ vars.AGENT_IDEAS || vars.AGENT || 'deepseek' }}
       AGENT_MODEL: ${{ vars.AGENT_MODEL_IDEAS || vars.AGENT_MODEL }}
       MAX_IDEAS_PER_RUN: ${{ inputs.max_ideas || '4' }}
+      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
     steps:
       - uses: actions/checkout@v7
 

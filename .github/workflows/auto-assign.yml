@@ -1,0 +1,24 @@
+name: Auto-assign issues
+
+# Every new or reopened issue is assigned to the human ops owner (sooflee) so triage never
+# misses an item. Workflow-created issues (Idea Scout, UX sim, live smoke, flake check,
+# security scan) also pass --assignee because issues created with GITHUB_TOKEN do not
+# trigger this issues event.
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  issues: write
+
+jobs:
+  assign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Assign issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+        run: gh issue edit "$ISSUE_NUMBER" --add-assignee "$ASSIGNEE"

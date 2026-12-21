@@ -34,6 +34,7 @@ jobs:
       AGENT_MODEL: ${{ vars.AGENT_MODEL_UX || vars.AGENT_MODEL }}
       MAX_FINDINGS: ${{ inputs.max_findings || '4' }}
       UX_ARTIFACT_DIR: /tmp/ux-artifacts
+      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
     steps:
       - uses: actions/checkout@v7
 

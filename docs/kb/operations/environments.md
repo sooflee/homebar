@@ -44,6 +44,7 @@ Workflows in `.github/workflows/`:
 | `merge-gate.yml` | CI/Review/Goal-alignment completion, PR label/sync events, manual `pr_number` | low-risk auto-merge: `risk:low` + `goal:aligned` + `agent:reviewed`, no blocking labels, all checks (api, web, e2e, review, alignment) green → squash-merge with PAT; med/high stay human |
 | `flake-check.yml` | daily cron 07:00 UTC, manual | runs e2e suite twice with `--retries=0`; opens/comments a deduped bug issue labeled `source:flake-check` on failure |
 | `security.yml` | push/PR main, weekly cron, manual | free security scans: Bandit (high severity) on `src/` + `npm audit` (high+, production deps); failures outside PRs open/comment a deduped bug issue labeled `source:security`. CodeQL/Code scanning is unavailable on private Free repos |
+| `auto-assign.yml` | `issues: [opened, reopened]` | assigns every new/reopened issue to `sooflee` (`ISSUE_ASSIGNEE` repo variable fallback); workflow-created issues also pass `--assignee` because `GITHUB_TOKEN` issue events do not trigger workflows. Issue forms also default `assignees: ["sooflee"]` |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
 Repo secrets / variables:
@@ -87,6 +88,9 @@ as that token's identity and the runs start automatically.
   pull requests" is **enabled** (required by `build.yml` → `open-pr.sh` to open the PR).
 - `pr-assets` branch holds PR screenshots under `issue-<N>/`; never merge it into main.
 - Issue/branch naming: build branch `agent/issue-<N>`, PR title `Implement #<N>: <issue title>`.
+- Issue ownership: every issue (past, present, and future) is assigned to `sooflee`
+  via the auto-assign workflow + `--assignee` in every workflow issue creator
+  (`source:scout`, `source:ux-sim`, `source:live-smoke`, `source:flake-check`, `source:security`).
 - Goal alignment labels: `goal:aligned`, `needs-goal-confirmation`. Goal questions are
   answered by a human on the PR, then the alignment workflow is re-run.
 - Review labels: `agent:reviewed` (fresh reviewer verdict clean), `needs-revision` (must_fix

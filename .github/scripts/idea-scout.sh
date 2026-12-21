@@ -267,6 +267,8 @@ for idea in ideas:
         cand_title,
         "--body",
         body,
+        "--assignee",
+        os.environ.get("ISSUE_ASSIGNEE", "sooflee"),
         "--label",
         "idea",
         "--label",

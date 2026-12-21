@@ -58,6 +58,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
+      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
     steps:
       - name: Open or update a deduped security issue on failure
         run: |
@@ -74,6 +75,7 @@ jobs:
             echo "Commented on existing security issue #$existing"
           else
             gh issue create --repo "$GITHUB_REPOSITORY" \
+              --assignee "${ISSUE_ASSIGNEE:-sooflee}" \
               --title "[bug] Security scan failing (Bandit or npm audit)" \
               --body-file "$body_file" \
               --label bug --label lane:bug --label source:security --label priority:p1

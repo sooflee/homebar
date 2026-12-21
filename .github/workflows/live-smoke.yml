@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
       LIVE_BASE_URL: ${{ vars.LIVE_BASE_URL || 'https://homebar-8d5.pages.dev' }}
       SHOT_DIR: /tmp/live-smoke-shots
     steps:
@@ -77,6 +78,7 @@ jobs:
             echo "Commented on existing live-smoke issue #$existing"
           else
             gh issue create --repo "$GITHUB_REPOSITORY" \
+              --assignee "${ISSUE_ASSIGNEE:-sooflee}" \
               --title "[bug] Live smoke failing on production" \
               --body-file "$body_file" \
               --label bug --label lane:bug --label source:live-smoke

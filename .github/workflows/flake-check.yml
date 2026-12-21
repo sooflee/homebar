@@ -21,6 +21,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
+      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -64,6 +65,7 @@ jobs:
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$body_file"
           else
             gh issue create --repo "$GITHUB_REPOSITORY" \
+              --assignee "${ISSUE_ASSIGNEE:-sooflee}" \
               --title "[bug] Flaky Playwright e2e test detected" \
               --body-file "$body_file" \
               --label bug --label lane:bug --label source:flake-check
