@@ -40,8 +40,11 @@ scheduler runs.
   `docs/GOALS.md`, `.github/`. A spec touching a hot path only starts when **no** other build
   is running/queued and no open PR is editing that hot path; after dispatching it, no further
   dispatches happen in that scheduler run.
-- `shared_overlap_paths` — files that may be edited concurrently (currently
-  `docs/kb/graph.json`); merge conflicts there are resolved on rebase.
+- `shared_overlap_paths` — paths that may be edited concurrently by open PRs and
+  running/queued builds alike (currently `docs/kb/`, since nearly every spec updates the KB
+  and graph); merge conflicts there are resolved on rebase. Hot/serialized paths are **never**
+  exempt. (Before this fix the exemption only covered open PR files, so a running build's
+  `docs/kb/graph.json` made every other spec look conflicted.)
 
 ### Predicted paths for an issue
 

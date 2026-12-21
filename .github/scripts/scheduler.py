@@ -166,11 +166,28 @@ def paths_overlap(a: str, b: str) -> bool:
     return a == b or a.startswith(b + "/") or b.startswith(a + "/")
 
 
-def first_overlap(paths: set[str], others: set[str]) -> str | None:
+def is_shared_path(path: str, shared_ok: set[str]) -> bool:
+    return any(paths_overlap(path, shared) for shared in shared_ok)
+
+
+def conflict_overlap(
+    paths: set[str], others: set[str], shared_ok: set[str], serialize_paths: set[str]
+) -> str | None:
+    """First real overlap between two path sets.
+
+    Paths under ``shared_overlap_paths`` (e.g. docs/kb/) may be touched concurrently and are
+    ignored — unless either side is a hot/serialized path, which is never exempt.
+    """
     for p in sorted(paths):
         for o in sorted(others):
-            if paths_overlap(p, o):
-                return f"{p} ~ {o}" if p != o else p
+            if not paths_overlap(p, o):
+                continue
+            touches_hot = any(
+                paths_overlap(p, hot) or paths_overlap(o, hot) for hot in serialize_paths
+            )
+            if not touches_hot and (is_shared_path(p, shared_ok) or is_shared_path(o, shared_ok)):
+                continue
+            return f"{p} ~ {o}" if p != o else p
     return None
 
 
@@ -340,20 +357,17 @@ def main() -> int:
             print(f"  #{number}: WAIT (groom capacity — {groom_wip_limit} grooms in flight)")
             continue
 
-        # 1. Conflicts with files changed in open PRs (except shared-overlap docs).
+        # 1. Conflicts with files changed in open PRs (shared-overlap paths are exempt;
+        #    hot paths never are).
         for pr_num, files in sorted(pr_files.items()):
-            for f in sorted(files):
-                if not any(paths_overlap(p, f) for p in paths):
-                    continue
-                if f in shared_ok and not any(
-                    paths_overlap(p, hot) for p in paths for hot in serialize_paths
-                ):
-                    continue
-                hard_reasons.append(f"PR #{pr_num} touches {f}")
+            overlap = conflict_overlap(paths, files, shared_ok, serialize_paths)
+            if overlap:
+                hard_reasons.append(f"PR #{pr_num} touches {overlap}")
 
-        # 2. Conflicts with paths of builds already running/queued or planned this run.
+        # 2. Conflicts with paths of builds already running/queued or planned this run
+        #    (same shared-overlap exemption — concurrent docs/kb edits are fine).
         for other_num, other_paths in list(inflight_paths.items()) + planned_paths:
-            overlap = first_overlap(paths, other_paths)
+            overlap = conflict_overlap(paths, other_paths, shared_ok, serialize_paths)
             if overlap:
                 hard_reasons.append(f"overlaps #{other_num} on {overlap}")
 

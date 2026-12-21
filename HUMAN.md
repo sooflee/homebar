@@ -205,7 +205,12 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
   `goal:*` nodes/edges in `graph.json`; run `make graph-check`; if direction shifts
   meaningfully add a decision record in `docs/kb/decisions/`.
 - **Dry-run the planner** anytime:
-  `GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run`
+  `GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run`.
+  If many issues show `blocked:conflict`, the dry-run prints the exact overlapping files/PRs.
+  Real overlaps clear as the blocking PR merges (Scheduler is triggered on PR close and by
+  the `Nudge scheduler` step at the end of every build/groom run). `docs/kb/` edits never
+  block each other; only hot paths / real source overlaps do. To force a re-plan immediately:
+  `gh workflow run scheduler.yml -R sooflee/homebar`.
 - **Config** (`docs/kb/concurrency.json`): `wip_limit` (3 builds), `groom_wip_limit` (2),
   `auto_groom_ideas` (true), `spec_review_buffer` (3), `serialize_paths` (hot files),
   `shared_overlap_paths`.

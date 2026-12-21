@@ -161,3 +161,9 @@ jobs:
           done
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
             -f "labels[]=agent:needs-human" >/dev/null || true
+
+      # workflow_run completion events are suppressed for GITHUB_TOKEN-dispatched runs, so
+      # explicitly nudge the Scheduler to free the WIP slot and dispatch the next issue.
+      - name: Nudge scheduler
+        if: always()
+        run: gh workflow run scheduler.yml -R "$GITHUB_REPOSITORY" || true
