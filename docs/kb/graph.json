@@ -703,10 +703,11 @@
     {
       "id": "cap:golden-path-e2e",
       "type": "capability",
-      "label": "Full party-rehearsal golden-path e2e (host setup → guest orders → staff serves → guest status → admin history)",
+      "label": "Full party-rehearsal golden-path e2e on Chromium + WebKit (host setup → guest orders → staff serves → guest status → admin history)",
       "status": "current",
       "paths": [
-        "frontend/e2e/golden-path.spec.ts"
+        "frontend/e2e/golden-path.spec.ts",
+        "frontend/playwright.webkit.config.ts"
       ]
     },
     {
@@ -928,6 +929,13 @@
       "label": "Post-party debrief template and feedback-to-backlog loop",
       "status": "backlog",
       "url": "https://github.com/sooflee/homebar/issues/56"
+    },
+    {
+      "id": "issue:65",
+      "type": "issue",
+      "label": "Golden-path party rehearsal on WebKit in CI",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/65"
     },
     {
       "id": "cap:worker-error-logging",
@@ -2039,6 +2047,16 @@
     {
       "from": "issue:56",
       "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:65",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:65",
+      "to": "goal:quality-operability",
       "rel": "serves"
     },
     {

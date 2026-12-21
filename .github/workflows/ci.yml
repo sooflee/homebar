@@ -63,18 +63,21 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          key: ${{ runner.os }}-playwright-chromium-webkit-${{ hashFiles('frontend/package-lock.json') }}
           restore-keys: ${{ runner.os }}-playwright-
 
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
-      - name: Install Playwright Chromium
+      - name: Install Playwright Chromium and WebKit
         working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
       - name: Run Playwright e2e (seeded demo bar)
         working-directory: frontend
         run: npm run test:e2e
+      - name: Run Playwright golden path on WebKit
+        working-directory: frontend
+        run: npm run test:e2e:webkit
       - name: Performance budgets (LCP)
         working-directory: frontend
         run: npm run test:perf
