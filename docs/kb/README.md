@@ -26,6 +26,8 @@ it points to stay where they are.
 | Workflow | [workflow/ux-sim.md](workflow/ux-sim.md) | UX persona simulation: personas act as users in Chromium → read-only critic → `idea`+`source:ux-sim` findings → Agent Ops Backlog yes/no |
 | Workflow | [workflow/fixer-agent.md](workflow/fixer-agent.md) | Fixer agent: bounded auto-repair of build-phase and PR check failures (CI/Review), max 2 attempts → `agent:needs-human` |
 | Workflow | [decisions/0013-multi-harness-per-role-agents.md](decisions/0013-multi-harness-per-role-agents.md) | Agent harnesses (Claude Code/DeepSeek, Claude, OpenCode, Codex) + per-role repo variables (`AGENT_BUILD`, `AGENT_REVIEW`, …) |
+| Workflow | [decisions/0014-observability-and-quality-automation.md](decisions/0014-observability-and-quality-automation.md) | Live smoke on production + demo bar in D1, 6 personas × Chromium/WebKit + axe, Dependabot/CodeQL/coverage/flake, G8 goals |
+| Workflow | [decisions/0015-merge-gate-pm-metrics.md](decisions/0015-merge-gate-pm-metrics.md) | Merge gate low-risk auto-merge (Free-plan workaround), golden-path e2e, PM plan + metrics panels |
 | Operations | [`HUMAN.md`](../../HUMAN.md) | The human ops manager role: gates you own, daily playbooks, cadence, commands, do/don't |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/agent-dashboard.md](operations/agent-dashboard.md) | Local ops dashboard (`make dashboard`, http://127.0.0.1:4310): agents now, pipeline, PRs, gates, tests, goals |

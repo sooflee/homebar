@@ -1,0 +1,49 @@
+name: Merge gate
+
+# Low-risk auto-merge on GitHub Free (no branch protection/auto-merge available on private
+# repos): when a PR has risk:low + goal:aligned + agent:reviewed, none of the blocking labels,
+# a MERGEABLE state and ALL required checks green (api, web, e2e, review, alignment), it is
+# squash-merged with the writer PAT so post-merge workflows run. Risk med/high or any
+# needs-* label always stays for a human.
+on:
+  workflow_run:
+    workflows: ["CI", "Review", "Goal alignment"]
+    types: [completed]
+  pull_request:
+    types: [labeled, unlabeled, ready_for_review, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to evaluate and merge if low-risk and green
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: merge-gate-${{ github.event.workflow_run.head_branch || github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Evaluate gates and merge low-risk PRs
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref }}
+          REQUIRED_CHECKS: "api web e2e review alignment"
+        run: bash .github/scripts/merge-gate.sh

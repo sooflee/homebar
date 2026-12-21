@@ -1,8 +1,9 @@
 import { defineConfig } from '@playwright/test'
 
 // UX persona simulation: runs scripted "acting as a user" journeys against the seeded demo
-// app and writes transcripts + screenshots to UX_ARTIFACT_DIR for the LLM UX critic.
-// Same seeded servers as e2e (scripts/e2e-backend.sh + Vite on :4173).
+// app and writes transcripts + screenshots + axe summaries to UX_ARTIFACT_DIR for the LLM UX
+// critic. Runs on Chromium and WebKit (iPhone-ish Safari engine) — same seeded servers as
+// e2e (scripts/e2e-backend.sh + Vite on :4173).
 export default defineConfig({
   testDir: './personas',
   fullyParallel: false,
@@ -13,7 +14,10 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4173',
   },
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'webkit', use: { browserName: 'webkit' } },
+  ],
   webServer: [
     {
       command: 'bash ../scripts/e2e-backend.sh',

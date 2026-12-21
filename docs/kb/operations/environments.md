@@ -40,6 +40,10 @@ Workflows in `.github/workflows/`:
 | `idea-scout.yml` | Mon/Wed/Fri 13:00 UTC cron or manual `max_ideas` | read-only Idea Scout reads goals/graph/backlog/inbox/code → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
 | `ux-sim.yml` | Tue/Thu/Sat 15:00 UTC cron or manual `max_findings` | persona Playwright journeys → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
 | `fix.yml` | `workflow_run` failure of CI or Review (pull_request) or manual `pr_number` (+`force`) | bounded Fixer agent (max 2 attempts/PR): fixes red CI / review must-fix findings, verifies `make check` + e2e, pushes with `AGENT_PUSH_TOKEN`; else comments + labels PR `agent:needs-human`; never auto-fixes Goal alignment |
+| `live-smoke.yml` | every 2h cron, Deploy success, manual | read-only Playwright smoke against https://homebar-8d5.pages.dev (landing, /b/demo-bar from production D1, /staff, 404s, /api/health); opens/comments a deduped bug issue labeled `source:live-smoke` on failure |
+| `merge-gate.yml` | CI/Review/Goal-alignment completion, PR label/sync events, manual `pr_number` | low-risk auto-merge: `risk:low` + `goal:aligned` + `agent:reviewed`, no blocking labels, all checks (api, web, e2e, review, alignment) green → squash-merge with PAT; med/high stay human |
+| `flake-check.yml` | daily cron 07:00 UTC, manual | runs e2e suite twice with `--retries=0`; opens/comments a deduped bug issue labeled `source:flake-check` on failure |
+| `codeql.yml` | push/PR main, weekly cron, manual | CodeQL analysis for python + javascript-typescript (needs Code Security enabled on private repo) |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
 Repo secrets / variables:
@@ -69,6 +73,16 @@ as that token's identity and the runs start automatically.
 
 ## GitHub repository settings
 
+- **Plan limitation:** repo is private on GitHub Free → branch protection, required status
+  checks, and merge queue are **not available** (API 403). `allow_auto_merge` and
+  `allow_update_branch` are enabled; gating is done by the custom **Merge gate** workflow.
+  Upgrade to Pro or make the repo public to use native protection/merge queue.
+- Dependabot (`dependabot.yml`, weekly grouped actions/pip/npm, labels lane:deps + risk:low),
+  vulnerability alerts + automated security fixes enabled (best effort), CodeQL workflow added
+  (requires GitHub Code Security on a private repo).
+- Cloudflare Worker secret `SESSION_SECRET` is set (required by auth/staff APIs).
+- Production D1 has the seeded demo bar (`demo-bar`, shift code `DEMO-2345-6789`) via
+  `bash scripts/seed_demo_d1.sh`; live smoke reads it read-only.
 - Actions workflow permissions: default `read`; "Allow GitHub Actions to create and approve
   pull requests" is **enabled** (required by `build.yml` → `open-pr.sh` to open the PR).
 - `pr-assets` branch holds PR screenshots under `issue-<N>/`; never merge it into main.

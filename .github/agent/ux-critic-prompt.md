@@ -20,17 +20,27 @@ never write code or edit files.
 
 ## Important: shipped UI only, no known-feature wishlist
 
-Only review what the personas actually saw (landing page, guest menu at `/b/demo-bar`,
-error/not-found states, unknown routes). Do **not** report missing features that are already
-tracked (cart, ordering, auth, staff/admin pages, QR, etc. — those are issues #1–#12 and
-graph capabilities). Focus on UX friction and bugs in what exists, for example:
+Personas now cover the shipped surfaces: landing + bar-code entry, guest menu/cart/place
+order, My orders status page, staff shift-code sign-in (`/staff`), and an admin page opened
+without a session (`/admin/shift-codes`). Each persona runs on **chromium** and **webkit**
+(iPhone-ish Safari engine), and several steps include an **axe accessibility summary**
+(`axe: impact:rule(nodes) help`) plus DOM digests, console/page errors and screenshots.
 
-- landing page gives a first-time guest no way to reach the menu / know what to do;
+Only review what the personas actually saw. Do **not** report missing features that are
+already tracked (staff queue page `/staff/queue`, admin login/signup pages, menu management,
+QR, etc. — read the open issues and graph capabilities first). Focus on UX friction, browser
+differences (chromium vs webkit), accessibility (axe) and bugs in what exists, for example:
+
+- landing page bar-code entry friction, copy clarity, validation, disabled-button feedback;
+- guest menu/cart/order/My-orders flow friction: unclear buttons, totals, status wording,
+  "Free"/"Sold out" context, empty states, polling confusion;
+- staff shift-code sign-in: error messaging, what happens right after a successful sign-in
+  (e.g. landing on a missing queue page), tab/keyboard order;
+- admin deep link without a session redirecting to a missing/confusing page;
 - error states (unknown bar, unknown route) with weak copy, no recovery path, or dead ends;
-- confusing or inconsistent copy, missing context (e.g. what "Free" or "Sold out" means);
-- accessibility: missing landmarks/headings, unlabeled controls, keyboard dead ends, missing
-  language/title, contrast issues you can infer, disabled controls with no explanation;
-- mobile/desktop layout issues, overflow, tap-target or hierarchy problems;
+- accessibility: axe critical/serious/moderate violations (contrast, labels, landmarks,
+  heading order, button names), keyboard dead ends, missing language/title, focus visibility;
+- mobile/desktop layout issues, overflow, tap targets, webkit-vs-chromium differences;
 - case-sensitivity or trailing-slash surprises in bar slugs;
 - console errors or failed requests observed by personas.
 

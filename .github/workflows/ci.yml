@@ -21,8 +21,8 @@ jobs:
         run: uv run ruff check .
       - name: Goal graph check
         run: uv run python scripts/check_graph.py
-      - name: Test
-        run: uv run pytest -q
+      - name: Test (with coverage gate)
+        run: uv run pytest -q --cov=src --cov-report=term-missing --cov-fail-under=85
 
   web:
     runs-on: ubuntu-latest

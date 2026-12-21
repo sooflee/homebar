@@ -1,11 +1,12 @@
-"""Seed a deterministic demo bar into a local SQLite database.
+"""Seed a deterministic demo bar into a local SQLite database (or emit SQL for D1).
 
-Used by Playwright e2e tests and screenshot runs (scripts/e2e-backend.sh) so the UI always
-has predictable content. This is local tooling only: Cloudflare Workers use D1 and never
-run this script.
+Used by Playwright e2e/persona tests and screenshot runs (scripts/e2e-backend.sh) so the UI
+always has predictable content, and by scripts/seed_demo_d1.sh to seed the production D1
+database with a safe demo bar for live smoke tests.
 
 Usage:
     PYTHONPATH=src uv run python scripts/seed_demo.py --db /tmp/homebar-e2e.db
+    PYTHONPATH=src uv run python scripts/seed_demo.py --emit-sql > /tmp/seed.sql
 """
 
 from __future__ import annotations
@@ -131,9 +132,8 @@ DRINKS = [
 ]
 
 
-async def seed(db: LocalDatabase) -> None:
-    # Idempotent: remove any previous demo bar (cascades to categories/drinks/orders).
-    await db.execute("DELETE FROM bars WHERE slug = ?", (DEMO_SLUG,))
+def build_statements() -> list[tuple[str, tuple[object, ...]]]:
+    """All INSERT statements for the demo bar (orders, menu, shift codes)."""
     statements: list[tuple[str, tuple[object, ...]]] = [
         (
             "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
@@ -256,13 +256,47 @@ async def seed(db: LocalDatabase) -> None:
             ),
         )
     )
-    await db.execute_many(statements)
+    return statements
+
+
+async def seed(db: LocalDatabase) -> None:
+    # Idempotent: remove any previous demo bar (cascades to categories/drinks/orders/codes).
+    await db.execute("DELETE FROM bars WHERE slug = ?", (DEMO_SLUG,))
+    await db.execute_many(build_statements())
+
+
+def _sql_literal(value: object) -> str:
+    if value is None:
+        return "NULL"
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def emit_sql() -> str:
+    """Idempotent SQL for D1: delete the demo bar (cascades), then insert fresh rows."""
+    lines = ["DELETE FROM bars WHERE slug = " + _sql_literal(DEMO_SLUG) + ";"]
+    for sql, params in build_statements():
+        rendered = sql
+        for param in params:
+            rendered = rendered.replace("?", _sql_literal(param), 1)
+        lines.append(rendered + ";")
+    return "\n".join(lines) + "\n"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default="/tmp/homebar-e2e.db", help="Path to the SQLite file")
+    parser.add_argument(
+        "--emit-sql", action="store_true", help="Print idempotent SQL for D1 instead of seeding"
+    )
     args = parser.parse_args()
+
+    if args.emit_sql:
+        print(emit_sql(), end="")
+        return
 
     db = LocalDatabase(args.db, MIGRATIONS_DIR)
     try:

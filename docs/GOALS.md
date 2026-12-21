@@ -15,9 +15,15 @@ payments later — while an agentic workflow ships small, verified PRs that stay
 
 ## Current phase
 
-**Phase 1 — MVP foundation (in progress).** Make a bar usable end-to-end by guests, staff, and
-the host: auth, menu, ordering, order queue, multi-bar isolation, deployed and tested. Money
-is tracked in data but not charged.
+**Phase 1 — MVP foundation (wrapping up).** Guests, staff, and hosts now have working auth,
+menu browsing, ordering, order status, staff shift sign-in + queue, admin bar settings /
+shift codes / order history, and the guest flows are live on production with a seeded demo
+bar. Remaining Phase 1 items: menu management (#7), QR/share (#8), payment-ready display
+(#12).
+
+**Phase 2 — Party-proof hardening (in progress).** Make the live product trustworthy for a
+real party: live smoke + golden-path coverage, error/feedback loops, accessibility
+(automated axe + WebKit parity), performance budgets, and human-free low-risk merges.
 
 ## Goals
 
@@ -27,7 +33,8 @@ sold-out and free items), builds a cart, submits an order, and tracks its status
 device.
 - **Success signals:** guest can complete menu → cart → order → status in Playwright e2e;
   prices/totals are computed server-side; other guests' orders are not visible.
-- **Tracked by:** #2 (in review, PR #14), #3, #4, #8. **Status:** in progress.
+- **Tracked by:** #2 ✅, #3 ✅, #4 ✅, #18 ✅, #19 ✅ (shipped); #8 (QR/share) remaining.
+  **Status:** in progress (core flow shipped; live smoke + golden path cover it).
 
 ### G2 — Staff operations
 A bartender or server signs in with a shift code, works the live order queue (accept → prepare
@@ -35,14 +42,16 @@ A bartender or server signs in with a shift code, works the live order queue (ac
 and availability.
 - **Success signals:** shift-code sessions are bar-scoped and revocable; invalid transitions
   are rejected; menu edits are reflected on the guest menu.
-- **Tracked by:** #5, #6, #7, #9. **Status:** in progress.
+- **Tracked by:** #5 ✅, #6 ✅, #9 ✅ (shipped); #7 (menu management) in progress.
+  **Status:** in progress.
 
 ### G3 — Host control
 A host signs up and owns one bar: bar settings, staff shift codes (create/show-once/revoke),
 and order history.
 - **Success signals:** admin sessions are secure by default; an admin only sees their own
   bar; plaintext shift codes are shown once and never stored or listed.
-- **Tracked by:** #1, #9, #10. **Status:** in progress.
+- **Tracked by:** #1 ✅, #9 ✅, #10 ✅, #20 ✅, #21 ✅ (shipped). **Status:** mostly shipped
+  (admin bar settings + shift codes + history; polish/follow-ups may still come from ideas).
 
 ### G4 — Multi-bar isolation
 A few friends can each host their own bar on the same deployment. Bars are isolated by slug,
@@ -57,31 +66,54 @@ Prices, order totals, and payment status are modeled from day one (`payments_ena
 money moves in the MVP.
 - **Success signals:** UI shows prices/totals/status correctly; no payment provider calls or
   secrets exist while the flag is off; enabling payments later requires only additive specs.
-- **Tracked by:** #12 (now), future Stripe spec (Phase 3). **Status:** in progress.
+- **Tracked by:** #12 (in progress), future Stripe spec (Phase 3). **Status:** in progress.
 
 ### G6 — Trustworthy agent workflow
 Work flows idea → groomed spec → human-approved → agent-built PR with proof: failing test on
 `main` first, `make check`, Playwright user validation with screenshots, and a goal-alignment
 check against this file and the knowledge graph. Misaligned or goal-ambiguous PRs stop for
 human confirmation.
-- **Success signals:** every agent PR has repro-gate proof, e2e validation, screenshots, and
-  an alignment verdict; `needs-goal-confirmation` is resolved by a human before merge.
-- **Tracked by:** the workflow itself (`.github/workflows/`, `docs/kb/workflow/`).
-  **Status:** current (auto-merge not yet enabled).
+- **Success signals:** every agent PR has repro-gate proof, e2e validation, screenshots, an
+  alignment verdict, a fresh review loop (inline comments + revision rounds) with a bounded
+  fixer for red CI/Review checks, and low-risk PRs (`risk:low` + `agent:reviewed` +
+  `goal:aligned` + all checks green) merge via the **Merge gate**; `needs-goal-confirmation`
+  is resolved by a human before merge. Idea Scout + UX persona simulation feed backlog
+  ideas; Agent Ops shows agents/pipeline/backlog/PM plan/metrics.
+- **Tracked by:** the workflow itself (`.github/workflows/`, `docs/kb/`).
+  **Status:** current.
 
 ### G7 — Quality, docs, operability
 Green CI (api, web, e2e), one-command deploy to the `pages.dev` origin, an accurate knowledge
 base, and a runbook a human can follow.
-- **Success signals:** `make check` and CI pass on main; KB/goals/graph match reality;
-  runbook works from a clean machine.
-- **Tracked by:** #11, #13, docs/KB upkeep. **Status:** in progress.
+- **Success signals:** `make check` and CI pass on main (api with coverage gate ≥85%, web,
+  e2e, Vitest); Dependabot + CodeQL wired; daily flake check; live smoke green against
+  `https://homebar-8d5.pages.dev`; KB/goals/graph match reality; runbook works from a clean
+  machine.
+- **Tracked by:** #11 ✅, #13 ✅, quality workflows (`.github/workflows/live-smoke.yml`,
+  `flake-check.yml`, `codeql.yml`), docs/KB upkeep. **Status:** in progress.
+
+### G8 — Party-proof reliability & observability (Phase 2)
+The site is not just tested — it is watched and improved from real signals. A real party
+should survive: no unexplained white screens, fast enough on phones, accessible, with
+feedback and errors flowing back into the idea/backlog loop.
+- **Success signals:** live smoke every 2h + after deploy passes read-only checks against
+  production (landing, demo menu, /staff, 404s, /api/health); golden-path e2e (guest order →
+  My orders → eventually staff serves → admin history) is required in CI; error monitoring
+  (Sentry/Workers logs) auto-files deduped bugs; privacy-friendly analytics/funnel shows
+  where guests drop; an in-app feedback link exists on guest/staff pages; performance budget
+  (LCP + bundle size) gates CI; personas run on Chromium + **WebKit**, axe finds zero
+  serious/critical issues on shipped pages.
+- **Tracked by:** new backlog ideas (generated from this goal) + `cap:*` nodes in
+  `docs/kb/graph.json`. **Status:** in progress (live smoke + golden path + WebKit/axe
+  personas shipped; error monitoring, analytics, feedback, perf budgets pending).
 
 ## Phases / roadmap
 
-1. **Phase 1 — MVP foundation (current):** G1–G4 end-to-end for a single bar and friends'
-   bars, plus G6/G7 workflow and docs.
-2. **Phase 2 — Hardening + payments readiness:** finish G5 display (#12), frontend tests
-   (#11), runbook (#13), accessibility/polish, then prepare payment specs.
+1. **Phase 1 — MVP foundation (wrapping up):** G1–G4 shipped except menu management (#7),
+   QR/share (#8), and payment-ready display (#12); G6/G7 workflow/docs largely done.
+2. **Phase 2 — Party-proof hardening (current):** G8 observability/reliability (error
+   monitoring, analytics/funnel, feedback channel, performance budgets), finish #12,
+   accessibility & WebKit parity, polish from UX simulation findings.
 3. **Phase 3 — Guest payments:** Stripe/tap-to-pay behind `payments_enabled` (G5), order
    payment states, webhooks, staff comp/void flows.
 
@@ -93,6 +125,8 @@ base, and a runbook a human can follow.
 - Guest accounts, social features, analytics beyond order history
 - Native apps, printing, offline mode, i18n
 - Charges for hosts or guests of any kind in the MVP
+- Ad-tech / invasive user tracking or storing guest PII beyond the optional display name and
+  order note
 
 ## How goals change (human intervention)
 

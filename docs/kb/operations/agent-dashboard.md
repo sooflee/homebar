@@ -42,6 +42,8 @@ make dashboard            # → http://127.0.0.1:4310
 | **Needs you** | PR labels needing human action + issue `agent:needs-human` | Goal-confirmation questions (extracted from the alignment comment), revision summaries from the reviewer comment, failed/blocked builds — each linked |
 | **Latest build pipeline** | latest non-skipped `Build spec` run + step statuses | Verification checklist for the most recent build: implement → `make check` → repro gate → Playwright e2e → open PR → review loop → goal alignment (✓/✗/•/–) with run conclusion + link |
 | **Goals** | `docs/GOALS.md` phase + `docs/kb/graph.json` | G1–G7 with status pill and how many capabilities are active/in review out of total |
+| **PM plan — what's next** | open issues + labels + PRs + graph `depends_on` | Ordered work queue with next action per issue: `needs you` → `building` → `ready to build` → `PR ready (risk med/high)` → `spec review` → `idea` → `blocked: conflict` → `blocked: dependency` (unmet deps shown as #numbers) |
+| **Throughput & run time** | workflow runs (last 7d) + merged PRs | Runs, success %, total Actions minutes with per-workflow bars, merged PRs in 7d, average PR→merge hours. LLM token cost is billed separately by DeepSeek |
 | **Recent activity** | last 12 non-skipped workflow runs | Newest runs first (workflow, event, title, ✓/✗/•, relative time, link). Zero-job `pull_request` failure stubs from `GITHUB_TOKEN`-created agent branches are hidden |
 
 ## Notes / limits

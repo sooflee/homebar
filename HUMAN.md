@@ -18,7 +18,7 @@ clean PRs.
 | **Approve specs** | Add **`spec:approved`** (Agent Ops **Backlog → ✓ Approve spec & build**, or `gh issue edit N --add-label spec:approved`) **after reading the spec** | This is where scope/value judgment lives |
 | **Backlog decisions** | Agent Ops **Backlog — do we need it?** → `✓ Yes — draft spec` / `✓ Approve spec & build` / `↻ Regenerate` / `✕ Not now`, or labels/comments | Yes/no on Scout + UX-sim + template ideas |
 | **Answer goal questions** | Reply on the PR, then re-run **Goal alignment** (`gh workflow run alignment.yml -f pr_number=N`) | `needs-goal-confirmation` needs a human decision |
-| **Merge PRs** | GitHub UI or `gh pr merge N -R sooflee/homebar --squash --delete-branch` | Auto-merge is off until branch protection + required checks exist |
+| **Merge PRs (risk med/high)** | GitHub UI or `gh pr merge N -R sooflee/homebar --squash --delete-branch` | `risk:low` PRs with `agent:reviewed` + `goal:aligned` + all checks green auto-merge via the **Merge gate** (GitHub Free has no branch protection/merge queue); med/high and anything with `needs-*` stay for you. Conflicts after parallel merges need a rebase/re-run |
 | **Resolve failures** | `agent:needs-human` issues / `needs-revision` PRs, then clear the label | Human decides retry, fix, or close |
 | **Prioritize / order** | `priority:p0` / `priority:p1` labels, `depends_on` edges in `graph.json` | Ordering is a product call |
 | **Secrets, keys, budgets, settings** | GitHub secrets/variables, Cloudflare secrets, Actions minutes, API spend | Security / money |
@@ -258,8 +258,8 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 
 | When | What (time) |
 |---|---|
-| **Daily** (10–15 min) | Agent Ops: clear **Backlog** calls; skim specs and approve 1–3; resolve **Needs you** (goal questions / failures); review & merge clean PRs; confirm agents are running or the queue is intentionally idle |
-| **Weekly** (20–30 min) | Review Goals/graph statuses + open issues; check Actions minutes & API spend; skim Scout/UX findings for quality; prune stale ideas (`idea:declined`); adjust priorities/dependencies; confirm KB matches reality |
+| **Daily** (10–15 min) | Agent Ops: clear **Backlog** calls; skim specs and approve 1–3; follow the **PM plan**; resolve **Needs you** (goal questions / failures); review & merge `risk:med/high` PRs (low-risk merges automatically); check **Throughput & run time** and any live-smoke/flake issues; confirm agents are running or the queue is intentionally idle |
+| **Weekly** (20–30 min) | Review Goals/graph statuses + open issues; check Actions minutes & API spend; skim Scout/UX findings + dependabot/CodeQL/flake issues for quality; prune stale ideas (`idea:declined`); adjust priorities/dependencies; confirm KB matches reality |
 | **As needed** | Goal-change PRs (`GOALS.md` + graph), secret rotation, incident handling (§4E), capacity changes (`concurrency.json`), enabling auto-merge after branch protection |
 
 ## 6. Command cheat sheet
@@ -276,7 +276,12 @@ gh workflow run review.yml -R sooflee/homebar -f pr_number=N         # fresh rev
 gh workflow run build.yml -R sooflee/homebar -f issue_number=N       # manual rebuild
 gh workflow run idea-scout.yml -R sooflee/homebar -f max_ideas=2     # run the Scout now
 gh workflow run ux-sim.yml -R sooflee/homebar -f max_findings=2      # run UX personas now
-gh pr merge N -R sooflee/homebar --squash --delete-branch            # merge a clean PR
+gh pr merge N -R sooflee/homebar --squash --delete-branch            # merge a clean PR (med/high risk)
+gh workflow run live-smoke.yml -R sooflee/homebar                    # smoke-test production now
+bash scripts/seed_demo_d1.sh                                         # re-seed the production demo bar
+npm --prefix frontend run test:live                                  # local run of live smoke
+npm --prefix frontend run test:e2e:flake                             # e2e suite twice, no retries
+gh workflow run merge-gate.yml -R sooflee/homebar -f pr_number=N     # re-check low-risk merge gate
 GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
 make check && make graph-check && npm --prefix frontend run test:e2e # local verification
 make deploy                                      # deploy Worker + Pages

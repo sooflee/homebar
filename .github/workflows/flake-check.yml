@@ -1,0 +1,63 @@
+name: Flake check
+
+# Runs the Playwright e2e suite twice with no retries to surface flaky tests, then opens a
+# deduped bug issue labeled source:flake-check when a test is flaky or failing.
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: flake-check
+  cancel-in-progress: false
+
+jobs:
+  flake:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install deps + Chromium
+        run: |
+          uv sync --frozen
+          (cd frontend && npm ci && npx playwright install --with-deps chromium)
+
+      - name: Run e2e suite twice, no retries
+        run: |
+          set -o pipefail
+          (cd frontend && npm run test:e2e:flake) 2>&1 | tee /tmp/flake-check.log
+
+      - name: Open or update a deduped flake issue on failure
+        if: failure()
+        run: |
+          run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:flake-check --limit 1 --json number -q '.[0].number // ""')"
+          body_file="$(mktemp)"
+          {
+            printf 'Flake check failed: the Playwright e2e suite did not pass consistently when run twice with `--retries=0`.\n\n'
+            printf -- '- **Run:** %s\n- **Commit:** `%s`\n\n' "$run_url" "$GITHUB_SHA"
+            printf '```text\n%s\n```\n' "$(tail -n 50 /tmp/flake-check.log 2>/dev/null || true)"
+          } > "$body_file"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$body_file"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "[bug] Flaky Playwright e2e test detected" \
+              --body-file "$body_file" \
+              --label bug --label lane:bug --label source:flake-check
+          fi

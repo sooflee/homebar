@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "personas": "playwright test --config playwright.personas.config.ts"
+    "personas": "playwright test --config playwright.personas.config.ts",
+    "test:live": "playwright test --config playwright.live.config.ts",
+    "test:e2e:flake": "playwright test --repeat-each=2 --retries=0"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -18,6 +20,7 @@
     "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.1",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",

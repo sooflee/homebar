@@ -211,6 +211,56 @@ function renderPRs(s) {
     </section>`
 }
 
+function renderPM(s) {
+  const items = s.pmPlan?.items ?? []
+  const rows = items.length
+    ? items
+        .map(
+          (item) => `
+        <div class="pm-row">
+          <span class="pm-num">#${item.number}</span>
+          <div class="pm-body">
+            <div class="pm-title"><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(shortTitle(item.title))}</a></div>
+            <div class="pm-action">${esc(item.status)} · ${esc(item.action)}</div>
+          </div>
+        </div>`,
+        )
+        .join('')
+    : '<div class="empty">No open issues.</div>'
+  return `
+    <section class="card">
+      <header><h2>PM plan — what's next</h2><span class="count">${items.length}</span><span class="hint">ordered by approvals · deps · conflicts</span></header>
+      ${rows}
+    </section>`
+}
+
+function renderMetrics(s) {
+  const m = s.metrics
+  if (!m) return ''
+  const rows = (m.workflowStats ?? [])
+    .map(
+      (stat) => `
+      <div class="metric-row">
+        <div class="metric-line"><span class="metric-name">${esc(stat.workflow)}</span><span class="metric-meta">${stat.runs} runs · ${stat.minutes}m · ${stat.successRatePct}% ok</span></div>
+        <div class="metric-bar"><i style="width:${Math.min(100, Math.round((stat.minutes / Math.max(1, m.totalMinutes)) * 100))}%"></i></div>
+      </div>`,
+    )
+    .join('')
+  return `
+    <section class="card">
+      <header><h2>Throughput &amp; run time</h2><span class="hint">last ${m.windowDays} days</span></header>
+      <div class="metric-summary">
+        <span><b>${m.completedRuns}</b> runs</span>
+        <span><b>${m.successRatePct}%</b> success</span>
+        <span><b>${m.totalMinutes}m</b> Actions time</span>
+        <span><b>${m.mergedLast7Days}</b> merged PRs</span>
+        <span><b>${m.avgMergeHours}h</b> avg PR→merge</span>
+      </div>
+      ${rows}
+      <div class="gmeta" style="margin-top:8px;color:var(--ink-faint);font-size:11.5px">${esc(m.note)}</div>
+    </section>`
+}
+
 function renderBacklog(s) {
   const items = s.backlog ?? []
   const sourceLabel = { scout: '✦ Idea Scout', 'ux-sim': '👤 UX simulation', human: 'Idea' }
@@ -438,13 +488,15 @@ function render() {
     <div class="grid">
       <div class="col">
         ${renderAgents(s)}
-        ${renderPipeline(s)}
+        ${renderBacklog(s)}
+        ${renderPM(s)}
         ${renderPRs(s)}
       </div>
       <div class="col">
-        ${renderBacklog(s)}
         ${renderNeeds(s)}
+        ${renderPipeline(s)}
         ${renderLatestBuild(s)}
+        ${renderMetrics(s)}
         ${renderGoals(s)}
         ${renderActivity(s)}
       </div>

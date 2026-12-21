@@ -59,94 +59,120 @@
       "status": "in_progress",
       "doc": "docs/GOALS.md"
     },
-
     {
       "id": "cap:admin-auth",
       "type": "capability",
       "label": "Host signup, login, admin sessions",
       "status": "done",
-      "paths": ["src/auth.py", "src/routes_auth.py", "src/db.py", "tests/test_auth.py"]
-    },
-    {
-      "id": "cap:host-auth-ui",
-      "type": "capability",
-      "label": "Host signup, login, and admin entry UI",
-      "status": "done",
-      "paths": ["frontend/src/HostAuthForm.tsx", "frontend/src/HostAuth.css", "frontend/src/pages/SignupPage.tsx", "frontend/src/pages/LoginPage.tsx", "frontend/src/pages/AdminPage.tsx", "frontend/src/pages/LandingPage.tsx", "frontend/e2e/host-auth.spec.ts"]
-    },
-    {
-      "id": "cap:bar-settings",
-      "type": "capability",
-      "label": "Admin bar settings API (GET/PATCH /api/admin/bar)",
-      "status": "done",
-      "paths": ["src/routes_admin.py", "src/auth.py", "tests/test_admin_bar.py"]
+      "paths": [
+        "src/auth.py",
+        "src/routes_auth.py",
+        "src/db.py",
+        "tests/test_auth.py"
+      ]
     },
     {
       "id": "cap:public-menu",
       "type": "capability",
       "label": "Public bar menu API + guest menu page",
       "status": "done",
-      "paths": ["src/menu.py", "src/routes_public.py", "frontend/src/GuestMenu.tsx", "frontend/src/pages/GuestMenuPage.tsx", "tests/test_menu.py", "frontend/e2e/guest-menu.spec.ts"]
+      "paths": [
+        "src/menu.py",
+        "src/routes_public.py",
+        "frontend/src/GuestMenu.tsx",
+        "frontend/src/pages/GuestMenuPage.tsx",
+        "tests/test_menu.py",
+        "frontend/e2e/guest-menu.spec.ts"
+      ]
     },
     {
       "id": "cap:guest-cart",
       "type": "capability",
       "label": "Guest cart and order submission",
       "status": "done",
-      "paths": ["src/routes_public.py", "src/db.py", "src/local_db.py", "frontend/src/GuestMenu.tsx", "frontend/src/GuestMenu.css", "frontend/src/guestToken.ts", "tests/test_orders.py", "tests/test_db.py", "frontend/e2e/guest-order.spec.ts"]
+      "paths": [
+        "src/routes_public.py",
+        "src/db.py",
+        "src/local_db.py",
+        "frontend/src/GuestMenu.tsx",
+        "frontend/src/GuestMenu.css",
+        "frontend/src/guestToken.ts",
+        "tests/test_orders.py",
+        "tests/test_db.py",
+        "frontend/e2e/guest-order.spec.ts"
+      ]
     },
     {
       "id": "cap:guest-order-status",
       "type": "capability",
       "label": "Guest order status tracking",
       "status": "done",
-      "paths": ["src/routes_public.py", "tests/test_guest_orders.py", "frontend/src/pages/GuestOrdersPage.tsx", "frontend/src/pages/GuestOrdersPage.css", "frontend/e2e/guest-orders.spec.ts"]
+      "paths": [
+        "src/routes_public.py",
+        "tests/test_guest_orders.py",
+        "frontend/src/pages/GuestOrdersPage.tsx",
+        "frontend/src/pages/GuestOrdersPage.css",
+        "frontend/e2e/guest-orders.spec.ts"
+      ]
     },
     {
       "id": "cap:qr-share",
       "type": "capability",
       "label": "QR code and guest share link",
-      "status": "backlog"
+      "status": "in_progress"
     },
     {
       "id": "cap:shift-auth",
       "type": "capability",
       "label": "Staff shift-code auth and role guards",
       "status": "done",
-      "paths": ["src/auth.py", "src/routes_staff.py", "src/routes_admin.py", "tests/test_shift_auth.py", "frontend/src/pages/StaffLoginPage.tsx", "frontend/e2e/staff-login.spec.ts"]
+      "paths": [
+        "src/auth.py",
+        "src/routes_staff.py",
+        "src/routes_admin.py",
+        "tests/test_shift_auth.py",
+        "frontend/src/pages/StaffLoginPage.tsx",
+        "frontend/e2e/staff-login.spec.ts"
+      ]
     },
     {
       "id": "cap:order-queue",
       "type": "capability",
       "label": "Staff order queue and status transitions",
-      "status": "done",
-      "paths": ["src/routes_staff.py", "src/routes_public.py", "tests/test_staff_queue.py", "frontend/src/pages/StaffQueuePage.tsx", "frontend/src/pages/StaffQueuePage.css", "frontend/e2e/staff-queue.spec.ts"]
+      "status": "done"
     },
     {
       "id": "cap:menu-management",
       "type": "capability",
       "label": "Menu management (categories, drinks, availability)",
-      "status": "backlog"
+      "status": "in_progress"
     },
     {
       "id": "cap:shift-code-admin",
       "type": "capability",
       "label": "Admin shift-code management UI",
       "status": "done",
-      "paths": ["frontend/src/pages/AdminShiftCodesPage.tsx", "frontend/src/pages/AdminShiftCodesPage.css", "frontend/e2e/admin-shift-codes.spec.ts"]
+      "paths": [
+        "frontend/src/pages/AdminShiftCodesPage.tsx",
+        "frontend/src/pages/AdminShiftCodesPage.css",
+        "frontend/e2e/admin-shift-codes.spec.ts"
+      ]
     },
     {
       "id": "cap:order-history",
       "type": "capability",
       "label": "Admin order history",
-      "status": "backlog",
-      "paths": ["src/routes_admin.py", "tests/test_admin_orders.py"]
+      "status": "done",
+      "paths": [
+        "src/routes_admin.py",
+        "tests/test_admin_orders.py"
+      ]
     },
     {
       "id": "cap:payment-display",
       "type": "capability",
       "label": "Payment-ready price and payment-status display",
-      "status": "backlog"
+      "status": "in_progress"
     },
     {
       "id": "cap:stripe-payments",
@@ -160,93 +186,149 @@
       "type": "capability",
       "label": "Spec intake and grooming workflow",
       "status": "current",
-      "paths": [".github/workflows/groom.yml", ".github/agent/groom-prompt.md", ".github/agent/SPEC_TEMPLATE.md"]
+      "paths": [
+        ".github/workflows/groom.yml",
+        ".github/agent/groom-prompt.md",
+        ".github/agent/SPEC_TEMPLATE.md"
+      ]
     },
     {
       "id": "cap:build-pipeline",
       "type": "capability",
       "label": "Build workflow: agent PR, repro gate, verification",
       "status": "current",
-      "paths": [".github/workflows/build.yml", ".github/agent/build-prompt.md", ".github/scripts/repro-gate.sh", ".github/scripts/open-pr.sh"]
+      "paths": [
+        ".github/workflows/build.yml",
+        ".github/agent/build-prompt.md",
+        ".github/scripts/repro-gate.sh",
+        ".github/scripts/open-pr.sh"
+      ]
     },
     {
       "id": "cap:ui-validation",
       "type": "capability",
       "label": "Playwright user validation and PR screenshots",
       "status": "current",
-      "paths": ["frontend/e2e/", "frontend/playwright.config.ts", "scripts/seed_demo.py", ".github/scripts/open-pr.sh"]
+      "paths": [
+        "frontend/e2e/",
+        "frontend/playwright.config.ts",
+        "scripts/seed_demo.py",
+        ".github/scripts/open-pr.sh"
+      ]
     },
     {
       "id": "cap:goal-alignment",
       "type": "capability",
       "label": "Goal alignment gate (PR vs goals + graph)",
       "status": "current",
-      "paths": [".github/workflows/alignment.yml", ".github/agent/alignment-prompt.md", ".github/scripts/alignment-check.sh", "scripts/check_graph.py"]
+      "paths": [
+        ".github/workflows/alignment.yml",
+        ".github/agent/alignment-prompt.md",
+        ".github/scripts/alignment-check.sh",
+        "scripts/check_graph.py"
+      ]
     },
     {
       "id": "cap:review-loop",
       "type": "capability",
       "label": "Fresh reviewer loop (inline PR review + revision rounds)",
       "status": "current",
-      "paths": [".github/agent/review-prompt.md", ".github/agent/revision-prompt.md", ".github/scripts/review-check.sh", ".github/scripts/review-loop.sh", ".github/workflows/review.yml"]
+      "paths": [
+        ".github/agent/review-prompt.md",
+        ".github/agent/revision-prompt.md",
+        ".github/scripts/review-check.sh",
+        ".github/scripts/review-loop.sh",
+        ".github/workflows/review.yml"
+      ]
     },
     {
       "id": "cap:idea-scout",
       "type": "capability",
       "label": "Idea Scout agent (scheduled read-only idea generation + triage inbox)",
       "status": "current",
-      "paths": [".github/agent/idea-prompt.md", ".github/scripts/idea-scout.sh", ".github/workflows/idea-scout.yml", "docs/inbox/"]
+      "paths": [
+        ".github/agent/idea-prompt.md",
+        ".github/scripts/idea-scout.sh",
+        ".github/workflows/idea-scout.yml",
+        "docs/inbox/"
+      ]
     },
     {
       "id": "cap:ux-sim",
       "type": "capability",
       "label": "UX persona simulation agents (Chromium journeys + read-only critic → backlog ideas)",
       "status": "current",
-      "paths": ["frontend/personas/", "frontend/playwright.personas.config.ts", ".github/agent/ux-critic-prompt.md", ".github/scripts/ux-sim.sh", ".github/workflows/ux-sim.yml"]
+      "paths": [
+        "frontend/personas/",
+        "frontend/playwright.personas.config.ts",
+        ".github/agent/ux-critic-prompt.md",
+        ".github/scripts/ux-sim.sh",
+        ".github/workflows/ux-sim.yml"
+      ]
     },
     {
       "id": "cap:fixer-agent",
       "type": "capability",
       "label": "Bounded Fixer agent for failing build-phase and PR checks (CI/Review)",
       "status": "current",
-      "paths": [".github/agent/fix-prompt.md", ".github/scripts/verify-with-fix.sh", ".github/scripts/fix-checks.sh", ".github/workflows/fix.yml"]
+      "paths": [
+        ".github/agent/fix-prompt.md",
+        ".github/scripts/verify-with-fix.sh",
+        ".github/scripts/fix-checks.sh",
+        ".github/workflows/fix.yml"
+      ]
     },
     {
       "id": "cap:ops-dashboard",
       "type": "capability",
       "label": "Local agent ops dashboard (agents now, pipeline, PRs, gates, tests, goals)",
       "status": "current",
-      "paths": ["tools/dashboard/server.mjs", "tools/dashboard/app.js", "tools/dashboard/index.html", "tools/dashboard/styles.css"]
+      "paths": [
+        "tools/dashboard/server.mjs",
+        "tools/dashboard/app.js",
+        "tools/dashboard/index.html",
+        "tools/dashboard/styles.css"
+      ]
     },
     {
       "id": "cap:ci-cd",
       "type": "capability",
       "label": "CI (api, web, e2e) and Cloudflare deploy",
       "status": "current",
-      "paths": [".github/workflows/ci.yml", ".github/workflows/deploy.yml", "wrangler.jsonc", "functions/"]
+      "paths": [
+        ".github/workflows/ci.yml",
+        ".github/workflows/deploy.yml",
+        "wrangler.jsonc",
+        "functions/"
+      ]
     },
     {
       "id": "cap:kb-docs",
       "type": "capability",
       "label": "Knowledge base, goals, graph, and decision records",
       "status": "current",
-      "paths": ["docs/kb/", "docs/GOALS.md", "ARCHITECTURE.md", "AGENTS.md"]
+      "paths": [
+        "docs/kb/",
+        "docs/GOALS.md",
+        "ARCHITECTURE.md",
+        "AGENTS.md"
+      ]
     },
     {
       "id": "cap:frontend-tests",
       "type": "capability",
       "label": "Frontend unit test setup (Vitest + Testing Library)",
-      "status": "done",
-      "paths": ["frontend/src/test/", "frontend/vitest.config.ts", "frontend/package.json"]
+      "status": "done"
     },
     {
       "id": "cap:runbook",
       "type": "capability",
       "label": "Local dev and deployment runbook",
       "status": "done",
-      "paths": ["docs/RUNBOOK.md"]
+      "paths": [
+        "docs/RUNBOOK.md"
+      ]
     },
-
     {
       "id": "issue:1",
       "type": "issue",
@@ -348,77 +430,92 @@
       "url": "https://github.com/sooflee/homebar/issues/19"
     },
     {
-      "id": "issue:21",
-      "type": "issue",
-      "label": "Admin bar settings API and settings page",
-      "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/21"
-    },
-    {
-      "id": "issue:20",
-      "type": "issue",
-      "label": "Host signup and login pages with landing entry links",
-      "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/20"
-    },
-
-    {
       "id": "comp:backend",
       "type": "component",
       "label": "FastAPI backend (Workers entrypoint)",
       "status": "current",
-      "paths": ["src/", "tests/"]
+      "paths": [
+        "src/",
+        "tests/"
+      ]
     },
     {
       "id": "comp:database",
       "type": "component",
       "label": "Database adapters (D1 + SQLite) and migrations",
       "status": "current",
-      "paths": ["src/db.py", "src/local_db.py", "migrations/"]
+      "paths": [
+        "src/db.py",
+        "src/local_db.py",
+        "migrations/"
+      ]
     },
     {
       "id": "comp:frontend",
       "type": "component",
       "label": "React/Vite SPA",
       "status": "current",
-      "paths": ["frontend/src/", "frontend/index.html"]
+      "paths": [
+        "frontend/src/",
+        "frontend/index.html"
+      ]
     },
     {
       "id": "comp:e2e",
       "type": "component",
       "label": "Playwright e2e + seeded demo bar",
       "status": "current",
-      "paths": ["frontend/e2e/", "frontend/playwright.config.ts", "scripts/"]
+      "paths": [
+        "frontend/e2e/",
+        "frontend/playwright.config.ts",
+        "scripts/"
+      ]
     },
     {
       "id": "comp:pages-functions",
       "type": "component",
       "label": "Cloudflare Pages Functions (/api proxy + SPA fallback)",
       "status": "current",
-      "paths": ["functions/"]
+      "paths": [
+        "functions/"
+      ]
     },
     {
       "id": "comp:agent-workflow",
       "type": "component",
       "label": "GitHub agent workflows, prompts, and scripts",
       "status": "current",
-      "paths": [".github/workflows/", ".github/scripts/", ".github/agent/"]
+      "paths": [
+        ".github/workflows/",
+        ".github/scripts/",
+        ".github/agent/"
+      ]
     },
     {
       "id": "comp:docs",
       "type": "component",
       "label": "Canonical docs and knowledge base",
       "status": "current",
-      "paths": ["docs/", "docs/kb/", "README.md", "ARCHITECTURE.md", "AGENTS.md"]
+      "paths": [
+        "docs/",
+        "docs/kb/",
+        "README.md",
+        "ARCHITECTURE.md",
+        "AGENTS.md"
+      ]
     },
     {
       "id": "comp:infra",
       "type": "component",
       "label": "Cloudflare config and build tooling",
       "status": "current",
-      "paths": ["wrangler.jsonc", "Makefile", "pyproject.toml", "frontend/package.json"]
+      "paths": [
+        "wrangler.jsonc",
+        "Makefile",
+        "pyproject.toml",
+        "frontend/package.json"
+      ]
     },
-
     {
       "id": "decision:0001-cloudflare-topology",
       "type": "decision",
@@ -454,7 +551,6 @@
       "status": "accepted",
       "doc": "docs/kb/decisions/0005-goal-alignment-gate.md"
     },
-
     {
       "id": "decision:0006-parallel-development-and-scheduler",
       "type": "decision",
@@ -462,7 +558,6 @@
       "status": "accepted",
       "doc": "docs/kb/decisions/0006-parallel-development-and-scheduler.md"
     },
-
     {
       "id": "decision:0007-review-loop",
       "type": "decision",
@@ -470,7 +565,6 @@
       "status": "accepted",
       "doc": "docs/kb/decisions/0007-review-loop.md"
     },
-
     {
       "id": "decision:0008-idea-scout",
       "type": "decision",
@@ -478,7 +572,6 @@
       "status": "accepted",
       "doc": "docs/kb/decisions/0008-idea-scout.md"
     },
-
     {
       "id": "decision:0009-auto-groom",
       "type": "decision",
@@ -486,7 +579,6 @@
       "status": "accepted",
       "doc": "docs/kb/decisions/0009-auto-groom.md"
     },
-
     {
       "id": "decision:0010-human-confirmed-auto-groom-and-dependencies",
       "type": "decision",
@@ -494,7 +586,6 @@
       "status": "accepted",
       "doc": "docs/kb/decisions/0010-human-confirmed-auto-groom-and-dependencies.md"
     },
-
     {
       "id": "decision:0011-ux-persona-simulation",
       "type": "decision",
@@ -502,7 +593,6 @@
       "status": "accepted",
       "doc": "docs/kb/decisions/0011-ux-persona-simulation.md"
     },
-
     {
       "id": "decision:0012-bounded-fixer-agent",
       "type": "decision",
@@ -510,7 +600,6 @@
       "status": "accepted",
       "doc": "docs/kb/decisions/0012-bounded-fixer-agent.md"
     },
-
     {
       "id": "decision:0013-multi-harness-per-role-agents",
       "type": "decision",
@@ -518,7 +607,6 @@
       "status": "accepted",
       "doc": "docs/kb/decisions/0013-multi-harness-per-role-agents.md"
     },
-
     {
       "id": "constraint:no-live-payments",
       "type": "constraint",
@@ -553,164 +641,925 @@
       "label": "Only humans change GOALS.md goals and goal graph nodes; agents flag drift",
       "status": "active",
       "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "goal:party-proof-reliability",
+      "type": "goal",
+      "goal_id": "G8",
+      "label": "Party-proof reliability & observability",
+      "status": "in_progress",
+      "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "cap:landing-entry",
+      "type": "capability",
+      "label": "Landing bar-code entry to guest menu",
+      "status": "done",
+      "paths": [
+        "frontend/src/pages/LandingPage.tsx"
+      ]
+    },
+    {
+      "id": "cap:live-smoke",
+      "type": "capability",
+      "label": "Live smoke against production (read-only, deduped bug issue on failure) + seeded demo bar in D1",
+      "status": "current",
+      "paths": [
+        "frontend/live/smoke.spec.ts",
+        "frontend/playwright.live.config.ts",
+        ".github/workflows/live-smoke.yml",
+        "scripts/seed_demo_d1.sh"
+      ]
+    },
+    {
+      "id": "cap:golden-path-e2e",
+      "type": "capability",
+      "label": "Golden-path party rehearsal e2e (guest orders drinks and tracks order)",
+      "status": "current",
+      "paths": [
+        "frontend/e2e/golden-path.spec.ts"
+      ]
+    },
+    {
+      "id": "cap:merge-gate",
+      "type": "capability",
+      "label": "Merge gate: low-risk green PRs auto-merge (GitHub Free workaround)",
+      "status": "current",
+      "paths": [
+        ".github/scripts/merge-gate.sh",
+        ".github/workflows/merge-gate.yml"
+      ]
+    },
+    {
+      "id": "cap:error-monitoring",
+      "type": "capability",
+      "label": "Error monitoring (Sentry/Workers logs) with auto-filed deduped bugs",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:analytics-funnel",
+      "type": "capability",
+      "label": "Privacy-friendly analytics + guest ordering funnel insights",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:feedback-channel",
+      "type": "capability",
+      "label": "In-app feedback/suggestion link on guest & staff pages → backlog",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:performance-budgets",
+      "type": "capability",
+      "label": "Performance budgets (LCP, bundle size) gated in CI",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:host-auth-ui",
+      "type": "capability",
+      "label": "Host signup, login, and admin entry UI",
+      "status": "done",
+      "paths": [
+        "frontend/src/HostAuthForm.tsx",
+        "frontend/src/HostAuth.css",
+        "frontend/src/pages/SignupPage.tsx",
+        "frontend/src/pages/LoginPage.tsx",
+        "frontend/src/pages/AdminPage.tsx",
+        "frontend/src/pages/LandingPage.tsx",
+        "frontend/e2e/host-auth.spec.ts"
+      ]
+    },
+    {
+      "id": "cap:bar-settings",
+      "type": "capability",
+      "label": "Admin bar settings API (GET/PATCH /api/admin/bar)",
+      "status": "done",
+      "paths": [
+        "src/routes_admin.py",
+        "src/auth.py",
+        "tests/test_admin_bar.py"
+      ]
+    },
+    {
+      "id": "issue:21",
+      "type": "issue",
+      "label": "Admin bar settings API and settings page",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/21"
+    },
+    {
+      "id": "issue:20",
+      "type": "issue",
+      "label": "Host signup and login pages with landing entry links",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/20"
     }
   ],
   "edges": [
-    {"from": "goal:party-ready-ordering", "to": "cap:public-menu", "rel": "requires"},
-    {"from": "goal:party-ready-ordering", "to": "cap:guest-cart", "rel": "requires"},
-    {"from": "goal:party-ready-ordering", "to": "cap:guest-order-status", "rel": "requires"},
-    {"from": "goal:party-ready-ordering", "to": "cap:qr-share", "rel": "requires"},
-
-    {"from": "goal:staff-operations", "to": "cap:shift-auth", "rel": "requires"},
-    {"from": "goal:staff-operations", "to": "cap:order-queue", "rel": "requires"},
-    {"from": "goal:staff-operations", "to": "cap:menu-management", "rel": "requires"},
-
-    {"from": "goal:host-control", "to": "cap:admin-auth", "rel": "requires"},
-    {"from": "goal:host-control", "to": "cap:host-auth-ui", "rel": "requires"},
-    {"from": "goal:host-control", "to": "cap:bar-settings", "rel": "requires"},
-    {"from": "goal:host-control", "to": "cap:shift-code-admin", "rel": "requires"},
-    {"from": "goal:host-control", "to": "cap:order-history", "rel": "requires"},
-
-    {"from": "goal:multi-bar-isolation", "to": "constraint:bar-isolation", "rel": "requires"},
-    {"from": "goal:multi-bar-isolation", "to": "cap:admin-auth", "rel": "constrains"},
-
-    {"from": "goal:payments-ready", "to": "cap:payment-display", "rel": "requires"},
-    {"from": "goal:payments-ready", "to": "cap:stripe-payments", "rel": "requires"},
-    {"from": "constraint:no-live-payments", "to": "goal:payments-ready", "rel": "constrains"},
-
-    {"from": "goal:agent-workflow", "to": "cap:spec-pipeline", "rel": "requires"},
-    {"from": "goal:agent-workflow", "to": "cap:build-pipeline", "rel": "requires"},
-    {"from": "goal:agent-workflow", "to": "cap:ui-validation", "rel": "requires"},
-    {"from": "goal:agent-workflow", "to": "cap:goal-alignment", "rel": "requires"},
-    {"from": "goal:agent-workflow", "to": "cap:review-loop", "rel": "requires"},
-    {"from": "goal:agent-workflow", "to": "cap:ops-dashboard", "rel": "requires"},
-    {"from": "goal:agent-workflow", "to": "cap:idea-scout", "rel": "requires"},
-    {"from": "goal:agent-workflow", "to": "cap:ux-sim", "rel": "requires"},
-    {"from": "goal:agent-workflow", "to": "cap:fixer-agent", "rel": "requires"},
-    {"from": "goal:agent-workflow", "to": "constraint:human-owned-goals", "rel": "requires"},
-
-    {"from": "goal:quality-operability", "to": "cap:ci-cd", "rel": "requires"},
-    {"from": "goal:quality-operability", "to": "cap:kb-docs", "rel": "requires"},
-    {"from": "goal:quality-operability", "to": "cap:frontend-tests", "rel": "requires"},
-    {"from": "goal:quality-operability", "to": "cap:runbook", "rel": "requires"},
-
-    {"from": "cap:admin-auth", "to": "issue:1", "rel": "tracked_by"},
-    {"from": "cap:host-auth-ui", "to": "issue:20", "rel": "tracked_by"},
-    {"from": "cap:bar-settings", "to": "issue:21", "rel": "tracked_by"},
-    {"from": "cap:public-menu", "to": "issue:2", "rel": "tracked_by"},
-    {"from": "cap:public-menu", "to": "issue:19", "rel": "tracked_by"},
-    {"from": "cap:guest-cart", "to": "issue:3", "rel": "tracked_by"},
-    {"from": "cap:guest-order-status", "to": "issue:4", "rel": "tracked_by"},
-    {"from": "cap:shift-auth", "to": "issue:5", "rel": "tracked_by"},
-    {"from": "cap:order-queue", "to": "issue:6", "rel": "tracked_by"},
-    {"from": "cap:menu-management", "to": "issue:7", "rel": "tracked_by"},
-    {"from": "cap:qr-share", "to": "issue:8", "rel": "tracked_by"},
-    {"from": "cap:shift-code-admin", "to": "issue:9", "rel": "tracked_by"},
-    {"from": "cap:order-history", "to": "issue:10", "rel": "tracked_by"},
-    {"from": "cap:frontend-tests", "to": "issue:11", "rel": "tracked_by"},
-    {"from": "cap:payment-display", "to": "issue:12", "rel": "tracked_by"},
-    {"from": "cap:runbook", "to": "issue:13", "rel": "tracked_by"},
-
-    {"from": "issue:1", "to": "goal:host-control", "rel": "serves"},
-    {"from": "issue:2", "to": "goal:party-ready-ordering", "rel": "serves"},
-    {"from": "issue:3", "to": "goal:party-ready-ordering", "rel": "serves"},
-    {"from": "issue:4", "to": "goal:party-ready-ordering", "rel": "serves"},
-    {"from": "issue:5", "to": "goal:staff-operations", "rel": "serves"},
-    {"from": "issue:6", "to": "goal:staff-operations", "rel": "serves"},
-    {"from": "issue:7", "to": "goal:staff-operations", "rel": "serves"},
-    {"from": "issue:8", "to": "goal:party-ready-ordering", "rel": "serves"},
-    {"from": "issue:9", "to": "goal:host-control", "rel": "serves"},
-    {"from": "issue:10", "to": "goal:host-control", "rel": "serves"},
-    {"from": "issue:11", "to": "goal:quality-operability", "rel": "serves"},
-    {"from": "issue:12", "to": "goal:payments-ready", "rel": "serves"},
-    {"from": "issue:13", "to": "goal:quality-operability", "rel": "serves"},
-    {"from": "issue:19", "to": "goal:party-ready-ordering", "rel": "serves"},
-    {"from": "issue:20", "to": "goal:host-control", "rel": "serves"},
-    {"from": "issue:21", "to": "goal:host-control", "rel": "serves"},
-    {"from": "issue:21", "to": "goal:multi-bar-isolation", "rel": "serves"},
-
-    {"from": "issue:5", "to": "issue:1", "rel": "depends_on"},
-    {"from": "issue:7", "to": "issue:5", "rel": "depends_on"},
-    {"from": "issue:3", "to": "issue:2", "rel": "depends_on"},
-    {"from": "issue:4", "to": "issue:3", "rel": "depends_on"},
-    {"from": "issue:6", "to": "issue:3", "rel": "depends_on"},
-    {"from": "issue:6", "to": "issue:5", "rel": "depends_on"},
-    {"from": "issue:9", "to": "issue:5", "rel": "depends_on"},
-    {"from": "issue:10", "to": "issue:1", "rel": "depends_on"},
-    {"from": "issue:21", "to": "issue:1", "rel": "depends_on"},
-    {"from": "issue:20", "to": "issue:1", "rel": "depends_on"},
-    {"from": "issue:10", "to": "issue:3", "rel": "depends_on"},
-    {"from": "issue:8", "to": "issue:1", "rel": "depends_on"},
-    {"from": "issue:12", "to": "issue:3", "rel": "depends_on"},
-    {"from": "issue:12", "to": "issue:6", "rel": "depends_on"},
-
-    {"from": "cap:public-menu", "to": "comp:backend", "rel": "implemented_in"},
-    {"from": "cap:public-menu", "to": "comp:frontend", "rel": "implemented_in"},
-    {"from": "cap:shift-auth", "to": "comp:backend", "rel": "implemented_in"},
-    {"from": "cap:shift-auth", "to": "comp:frontend", "rel": "implemented_in"},
-    {"from": "cap:shift-auth", "to": "comp:e2e", "rel": "implemented_in"},
-    {"from": "cap:shift-code-admin", "to": "comp:frontend", "rel": "implemented_in"},
-    {"from": "cap:shift-code-admin", "to": "comp:e2e", "rel": "implemented_in"},
-    {"from": "cap:admin-auth", "to": "comp:backend", "rel": "implemented_in"},
-    {"from": "cap:host-auth-ui", "to": "comp:frontend", "rel": "implemented_in"},
-    {"from": "cap:bar-settings", "to": "comp:backend", "rel": "implemented_in"},
-    {"from": "cap:admin-auth", "to": "comp:database", "rel": "implemented_in"},
-    {"from": "cap:guest-cart", "to": "comp:backend", "rel": "implemented_in"},
-    {"from": "cap:guest-cart", "to": "comp:frontend", "rel": "implemented_in"},
-    {"from": "cap:guest-cart", "to": "comp:e2e", "rel": "implemented_in"},
-    {"from": "cap:guest-order-status", "to": "comp:backend", "rel": "implemented_in"},
-    {"from": "cap:guest-order-status", "to": "comp:frontend", "rel": "implemented_in"},
-    {"from": "cap:guest-order-status", "to": "comp:e2e", "rel": "implemented_in"},
-    {"from": "cap:order-queue", "to": "comp:backend", "rel": "implemented_in"},
-    {"from": "cap:order-queue", "to": "comp:frontend", "rel": "implemented_in"},
-    {"from": "cap:order-queue", "to": "comp:e2e", "rel": "implemented_in"},
-    {"from": "cap:ui-validation", "to": "comp:e2e", "rel": "implemented_in"},
-    {"from": "cap:ui-validation", "to": "comp:agent-workflow", "rel": "implemented_in"},
-    {"from": "cap:spec-pipeline", "to": "comp:agent-workflow", "rel": "implemented_in"},
-    {"from": "cap:build-pipeline", "to": "comp:agent-workflow", "rel": "implemented_in"},
-    {"from": "cap:goal-alignment", "to": "comp:agent-workflow", "rel": "implemented_in"},
-    {"from": "cap:review-loop", "to": "comp:agent-workflow", "rel": "implemented_in"},
-    {"from": "cap:idea-scout", "to": "comp:agent-workflow", "rel": "implemented_in"},
-    {"from": "cap:ux-sim", "to": "comp:agent-workflow", "rel": "implemented_in"},
-    {"from": "cap:ux-sim", "to": "comp:e2e", "rel": "implemented_in"},
-    {"from": "cap:fixer-agent", "to": "comp:agent-workflow", "rel": "implemented_in"},
-    {"from": "cap:fixer-agent", "to": "cap:review-loop", "rel": "supports"},
-    {"from": "cap:kb-docs", "to": "comp:docs", "rel": "implemented_in"},
-    {"from": "cap:ci-cd", "to": "comp:agent-workflow", "rel": "implemented_in"},
-    {"from": "cap:ci-cd", "to": "comp:infra", "rel": "implemented_in"},
-    {"from": "cap:ci-cd", "to": "comp:pages-functions", "rel": "implemented_in"},
-
-    {"from": "decision:0001-cloudflare-topology", "to": "comp:pages-functions", "rel": "affects"},
-    {"from": "decision:0001-cloudflare-topology", "to": "comp:backend", "rel": "affects"},
-    {"from": "decision:0002-interchangeable-agent-runner", "to": "comp:agent-workflow", "rel": "affects"},
-    {"from": "decision:0013-multi-harness-per-role-agents", "to": "comp:agent-workflow", "rel": "affects"},
-    {"from": "decision:0013-multi-harness-per-role-agents", "to": "goal:agent-workflow", "rel": "supports"},
-    {"from": "decision:0003-ui-validation-screenshots", "to": "comp:e2e", "rel": "affects"},
-    {"from": "decision:0004-no-auto-merge-yet", "to": "cap:build-pipeline", "rel": "affects"},
-    {"from": "decision:0005-goal-alignment-gate", "to": "cap:goal-alignment", "rel": "affects"},
-    {"from": "decision:0005-goal-alignment-gate", "to": "goal:agent-workflow", "rel": "supports"},
-    {"from": "decision:0006-parallel-development-and-scheduler", "to": "cap:build-pipeline", "rel": "affects"},
-    {"from": "decision:0006-parallel-development-and-scheduler", "to": "comp:backend", "rel": "affects"},
-    {"from": "decision:0006-parallel-development-and-scheduler", "to": "comp:frontend", "rel": "affects"},
-    {"from": "decision:0006-parallel-development-and-scheduler", "to": "goal:agent-workflow", "rel": "supports"},
-    {"from": "decision:0007-review-loop", "to": "cap:review-loop", "rel": "affects"},
-    {"from": "decision:0007-review-loop", "to": "goal:agent-workflow", "rel": "supports"},
-    {"from": "decision:0008-idea-scout", "to": "cap:idea-scout", "rel": "affects"},
-    {"from": "decision:0008-idea-scout", "to": "goal:agent-workflow", "rel": "supports"},
-    {"from": "decision:0009-auto-groom", "to": "cap:spec-pipeline", "rel": "affects"},
-    {"from": "decision:0009-auto-groom", "to": "goal:agent-workflow", "rel": "supports"},
-    {"from": "decision:0010-human-confirmed-auto-groom-and-dependencies", "to": "cap:spec-pipeline", "rel": "affects"},
-    {"from": "decision:0010-human-confirmed-auto-groom-and-dependencies", "to": "goal:agent-workflow", "rel": "supports"},
-    {"from": "decision:0011-ux-persona-simulation", "to": "cap:ux-sim", "rel": "affects"},
-    {"from": "decision:0011-ux-persona-simulation", "to": "cap:ops-dashboard", "rel": "affects"},
-    {"from": "decision:0011-ux-persona-simulation", "to": "goal:agent-workflow", "rel": "supports"},
-    {"from": "decision:0012-bounded-fixer-agent", "to": "cap:fixer-agent", "rel": "affects"},
-    {"from": "decision:0012-bounded-fixer-agent", "to": "goal:agent-workflow", "rel": "supports"},
-
-    {"from": "constraint:worker-safety", "to": "comp:backend", "rel": "constrains"},
-    {"from": "constraint:small-prs", "to": "cap:build-pipeline", "rel": "constrains"},
-    {"from": "constraint:bar-isolation", "to": "comp:backend", "rel": "constrains"},
-    {"from": "constraint:bar-isolation", "to": "comp:database", "rel": "constrains"},
-    {"from": "constraint:no-live-payments", "to": "cap:payment-display", "rel": "constrains"}
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:public-menu",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:guest-cart",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:guest-order-status",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:qr-share",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:staff-operations",
+      "to": "cap:shift-auth",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:staff-operations",
+      "to": "cap:order-queue",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:staff-operations",
+      "to": "cap:menu-management",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:admin-auth",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:shift-code-admin",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:order-history",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:multi-bar-isolation",
+      "to": "constraint:bar-isolation",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:multi-bar-isolation",
+      "to": "cap:admin-auth",
+      "rel": "constrains"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:payment-display",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:stripe-payments",
+      "rel": "requires"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "goal:payments-ready",
+      "rel": "constrains"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:spec-pipeline",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:build-pipeline",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:ui-validation",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:goal-alignment",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:review-loop",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:ops-dashboard",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:idea-scout",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:ux-sim",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:fixer-agent",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "constraint:human-owned-goals",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:ci-cd",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:kb-docs",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:frontend-tests",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:runbook",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:admin-auth",
+      "to": "issue:1",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:public-menu",
+      "to": "issue:2",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:public-menu",
+      "to": "issue:19",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:guest-cart",
+      "to": "issue:3",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:guest-order-status",
+      "to": "issue:4",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:shift-auth",
+      "to": "issue:5",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:6",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:menu-management",
+      "to": "issue:7",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:qr-share",
+      "to": "issue:8",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:shift-code-admin",
+      "to": "issue:9",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-history",
+      "to": "issue:10",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:frontend-tests",
+      "to": "issue:11",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:payment-display",
+      "to": "issue:12",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:runbook",
+      "to": "issue:13",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:1",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:2",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:3",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:4",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:5",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:6",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:7",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:8",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:9",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:10",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:11",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:12",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:13",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:19",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:5",
+      "to": "issue:1",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:7",
+      "to": "issue:5",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:3",
+      "to": "issue:2",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:4",
+      "to": "issue:3",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:6",
+      "to": "issue:3",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:6",
+      "to": "issue:5",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:9",
+      "to": "issue:5",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:10",
+      "to": "issue:1",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:10",
+      "to": "issue:3",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:8",
+      "to": "issue:1",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:12",
+      "to": "issue:3",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:12",
+      "to": "issue:6",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:public-menu",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:public-menu",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:shift-auth",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:shift-auth",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:shift-auth",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:shift-code-admin",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:shift-code-admin",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:admin-auth",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:admin-auth",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:guest-cart",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:guest-cart",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:guest-cart",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:guest-order-status",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:guest-order-status",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:guest-order-status",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:ui-validation",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:ui-validation",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:spec-pipeline",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:build-pipeline",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:goal-alignment",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:review-loop",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:idea-scout",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:ux-sim",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:ux-sim",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:fixer-agent",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:fixer-agent",
+      "to": "cap:review-loop",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:kb-docs",
+      "to": "comp:docs",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:ci-cd",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:ci-cd",
+      "to": "comp:infra",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:ci-cd",
+      "to": "comp:pages-functions",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "decision:0001-cloudflare-topology",
+      "to": "comp:pages-functions",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0001-cloudflare-topology",
+      "to": "comp:backend",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0002-interchangeable-agent-runner",
+      "to": "comp:agent-workflow",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0013-multi-harness-per-role-agents",
+      "to": "comp:agent-workflow",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0013-multi-harness-per-role-agents",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0003-ui-validation-screenshots",
+      "to": "comp:e2e",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0004-no-auto-merge-yet",
+      "to": "cap:build-pipeline",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0005-goal-alignment-gate",
+      "to": "cap:goal-alignment",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0005-goal-alignment-gate",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0006-parallel-development-and-scheduler",
+      "to": "cap:build-pipeline",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0006-parallel-development-and-scheduler",
+      "to": "comp:backend",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0006-parallel-development-and-scheduler",
+      "to": "comp:frontend",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0006-parallel-development-and-scheduler",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0007-review-loop",
+      "to": "cap:review-loop",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0007-review-loop",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0008-idea-scout",
+      "to": "cap:idea-scout",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0008-idea-scout",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0009-auto-groom",
+      "to": "cap:spec-pipeline",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0009-auto-groom",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0010-human-confirmed-auto-groom-and-dependencies",
+      "to": "cap:spec-pipeline",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0010-human-confirmed-auto-groom-and-dependencies",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0011-ux-persona-simulation",
+      "to": "cap:ux-sim",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0011-ux-persona-simulation",
+      "to": "cap:ops-dashboard",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0011-ux-persona-simulation",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0012-bounded-fixer-agent",
+      "to": "cap:fixer-agent",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0012-bounded-fixer-agent",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "constraint:worker-safety",
+      "to": "comp:backend",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:small-prs",
+      "to": "cap:build-pipeline",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "comp:backend",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "comp:database",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:payment-display",
+      "rel": "constrains"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:live-smoke",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:golden-path-e2e",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:landing-entry",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:host-auth-ui",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:bar-settings",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:bar-settings",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:merge-gate",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:live-smoke",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:golden-path-e2e",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:error-monitoring",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:analytics-funnel",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:feedback-channel",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:performance-budgets",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:live-smoke",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:golden-path-e2e",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:merge-gate",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:landing-entry",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:host-auth-ui",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:bar-settings",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:host-auth-ui",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:host-auth-ui",
+      "to": "issue:20",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:bar-settings",
+      "to": "issue:21",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:20",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:21",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:21",
+      "to": "goal:multi-bar-isolation",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:21",
+      "to": "issue:1",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:20",
+      "to": "issue:1",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:bar-settings",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    }
   ]
 }

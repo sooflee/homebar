@@ -621,6 +621,101 @@ a:hover {
   font-size: 12.5px;
 }
 
+/* ---------------------------------------------------------------- PM plan + metrics */
+.pm-row {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.pm-row:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.pm-num {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 1px 6px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.pm-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.pm-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pm-action {
+  margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.metric-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  margin-bottom: 10px;
+}
+
+.metric-summary b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.metric-row {
+  padding: 6px 0;
+  border-top: 1px dashed var(--line);
+}
+
+.metric-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.metric-name {
+  font-weight: 600;
+}
+
+.metric-meta {
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.metric-bar {
+  margin-top: 4px;
+  height: 4px;
+  border-radius: 2px;
+  background: #e9dfcf;
+  overflow: hidden;
+}
+
+.metric-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
 /* ---------------------------------------------------------------- backlog decisions */
 .btn.small {
   padding: 4px 10px;

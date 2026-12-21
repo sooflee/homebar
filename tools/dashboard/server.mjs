@@ -176,8 +176,17 @@ async function fetchGoals() {
         },
       }
     })
+  const dependencies = {}
+  for (const edge of graph.edges ?? []) {
+    if (edge.rel !== 'depends_on') continue
+    const from = /^issue:(\d+)$/.exec(edge.from)
+    const to = /^issue:(\d+)$/.exec(edge.to)
+    if (from && to) {
+      ;(dependencies[Number(from[1])] ??= []).push(Number(to[1]))
+    }
+  }
   const phaseMatch = /\*\*(Phase[^*]+)\*\*/.exec(goalsText)
-  return { goals, phase: phaseMatch ? phaseMatch[1].trim() : '' }
+  return { goals, phase: phaseMatch ? phaseMatch[1].trim() : '', dependencies }
 }
 
 async function fetchPRAttention(pr) {
@@ -212,7 +221,7 @@ async function fetchPRAttention(pr) {
 }
 
 async function fetchState() {
-  const [issuesRaw, prsRaw, runsRaw, concurrency, goals] = await Promise.all([
+  const [issuesRaw, prsRaw, runsRaw, mergedPrsRaw, closedIssuesRaw, concurrency, goals] = await Promise.all([
     ghJson(
       'issue',
       'list',
@@ -237,10 +246,21 @@ async function fetchState() {
       'run',
       'list',
       '--limit',
-      '60',
+      '100',
       '--json',
       'databaseId,workflowName,status,conclusion,displayTitle,event,createdAt,updatedAt,url,headBranch',
     ),
+    ghJson(
+      'pr',
+      'list',
+      '--state',
+      'merged',
+      '--limit',
+      '20',
+      '--json',
+      'number,title,createdAt,mergedAt,headRefName',
+    ),
+    ghJson('issue', 'list', '--state', 'closed', '--limit', '100', '--json', 'number'),
     readFile(path.join(ROOT, 'docs/kb/concurrency.json'), 'utf8').then(JSON.parse),
     fetchGoals(),
   ])
@@ -248,6 +268,8 @@ async function fetchState() {
   const issues = issuesRaw ?? []
   const prs = prsRaw ?? []
   const runs = (runsRaw ?? []).filter(Boolean)
+  const mergedPrs = mergedPrsRaw ?? []
+  const closedIssues = new Set((closedIssuesRaw ?? []).map((item) => Number(item.number)))
 
   // Fetch job/step detail for active runs + the latest non-skipped build.
   const activeRuns = runs.filter((run) => ACTIVE_STATUSES.has(run.status))
@@ -537,6 +559,136 @@ async function fetchState() {
       url: run.url,
     }))
 
+  // ---- PM plan: human-owned order made explicit (deps + approvals + conflicts + PR state).
+  const prForIssueObj = new Map(openPrs.map((pr) => [pr.number, pr]))
+  const openIssueNumbers = new Set(issues.map((issue) => Number(issue.number)))
+  const pmItems = issues
+    .map((issue) => {
+      const number = Number(issue.number)
+      const labels = labelsOf(issue)
+      const prNumber = prForIssue.get(number)
+      const unmetDeps = (goals.dependencies[number] ?? []).filter(
+        (dep) => !closedIssues.has(dep) && openIssueNumbers.has(dep),
+      )
+      let status
+      let action
+      let order
+      if (labels.includes('agent:needs-human')) {
+        status = 'needs you'
+        action = 'read the ⚠️ failure comment, fix cause, remove agent:needs-human'
+        order = 0
+      } else if (labels.includes('needs-goal-confirmation')) {
+        status = 'needs you'
+        action = 'answer the goal question on the PR'
+        order = 0
+      } else if (prNumber) {
+        const pr = prForIssueObj.get(prNumber)
+        if (pr?.review === 'needs_revision') {
+          status = `PR #${prNumber} needs revision`
+          action = 'fixer or human resolves review findings'
+          order = 3
+        } else if (pr?.review === 'clean' && pr?.alignment === 'aligned' && pr?.risk !== 'low') {
+          status = `PR #${prNumber} ready (risk ${pr?.risk ?? '?'})`
+          action = 'your review + merge'
+          order = 2
+        } else {
+          status = `PR #${prNumber} open`
+          action = 'waiting on gates (review / alignment / checks)'
+          order = 4
+        }
+      } else if (labels.includes('agent:running')) {
+        status = 'building'
+        action = 'agent working — no action'
+        order = 1
+      } else if (labels.includes('agent:queued')) {
+        status = 'queued'
+        action = 'waiting for runner slot'
+        order = 2
+      } else if (labels.includes('spec:approved')) {
+        if (unmetDeps.length) {
+          status = 'blocked: dependency'
+          action = `waiting on ${unmetDeps.map((dep) => `#${dep}`).join(', ')}`
+          order = 8
+        } else if (labels.includes('blocked:conflict')) {
+          status = 'blocked: conflict'
+          action = 'waiting on overlapping PRs/builds to finish'
+          order = 7
+        } else {
+          status = 'ready to build'
+          action = 'Scheduler will dispatch at next WIP slot'
+          order = 2
+        }
+      } else if (labels.includes('spec:ready-for-review') && labels.includes('spec:approved')) {
+        status = 'approved spec'
+        action = 'waiting for Scheduler (deps/conflicts/slots)'
+        order = 4
+      } else if (labels.includes('spec:ready-for-review')) {
+        status = 'spec review'
+        action = 'approve / regenerate / decline in Backlog'
+        order = 5
+      } else {
+        status = 'idea'
+        action = 'yes / not now in Backlog'
+        order = 6
+      }
+      return { number, title: issue.title, url: issue.url, status, action, order }
+    })
+    .sort((a, b) => a.order - b.order || a.number - b.number)
+    .slice(0, 14)
+
+  const pmCounts = {
+    building: issues.filter((issue) => hasLabel(issue, 'agent:running')).length,
+    ready: pmItems.filter((item) => item.status === 'ready to build').length,
+    specReview: pmItems.filter((item) => item.status === 'spec review').length,
+    ideas: pmItems.filter((item) => item.status === 'idea').length,
+  }
+
+  // ---- Cost / duration telemetry derived from workflow runs + merged PRs (no new secrets).
+  const weekAgo = Date.now() - 7 * 86_400_000
+  const completedRecent = runs.filter(
+    (run) =>
+      run.conclusion &&
+      run.conclusion !== 'skipped' &&
+      Date.parse(run.createdAt) >= weekAgo,
+  )
+  const byWorkflow = new Map()
+  for (const run of completedRecent) {
+    const entry = byWorkflow.get(run.workflowName) ?? { runs: 0, ok: 0, minutes: 0 }
+    entry.runs += 1
+    if (run.conclusion === 'success') entry.ok += 1
+    entry.minutes += Math.max(0, (Date.parse(run.updatedAt) - Date.parse(run.createdAt)) / 60_000)
+    byWorkflow.set(run.workflowName, entry)
+  }
+  const workflowStats = [...byWorkflow.entries()]
+    .map(([workflow, stat]) => ({
+      workflow,
+      runs: stat.runs,
+      successRatePct: Math.round((stat.ok / stat.runs) * 100),
+      minutes: Math.round(stat.minutes * 10) / 10,
+    }))
+    .sort((a, b) => b.minutes - a.minutes)
+  const totalMinutes = Math.round(workflowStats.reduce((sum, stat) => sum + stat.minutes, 0) * 10) / 10
+  const totalRuns = workflowStats.reduce((sum, stat) => sum + stat.runs, 0)
+  const totalOk = completedRecent.filter((run) => run.conclusion === 'success').length
+  const mergedRecent = mergedPrs.filter((pr) => pr.mergedAt && Date.parse(pr.mergedAt) >= weekAgo)
+  const mergeDurations = mergedPrs
+    .filter((pr) => pr.mergedAt && pr.createdAt)
+    .slice(0, 10)
+    .map((pr) => (Date.parse(pr.mergedAt) - Date.parse(pr.createdAt)) / 3_600_000)
+  const metrics = {
+    windowDays: 7,
+    completedRuns: totalRuns,
+    successRatePct: totalRuns ? Math.round((totalOk / totalRuns) * 100) : 100,
+    totalMinutes,
+    workflowStats: workflowStats.slice(0, 8),
+    mergedLast7Days: mergedRecent.length,
+    avgMergeHours:
+      mergeDurations.length > 0
+        ? Math.round((mergeDurations.reduce((a, b) => a + b, 0) / mergeDurations.length) * 10) / 10
+        : 0,
+    note: 'Workflow minutes are GitHub Actions run durations (Linux multiplier 1); LLM token cost is billed by DeepSeek separately.',
+  }
+
   const wipLimit = Number(concurrency.wip_limit ?? 3)
   const wipActive = pipeline.running.length
   const wipQueued = pipeline.approved.length
@@ -565,6 +717,8 @@ async function fetchState() {
     agentsWorking,
     infraActive,
     backlog,
+    pmPlan: { items: pmItems, counts: pmCounts },
+    metrics,
     needsAttention,
     pipeline,
     openPrs,

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
 export const ARTIFACT_DIR = process.env.UX_ARTIFACT_DIR || '/tmp/ux-artifacts'
@@ -25,14 +26,21 @@ export type PageDigest = {
   headings: string[]
   buttons: string[]
   links: string[]
+  inputs: string[]
   text: string
   horizontalOverflow: boolean
 }
 
-export function personaSession(page: Page, persona: string, description: string) {
+export function personaSession(
+  page: Page,
+  persona: string,
+  description: string,
+  project = 'chromium',
+) {
   fs.mkdirSync(ARTIFACT_DIR, { recursive: true })
+  const name = `${persona}-${project}`
   const record: PersonaRecord = {
-    persona,
+    persona: name,
     description,
     viewport: page.viewportSize() ?? { width: 0, height: 0 },
     startedAt: new Date().toISOString(),
@@ -56,20 +64,20 @@ export function personaSession(page: Page, persona: string, description: string)
     }
     record.steps.push({
       action,
-      observation: observation.replace(/\s+/g, ' ').trim().slice(0, 1500),
+      observation: observation.replace(/\s+/g, ' ').trim().slice(0, 1800),
       ms: Date.now() - started,
     })
   }
 
   async function shot(label: string) {
-    const file = `${persona}-${label}.png`
+    const file = `${name}-${label}.png`
     await page.screenshot({ path: path.join(ARTIFACT_DIR, file), fullPage: true })
     record.screenshots.push(file)
   }
 
   function save() {
     fs.writeFileSync(
-      path.join(ARTIFACT_DIR, `persona-${persona}.json`),
+      path.join(ARTIFACT_DIR, `persona-${name}.json`),
       JSON.stringify(record, null, 2),
       'utf-8',
     )
@@ -90,6 +98,10 @@ export async function pageDigest(page: Page): Promise<PageDigest> {
     const links = [...document.querySelectorAll('a')].map(
       (el) => `${clean(el.textContent)} -> ${el.getAttribute('href')}`,
     )
+    const inputs = [...document.querySelectorAll('input,textarea,select')].map((el) => {
+      const input = el as HTMLInputElement
+      return `${el.tagName.toLowerCase()}:${input.id || input.name || '(no name)'} placeholder="${input.placeholder || ''}"`
+    })
     return {
       url: location.pathname + location.search,
       title: document.title,
@@ -97,8 +109,32 @@ export async function pageDigest(page: Page): Promise<PageDigest> {
       headings,
       buttons,
       links,
+      inputs,
       text: clean(document.body.innerText).slice(0, 1500),
       horizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
     }
   })
+}
+
+export async function axeSummary(page: Page): Promise<string> {
+  try {
+    const results = await new AxeBuilder({ page }).analyze()
+    const important = results.violations.filter((violation) =>
+      ['critical', 'serious', 'moderate'].includes(violation.impact ?? ''),
+    )
+    if (important.length === 0) {
+      return 'axe: no critical/serious/moderate violations'
+    }
+    return (
+      'axe: ' +
+      important
+        .map(
+          (violation) =>
+            `${violation.impact}:${violation.id}(${violation.nodes.length} node(s)) ${violation.help}`,
+        )
+        .join(' | ')
+    )
+  } catch (error) {
+    return `axe: ERROR ${String(error)}`
+  }
 }

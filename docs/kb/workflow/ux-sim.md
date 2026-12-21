@@ -16,20 +16,28 @@ and turn the evidence into a few backlog items for human triage — feeding the 
 | Simulation script | `.github/scripts/ux-sim.sh` | Runs `npm run personas` with `UX_ARTIFACT_DIR`, runs the critic (one repair retry), validates/dedupes findings, opens issues labeled `idea`, `lane:<bug|feature|test>`, **`source:ux-sim`**; `DRY_RUN=1`/`--dry-run` prints without creating |
 | Workflow | `.github/workflows/ux-sim.yml` | Tue/Thu/Sat 15:00 UTC cron + manual `max_findings` (default 3); uploads the persona artifacts (`ux-sim-artifacts`) for inspection |
 
-## Personas (shipped UI today — landing, guest menu, error states)
+## Personas (6 × Chromium + WebKit)
 
-1. **`first-time-guest`** (mobile 390×844) — lands on `/`, looks for how to see a menu or
-   order, opens `/b/demo-bar`, looks for an order affordance, then `/b/does-not-exist` and a
-   guessed `/menu` path.
+Every persona runs in both **chromium** and **webkit** (iPhone-ish Safari engine); artifacts
+are `persona-<name>-<project>.json` + `persona-<name>-<project>-*.png`. Steps include DOM
+digests, console/page errors, screenshots and **axe** accessibility summaries
+(`@axe-core/playwright`: critical/serious/moderate violations) via `axeSummary(page)`.
+
+1. **`first-time-guest`** (mobile 390×844) — landing page, enters `demo-bar` in the bar-code
+   form to open the menu, adds a drink, opens the cart, then `/b/does-not-exist`.
 2. **`regular-guest-desktop`** (1280×800) — deep-links to the menu, inspects headings/copy,
-   tabs through the page with the keyboard (first 12 focus stops), checks horizontal overflow,
-   title and language.
-3. **`confused-guest`** (mobile) — tries `/b/Demo-Bar` (case), `/b/demo-bar/` (trailing
-   slash), looks for a way out of the not-found state, and opens `/tables` (unknown route).
+   tabs through the page with the keyboard (first 12 focus stops), checks overflow/title/lang.
+3. **`confused-guest`** (mobile) — `/b/Demo-Bar` (case), `/b/demo-bar/` (trailing slash),
+   not-found recovery links, `/tables` unknown route.
+4. **`guest-ordering`** (mobile) — adds Negroni + Margarita, opens cart, enters name, places
+   order, sees "Order placed", opens **My orders** and checks status/total.
+5. **`staff-shift-login`** (tablet 768×1024) — `/staff`, wrong code error, then the seeded
+   demo code `DEMO-2345-6789` to see where sign-in lands.
+6. **`host-admin`** (desktop) — opens `/admin/shift-codes` without a session to see the
+   redirect/guard experience.
 
-As more features ship (cart, ordering, staff/admin), add personas for host onboarding,
-bartender at rush, server taking a walk-up order, friend host etc. — keep journeys in
-`frontend/personas/` and rerun.
+Add a persona whenever a new shipped surface appears (menu manager, staff queue actions,
+feedback link, etc.) — journeys live in `frontend/personas/journeys.spec.ts`.
 
 ## Critic rules (anti-busywork)
 
