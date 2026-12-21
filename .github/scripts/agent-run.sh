@@ -14,6 +14,10 @@
 #
 # Optional env:
 #   AGENT_MODEL  model id override (deepseek default: deepseek-chat; claude/opencode: CLI default)
+#   AGENT_MODE   read (default) -> read-only repo/issue exploration tools (grooming)
+#                write         -> full edit + shell access for implementing a spec.
+#                                 Uses Claude Code's --dangerously-skip-permissions, so it
+#                                 is ONLY for ephemeral CI runners.
 set -euo pipefail
 
 prompt_source="${1:--}"
@@ -36,6 +40,8 @@ if [ -z "$agent" ]; then
     exit 1
   fi
 fi
+
+mode="${AGENT_MODE:-read}"
 
 # Read-only tools allowed without interactive approval.
 ALLOWED_TOOLS="Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh label list:*)"
@@ -64,7 +70,14 @@ case "$agent" in
         export ANTHROPIC_MODEL="$AGENT_MODEL"
       fi
     fi
-    claude -p "$prompt" --output-format text --allowedTools "$ALLOWED_TOOLS" "$@"
+
+    cli_args=(--output-format text)
+    if [ "$mode" = "write" ]; then
+      cli_args+=(--dangerously-skip-permissions)
+    else
+      cli_args+=(--allowedTools "$ALLOWED_TOOLS")
+    fi
+    claude -p "$prompt" "${cli_args[@]}" "$@"
     ;;
   opencode)
     if ! command -v opencode >/dev/null 2>&1; then

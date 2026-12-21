@@ -9,7 +9,12 @@ issues; the issue is the source of truth for a task.
 make check      # ruff + pytest + frontend typecheck/build + oxlint — must pass before a PR
 make test       # backend tests only
 make web-build  # frontend build only
+npm --prefix frontend run test:e2e   # Playwright e2e vs seeded demo bar (starts servers itself)
 ```
+
+Local dev uses ports **8100** (FastAPI) and **5173** (Vite), plus 4173 for Playwright's Vite
+server. Project docs: `docs/PRD.md`, `ARCHITECTURE.md`, and the knowledge base at
+`docs/kb/README.md`.
 
 ## Non-negotiable rules
 
@@ -40,6 +45,13 @@ make web-build  # frontend build only
    mobile-first (guests order from phones). Keep `npm run lint` and `npm run build` green.
 10. **Do not push to `main` directly or edit `.github/workflows`/scripts** unless the spec
     explicitly says so. Leave commits on the PR branch.
+11. **Frontend changes need user validation.** Add or update a Playwright test under
+    `frontend/e2e/` that acts as a real user (mobile viewport) and call
+    `await screenshot(page, "<name>.png")` from `./helpers` for each important state. Never
+    commit PNG files; the build workflow sets `SHOT_DIR` and publishes them to the PR. Seeded
+    demo data lives in `scripts/seed_demo.py` (`/b/demo-bar`).
+12. **Keep the knowledge base current.** When behavior, architecture, workflow, or operations
+    change, update the matching file in `docs/kb/` (or add a decision record).
 
 ## PR description
 

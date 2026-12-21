@@ -29,6 +29,11 @@ coding agent can execute in a single small PR.
   unless clearly necessary, never leak secrets or charge real money.
 - Name concrete files to create or change, concrete functions/endpoints, and concrete test
   files and test names.
+- If the spec touches `frontend/`, fill in the "UI validation" section: name the Playwright
+  e2e spec file under `frontend/e2e/`, the user-level flow and assertions, and the screenshot
+  file names captured via the `screenshot(page, "<name>.png")` helper (the build workflow sets
+  `SHOT_DIR` and publishes them to the PR). Demo data comes from `scripts/seed_demo.py`
+  (guest bar `/b/demo-bar`); mention if the seed needs new items.
 - If something is genuinely ambiguous, pick a reasonable default and record it under
   "Open questions / assumptions" instead of asking.
 - Set `Lane`, `Risk`, and `Size budget` in the spec header.

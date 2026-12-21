@@ -1,0 +1,130 @@
+name: Build spec
+
+# Triggered by approving a groomed spec (spec:approved label) or manually with an issue number.
+# The agent implements the spec, the harness proves the fail-before/pass-after repro gate,
+# runs Playwright user validation (capturing screenshots), and opens a PR.
+# Auto-merge is deliberately NOT enabled yet — PRs wait for human review.
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Issue number whose spec should be implemented
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: build-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.label.name == 'spec:approved')
+    runs-on: ubuntu-latest
+    env:
+      ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+      GH_TOKEN: ${{ github.token }}
+      AGENT: ${{ vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT_MODE: write
+      AGENT_RESULT_FILE: /tmp/agent-result.json
+      SHOT_DIR: /tmp/ui-shots
+      REPRO_LOG: /tmp/repro-gate.log
+    steps:
+      - name: Mark issue running
+        run: |
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:needs-human" >/dev/null 2>&1 || true
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
+            -f "labels[]=agent:running" >/dev/null
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          uv sync --frozen
+          (cd frontend && npm ci)
+
+      - name: Install agent CLI and Playwright Chromium
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          if [ "$AGENT" = "opencode" ]; then
+            npm install -g opencode-ai
+          fi
+          (cd frontend && npx playwright install --with-deps chromium)
+
+      - name: Build prompt
+        run: sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' .github/agent/build-prompt.md > /tmp/build-prompt.md
+
+      - name: Implement spec with agent
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          mkdir -p "$SHOT_DIR"
+          set +e
+          .github/scripts/agent-run.sh /tmp/build-prompt.md > /tmp/agent-stdout.log 2> /tmp/agent-stderr.log
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "Agent run failed with exit $rc"
+            tail -n 40 /tmp/agent-stdout.log || true
+            tail -n 40 /tmp/agent-stderr.log || true
+            exit 1
+          fi
+          if [ ! -s "$AGENT_RESULT_FILE" ]; then
+            echo "Agent did not write $AGENT_RESULT_FILE"
+            tail -n 40 /tmp/agent-stdout.log || true
+            tail -n 40 /tmp/agent-stderr.log || true
+            exit 1
+          fi
+          jq . "$AGENT_RESULT_FILE" >/dev/null
+
+      - name: Verify build (make check)
+        run: make check
+
+      - name: Repro gate (fail on main, pass on branch)
+        run: .github/scripts/repro-gate.sh "$AGENT_RESULT_FILE" 2>&1 | tee "$REPRO_LOG"
+        shell: bash -euo pipefail {0}
+
+      - name: Playwright user validation (captures screenshots)
+        run: |
+          cmd="$(jq -r '.e2e_command // ""' "$AGENT_RESULT_FILE")"
+          if [ -z "$cmd" ]; then
+            echo "No e2e command in agent result — skipping Playwright validation."
+            exit 0
+          fi
+          echo "Running: $cmd"
+          bash -c "$cmd"
+
+      - name: Open pull request (with screenshots)
+        shell: bash -euo pipefail {0}
+        run: .github/scripts/open-pr.sh | tee /tmp/pr-url.txt
+
+      - name: Mark issue done
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:running" >/dev/null 2>&1 || true
+
+      - name: Mark issue needs human (on failure)
+        if: failure()
+        run: |
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:running" >/dev/null 2>&1 || true
+          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
+            -f "labels[]=agent:needs-human" >/dev/null || true

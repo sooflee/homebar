@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Start a seeded local API for Playwright e2e tests (backend half of playwright webServer).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+rm -f /tmp/homebar-e2e.db
+PYTHONPATH=src uv run python scripts/seed_demo.py --db /tmp/homebar-e2e.db
+
+export PYTHONPATH=src
+export HOMEBAR_LOCAL_DB=/tmp/homebar-e2e.db
+exec uv run uvicorn main:app --host 127.0.0.1 --port 8100

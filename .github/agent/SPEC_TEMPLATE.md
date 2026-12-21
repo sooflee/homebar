@@ -33,6 +33,14 @@ edge cases and error cases. Be concrete enough that two people would build the s
 - Passes after because: <reason>
 - Other checks: `make check`
 
+## UI validation (frontend changes only)
+
+<If this spec touches frontend/: the Playwright e2e spec file(s) to add/update under
+frontend/e2e/, the user-level flow they exercise (navigate, click, assert by role/text), and
+the screenshot file names to capture with `screenshot(page, "<name>.png")` (saved when
+SHOT_DIR is set and published to the PR). Demo data comes from scripts/seed_demo.py, e.g.
+`/b/demo-bar`. Otherwise write "n/a — no frontend changes".>
+
 ## Scope
 
 In scope:

@@ -20,9 +20,10 @@ can pay for drinks (Stripe / tap-to-pay) in a later milestone.
 
 ```sh
 make install        # uv sync + npm install in frontend/
-make api-dev        # FastAPI on :8000, SQLite file homebar.db (migrations auto-applied)
-make web-dev        # Vite on :5173, proxies /api -> :8000
+make api-dev        # FastAPI on :8100, SQLite file homebar.db (migrations auto-applied)
+make web-dev        # Vite on :5173, proxies /api -> :8100
 make check          # ruff + pytest + tsc/vite build + oxlint (what CI runs)
+npm --prefix frontend run test:e2e   # Playwright e2e against seeded demo bar (auto-starts servers)
 ```
 
 To run the real Cloudflare runtime locally (D1 + static assets):
@@ -72,10 +73,11 @@ GitHub Actions can deploy too: set repo secrets `CLOUDFLARE_API_TOKEN` and
 `SESSION_SECRET` (`npx wrangler secret put SESSION_SECRET`), then set repo variable
 `DEPLOY_ENABLED=true`. Until then the deploy job is skipped.
 
-## Agentic workflow (spec intake first)
+## Agentic workflow
 
-Work enters through GitHub Issues and is groomed into agent-ready specs by an interchangeable
-agent runner.
+Work enters through GitHub Issues, gets groomed into a spec, and an approved spec is built by
+an agent into a PR with verification and UI screenshots. The organized knowledge base is at
+[`docs/kb/README.md`](docs/kb/README.md).
 
 1. Open a **Rough idea** or **Bug report** issue (templates in `.github/ISSUE_TEMPLATE/`).
    New ideas start with the `idea` label.
@@ -85,8 +87,15 @@ agent runner.
    `.github/agent/SPEC_TEMPLATE.md`.
 3. The workflow posts the spec as a comment (updating the previous draft on re-runs) and
    swaps the label to `spec:ready-for-review`. You edit/skim, then add `spec:approved`.
-4. (Next milestone of the workflow) `spec:approved` triggers an agent build job that opens a
-   PR with a fail-before/pass-after test; low-risk PRs with green checks auto-merge.
+4. `spec:approved` triggers `.github/workflows/build.yml`: the agent implements the spec, the
+   harness runs `make check`, the **repro gate** (the new tests must fail on `main` and pass
+   on the branch), and **Playwright user validation** (headless Chromium, mobile viewport,
+   seeded demo bar). It then opens a PR (`Closes #N`) with the repro log, validation notes,
+   and screenshots published to the `pr-assets` branch and embedded in the PR body. PRs wait
+   for human review — auto-merge is not enabled yet (see `docs/kb/decisions/0004`).
+5. Frontend changes must add/update a Playwright test under `frontend/e2e/` and capture
+   screenshots via the `screenshot()` helper (`SHOT_DIR`). Run them locally with
+   `npm --prefix frontend run test:e2e`.
 
 **Switching agents** — no workflow edits needed:
 
@@ -96,7 +105,9 @@ agent runner.
 | `AGENT=claude` | Claude Code CLI | `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` |
 | `AGENT=opencode` | OpenCode CLI (`opencode run`) | whatever your OpenCode model needs |
 
-Optional: `AGENT_MODEL` (e.g. `deepseek-chat` or a Claude model name).
+Optional: `AGENT_MODEL` (e.g. `deepseek-chat` or a Claude model name). The runner uses
+read-only tools for grooming (`AGENT_MODE=read`) and full edit/shell access on the ephemeral
+CI runner for building (`AGENT_MODE=write`).
 
 Set the secret before using the pipeline:
 

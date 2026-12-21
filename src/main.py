@@ -2,8 +2,8 @@
 
 The same app object runs in two places:
 
-- Locally with uvicorn (``PYTHONPATH=src HOMEBAR_LOCAL_DB=homebar.db uv run uvicorn main:app``),
-  backed by ``LocalDatabase`` (SQLite).
+- Locally with uvicorn (``PYTHONPATH=src HOMEBAR_LOCAL_DB=homebar.db uv run uvicorn main:app
+  --port 8100``), backed by ``LocalDatabase`` (SQLite).
 - On Cloudflare Workers via ``worker.py``, backed by the D1 binding ``DB`` and serving
   the built React SPA from the static-assets binding ``ASSETS``.
 

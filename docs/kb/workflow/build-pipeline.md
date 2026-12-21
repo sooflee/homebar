@@ -1,0 +1,58 @@
+# Build pipeline (spec:approved → PR)
+
+**Status:** Current (PRs await human review; auto-merge not enabled yet — see
+[decisions/0004-no-auto-merge-yet.md](../decisions/0004-no-auto-merge-yet.md))
+
+`.github/workflows/build.yml` runs when an issue gets the `spec:approved` label (or is
+dispatched manually with `issue_number`). Concurrent builds per issue are serialized.
+
+## Flow
+
+1. Label the issue `agent:running` (remove `agent:needs-human` if present).
+2. Checkout `main` (full history), install uv + Node 22, `uv sync --frozen`,
+   `frontend npm ci`, install the agent CLI and Playwright Chromium.
+3. **Agent implements the spec** with `AGENT_MODE=write` (full edit/shell permissions —
+   ephemeral runner only). Prompt: `.github/agent/build-prompt.md`, contract: the spec comment.
+   Agent must follow `AGENTS.md`, add the failing tests first, run `make check`, add Playwright
+   e2e + screenshots for frontend changes, and write `$AGENT_RESULT_FILE` JSON:
+   `summary`, `test_command`, `test_files[]`, `e2e_command`, `ui_validation`, `screenshots[]`,
+   `risk`.
+4. **Verify build:** harness runs `make check` (ruff, pytest, frontend lint/build/typecheck).
+5. **Repro gate:** `.github/scripts/repro-gate.sh` creates a detached worktree at
+   `origin/main`, copies ONLY the listed test files over it, runs `test_command` and requires
+   failure; then runs `test_command` on the branch and requires success. Skips only when
+   `test_command`/`test_files` are empty (docs/refactor/frontend-only specs).
+6. **Playwright user validation:** runs `e2e_command` (usually
+   `cd frontend && npm run test:e2e`) with `SHOT_DIR=/tmp/ui-shots`, capturing screenshots —
+   see [ui-validation.md](ui-validation.md).
+7. **Open PR:** `.github/scripts/open-pr.sh`
+   - commits all changes to `agent/issue-<N>` (force-pushed on re-runs), message
+     `Implement #<N>: <title>`
+   - publishes screenshots to the orphan `pr-assets` branch under `issue-<N>/` and embeds
+     them in the PR body (plus full-size links)
+   - PR body: `Closes #N`, agent summary, verification (make check, repro gate log collapsed,
+     Playwright e2e), UI validation paragraph + screenshots
+   - creates or updates the PR, copies `lane:*` labels from the issue, adds `risk:<level>`
+   - removes `agent:running`.
+8. On failure: `agent:needs-human` is added to the issue (stdout/stderr tails are in the
+   failed step log).
+
+## Re-running
+
+- Re-run the workflow (`gh workflow run build.yml -f issue_number=N` or the Re-run button):
+  it starts from `main` again, force-pushes the branch, and updates the existing PR body.
+- If you edit the spec after a build, re-label `spec:approved` (remove and re-add) or dispatch
+  manually.
+
+## What the harness does not do yet
+
+- No auto-merge, no branch-protection/required-check enforcement beyond CI's own runs, no
+  issue comment with the PR link (the PR's `Closes #N` links them). These are the next
+  workflow steps after branch protection + required checks (`api`, `web`, `e2e`) are enabled.
+
+## Agent runner
+
+`AGENT=deepseek` (default): Claude Code CLI pointed at DeepSeek's Anthropic-compatible
+endpoint with `DEEPSEEK_API_KEY`. `AGENT=claude`: same CLI with Anthropic credentials.
+`AGENT=opencode`: OpenCode CLI. `AGENT_MODE=read` (groom) restricts tools to read-only
+exploration; `AGENT_MODE=write` uses `--dangerously-skip-permissions`.

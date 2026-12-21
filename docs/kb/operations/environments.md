@@ -1,0 +1,61 @@
+# Environments and resources
+
+**Status:** Current
+
+## Public URLs
+
+| What | URL |
+|---|---|
+| App (production, share this) | https://homebar-8d5.pages.dev |
+| API Worker (upstream behind `/api` proxy) | https://homebar.priceguess.workers.dev |
+| API health check | https://homebar-8d5.pages.dev/api/health |
+| API docs (FastAPI Swagger) | https://homebar-8d5.pages.dev/api/docs |
+| Repo | https://github.com/sooflee/homebar (private) |
+
+## Cloudflare resources
+
+| Resource | Name / id | Notes |
+|---|---|---|
+| Pages project | `homebar` → `homebar-8d5.pages.dev` | static SPA + Functions (`functions/`), direct upload |
+| Worker | `homebar` | Python Worker, FastAPI, serves API + its own copy of SPA assets |
+| D1 database | `homebar-db` (`4bfdb132-9130-479a-b2e6-997a9e0d1ee2`) | bound as `DB` in `wrangler.jsonc`; migrations in `migrations/` |
+| Account id | `55ff8f86d1b1250a0322e302d4e956aa` | `npx wrangler whoami` |
+
+Deploy commands: `make deploy` (build + Worker + Pages), `make deploy-worker`,
+`make deploy-pages`, `make db-migrate-remote`. `pywrangler deploy` and `wrangler pages deploy`
+use the local wrangler login.
+
+## GitHub Actions
+
+Workflows in `.github/workflows/`:
+
+| Workflow | Trigger | Purpose |
+|---|---|---|
+| `ci.yml` | PR + push to main | `api` (ruff + pytest), `web` (oxlint + build), `e2e` (Playwright vs seeded demo) |
+| `groom.yml` | issue labeled `groom` or manual `issue_number` | drafts/updates the spec comment |
+| `build.yml` | issue labeled `spec:approved` or manual `issue_number` | implements spec, repro gate, Playwright validation, PR with screenshots |
+| `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
+
+Repo secrets / variables:
+
+| Name | Kind | Status | Used by |
+|---|---|---|---|
+| `DEEPSEEK_API_KEY` | secret | set | agent runner (`AGENT=deepseek`) |
+| `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | secret | optional | switch to `AGENT=claude` |
+| `CLOUDFLARE_API_TOKEN` | secret | needed for CI deploy | `deploy.yml` (Workers Scripts + Pages + D1 edit) |
+| `CLOUDFLARE_ACCOUNT_ID` | secret | needed for CI deploy | `deploy.yml` |
+| `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
+| `AGENT` | variable | set: `deepseek` | agent runner selection |
+| `AGENT_MODEL` | variable | unset (default `deepseek-chat`) | model override |
+| `DEPLOY_ENABLED` | variable | unset | enables `deploy.yml` on push |
+
+## Local environment
+
+- Python via `uv` (3.13+), Node 22+ (lockfile built with npm 11), Playwright Chromium
+  (`cd frontend && npx playwright install chromium`).
+- Dev ports: FastAPI **8100**, Vite **5173**, Playwright Vite **4173** (8000 may be taken by
+  other local tools).
+- Local DB: `homebar.db` (ignored) for `make api-dev`; `/tmp/homebar-e2e.db` for e2e.
+- Cloudflare wrangler OAuth login on this Mac; agent detection causes
+  `wrangler pages project create` to delegate to Workers — that is why the Pages project was
+  created once with `--force`. Deploys are unaffected.

@@ -1,0 +1,53 @@
+# UI validation and PR screenshots
+
+**Status:** Current
+
+Frontend changes must be validated as a real user in a real browser, and the PR must show
+what the user sees.
+
+## Tooling
+
+- **Playwright** (`@playwright/test`) in `frontend/`, config `frontend/playwright.config.ts`:
+  headless Chromium, mobile viewport 390×844, testDir `frontend/e2e`.
+- **`webServer`** starts two servers automatically:
+  1. `bash ../scripts/e2e-backend.sh` → seeds `/tmp/homebar-e2e.db` with the demo bar via
+     `scripts/seed_demo.py`, runs uvicorn on `127.0.0.1:8100` (`HOMEBAR_LOCAL_DB`).
+  2. Vite dev server on `127.0.0.1:4173` (proxies `/api` → `127.0.0.1:8100`).
+- **Demo bar** (`scripts/seed_demo.py`, idempotent): slug `demo-bar`, "The Home Bar":
+  - Classics: Negroni $12, Margarita $11, Old Fashioned $13
+  - Beer & Wine: House Lager (unavailable/sold out), Red Wine $9
+  - Zero Proof: Sparkling Water (price 0 → "Free")
+
+## Screenshots
+
+- `frontend/e2e/helpers.ts` exports `screenshot(page, name)`. It writes a full-page PNG into
+  `process.env.SHOT_DIR` when set, otherwise does nothing — no PNGs are committed from tests.
+- The build workflow sets `SHOT_DIR=/tmp/ui-shots`. The agent must call `screenshot()` for
+  every important state (loaded, sold out, error/not-found, admin view, …).
+- `.github/scripts/open-pr.sh` copies `SHOT_DIR/*.png|jpg|jpeg|webp` into a temp clone of the
+  `pr-assets` orphan branch under `issue-<N>/<file>` (keeping earlier issues' folders, no
+  binaries in `main`) and embeds them in the PR body:
+  `![caption](https://github.com/sooflee/homebar/blob/pr-assets/issue-<N>/<file>?raw=true)`
+  plus an "Open full size" link. Captions come from the agent result JSON `screenshots[]`
+  matched by filename.
+- The agent result also includes a `ui_validation` markdown paragraph describing the
+  user-level flow it exercised.
+
+## Commands
+
+```sh
+npm --prefix frontend run test:e2e          # all e2e (auto-starts seeded API + Vite)
+SHOT_DIR=/tmp/shots npm --prefix frontend run test:e2e   # also save screenshots
+cd frontend && npx playwright test e2e/guest-menu.spec.ts  # single file
+```
+
+CI runs the e2e job (`npm run test:e2e`) on every PR and push to `main`.
+
+## Writing a good e2e test (for agents)
+
+- Navigate and interact like a user: `page.goto('/b/demo-bar')`, click buttons by role/text,
+  assert with `expect(page.getByRole(...)).toBeVisible()` / `toContainText`.
+- Cover the primary new behavior and at least one important state (sold out, error, empty,
+  or second step). Never weaken an existing e2e test.
+- If new demo data is needed, extend `scripts/seed_demo.py` without removing existing items.
+- Keep tests deterministic: no network beyond the local app, no real timers/payments.

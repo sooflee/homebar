@@ -1,0 +1,37 @@
+# Data model
+
+**Status:** Current (schema in `migrations/0001_initial.sql`; some tables only used once the
+corresponding specs ship)
+
+## Tables
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `bars` | One row per home bar | `id`, `slug` (unique), `name`, `tagline`, `currency`, `payments_enabled` (0/1), timestamps |
+| `users` | Admin accounts | `id`, `bar_id`, `email` (unique, NOCASE), `password_hash`, `role='admin'`, `created_at` |
+| `shift_codes` | Staff shift credentials | `id`, `bar_id`, `code_hash` (unique), `label`, `role` (`bartender`\|`server`), `created_by`, `expires_at`, `revoked_at` |
+| `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
+| `drinks` | Menu items | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, timestamps |
+| `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, timestamps |
+| `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
+| `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
+
+## Conventions
+
+- **IDs:** application-generated text, `uuid.uuid4().hex` (seeded demo rows use readable ids).
+- **Timestamps:** UTC ISO-8601 strings ending in `Z` (`2026-12-21T15:04:05Z`).
+- **Money:** integer cents; `0` is a valid price (shown as "Free"). Currency code on `bars`.
+- **Booleans:** stored as SQLite integers `0/1`; API converts to JSON booleans.
+- **Bar isolation:** every bar-scoped query filters by `bar_id` from the session/URL.
+- **Order snapshots:** `order_items` copies `drink_name` and `unit_price_cents` at order time;
+  later menu edits/prices never change past orders. Totals computed server-side.
+- **Order status machine:** `pending → accepted → preparing → ready → served`; cancel allowed
+  from `pending|accepted|preparing`; `served`/`cancelled` terminal; invalid transition → 409.
+- **Payment status:** `not_required` while `payments_enabled=0`; `unpaid`, `paid`, `comped`,
+  `void` for the future payment flow.
+- **Migrations:** append-only, idempotent (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT
+  EXISTS`). Never edit an applied migration — add `migrations/NNNN_name.sql`. Apply remote:
+  `make db-migrate-remote` (wrangler D1 migrations).
+- **Access layer:** no ORM. `Database` protocol: `fetch_all`, `fetch_one`, `execute`; `?`
+  placeholders; dict rows. Atomic multi-row writes need an adapter extension on both sides
+  (D1 `batch()`, `LocalDatabase.execute_many`).

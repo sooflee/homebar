@@ -31,7 +31,7 @@ own `workers.dev` URL (and its bundled SPA) still works directly for smoke check
 Locally:
 
 ```text
-Vite dev server :5173 ──(/api proxy)──► uvicorn :8000 ──► SQLite homebar.db
+Vite dev server :5173 ──(/api proxy)──► uvicorn :8100 ──► SQLite homebar.db
 ```
 
 ## Backend
@@ -94,7 +94,7 @@ EXISTS`, `CREATE INDEX IF NOT EXISTS`). Never edit a migration that has been app
 ## Frontend
 
 `frontend/` is a React 19 + Vite + TypeScript SPA with strict TS (`tsc -b` in `npm run build`)
-and oxlint. Vite proxies `/api` to `http://localhost:8000` in dev. In production the build in
+and oxlint. Vite proxies `/api` to `http://127.0.0.1:8100` in dev. In production the build in
 `frontend/dist` is uploaded to the Cloudflare Pages project `homebar`; `functions/[[path]].js`
 serves the matching asset or falls back to `index.html` for client-side routes (e.g.
 `/b/some-slug`), and `functions/api/[[path]].js` forwards `/api/*` to the FastAPI Worker

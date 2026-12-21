@@ -1,0 +1,55 @@
+# System overview
+
+**Status:** Current
+
+Homebar is two Cloudflare pieces behind one public origin, plus a local-dev setup that runs
+the same FastAPI app on SQLite.
+
+```text
+Guest / Staff / Admin browser
+        │  https://homebar-8d5.pages.dev   (Cloudflare Pages project "homebar")
+        ▼
+Cloudflare Pages ── React SPA build (frontend/dist)
+   functions/[[path]].js      → serve static asset, else index.html (SPA fallback)
+   functions/api/[[path]].js  → proxy /api/* to the Worker
+        │
+        ▼
+Cloudflare Worker "homebar"  (https://homebar.priceguess.workers.dev)
+   FastAPI app (src/main.py via src/worker.py, workers.asgi)
+   ├── /api/* JSON routes
+   ├── /api/docs, /api/openapi.json
+   └── /{path:path} → env.ASSETS (SPA copy) or JSON 404 for unknown /api/*
+   env.DB (D1 binding) → D1 database "homebar-db"
+```
+
+Local dev:
+
+```text
+Vite :5173 ──/api──► uvicorn :8100 ──► SQLite file (homebar.db or :memory: in tests)
+Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar-e2e.db
+```
+
+## Key components
+
+- **`src/main.py`** — `create_app()`, `get_db()` dependency, health route, static catch-all.
+- **`src/db.py`** — `Database` protocol + `D1Database` (JsProxy → Python via `to_py()`).
+- **`src/local_db.py`** — `LocalDatabase` SQLite adapter; imported lazily for local dev/tests
+  only (Pyodide on Workers has no `sqlite3`).
+- **`src/worker.py`** — Workers entrypoint: `Default = asgi.entrypoint(app)`.
+- **`frontend/`** — React 19 + Vite + TypeScript SPA; `/api` proxy to `127.0.0.1:8100` in dev.
+- **`frontend/e2e/`** — Playwright tests + `screenshot()` helper; config starts seeded API + Vite.
+- **`scripts/seed_demo.py`** — deterministic demo bar ("The Home Bar", slug `demo-bar`) for
+  local e2e and screenshots.
+- **`scripts/e2e-backend.sh`** — seeds `/tmp/homebar-e2e.db` and starts uvicorn on :8100.
+- **`functions/`** — Pages Functions (plain JS, Workers runtime): API proxy + SPA fallback.
+- **`migrations/`** — append-only SQL, applied to local SQLite on startup and D1 via wrangler.
+
+## Conventions that matter
+
+- Workers Python bundler flattens `src/*.py` into top-level modules: use absolute imports
+  (`from db import ...`), never package-relative imports.
+- No top-level `sqlite3` / `local_db` imports on the Worker-reachable path.
+- Same-origin API: cookies set by FastAPI through the Pages proxy are first-party on
+  `pages.dev`; frontend always calls relative `/api/...`.
+- Deployed architecture decision: [decisions/0001-cloudflare-topology.md](../decisions/0001-cloudflare-topology.md).
+- Details and developer commands: `ARCHITECTURE.md`, `README.md`.

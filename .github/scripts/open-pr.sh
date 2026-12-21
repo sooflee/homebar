@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Commit the agent's changes, publish UI screenshots to the pr-assets branch, and open (or
+# update) the pull request for the issue.
+#
+# Required env: ISSUE_NUMBER, AGENT_RESULT_FILE, GITHUB_REPOSITORY, GH_TOKEN
+# Optional env: SHOT_DIR (screenshots dir), REPRO_LOG (text log), BASE_BRANCH (default main),
+#               ASSET_BRANCH (default pr-assets)
+set -euo pipefail
+
+: "${ISSUE_NUMBER:?ISSUE_NUMBER must be set}"
+: "${AGENT_RESULT_FILE:?AGENT_RESULT_FILE must be set}"
+: "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
+: "${GH_TOKEN:?GH_TOKEN must be set}"
+
+REPRO_LOG="${REPRO_LOG:-}"
+SHOT_DIR="${SHOT_DIR:-}"
+BASE_BRANCH="${BASE_BRANCH:-main}"
+ASSET_BRANCH="${ASSET_BRANCH:-pr-assets}"
+branch="agent/issue-${ISSUE_NUMBER}"
+
+issue_title="$(gh issue view "$ISSUE_NUMBER" --json title -q .title)"
+
+# 1. Branch + commit
+git config user.name "homebar-agent[bot]"
+git config user.email "homebar-agent@users.noreply.github.com"
+git checkout -B "$branch" >/dev/null
+git add -A
+if git diff --cached --quiet; then
+  echo "open-pr: agent produced no changes" >&2
+  exit 1
+fi
+git commit -q -m "Implement #${ISSUE_NUMBER}: ${issue_title}"
+git push --force-with-lease origin "HEAD:refs/heads/${branch}" >/dev/null
+
+# 2. Publish screenshots to the asset branch (keeps binaries out of main)
+shot_files=()
+if [ -n "$SHOT_DIR" ] && [ -d "$SHOT_DIR" ]; then
+  while IFS= read -r -d '' f; do
+    shot_files+=("$f")
+  done < <(find "$SHOT_DIR" -maxdepth 1 -type f \( -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.webp' \) -print0 | sort -z)
+fi
+
+if [ "${#shot_files[@]}" -gt 0 ]; then
+  assets_dir="$(mktemp -d)"
+  gh repo clone "$GITHUB_REPOSITORY" "$assets_dir" -- --depth 1 >/dev/null 2>&1
+  git -C "$assets_dir" config user.name "homebar-agent[bot]"
+  git -C "$assets_dir" config user.email "homebar-agent@users.noreply.github.com"
+  if git -C "$assets_dir" ls-remote --exit-code --heads origin "$ASSET_BRANCH" >/dev/null 2>&1; then
+    git -C "$assets_dir" fetch -q origin "$ASSET_BRANCH"
+    git -C "$assets_dir" checkout -q -B "$ASSET_BRANCH" FETCH_HEAD
+  else
+    git -C "$assets_dir" checkout -q --orphan "$ASSET_BRANCH"
+    git -C "$assets_dir" rm -rfq --ignore-unmatch . >/dev/null 2>&1 || true
+  fi
+  rm -rf "${assets_dir:?}/issue-${ISSUE_NUMBER}"
+  mkdir -p "$assets_dir/issue-${ISSUE_NUMBER}"
+  for f in "${shot_files[@]}"; do
+    cp "$f" "$assets_dir/issue-${ISSUE_NUMBER}/$(basename "$f")"
+  done
+  git -C "$assets_dir" add -A
+  if ! git -C "$assets_dir" diff --cached --quiet; then
+    git -C "$assets_dir" commit -q -m "Screenshots for issue #${ISSUE_NUMBER}"
+    git -C "$assets_dir" push -q origin "$ASSET_BRANCH"
+  fi
+  rm -rf "$assets_dir"
+fi
+
+# 3. Render PR body
+body_file="$(mktemp)"
+python3 - "$AGENT_RESULT_FILE" "$ISSUE_NUMBER" "$GITHUB_REPOSITORY" "$ASSET_BRANCH" "$SHOT_DIR" "$REPRO_LOG" > "$body_file" <<'PY'
+import json
+import os
+import sys
+
+result_file, issue, repo, asset_branch, shot_dir, repro_log = sys.argv[1:7]
+with open(result_file, encoding="utf-8") as fh:
+    result = json.load(fh)
+
+summary = (result.get("summary") or "").strip()
+ui_validation = (result.get("ui_validation") or "").strip()
+e2e_command = (result.get("e2e_command") or "").strip()
+screenshots = result.get("screenshots") or []
+
+repro_text = ""
+if repro_log and os.path.exists(repro_log):
+    lines = open(repro_log, encoding="utf-8", errors="replace").read().strip().splitlines()
+    repro_text = "\n".join(lines[-40:])
+
+out = [f"Closes #{issue}", ""]
+out.append(summary or "_No summary provided by the agent._")
+out += ["", "## Verification", "", "- **`make check`** — passed in the build workflow"]
+if repro_text:
+    out += [
+        "- **Repro gate (fail-before / pass-after)** — passed in the build workflow",
+        "",
+        "<details><summary>Repro gate log</summary>",
+        "",
+        "```text",
+        repro_text,
+        "```",
+        "",
+        "</details>",
+    ]
+if e2e_command:
+    out.append(f"- **Playwright e2e** — `{e2e_command}` passed in the build workflow")
+
+out += ["", "## UI validation & screenshots", ""]
+if ui_validation:
+    out.append(ui_validation)
+elif not e2e_command:
+    out.append("Not a frontend change (no Playwright validation requested by the agent).")
+
+base_url = f"https://github.com/{repo}/blob/{asset_branch}/issue-{issue}"
+published = []
+if shot_dir and os.path.isdir(shot_dir):
+    published = sorted(
+        f for f in os.listdir(shot_dir) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+    )
+
+captions = {item.get("file"): item.get("caption") for item in screenshots if item.get("file")}
+if published:
+    out += ["", "Captured with headless Chromium at a mobile viewport (390x844).", ""]
+    for name in published:
+        caption = captions.get(name) or name
+        url = f"{base_url}/{name}"
+        out += [f"**{caption}**", "", f"![{caption}]({url}?raw=true)", "", f"[Open full size]({url})", ""]
+elif screenshots:
+    out += ["", "_The agent listed screenshots but none were found in SHOT_DIR._"]
+
+print("\n".join(out))
+PY
+
+# 4. Create or update the PR
+existing_pr="$(gh pr list --head "$branch" --state open --json number -q '.[0].number // ""')"
+if [ -n "$existing_pr" ]; then
+  gh pr edit "$existing_pr" --body-file "$body_file" >/dev/null
+  pr_url="$(gh pr view "$existing_pr" --json url -q .url)"
+  echo "Updated PR #$existing_pr: $pr_url"
+else
+  pr_url="$(gh pr create --base "$BASE_BRANCH" --head "$branch" \
+    --title "Implement #${ISSUE_NUMBER}: ${issue_title}" --body-file "$body_file")"
+  echo "Opened PR: $pr_url"
+fi
+
+# 5. Carry lane labels from the issue and add the risk tier
+label_args=()
+while IFS= read -r label; do
+  [ -n "$label" ] && label_args+=("$label")
+done < <(gh issue view "$ISSUE_NUMBER" --json labels -q '.labels[].name | select(startswith("lane:"))')
+risk="$(jq -r '.risk // "med"' "$AGENT_RESULT_FILE")"
+case "$risk" in
+  low | med | high) label_args+=("risk:${risk}") ;;
+  *) label_args+=("risk:med") ;;
+esac
+for label in "${label_args[@]}"; do
+  gh pr edit "$pr_url" --add-label "$label" >/dev/null
+done
+
+echo "$pr_url"
