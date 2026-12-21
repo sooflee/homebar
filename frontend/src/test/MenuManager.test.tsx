@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import MenuManager from '../MenuManager'
@@ -6,6 +6,19 @@ import MenuManager from '../MenuManager'
 type MePayload = {
   bar: { name: string; currency: string }
   role?: string
+}
+
+type CategoryFixture = { id: string; name: string; sort_order: number }
+
+type DrinkFixture = {
+  id: string
+  category_id: string | null
+  name: string
+  description: string
+  price_cents: number
+  image_url: string | null
+  is_available: boolean
+  sort_order: number
 }
 
 type Call = { url: string; method: string }
@@ -20,7 +33,11 @@ function jsonResponse(body: unknown, status = 200) {
 
 function installFetch(
   me: MePayload,
-  options: { signOutRejects?: boolean } = {},
+  options: {
+    signOutRejects?: boolean
+    categories?: CategoryFixture[]
+    drinks?: DrinkFixture[]
+  } = {},
 ) {
   const calls: Call[] = []
   const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -28,8 +45,12 @@ function installFetch(
     const method = (init?.method ?? 'GET').toUpperCase()
     calls.push({ url, method })
     if (url === '/api/staff/me') return jsonResponse(me)
-    if (url === '/api/staff/menu/categories') return jsonResponse({ categories: [] })
-    if (url === '/api/staff/menu/drinks') return jsonResponse({ drinks: [] })
+    if (url === '/api/staff/menu/categories') {
+      return jsonResponse({ categories: options.categories ?? [] })
+    }
+    if (url === '/api/staff/menu/drinks') {
+      return jsonResponse({ drinks: options.drinks ?? [] })
+    }
     if (url === '/api/staff/session' && method === 'DELETE') {
       if (options.signOutRejects) throw new Error('network down')
       return jsonResponse(null, 204)
@@ -95,5 +116,87 @@ describe('MenuManager header navigation and sign out', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Staff sign in' })).toBeTruthy()
     })
+  })
+})
+
+describe('MenuManager drinks grouping', () => {
+  it('groups drinks by category order and drink sort order with uncategorized last', async () => {
+    function drink(
+      id: string,
+      name: string,
+      categoryId: string | null,
+      sortOrder: number,
+    ): DrinkFixture {
+      return {
+        id,
+        category_id: categoryId,
+        name,
+        description: '',
+        price_cents: 1000,
+        image_url: null,
+        is_available: true,
+        sort_order: sortOrder,
+      }
+    }
+
+    const categories: CategoryFixture[] = [
+      { id: 'cat-zero', name: 'Zero Proof', sort_order: 2 },
+      { id: 'cat-beer', name: 'Beer & Wine', sort_order: 1 },
+      { id: 'cat-empty', name: 'Empty', sort_order: 3 },
+      { id: 'cat-classics', name: 'Classics', sort_order: 0 },
+      { id: 'cat-late', name: 'Late Night', sort_order: 5 },
+      { id: 'cat-dessert', name: 'Desserts', sort_order: 5 },
+    ]
+    // Flat API order: global sort_order, then name/id, interleaving categories.
+    const drinks: DrinkFixture[] = [
+      drink('d-lager', 'House Lager', 'cat-beer', 0),
+      drink('d-negroni', 'Negroni', 'cat-classics', 0),
+      drink('d-sparkling', 'Sparkling Water', 'cat-zero', 0),
+      drink('d-mystery', 'Mystery Punch', null, 0),
+      drink('d-margarita', 'Margarita', 'cat-classics', 1),
+      drink('d-red-wine', 'Red Wine', 'cat-beer', 1),
+      drink('d-old-fashioned', 'Old Fashioned', 'cat-classics', 2),
+      drink('d-ghost', 'Ghost Drink', 'cat-deleted', 0),
+      drink('d-espresso', 'Espresso Martini', 'cat-late', 0),
+      drink('d-affogato', 'Affogato', 'cat-dessert', 0),
+    ]
+    installFetch(
+      { bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' },
+      { categories, drinks },
+    )
+    renderPage()
+
+    const drinksSection = (
+      await screen.findByRole('heading', { name: 'Drinks' })
+    ).closest('section') as HTMLElement
+    await within(drinksSection).findAllByRole('heading', { level: 3 })
+
+    expect(
+      screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent),
+    ).toEqual([
+      'Classics',
+      'Beer & Wine',
+      'Zero Proof',
+      'Late Night',
+      'Desserts',
+      'Uncategorized',
+    ])
+    expect(screen.queryByRole('heading', { name: 'Empty', level: 3 })).toBeNull()
+    expect(
+      within(drinksSection)
+        .getAllByRole('listitem')
+        .map((item) => item.querySelector('strong')?.textContent),
+    ).toEqual([
+      'Negroni',
+      'Margarita',
+      'Old Fashioned',
+      'House Lager',
+      'Red Wine',
+      'Sparkling Water',
+      'Espresso Martini',
+      'Affogato',
+      'Mystery Punch',
+      'Ghost Drink',
+    ])
   })
 })

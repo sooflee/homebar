@@ -59,6 +59,22 @@ test('staff manages categories, drinks, and availability from the menu manager',
     categoriesSection.getByRole('listitem').filter({ hasText: 'Zero Proof' }),
   ).toBeVisible()
 
+  await expect(drinksSection.getByRole('heading', { name: 'Classics', level: 3 })).toBeVisible()
+  expect(
+    await drinksSection.getByRole('heading', { level: 3 }).allTextContents(),
+  ).toEqual(['Classics', 'Beer & Wine', 'Zero Proof'])
+  expect(
+    await drinksSection.getByRole('listitem').locator('.item-main strong').allTextContents(),
+  ).toEqual([
+    'Negroni',
+    'Margarita',
+    'Old Fashioned',
+    'House Lager',
+    'Red Wine',
+    'Sparkling Water',
+  ])
+  await screenshot(page, 'menu-manager-drinks-grouped.png')
+
   const negroni = drinksSection.getByRole('listitem').filter({ hasText: 'Negroni' })
   await expect(negroni).toBeVisible()
   await expect(negroni).toContainText('$12.00')
