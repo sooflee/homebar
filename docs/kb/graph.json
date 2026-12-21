@@ -194,7 +194,8 @@
       "id": "cap:runbook",
       "type": "capability",
       "label": "Local dev and deployment runbook",
-      "status": "backlog"
+      "status": "in_review",
+      "paths": ["docs/RUNBOOK.md"]
     },
 
     {
@@ -286,7 +287,7 @@
       "id": "issue:13",
       "type": "issue",
       "label": "Local dev and deployment runbook",
-      "status": "backlog",
+      "status": "in_review",
       "url": "https://github.com/sooflee/homebar/issues/13"
     },
 
