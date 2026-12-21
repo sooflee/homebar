@@ -531,6 +531,9 @@ export default function StaffQueuePage() {
           {state.barName && <p className="queue-bar-name">{state.barName}</p>}
         </div>
         <div className="queue-header-actions">
+          <Link to="/staff/menu" className="queue-menu-link">
+            Menu
+          </Link>
           <button
             type="button"
             className="walkup-toggle"

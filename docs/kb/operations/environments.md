@@ -94,7 +94,8 @@ as that token's identity and the runs start automatically.
 - Issue/branch naming: build branch `agent/issue-<N>`, PR title `Implement #<N>: <issue title>`.
 - Issue ownership: every issue (past, present, and future) is assigned to `sooflee`
   via the auto-assign workflow + `--assignee` in every workflow issue creator
-  (`source:scout`, `source:ux-sim`, `source:live-smoke`, `source:flake-check`, `source:security`).
+  (`source:scout`, `source:ux-sim`, `source:live-smoke`, `source:flake-check`, `source:security`,
+  `source:error-monitor`).
 - Goal alignment labels: `goal:aligned`, `needs-goal-confirmation`. Goal questions are
   answered by a human on the PR, then the alignment workflow is re-run.
 - Review labels: `agent:reviewed` (fresh reviewer verdict clean), `needs-revision` (must_fix

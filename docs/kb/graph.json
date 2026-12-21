@@ -88,7 +88,7 @@
     {
       "id": "cap:guest-cart",
       "type": "capability",
-      "label": "Guest cart and order submission",
+      "label": "Guest cart, reorder prefill, and order submission",
       "status": "done",
       "paths": [
         "src/routes_public.py",
@@ -96,6 +96,7 @@
         "src/local_db.py",
         "frontend/src/GuestMenu.tsx",
         "frontend/src/GuestMenu.css",
+        "frontend/src/test/GuestReorder.test.tsx",
         "frontend/src/guestToken.ts",
         "frontend/src/orderStatus.ts",
         "tests/test_orders.py",
@@ -106,13 +107,14 @@
     {
       "id": "cap:guest-order-status",
       "type": "capability",
-      "label": "Guest order status tracking",
+      "label": "Guest order status tracking and Order again shortcut",
       "status": "done",
       "paths": [
         "src/routes_public.py",
         "tests/test_guest_orders.py",
         "frontend/src/pages/GuestOrdersPage.tsx",
         "frontend/src/pages/GuestOrdersPage.css",
+        "frontend/src/test/GuestReorder.test.tsx",
         "frontend/src/orderStatus.ts",
         "frontend/e2e/guest-orders.spec.ts"
       ]
@@ -194,7 +196,8 @@
         "frontend/src/pages/AdminOrdersPage.tsx",
         "frontend/src/pages/AdminOrdersPage.css",
         "frontend/src/pages/AdminPage.tsx",
-        "frontend/e2e/admin-orders.spec.ts"
+        "frontend/e2e/admin-orders.spec.ts",
+        "frontend/src/test/AdminOrdersPage.test.tsx"
       ]
     },
     {
@@ -704,7 +707,7 @@
     {
       "id": "cap:golden-path-e2e",
       "type": "capability",
-      "label": "Full party-rehearsal golden-path e2e on Chromium + WebKit (host setup → guest orders → staff serves → guest status → admin history)",
+      "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup → shift code → staff menu → guest order → staff serves → guest status → admin history)",
       "status": "current",
       "paths": [
         "frontend/e2e/golden-path.spec.ts",
@@ -724,8 +727,8 @@
     {
       "id": "cap:error-monitoring",
       "type": "capability",
-      "label": "Frontend error recovery screen + client error capture (#43); Worker/API logging (#53) done; error→issue pipeline (#54) pending",
-      "status": "in_progress",
+      "label": "Frontend error recovery + Worker/API logging + deduped error→issue pipeline (#43, #53, #54)",
+      "status": "done",
       "paths": [
         "src/routes_public.py",
         "migrations/202612211600_issue-43_client_errors.sql",
@@ -778,13 +781,15 @@
     {
       "id": "cap:performance-budgets",
       "type": "capability",
-      "label": "Performance budgets (LCP, bundle size) gated in CI",
+      "label": "Performance budgets (LCP, bundle size, API latency) gated in CI",
       "status": "done",
       "doc": "docs/kb/operations/performance-budgets.md",
       "paths": [
         "frontend/scripts/check-bundle-budget.mjs",
         "frontend/scripts/check-bundle-budget.test.ts",
         "frontend/perf/performance.spec.ts",
+        "frontend/perf/apiLatency.ts",
+        "frontend/perf/api-latency.spec.ts",
         "frontend/playwright.perf.config.ts",
         "frontend/vite.config.ts",
         "frontend/vitest.config.ts",
@@ -860,6 +865,13 @@
       "url": "https://github.com/sooflee/homebar/issues/36"
     },
     {
+      "id": "issue:66",
+      "type": "issue",
+      "label": "Date-range filters on admin order history page",
+      "status": "done",
+      "url": "https://github.com/sooflee/homebar/issues/66"
+    },
+    {
       "id": "issue:39",
       "type": "issue",
       "label": "Staff queue sign out control",
@@ -914,7 +926,7 @@
       "id": "issue:54",
       "type": "issue",
       "label": "Auto-file deduped bug issues from captured client and Worker errors",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/54"
     },
     {
@@ -932,6 +944,13 @@
       "url": "https://github.com/sooflee/homebar/issues/56"
     },
     {
+      "id": "issue:63",
+      "type": "issue",
+      "label": "Staff navigation between queue and menu manager + menu-manager sign-out",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/63"
+    },
+    {
       "id": "issue:65",
       "type": "issue",
       "label": "Golden-path party rehearsal on WebKit in CI",
@@ -944,6 +963,13 @@
       "label": "Bound and rate-limit unauthenticated funnel_events and feedback writes",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/80"
+    },
+    {
+      "id": "issue:69",
+      "type": "issue",
+      "label": "API latency budgets for core endpoints in CI",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/69"
     },
     {
       "id": "cap:worker-error-logging",
@@ -961,11 +987,13 @@
       "id": "cap:error-issue-pipeline",
       "type": "capability",
       "label": "Deduped error→issue pipeline (frontend + Worker errors)",
-      "status": "backlog",
+      "status": "current",
       "paths": [
-        ".github/workflows/",
-        "scripts/",
-        "migrations/"
+        ".github/workflows/error-monitor.yml",
+        ".github/scripts/error_monitor.py",
+        "src/routes_internal.py",
+        "tests/test_error_monitor.py",
+        "tests/test_routes_internal.py"
       ]
     },
     {
@@ -1943,6 +1971,11 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:order-history",
+      "to": "issue:66",
+      "rel": "tracked_by"
+    },
+    {
       "from": "cap:order-queue",
       "to": "issue:39",
       "rel": "tracked_by"
@@ -1965,6 +1998,11 @@
     {
       "from": "cap:performance-budgets",
       "to": "issue:42",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:performance-budgets",
+      "to": "issue:69",
       "rel": "tracked_by"
     },
     {
@@ -2003,7 +2041,27 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:order-queue",
+      "to": "issue:63",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:menu-management",
+      "to": "issue:63",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:63",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
       "from": "issue:36",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:66",
       "to": "goal:host-control",
       "rel": "serves"
     },
@@ -2084,6 +2142,16 @@
     },
     {
       "from": "issue:80",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:69",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:69",
       "to": "goal:quality-operability",
       "rel": "serves"
     },

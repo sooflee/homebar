@@ -63,9 +63,11 @@ hidden by retries. The e2e job installs both engines with
 `npx playwright install --with-deps chromium webkit`, and its browser cache key includes both
 `chromium` and `webkit`. The default `npm run test:e2e` stays Chromium-only and fast.
 `frontend/e2e/golden-path.spec.ts` is the north-star **party rehearsal**: host signup +
-admin/shift code → guest order from landing → staff serves via `/staff/queue` → guest My
-orders shows Served → admin order history shows the served order with items (it must stay
-green and be extended as new surfaces ship).
+admin/shift code → staff builds the menu via `/staff/menu` (category + available drink) →
+guest orders from the new bar's landing code → staff serves via `/staff/queue` → guest My
+orders shows Served → admin order history shows the served order with items — all on the
+newly created bar (it must stay green and be extended as new surfaces ship). The separate
+seeded `demo-bar` specs stay unchanged.
 
 ## Writing a good e2e test (for agents)
 

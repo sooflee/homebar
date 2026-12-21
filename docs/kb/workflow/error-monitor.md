@@ -24,10 +24,16 @@ the scheduled **Error monitor** workflow.
   `ERROR_MONITOR_TOKEN`, lists existing `source:error-monitor` issues, and:
   - creates one issue per new fingerprint: `bug`, `lane:bug`, `source:error-monitor`
     (+ `priority:p1` for server errors or count ≥ 5), assigned to `ISSUE_ASSIGNEE` (sooflee);
-  - updates the issue body when count/last-seen changes; reopens + updates if a closed group
-    recurs; skips unchanged groups;
+  - updates the issue body when count/last-seen changes; skips unchanged groups; reopens +
+    updates a closed issue only when `last_seen` is after its `closedAt` (or after the old
+    `last_seen` when `closedAt` is unavailable), so stale window rows never refile a fixed bug;
+  - caps new issues per run (`MAX_NEW_ISSUES`, default 10) and only files groups meeting the
+    threshold (`ERROR_ISSUE_THRESHOLD`, default 2);
   - embeds `<!-- homebar-error-fingerprint:<16hex> -->` and
-    `<!-- homebar-error-stats:{...} -->` markers for dedupe and avoids PII/tokens.
+    `<!-- homebar-error-stats:{...} -->` markers for dedupe and avoids PII/tokens. Markers are
+    only trusted on the first two lines of a monitor-created issue body; untrusted error
+    name/route/message text is rendered as literal code (backticks, HTML comments, and
+    `@` mentions neutralized).
 - Manual: `gh workflow run error-monitor.yml -R sooflee/homebar -f threshold=1 -f window_hours=24`.
 
 ## Release drift detection

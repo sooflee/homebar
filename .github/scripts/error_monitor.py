@@ -26,11 +26,12 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime
 from typing import Any
 
 DEFAULT_DIGEST_URL = "https://homebar-8d5.pages.dev/api/internal/error-digest"
-FINGERPRINT_RE = re.compile(r"<!-- homebar-error-fingerprint:([0-9a-f]{16}) -->")
-STATS_RE = re.compile(r"<!-- homebar-error-stats:(\{.*?\}) -->")
+FINGERPRINT_LINE_RE = re.compile(r"<!-- homebar-error-fingerprint:([0-9a-f]{16}) -->")
+STATS_LINE_RE = re.compile(r"<!-- homebar-error-stats:(\{.*?\}) -->")
 
 
 def fetch_digest(
@@ -58,30 +59,60 @@ def fetch_digest(
 
 
 def parse_fingerprint(body: str) -> str | None:
-    match = FINGERPRINT_RE.search(body or "")
+    """Trust a fingerprint marker only when it is the full first line of the body."""
+    lines = (body or "").splitlines()
+    if not lines:
+        return None
+    match = FINGERPRINT_LINE_RE.fullmatch(lines[0].strip())
     return match.group(1) if match else None
 
 
 def parse_stats(body: str) -> dict[str, Any] | None:
-    match = STATS_RE.search(body or "")
-    if not match:
-        return None
-    try:
-        parsed = json.loads(match.group(1))
-    except json.JSONDecodeError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    """Trust a stats marker only in the generated marker header (first two lines)."""
+    for line in (body or "").splitlines()[:2]:
+        match = STATS_LINE_RE.fullmatch(line.strip())
+        if not match:
+            continue
+        try:
+            parsed = json.loads(match.group(1))
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return None
 
 
 def _clean(value: object, limit: int) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
+def _literal(value: object, limit: int) -> str:
+    """Render untrusted text without HTML comment markers or markdown/mention syntax."""
+    text = _clean(value, limit)
+    text = text.replace("<!--", "&lt;!--").replace("-->", "--&gt;")
+    text = text.replace("@", "@\u200b")
+    return text.replace("`", "'")
+
+
+def _fenced(value: object, limit: int) -> str:
+    """Render untrusted sample text as a literal fenced code block."""
+    text = _literal(value, limit) or "(no message)"
+    return f"```text\n{text}\n```"
+
+
+def _parse_ts(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return datetime.fromisoformat(value.strip().replace("Z", "+00:00")).astimezone(UTC)
+    except ValueError:
+        return None
+
+
 def group_title(group: dict[str, Any]) -> str:
     source = "Server" if group.get("source") == "server_error" else "Frontend"
-    route = _clean(group.get("route"), 80)
-    name = _clean(group.get("error_name"), 50) or "Error"
-    release = _clean(group.get("release"), 12) or "unknown"
+    route = _literal(group.get("route"), 80)
+    name = _literal(group.get("error_name"), 50) or "Error"
+    release = _literal(group.get("release"), 12) or "unknown"
     title = f"[bug] {source} {name} on {route} (release {release})"
     return title[:120]
 
@@ -103,11 +134,11 @@ def render_body(group: dict[str, Any], window_hours: int) -> str:
         separators=(",", ":"),
         sort_keys=True,
     )
-    source = _clean(group.get("source"), 32) or "client_error"
-    route = _clean(group.get("route"), 200) or "/"
-    name = _clean(group.get("error_name"), 100) or "Error"
-    message = _clean(group.get("error_message"), 500) or "(no message)"
-    release = _clean(group.get("release"), 40) or "(unknown)"
+    source = _literal(group.get("source"), 32) or "client_error"
+    route = _literal(group.get("route"), 200) or "/"
+    name = _literal(group.get("error_name"), 100) or "Error"
+    message = _fenced(group.get("error_message"), 500)
+    release = _literal(group.get("release"), 40) or "(unknown)"
     count = int(group.get("count") or 0)
     first_seen = _clean(group.get("first_seen"), 32) or "?"
     last_seen = _clean(group.get("last_seen"), 32) or "?"
@@ -120,11 +151,15 @@ def render_body(group: dict[str, Any], window_hours: int) -> str:
         "",
         f"- **Source:** `{source}`",
         f"- **Route:** `{route}`",
-        f"- **Error:** `{name}`: {message}",
+        f"- **Error name:** `{name}`",
         f"- **Release:** `{release}`",
         f"- **Occurrences:** {count} in the last {window_hours}h",
         f"- **First seen:** {first_seen}",
         f"- **Last seen:** {last_seen}",
+        "",
+        "**Sample message**",
+        "",
+        message,
         "",
         "**Why this was filed**",
         "Error monitoring captures redacted frontend and Worker/API failures; recurring groups",
@@ -183,25 +218,25 @@ def plan_actions(
             continue
         new_stats = parse_stats(body) or {}
         old_stats = parse_stats(str(issue.get("body") or "")) or {}
-        if (
-            issue.get("state") == "OPEN"
-            and old_stats.get("count") == new_stats.get("count")
-            and old_stats.get("last_seen") == new_stats.get("last_seen")
-        ):
-            actions.append(
-                {"action": "skip", "fingerprint": fingerprint, "issue": issue, "body": body}
-            )
-        elif issue.get("state") == "OPEN":
-            actions.append(
-                {
-                    "action": "update",
-                    "fingerprint": fingerprint,
-                    "issue": issue,
-                    "group": group,
-                    "body": body,
-                }
-            )
-        else:
+        if issue.get("state") == "OPEN":
+            if (
+                old_stats.get("count") == new_stats.get("count")
+                and old_stats.get("last_seen") == new_stats.get("last_seen")
+            ):
+                actions.append(
+                    {"action": "skip", "fingerprint": fingerprint, "issue": issue, "body": body}
+                )
+            else:
+                actions.append(
+                    {
+                        "action": "update",
+                        "fingerprint": fingerprint,
+                        "issue": issue,
+                        "group": group,
+                        "body": body,
+                    }
+                )
+        elif _closed_issue_has_new_errors(issue, group, old_stats):
             actions.append(
                 {
                     "action": "reopen",
@@ -211,7 +246,30 @@ def plan_actions(
                     "body": body,
                 }
             )
+        else:
+            actions.append(
+                {"action": "skip", "fingerprint": fingerprint, "issue": issue, "body": body}
+            )
     return actions
+
+
+def _closed_issue_has_new_errors(
+    issue: dict[str, Any], group: dict[str, Any], old_stats: dict[str, Any]
+) -> bool:
+    """Only reopen a closed issue when the group has errors newer than its closure."""
+    last_seen = _parse_ts(group.get("last_seen"))
+    closed_at = _parse_ts(issue.get("closedAt"))
+    if closed_at is not None:
+        return last_seen is not None and last_seen > closed_at
+    old_last_seen = _parse_ts(old_stats.get("last_seen"))
+    if last_seen is not None and old_last_seen is not None:
+        return last_seen > old_last_seen
+    try:
+        old_count = int(old_stats.get("count"))
+        new_count = int(group.get("count") or 0)
+    except (TypeError, ValueError):
+        return True
+    return new_count > old_count
 
 
 def main() -> int:
@@ -252,7 +310,7 @@ def main() -> int:
             "--label",
             "source:error-monitor",
             "--json",
-            "number,title,body,state",
+            "number,title,body,state,closedAt",
         )
         existing = json.loads(listed.stdout or "[]")
     actions = plan_actions(groups, index_existing(existing), window_hours)

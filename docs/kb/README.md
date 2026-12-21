@@ -76,8 +76,9 @@ Canonical documents (not duplicated here):
 - Product: live on Cloudflare (Pages + Worker + D1). G1 guest ordering, G2 staff operations
   (including menu management via `/api/staff/menu/*` + `/staff/menu`, issue #7), and G3 host
   control are shipped; G5 payment-ready display (#12) is the remaining Phase 1 carry-over
-  once #7 merges (decision 0017). The golden path is the full party rehearsal (host setup →
-  guest order → staff serves → guest status → admin history).
+  once #7 merges (decision 0017). The golden path is the full single-bar party rehearsal on a
+  newly created bar (host signup → shift code → staff menu management → guest order → staff
+  serves → guest status → admin history).
 - Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
   a `Goals:` header from `docs/GOALS.md`).
 - Build pipeline: implemented (scheduler → agent → `make check` → repro gate → Playwright

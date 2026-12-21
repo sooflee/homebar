@@ -139,6 +139,22 @@ function renderPage() {
   )
 }
 
+describe('StaffQueuePage header navigation', () => {
+  it('shows a Menu link to the menu manager in the queue header', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const link = await screen.findByRole('link', { name: 'Menu' })
+    expect(link.getAttribute('href')).toBe('/staff/menu')
+    const header = document.querySelector('.queue-header')
+    expect(header?.contains(link)).toBe(true)
+  })
+})
+
 describe('StaffQueuePage walk-up order form', () => {
   it('opens the walk-up form and only lists available drinks', async () => {
     const { calls } = installFetch((url, method) => {

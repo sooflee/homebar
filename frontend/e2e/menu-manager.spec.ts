@@ -15,9 +15,32 @@ test('staff manages categories, drinks, and availability from the menu manager',
   await page.getByRole('button', { name: 'Start shift' }).click()
   await page.waitForURL('**/staff/queue')
 
-  await page.goto('/staff/menu')
+  const menuLink = page.locator('.queue-header').getByRole('link', { name: 'Menu' })
+  await expect(menuLink).toBeVisible()
+  await expect(menuLink).toHaveAttribute('href', '/staff/menu')
+  const menuBox = await menuLink.boundingBox()
+  expect(menuBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'staff-queue-menu-link.png')
+
+  await menuLink.click()
+  await page.waitForURL('**/staff/menu')
   await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
   await expect(page.getByText('The Home Bar')).toBeVisible()
+
+  const queueLink = page.getByRole('navigation', { name: 'Staff navigation' }).getByRole('link', {
+    name: 'Order queue',
+  })
+  await expect(queueLink).toBeVisible()
+  await expect(queueLink).toHaveAttribute('href', '/staff/queue')
+  const queueBox = await queueLink.boundingBox()
+  expect(queueBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  const menuSignOut = page.getByRole('navigation', { name: 'Staff navigation' }).getByRole('button', {
+    name: 'Sign out',
+  })
+  await expect(menuSignOut).toBeVisible()
+  const signOutBox = await menuSignOut.boundingBox()
+  expect(signOutBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'menu-manager-header-nav.png')
 
   const categoriesSection = page
     .locator('section')
@@ -117,6 +140,36 @@ test('staff manages categories, drinks, and availability from the menu manager',
   await expect(
     managerCategories.getByRole('listitem').filter({ hasText: categoryName }),
   ).toHaveCount(0)
+
+  await page.getByRole('navigation', { name: 'Staff navigation' }).getByRole('link', {
+    name: 'Order queue',
+  }).click()
+  await page.waitForURL('**/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+})
+
+test('staff signs out from the menu manager and returns to the sign-in page', async ({ page }) => {
+  await page.goto('/staff')
+  await page.getByLabel('Shift code').fill('DEMO-2345-6789')
+  await page.getByRole('button', { name: 'Start shift' }).click()
+  await page.waitForURL('**/staff/queue')
+
+  await page.locator('.queue-header').getByRole('link', { name: 'Menu' }).click()
+  await page.waitForURL('**/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+
+  const signOut = page.getByRole('button', { name: 'Sign out' })
+  await expect(signOut).toBeVisible()
+  const box = await signOut.boundingBox()
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'menu-manager-sign-out.png')
+
+  await signOut.click()
+  await page.waitForURL('**/staff')
+  await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible()
+
+  const me = await page.request.get('/api/staff/me')
+  expect(me.status()).toBe(401)
 })
 
 test('admin manages the menu on an isolated bar', async ({ context, page }) => {
@@ -165,4 +218,21 @@ test('admin manages the menu on an isolated bar', async ({ context, page }) => {
   const guestPaloma = page.getByRole('listitem').filter({ hasText: 'Paloma' })
   await expect(guestPaloma).toBeVisible()
   await expect(guestPaloma).toContainText('$8.00')
+
+  await page.goto('/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  const adminSignOut = page.getByRole('button', { name: 'Sign out' })
+  await expect(adminSignOut).toBeVisible()
+  const adminSignOutBox = await adminSignOut.boundingBox()
+  expect(adminSignOutBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'menu-manager-admin-sign-out.png')
+
+  await adminSignOut.click()
+  await page.waitForURL('**/login')
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+
+  const authMe = await page.request.get('/api/auth/me')
+  expect(authMe.status()).toBe(401)
+  const staffMe = await page.request.get('/api/staff/me')
+  expect(staffMe.status()).toBe(401)
 })

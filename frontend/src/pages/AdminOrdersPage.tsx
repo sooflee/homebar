@@ -75,22 +75,46 @@ function formatTime(timestamp: string): string {
   return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString()
 }
 
+type Filters = {
+  status: string
+  from: string
+  to: string
+}
+
+function ordersQuery(filters: Filters, offset: number): URLSearchParams {
+  const params = new URLSearchParams({
+    limit: String(PAGE_SIZE),
+    offset: String(offset),
+  })
+  if (filters.status) {
+    params.set('status', filters.status)
+  }
+  if (filters.from) {
+    params.set('start', filters.from)
+  }
+  if (filters.to) {
+    params.set('end', filters.to)
+  }
+  return params
+}
+
 type FirstPageResult =
   | { kind: 'unauthorized' }
+  | { kind: 'invalid' }
   | { kind: 'error' }
   | { kind: 'ok'; orders: Order[]; total: number; bar: Bar | null }
 
-async function fetchFirstPage(filter: string, includeBar: boolean): Promise<FirstPageResult> {
+async function fetchFirstPage(filters: Filters, includeBar: boolean): Promise<FirstPageResult> {
   try {
-    const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: '0' })
-    if (filter) {
-      params.set('status', filter)
-    }
+    const params = ordersQuery(filters, 0)
     const ordersPromise = fetch(`/api/admin/orders?${params.toString()}`)
     const barPromise = includeBar ? fetch('/api/admin/bar') : null
     const [ordersResponse, barResponse] = await Promise.all([ordersPromise, barPromise])
     if (ordersResponse.status === 401 || barResponse?.status === 401) {
       return { kind: 'unauthorized' }
+    }
+    if (ordersResponse.status === 422) {
+      return { kind: 'invalid' }
     }
     if (!ordersResponse.ok || (barResponse !== null && !barResponse.ok)) {
       return { kind: 'error' }
@@ -111,22 +135,29 @@ export default function AdminOrdersPage() {
   const [offset, setOffset] = useState(0)
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('')
-  const [error, setError] = useState<'load' | 'more' | null>(null)
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [error, setError] = useState<'load' | 'more' | 'range' | null>(null)
   const aliveRef = useRef(true)
   const requestRef = useRef(0)
 
   const loadFirstPage = useCallback(
-    async (filter: string, includeBar: boolean) => {
+    async (filters: Filters, includeBar: boolean) => {
       const requestId = ++requestRef.current
       setLoading(true)
       setError(null)
       setOrders([])
       setTotal(0)
       setOffset(0)
-      const result = await fetchFirstPage(filter, includeBar)
+      const result = await fetchFirstPage(filters, includeBar)
       if (!aliveRef.current || requestId !== requestRef.current) return
       if (result.kind === 'unauthorized') {
         navigate('/login', { replace: true })
+        return
+      }
+      if (result.kind === 'invalid') {
+        setError('range')
+        setLoading(false)
         return
       }
       if (result.kind === 'error') {
@@ -148,10 +179,15 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     aliveRef.current = true
     const requestId = ++requestRef.current
-    void fetchFirstPage('', true).then((result) => {
+    void fetchFirstPage({ status: '', from: '', to: '' }, true).then((result) => {
       if (!aliveRef.current || requestId !== requestRef.current) return
       if (result.kind === 'unauthorized') {
         navigate('/login', { replace: true })
+        return
+      }
+      if (result.kind === 'invalid') {
+        setError('range')
+        setLoading(false)
         return
       }
       if (result.kind === 'error') {
@@ -174,12 +210,28 @@ export default function AdminOrdersPage() {
   }, [navigate])
 
   function retryLoad() {
-    void loadFirstPage(statusFilter, bar === null)
+    void loadFirstPage({ status: statusFilter, from: fromDate, to: toDate }, bar === null)
   }
 
   function handleFilterChange(value: string) {
     setStatusFilter(value)
-    void loadFirstPage(value, false)
+    void loadFirstPage({ status: value, from: fromDate, to: toDate }, false)
+  }
+
+  function handleFromChange(value: string) {
+    setFromDate(value)
+    void loadFirstPage({ status: statusFilter, from: value, to: toDate }, false)
+  }
+
+  function handleToChange(value: string) {
+    setToDate(value)
+    void loadFirstPage({ status: statusFilter, from: fromDate, to: value }, false)
+  }
+
+  function handleClearDates() {
+    setFromDate('')
+    setToDate('')
+    void loadFirstPage({ status: statusFilter, from: '', to: '' }, false)
   }
 
   async function handleLoadMore() {
@@ -188,13 +240,10 @@ export default function AdminOrdersPage() {
     setLoading(true)
     setError(null)
     try {
-      const params = new URLSearchParams({
-        limit: String(PAGE_SIZE),
-        offset: String(offset),
-      })
-      if (statusFilter) {
-        params.set('status', statusFilter)
-      }
+      const params = ordersQuery(
+        { status: statusFilter, from: fromDate, to: toDate },
+        offset,
+      )
       const response = await fetch(`/api/admin/orders?${params.toString()}`)
       if (!aliveRef.current || requestId !== requestRef.current) return
       if (response.status === 401) {
@@ -221,7 +270,15 @@ export default function AdminOrdersPage() {
 
   const currency = bar?.currency ?? 'USD'
   const showCount =
-    orders.length > 0 || (!loading && error !== 'load' && bar !== null)
+    orders.length > 0 ||
+    (!loading && error !== 'load' && error !== 'range' && bar !== null)
+  const hasDateFilter = fromDate !== '' || toDate !== ''
+  const emptyMessage =
+    statusFilter !== ''
+      ? 'No orders with this status.'
+      : hasDateFilter
+        ? 'No orders in this date range.'
+        : 'No orders yet.'
 
   return (
     <main className="admin-orders">
@@ -232,20 +289,46 @@ export default function AdminOrdersPage() {
       {bar !== null && <p className="bar-name">{bar.name}</p>}
 
       {bar !== null && (
-        <div className="filter-field">
-          <label htmlFor="order-status">Status</label>
-          <select
-            id="order-status"
-            value={statusFilter}
-            onChange={(event) => handleFilterChange(event.target.value)}
-          >
-            <option value="">All statuses</option>
-            {STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {capitalize(status)}
-              </option>
-            ))}
-          </select>
+        <div className="order-filters">
+          <div className="filter-field">
+            <label htmlFor="order-status">Status</label>
+            <select
+              id="order-status"
+              value={statusFilter}
+              onChange={(event) => handleFilterChange(event.target.value)}
+            >
+              <option value="">All statuses</option>
+              {STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {capitalize(status)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="filter-field">
+            <label htmlFor="order-from">From</label>
+            <input
+              id="order-from"
+              type="date"
+              value={fromDate}
+              onChange={(event) => handleFromChange(event.target.value)}
+            />
+          </div>
+          <div className="filter-field">
+            <label htmlFor="order-to">To</label>
+            <input
+              id="order-to"
+              type="date"
+              value={toDate}
+              onChange={(event) => handleToChange(event.target.value)}
+            />
+          </div>
+          <p className="filter-hint">Dates use UTC days.</p>
+          {hasDateFilter && (
+            <button type="button" className="clear-dates" onClick={handleClearDates}>
+              Clear dates
+            </button>
+          )}
         </div>
       )}
 
@@ -256,6 +339,12 @@ export default function AdminOrdersPage() {
             Retry
           </button>
         </div>
+      )}
+
+      {error === 'range' && (
+        <p className="error" role="alert">
+          Start date must be on or before end date.
+        </p>
       )}
 
       {error === 'more' && (
@@ -272,11 +361,12 @@ export default function AdminOrdersPage() {
         </p>
       )}
 
-      {!loading && error !== 'load' && bar !== null && orders.length === 0 && total === 0 && (
-        <p className="empty">
-          {statusFilter === '' ? 'No orders yet.' : 'No orders with this status.'}
-        </p>
-      )}
+      {!loading &&
+        error !== 'load' &&
+        error !== 'range' &&
+        bar !== null &&
+        orders.length === 0 &&
+        total === 0 && <p className="empty">{emptyMessage}</p>}
 
       {orders.length > 0 && (
         <>

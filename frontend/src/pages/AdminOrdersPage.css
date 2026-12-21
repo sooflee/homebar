@@ -40,11 +40,15 @@
   color: var(--ink-soft);
 }
 
+.admin-orders .order-filters {
+  margin-bottom: 1.25rem;
+}
+
 .admin-orders .filter-field {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  margin-bottom: 1.25rem;
+  margin-bottom: 0.85rem;
 }
 
 .admin-orders .filter-field label {
@@ -52,7 +56,9 @@
   font-weight: 600;
 }
 
-.admin-orders .filter-field select {
+.admin-orders .filter-field select,
+.admin-orders .filter-field input {
+  box-sizing: border-box;
   width: 100%;
   min-height: 44px;
   padding: 0.6rem 0.75rem;
@@ -61,6 +67,18 @@
   background: #fff;
   color: var(--ink);
   font-size: 1rem;
+}
+
+.admin-orders .filter-hint {
+  margin: 0 0 0.85rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.admin-orders .clear-dates {
+  border: 1px solid var(--accent);
+  background: #fff;
+  color: var(--accent);
 }
 
 .admin-orders .load-error {
@@ -100,6 +118,7 @@
 
 .admin-orders button:focus-visible,
 .admin-orders select:focus-visible,
+.admin-orders input:focus-visible,
 .admin-orders a:focus-visible,
 .admin-orders summary:focus-visible {
   outline: 2px solid var(--accent);

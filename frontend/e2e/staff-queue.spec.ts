@@ -98,6 +98,24 @@ test('signed-out visitor sees a sign-in prompt on the queue page', async ({ page
   await screenshot(page, 'staff-queue-signed-out.png')
 })
 
+test('queue header links to the menu manager', async ({ page }) => {
+  await page.goto('/staff')
+  await page.getByLabel('Shift code').fill('DEMO-2345-6789')
+  await page.getByRole('button', { name: 'Start shift' }).click()
+  await page.waitForURL('**/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+  const menuLink = page.locator('.queue-header').getByRole('link', { name: 'Menu' })
+  await expect(menuLink).toBeVisible()
+  await expect(menuLink).toHaveAttribute('href', '/staff/menu')
+  const box = await menuLink.boundingBox()
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+
+  await menuLink.click()
+  await page.waitForURL('**/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+})
+
 test('staff signs out from the queue and returns to the sign-in page', async ({ page }) => {
   await page.goto('/staff')
   await page.getByLabel('Shift code').fill('DEMO-2345-6789')
