@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import GuestMenu from '../GuestMenu'
 
@@ -57,7 +58,11 @@ describe('GuestMenu', () => {
     })
     vi.stubGlobal('fetch', mockFetch)
 
-    render(<GuestMenu slug="demo-bar" />)
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
 
     expect(mockFetch).toHaveBeenCalledWith('/api/bars/demo-bar')
 
