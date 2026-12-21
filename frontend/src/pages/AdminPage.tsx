@@ -105,12 +105,13 @@ export default function AdminPage() {
         <Link to={guestPath}>View guest menu</Link>
       </p>
       <nav aria-label="Admin sections" className="admin-sections">
+        <Link to="/admin/settings">Bar settings</Link>
         <Link to="/admin/orders">Order history</Link>
         <Link to="/admin/shift-codes">Shift codes</Link>
       </nav>
       <section className="admin-coming-soon">
         <h2>Coming soon</h2>
-        <p>Bar settings, menu management, and QR/share are coming soon.</p>
+        <p>Menu management and QR/share are coming soon.</p>
       </section>
       <button
         type="button"
