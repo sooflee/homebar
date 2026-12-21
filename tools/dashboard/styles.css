@@ -818,6 +818,15 @@ summary:focus-visible {
   background: var(--red-bg);
 }
 
+.card > header.backlog-head {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.approve-all-btn {
+  white-space: nowrap;
+}
+
 .backlog-item {
   border: 1px solid var(--line);
   background: var(--paper-2);

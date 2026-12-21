@@ -441,6 +441,8 @@ function renderMetrics(s) {
 
 function renderBacklog(s) {
   const items = s.backlog ?? []
+  const specCount = items.filter((item) => item.stage === 'spec_review').length
+  const approvingAll = actionBusyKey === 'approve_all_specs'
   const sourceLabel = SOURCE_LABELS
   const body = items.length
     ? items
@@ -486,7 +488,12 @@ function renderBacklog(s) {
     : `<div class="empty">No backlog items waiting for your call. Idea Scout runs daily 13:00 UTC, UX simulation daily 15:00 UTC, and new ideas are auto-groomed into specs here. <a href="${esc(s.repoUrl)}/issues" target="_blank" rel="noreferrer">Browse issues on GitHub →</a></div>`
   return `
     <section class="card" id="backlog">
-      <header><h2>Backlog — do we need it?</h2><span class="count">${items.length}</span><span class="hint">your yes / no decides</span></header>
+      <header class="backlog-head">
+        <h2>Backlog — do we need it?</h2>
+        <span class="count">${items.length}</span>
+        <span class="hint">your yes / no decides</span>
+        <button class="btn primary small approve-all-btn" id="approve-all-specs" ${specCount && !actionBusyKey ? '' : 'disabled'} title="${specCount ? `Approve all ${specCount} specs waiting for review` : 'No specs are waiting for review'}">${approvingAll ? 'Approving…' : `✓ Approve spec &amp; build all (${specCount})`}</button>
+      </header>
       ${body}
     </section>`
 }
@@ -906,6 +913,15 @@ function render() {
       const action = String(button.dataset.action)
       runAction({ issue, action }, `issue-${issue}:${action}`)
     })
+  })
+  document.getElementById('approve-all-specs')?.addEventListener('click', () => {
+    const count = (state?.backlog ?? []).filter((item) => item.stage === 'spec_review').length
+    if (!count) return
+    const confirmed = window.confirm(
+      `Approve all ${count} specs waiting for review and start builds?\n\nEach issue gets spec:approved. The Scheduler builds up to the WIP limit and queues the rest.`,
+    )
+    if (!confirmed) return
+    runAction({ action: 'approve_all_specs' }, 'approve_all_specs')
   })
   document.querySelectorAll('.ops-btn').forEach((button) => {
     button.addEventListener('click', () => {
