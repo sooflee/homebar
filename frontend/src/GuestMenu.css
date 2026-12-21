@@ -216,16 +216,36 @@
   margin: 0.2rem 0;
 }
 
-.order-success-button {
+.order-success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
   margin-top: 0.75rem;
-  min-height: 2.5rem;
+}
+
+.order-success-primary,
+.order-success-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
   padding: 0.4rem 1rem;
   border: 1px solid var(--ink);
   border-radius: 999px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.order-success-primary {
+  background: var(--ink);
+  color: #fffaf1;
+}
+
+.order-success-button {
   background: #fffaf1;
   color: var(--ink);
-  font-weight: 600;
-  cursor: pointer;
 }
 
 .cart-overlay {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import { getGuestToken } from '../guestToken'
+import { statusLabel } from '../orderStatus'
 import './GuestOrdersPage.css'
 
 type Bar = {
@@ -50,19 +51,6 @@ type OrdersState =
 
 const POLL_INTERVAL_MS = 3000
 const ACTIVE_STATUSES = new Set(['pending', 'accepted', 'preparing', 'ready'])
-
-const STATUS_LABELS: Record<string, string> = {
-  pending: 'Pending',
-  accepted: 'Accepted',
-  preparing: 'Preparing',
-  ready: 'Ready',
-  served: 'Served',
-  cancelled: 'Cancelled',
-}
-
-function statusLabel(status: string): string {
-  return STATUS_LABELS[status] ?? status.charAt(0).toUpperCase() + status.slice(1)
-}
 
 function formatPrice(priceCents: number, currency: string): string {
   if (priceCents === 0) {

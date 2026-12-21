@@ -97,6 +97,7 @@
         "frontend/src/GuestMenu.tsx",
         "frontend/src/GuestMenu.css",
         "frontend/src/guestToken.ts",
+        "frontend/src/orderStatus.ts",
         "tests/test_orders.py",
         "tests/test_db.py",
         "frontend/e2e/guest-order.spec.ts"
@@ -112,6 +113,7 @@
         "tests/test_guest_orders.py",
         "frontend/src/pages/GuestOrdersPage.tsx",
         "frontend/src/pages/GuestOrdersPage.css",
+        "frontend/src/orderStatus.ts",
         "frontend/e2e/guest-orders.spec.ts"
       ]
     },
