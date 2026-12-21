@@ -1,0 +1,268 @@
+import { useEffect, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+
+import { getGuestToken } from '../guestToken'
+import './GuestOrdersPage.css'
+
+type Bar = {
+  name: string
+  currency: string
+}
+
+type OrderItem = {
+  id: string
+  drink_id: string | null
+  drink_name: string
+  unit_price_cents: number
+  quantity: number
+  note: string
+}
+
+type OrderEvent = {
+  id: string
+  status: string
+  actor_role: string
+  created_at: string
+}
+
+type Order = {
+  id: string
+  guest_name: string
+  status: string
+  payment_status: string
+  total_cents: number
+  note: string
+  created_at: string
+  updated_at: string
+  items: OrderItem[]
+  status_history: OrderEvent[]
+}
+
+type OrdersResponse = {
+  orders: Order[]
+}
+
+type OrdersState =
+  | { status: 'loading' }
+  | { status: 'not-found' }
+  | { status: 'error' }
+  | { status: 'ready'; barName: string; currency: string; orders: Order[] }
+
+const POLL_INTERVAL_MS = 3000
+const ACTIVE_STATUSES = new Set(['pending', 'accepted', 'preparing', 'ready'])
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: 'Pending',
+  accepted: 'Accepted',
+  preparing: 'Preparing',
+  ready: 'Ready',
+  served: 'Served',
+  cancelled: 'Cancelled',
+}
+
+function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status.charAt(0).toUpperCase() + status.slice(1)
+}
+
+function formatPrice(priceCents: number, currency: string): string {
+  if (priceCents === 0) {
+    return 'Free'
+  }
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(
+      priceCents / 100,
+    )
+  } catch {
+    return `${currency} ${(priceCents / 100).toFixed(2)}`
+  }
+}
+
+function formatTime(timestamp: string): string {
+  const date = new Date(timestamp)
+  return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString()
+}
+
+function hasActiveOrders(orders: Order[]): boolean {
+  return orders.some((order) => ACTIVE_STATUSES.has(order.status))
+}
+
+function OrderCard({ order, currency }: { order: Order; currency: string }) {
+  return (
+    <li className="order-card">
+      <div className="order-card-header">
+        <span className="order-status-badge" data-status={order.status}>
+          {statusLabel(order.status)}
+        </span>
+      </div>
+      <ul className="order-items">
+        {order.items.map((item) => (
+          <li key={item.id} className="order-item">
+            <div className="order-item-line">
+              <span>
+                {item.drink_name} × {item.quantity}
+              </span>
+              <span className="order-item-price">
+                {formatPrice(item.unit_price_cents * item.quantity, currency)}
+              </span>
+            </div>
+            {item.note && <p className="order-item-note">{item.note}</p>}
+          </li>
+        ))}
+      </ul>
+      {order.note && <p className="order-note">Note: {order.note}</p>}
+      <p className="order-total">Total {formatPrice(order.total_cents, currency)}</p>
+      {order.status_history.length > 0 && (
+        <ol className="order-history">
+          {order.status_history.map((event) => (
+            <li key={event.id} className="order-history-entry">
+              <span className="order-history-status">{statusLabel(event.status)}</span>
+              <span className="order-history-actor">{event.actor_role}</span>
+              <time dateTime={event.created_at}>{formatTime(event.created_at)}</time>
+            </li>
+          ))}
+        </ol>
+      )}
+    </li>
+  )
+}
+
+export const path = '/b/:slug/orders'
+
+export default function GuestOrdersPage() {
+  const { slug = '' } = useParams()
+  const [state, setState] = useState<OrdersState>({ status: 'loading' })
+
+  useEffect(() => {
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let lastOrders: Order[] = []
+
+    const token = getGuestToken()
+    const barUrl = `/api/bars/${encodeURIComponent(slug)}`
+    const ordersUrl = `/api/bars/${encodeURIComponent(slug)}/orders?guest_token=${encodeURIComponent(token)}`
+
+    function clearTimer() {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
+    }
+
+    function schedulePoll() {
+      clearTimer()
+      if (cancelled) return
+      timer = setTimeout(() => {
+        void poll()
+      }, POLL_INTERVAL_MS)
+    }
+
+    async function poll() {
+      try {
+        const res = await fetch(ordersUrl)
+        if (cancelled) return
+        if (!res.ok) {
+          if (hasActiveOrders(lastOrders)) schedulePoll()
+          return
+        }
+        const data = (await res.json()) as OrdersResponse
+        if (cancelled) return
+        lastOrders = data.orders
+        setState((current) =>
+          current.status === 'ready' ? { ...current, orders: lastOrders } : current,
+        )
+        if (hasActiveOrders(lastOrders)) schedulePoll()
+      } catch {
+        if (!cancelled && hasActiveOrders(lastOrders)) schedulePoll()
+      }
+    }
+
+    async function load() {
+      try {
+        const [barRes, ordersRes] = await Promise.all([fetch(barUrl), fetch(ordersUrl)])
+        if (cancelled) return
+        if (barRes.status === 404 || ordersRes.status === 404) {
+          setState({ status: 'not-found' })
+          return
+        }
+        if (!barRes.ok || !ordersRes.ok) {
+          setState({ status: 'error' })
+          return
+        }
+        const menu = (await barRes.json()) as { bar: Bar }
+        const data = (await ordersRes.json()) as OrdersResponse
+        if (cancelled) return
+        lastOrders = data.orders
+        setState({
+          status: 'ready',
+          barName: menu.bar.name,
+          currency: menu.bar.currency,
+          orders: data.orders,
+        })
+        if (hasActiveOrders(lastOrders)) schedulePoll()
+      } catch {
+        if (!cancelled) {
+          setState({ status: 'error' })
+        }
+      }
+    }
+
+    void load()
+    return () => {
+      cancelled = true
+      clearTimer()
+    }
+  }, [slug])
+
+  if (state.status === 'loading') {
+    return (
+      <main className="orders-page">
+        <p className="orders-status">Loading orders…</p>
+      </main>
+    )
+  }
+  if (state.status === 'not-found') {
+    return (
+      <main className="orders-error">
+        <h1>Bar not found</h1>
+        <p>
+          We couldn&apos;t find a bar at this link. Check the link for typos, or{' '}
+          <Link to="/">Back to Homebar</Link>.
+        </p>
+      </main>
+    )
+  }
+  if (state.status === 'error') {
+    return (
+      <main className="orders-error">
+        <h1>Could not load orders</h1>
+        <p>
+          Something went wrong while loading your orders. Please try again later, or{' '}
+          <Link to="/">Back to Homebar</Link>.
+        </p>
+      </main>
+    )
+  }
+
+  return (
+    <main className="orders-page">
+      <header className="orders-header">
+        <div>
+          <h1>Your orders</h1>
+          {state.barName && <p className="orders-bar-name">{state.barName}</p>}
+        </div>
+        <Link to={`/b/${encodeURIComponent(slug)}`} className="orders-back-link">
+          Back to menu
+        </Link>
+      </header>
+      {state.orders.length === 0 ? (
+        <p className="orders-empty">No orders yet</p>
+      ) : (
+        <ul className="orders-list">
+          {state.orders.map((order) => (
+            <OrderCard key={order.id} order={order} currency={state.currency} />
+          ))}
+        </ul>
+      )}
+    </main>
+  )
+}

@@ -50,6 +50,21 @@
   color: var(--ink-soft);
 }
 
+.menu-orders-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  margin-top: 0.75rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid #d8c8b2;
+  border-radius: 999px;
+  background: #fffaf1;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
 .menu-sections {
   display: flex;
   flex-direction: column;

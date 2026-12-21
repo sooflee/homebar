@@ -17,6 +17,10 @@ what the user sees.
   - Classics: Negroni $12, Margarita $11, Old Fashioned $13
   - Beer & Wine: House Lager (unavailable/sold out), Red Wine $9
   - Zero Proof: Sparkling Water (price 0 → "Free")
+  - Guest orders for `demo-guest-token`: `order-preparing` (Alex, preparing, Negroni +
+    Margarita, total $23.00) and `order-served` (Alex, served, 2× Sparkling Water, Free).
+    `order-other-guest` (Sam, pending, Red Wine) belongs to `other-guest-token` and must
+    never appear for the demo guest.
 
 ## Screenshots
 
