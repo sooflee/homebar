@@ -14,6 +14,7 @@ import argparse
 import asyncio
 from pathlib import Path
 
+from auth import hash_shift_code
 from local_db import LocalDatabase
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
@@ -21,6 +22,8 @@ NOW = "2026-12-21T00:00:00Z"
 
 DEMO_SLUG = "demo-bar"
 DEMO_BAR_ID = "demo-bar"
+DEMO_SHIFT_CODE = "DEMO-2345-6789"
+DEMO_REVOKED_CODE = "REVOKED-2345"
 
 CATEGORIES = [
     ("cat-classics", "Classics", 0),
@@ -95,6 +98,37 @@ async def seed(db: LocalDatabase) -> None:
                 ),
             )
         )
+    statements.append(
+        (
+            "INSERT INTO shift_codes (id, bar_id, code_hash, label, role, created_by, "
+            "created_at, expires_at, revoked_at) "
+            "VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL)",
+            (
+                "shift-demo-bartender",
+                DEMO_BAR_ID,
+                hash_shift_code(DEMO_SHIFT_CODE),
+                "Demo bartender",
+                "bartender",
+                NOW,
+            ),
+        )
+    )
+    statements.append(
+        (
+            "INSERT INTO shift_codes (id, bar_id, code_hash, label, role, created_by, "
+            "created_at, expires_at, revoked_at) "
+            "VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, ?)",
+            (
+                "shift-demo-revoked",
+                DEMO_BAR_ID,
+                hash_shift_code(DEMO_REVOKED_CODE),
+                "Revoked server",
+                "server",
+                NOW,
+                NOW,
+            ),
+        )
+    )
     await db.execute_many(statements)
 
 

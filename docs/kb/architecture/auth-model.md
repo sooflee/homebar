@@ -1,7 +1,9 @@
 # Auth model
 
 **Status:** Current for admin auth (issue #1: `src/auth.py`, `src/routes_auth.py`,
-`tests/test_auth.py`); staff shift-code sessions and guest tokens are planned (#3, #4, #5).
+`tests/test_auth.py`) and staff shift-code sessions (issue #5: `src/auth.py`,
+`src/routes_admin.py`, `src/routes_staff.py`, `tests/test_shift_auth.py`,
+`frontend/src/pages/StaffLoginPage.tsx`); guest tokens are planned (#3, #4).
 See `docs/PRD.md` Roles.
 
 No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
@@ -37,14 +39,40 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   but a copied token remains valid until its `exp` (no server-side revocation table in the
   MVP; rate limiting/login lockout is also out of scope).
 
-## Sessions (planned, staff)
+## Staff sessions (implemented)
 
-- Signed cookie value uses the same `<base64url(payload)>.<base64url(HMAC-SHA256(...))>`
-  scheme; separate cookie name (e.g. `homebar_staff`).
+- Endpoints: admin `POST /api/admin/shift-codes` (201, returns the plaintext `code` once),
+  `GET /api/admin/shift-codes` (list, never plaintext or `code_hash`),
+  `DELETE /api/admin/shift-codes/{id}` (204 soft revoke via `revoked_at`, idempotent, 404 when
+  missing or another bar's); staff `POST /api/staff/session` (200, sets cookie),
+  `DELETE /api/staff/session` (204, clears cookie, no `SESSION_SECRET` needed),
+  `GET /api/staff/me` (200 bar + role + label, else 401). All admin and staff queries filter
+  by the session's `bar_id`.
+- Code format: 12 chars from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no `I/O/0/1`), displayed
+  `XXXX-XXXX-XXXX` (60 bits). Input is normalized (whitespace/hyphens removed, uppercased).
+  Stored only as `code_hash = "sha256$" + sha256(normalized)` (deterministic plain SHA-256,
+  no salt, so login can look up the row and seeded demo codes are secret-independent). Login
+  failures all return the same 401 `{"detail": "Invalid or expired code"}` with no cookie.
+- Cookie: `homebar_staff`, `HttpOnly`, `SameSite=lax`, `Path=/`, `Max-Age=43200` (12 hours),
+  `Secure` when the request scheme is `https`. Token uses the same
+  `<base64url(payload)>.<base64url(HMAC-SHA256(...))>` scheme with `SESSION_SECRET`; payload
+  is compact JSON `{bar_id, role, shift_code_id, iat, exp}` with `role` in `bartender|server`.
+- `verify_session` accepts `role` in `admin|bartender|server` (`admin` requires string `sub`;
+  staff roles require string `shift_code_id`); `load_admin_session` still rejects any
+  non-admin role.
+- `load_staff_session` validates the staff cookie, then loads the `shift_codes` row by
+  `id = shift_code_id AND bar_id` and rejects missing rows, revoked codes, role mismatches, or
+  expired codes (`expires_at <= now`). Revoking or expiring a code therefore invalidates
+  existing staff sessions. If there is no valid staff cookie it falls back to
+  `load_admin_session` and returns `{bar_id, role: "admin", shift_code_id: None, label: ""}`
+  so admins retain staff capabilities.
+- Guards for downstream staff endpoints: `require_staff_session` (401 `Not authenticated`) and
+  `require_staff_roles(*roles)` (403 `Insufficient role`; role `admin` bypasses the role
+  restriction).
 - `SESSION_SECRET` is a Worker secret (`npx wrangler secret put SESSION_SECRET`) and an env
-  value locally/tests. Never commit it.
-- In production the SPA and API share the `pages.dev` origin through the Pages `/api` proxy,
-  so cookies are first-party with no CORS/SameSite cross-site issues.
+  value locally/tests. Never commit it. In production the SPA and API share the `pages.dev`
+  origin through the Pages `/api` proxy, so cookies are first-party with no CORS/SameSite
+  cross-site issues.
 
 ## Identities
 
@@ -52,10 +80,11 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   `hashlib.pbkdf2_hmac("sha256", …)` and a per-user random salt. Signup creates the bar + its
   single admin user and starts a session. Session payload carries `sub`, `bar_id`, `role`.
 - **Staff (`shift_codes`)** — admin creates a code (label, role `bartender`|`server`, optional
-  expiry). Plaintext code is shown once at creation; only a hash is stored (HMAC/SHA-256 with
-  `SESSION_SECRET` or random salt, per spec). Entering a valid, unrevoked, unexpired code
-  creates a staff session whose payload carries `bar_id`, `role`, `shift_code_id`. Revoking a
-  code or expiring it invalidates new logins (existing sessions checked against the row).
+  expiry). Plaintext code is shown once at creation; only the deterministic
+  `sha256$<hex>` hash of the normalized code is stored. Entering a valid, unrevoked,
+  unexpired code creates a staff session whose payload carries `bar_id`, `role`,
+  `shift_code_id`. Revoking a code or expiring it invalidates new logins and existing
+  sessions (checked against the row on every request).
 - **Server vs Bartender** — for the MVP both have identical capabilities (work queue + menu
   read/write); the role label is kept for display/future differentiation.
 - **Guest** — no login. A client-generated `guest_token` (UUID in `localStorage`) accompanies
@@ -68,5 +97,7 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - Any staff session or admin: staff queue, status transitions, menu CRUD, availability.
 - No session: public menu `GET /api/bars/{slug}`, create order, guest order reads (with token).
 - Every bar-scoped query filters by the session's `bar_id`; cross-bar access looks like 404.
-  `load_admin_session` in `src/auth.py` is the reusable admin guard for admin endpoints.
+  `load_admin_session` in `src/auth.py` is the reusable admin guard for admin endpoints;
+  `require_staff_session` / `require_staff_roles` are the reusable staff guards (admin
+  sessions are accepted as staff).
 - Rate/abuse hardening (e.g. order spam) is out of scope for the MVP specs; revisit later.
