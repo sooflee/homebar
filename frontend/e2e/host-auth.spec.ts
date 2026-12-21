@@ -67,7 +67,45 @@ test('host signs up with inline validation and lands on admin', async ({ page })
     `/b/${slug}`,
   )
   await expect(page.getByText(`/b/${slug}`)).toBeVisible()
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Admin sections' })
+      .getByRole('link', { name: 'Menu management' }),
+  ).toBeVisible()
   await screenshot(page, 'signup-admin.png')
+})
+
+test('admin dashboard links to menu management and has no coming-soon card', async ({
+  context,
+  page,
+}) => {
+  const id = uniqueId()
+  const barName = `Menu Link Bar ${id}`
+  const response = await context.request.post('/api/auth/signup', {
+    data: {
+      email: `menu-link-${id}@example.com`,
+      password: 'password123',
+      bar_name: barName,
+      slug: `e2e-menu-link-${id}`,
+    },
+  })
+  expect(response.status()).toBe(201)
+
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: barName })).toBeVisible()
+  const nav = page.getByRole('navigation', { name: 'Admin sections' })
+  const menuLink = nav.getByRole('link', { name: 'Menu management' })
+  await expect(menuLink).toBeVisible()
+  await expect(menuLink).toHaveAttribute('href', '/staff/menu')
+  await expect(page.getByText('Menu management is coming soon.')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Coming soon' })).toHaveCount(0)
+  await screenshot(page, 'admin-dashboard-menu-link.png')
+
+  await menuLink.click()
+  await expect(page).toHaveURL(/\/staff\/menu$/)
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  await expect(page.getByText(barName)).toBeVisible()
+  await screenshot(page, 'admin-menu-management.png')
 })
 
 test('signup shows duplicate email and slug conflicts inline', async ({ context, page }) => {

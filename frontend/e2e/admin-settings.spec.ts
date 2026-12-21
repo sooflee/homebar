@@ -55,6 +55,12 @@ test('admin edits bar settings and the guest menu moves to the new slug', async 
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: barName })).toBeVisible()
   await expect(page.locator('body')).not.toContainText('Bar settings, menu management')
+  const menuLink = page
+    .getByRole('navigation', { name: 'Admin sections' })
+    .getByRole('link', { name: 'Menu management' })
+  await expect(menuLink).toBeVisible()
+  await expect(menuLink).toHaveAttribute('href', '/staff/menu')
+  await expect(page.getByText('Menu management is coming soon.')).toHaveCount(0)
 
   const settingsLink = page.getByRole('link', { name: 'Bar settings' })
   await expect(settingsLink).toBeVisible()
