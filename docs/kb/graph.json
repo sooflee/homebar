@@ -165,7 +165,11 @@
       "status": "done",
       "paths": [
         "src/routes_admin.py",
-        "tests/test_admin_orders.py"
+        "tests/test_admin_orders.py",
+        "frontend/src/pages/AdminOrdersPage.tsx",
+        "frontend/src/pages/AdminOrdersPage.css",
+        "frontend/src/pages/AdminPage.tsx",
+        "frontend/e2e/admin-orders.spec.ts"
       ]
     },
     {
@@ -256,7 +260,7 @@
     {
       "id": "cap:ux-sim",
       "type": "capability",
-      "label": "UX persona simulation agents (Chromium journeys + read-only critic → backlog ideas)",
+      "label": "UX persona simulation agents (Chromium journeys + read-only critic \u2192 backlog ideas)",
       "status": "current",
       "paths": [
         "frontend/personas/",
@@ -705,7 +709,7 @@
     {
       "id": "cap:feedback-channel",
       "type": "capability",
-      "label": "In-app feedback/suggestion link on guest & staff pages → backlog",
+      "label": "In-app feedback/suggestion link on guest & staff pages \u2192 backlog",
       "status": "backlog"
     },
     {

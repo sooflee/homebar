@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 rm -f /tmp/homebar-e2e.db
-PYTHONPATH=src uv run python scripts/seed_demo.py --db /tmp/homebar-e2e.db
+PYTHONPATH=src uv run python scripts/seed_demo.py --db /tmp/homebar-e2e.db --with-e2e-fixtures
 
 export PYTHONPATH=src
 export HOMEBAR_LOCAL_DB=/tmp/homebar-e2e.db
