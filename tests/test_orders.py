@@ -361,3 +361,25 @@ def test_create_order_accepts_boundary_quantities_and_free_drink(
     assert body["total_cents"] == 1200 * 100
     assert [item["quantity"] for item in body["items"]] == [1, 99, 99]
     assert [item["unit_price_cents"] for item in body["items"]] == [1200, 1200, 0]
+
+
+def test_create_order_accepts_mixed_case_bar_slug(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-negroni", "bar-1", "Negroni", price_cents=1200)
+
+    response = client.post(
+        "/api/bars/MY-BAR/orders",
+        json={
+            "guest_token": "guest-1",
+            "items": [{"drink_id": "drink-negroni", "quantity": 1}],
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["total_cents"] == 1200
+    order = asyncio.run(db.fetch_one("SELECT * FROM orders WHERE id = ?", (body["id"],)))
+    assert order is not None
+    assert order["bar_id"] == "bar-1"

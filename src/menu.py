@@ -12,13 +12,18 @@ from db import Database
 ORDER_BY = "ORDER BY sort_order ASC, name COLLATE NOCASE ASC, id ASC"
 
 
-async def fetch_public_menu(db: Database, slug: str) -> dict[str, Any] | None:
-    """Return the public menu for ``slug``, or ``None`` when no bar matches exactly."""
-    bar = await db.fetch_one(
+async def fetch_bar_by_slug(db: Database, slug: str) -> dict[str, Any] | None:
+    """Return the bar row for ``slug`` (case-insensitive), or ``None`` if no bar."""
+    return await db.fetch_one(
         "SELECT id, slug, name, tagline, currency, payments_enabled "
-        "FROM bars WHERE slug = ?",
+        "FROM bars WHERE slug = ? COLLATE NOCASE",
         (slug,),
     )
+
+
+async def fetch_public_menu(db: Database, slug: str) -> dict[str, Any] | None:
+    """Return the public menu for ``slug`` (case-insensitive), or ``None`` if no bar."""
+    bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return None
 

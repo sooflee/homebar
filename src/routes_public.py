@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from deps import DbSession
-from menu import fetch_public_menu
+from menu import fetch_bar_by_slug, fetch_public_menu
 
 router = APIRouter(prefix="/api/bars", tags=["public"])
 
@@ -50,9 +50,7 @@ async def public_menu(slug: str, db: DbSession) -> JSONResponse:
 
 
 async def create_guest_order(db: DbSession, slug: str, payload: OrderCreate) -> JSONResponse:
-    bar = await db.fetch_one(
-        "SELECT id, payments_enabled FROM bars WHERE slug = ?", (slug,)
-    )
+    bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
 

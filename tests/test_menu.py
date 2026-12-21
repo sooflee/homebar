@@ -165,10 +165,23 @@ def test_public_menu_unknown_slug_returns_404(client: TestClient, db: LocalDatab
     assert response.status_code == 404
     assert response.json() == {"detail": "Bar not found"}
 
-    # Slug matching is exact/case-sensitive.
-    response = client.get("/api/bars/MY-BAR")
-    assert response.status_code == 404
-    assert response.json() == {"detail": "Bar not found"}
+
+def test_public_menu_lookup_is_case_insensitive(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_category(db, "cat-1", "bar-1", "Classics", 0)
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", category_id="cat-1", price_cents=700)
+
+    expected = client.get("/api/bars/my-bar")
+    assert expected.status_code == 200
+
+    for slug in ("MY-BAR", "My-Bar"):
+        response = client.get(f"/api/bars/{slug}")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["bar"]["slug"] == "my-bar"
+        assert body == expected.json()
 
 
 def test_public_menu_includes_unavailable_and_zero_price_drinks(

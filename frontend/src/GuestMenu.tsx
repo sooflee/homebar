@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { getGuestToken } from './guestToken'
 import './GuestMenu.css'
 
@@ -130,15 +131,23 @@ function GuestMenu({ slug }: { slug: string }) {
   }
   if (state.status === 'not-found') {
     return (
-      <main className="menu">
-        <p className="menu-status">Bar not found</p>
+      <main className="menu-error">
+        <h1>Bar not found</h1>
+        <p>
+          We couldn&apos;t find a bar at this link. Check the link for typos, or{' '}
+          <Link to="/">Back to Homebar</Link>.
+        </p>
       </main>
     )
   }
   if (state.status === 'error') {
     return (
-      <main className="menu">
-        <p className="menu-status">Could not load menu</p>
+      <main className="menu-error">
+        <h1>Could not load menu</h1>
+        <p>
+          Something went wrong while loading this menu. Please try again later, or{' '}
+          <Link to="/">Back to Homebar</Link>.
+        </p>
       </main>
     )
   }
