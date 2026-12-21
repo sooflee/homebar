@@ -11,10 +11,11 @@
 //   DASHBOARD_PORT=5000 DASHBOARD_REPO=owner/repo node tools/dashboard/server.mjs
 //   make dashboard
 import { execFile } from 'node:child_process'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 
 const execFileP = promisify(execFile)
@@ -1495,30 +1496,66 @@ const MIME = {
   '.svg': 'image/svg+xml',
 }
 
-const server = createServer(async (req, res) => {
+function sendJson(res, status, payload) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(payload))
+}
+
+function hasValidToken(provided, expected) {
+  const a = Buffer.from(String(provided ?? ''))
+  const b = Buffer.from(String(expected))
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+export function createDashboardServer({ csrfToken, getState: loadState } = {}) {
+  const token = csrfToken ?? randomBytes(16).toString('hex')
+  const readState = loadState ?? getState
+  return createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${HOST}`)
   try {
+    const localPort = req.socket.localPort
+    const allowedHosts = new Set([`127.0.0.1:${localPort}`, `localhost:${localPort}`])
+    const host = String(req.headers.host ?? '').toLowerCase()
+    if (!allowedHosts.has(host)) {
+      sendJson(res, 403, { error: 'Invalid Host header' })
+      return
+    }
+    if (req.headers.origin !== undefined) {
+      const origin = String(req.headers.origin).toLowerCase()
+      const allowedOrigins = new Set([`http://127.0.0.1:${localPort}`, `http://localhost:${localPort}`])
+      if (!allowedOrigins.has(origin)) {
+        sendJson(res, 403, { error: 'Cross-origin request rejected' })
+        return
+      }
+    }
     if (url.pathname === '/api/state') {
-      const data = await getState(url.searchParams.get('force') === '1')
+      const data = await readState(url.searchParams.get('force') === '1')
       res.writeHead(200, {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'no-store',
       })
-      res.end(JSON.stringify(data))
+      res.end(JSON.stringify({ ...data, csrfToken: token }))
       return
     }
     if (url.pathname === '/api/action') {
       if (req.method !== 'POST') {
-        res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify({ error: 'Method not allowed' }))
+        sendJson(res, 405, { error: 'Method not allowed' })
+        return
+      }
+      const mediaType = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase()
+      if (mediaType !== 'application/json') {
+        sendJson(res, 415, { error: 'Content-Type must be application/json' })
+        return
+      }
+      if (!hasValidToken(req.headers['x-dashboard-token'], token)) {
+        sendJson(res, 403, { error: 'Invalid or missing CSRF token' })
         return
       }
       let payload
       try {
         payload = JSON.parse(await readBody(req))
       } catch {
-        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify({ error: 'Invalid JSON body' }))
+        sendJson(res, 400, { error: 'Invalid JSON body' })
         return
       }
       const action = String(payload?.action ?? '')
@@ -1596,18 +1633,14 @@ const server = createServer(async (req, res) => {
       if (backlogActions.has(action)) {
         const issueNumber = Number(payload?.issue)
         if (!Number.isInteger(issueNumber) || issueNumber <= 0) {
-          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
-          res.end(
-            JSON.stringify({
-              error: 'Expected {issue: <positive int>, action: one of approve|need|regenerate|decline}',
-            }),
-          )
+          sendJson(res, 400, {
+            error: 'Expected {issue: <positive int>, action: one of approve|need|regenerate|decline}',
+          })
           return
         }
         const issueInfo = await ghJson('issue', 'view', String(issueNumber), '--json', 'state')
         if (issueInfo?.state !== 'OPEN') {
-          res.writeHead(409, { 'content-type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ error: `Issue #${issueNumber} is not open` }))
+          sendJson(res, 409, { error: `Issue #${issueNumber} is not open` })
           return
         }
         if (action === 'approve') {
@@ -1620,48 +1653,39 @@ const server = createServer(async (req, res) => {
           await gh('issue', 'close', String(issueNumber), '--reason', 'not planned')
         }
         cache = { at: 0, data: null }
-        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify({ ok: true, action, issue: issueNumber, message: `Issue #${issueNumber}: ${action}` }))
+        sendJson(res, 200, { ok: true, action, issue: issueNumber, message: `Issue #${issueNumber}: ${action}` })
         return
       }
 
       const workflowCfg = workflowActions[action]
       if (!workflowCfg) {
-        res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
-        res.end(
-          JSON.stringify({
-            error: `Unknown action '${action}'. Use approve_all_specs, a per-issue backlog action, or one of: ${Object.keys(workflowActions).join(', ')}`,
-          }),
-        )
+        sendJson(res, 400, {
+          error: `Unknown action '${action}'. Use approve_all_specs, a per-issue backlog action, or one of: ${Object.keys(workflowActions).join(', ')}`,
+        })
         return
       }
       let prNumber = null
       if (workflowCfg.needsPr) {
         prNumber = Number(payload?.pr)
         if (!Number.isInteger(prNumber) || prNumber <= 0) {
-          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ error: 'Expected {pr: <positive int>, action}' }))
+          sendJson(res, 400, { error: 'Expected {pr: <positive int>, action}' })
           return
         }
         const prInfo = await ghJson('pr', 'view', String(prNumber), '--json', 'state')
         if (prInfo?.state !== 'OPEN') {
-          res.writeHead(409, { 'content-type': 'application/json; charset=utf-8' })
-          res.end(JSON.stringify({ error: `PR #${prNumber} is not open` }))
+          sendJson(res, 409, { error: `PR #${prNumber} is not open` })
           return
         }
       }
       await gh('workflow', 'run', workflowCfg.workflow, ...workflowCfg.args(prNumber))
       cache = { at: 0, data: null }
       auxCache = { at: 0, data: null }
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-      res.end(
-        JSON.stringify({
-          ok: true,
-          action,
-          pr: prNumber,
-          message: `Triggered ${workflowCfg.workflow}${prNumber ? ` for PR #${prNumber}` : ''}`,
-        }),
-      )
+      sendJson(res, 200, {
+        ok: true,
+        action,
+        pr: prNumber,
+        message: `Triggered ${workflowCfg.workflow}${prNumber ? ` for PR #${prNumber}` : ''}`,
+      })
       return
     }
     if (req.method !== 'GET') {
@@ -1683,11 +1707,14 @@ const server = createServer(async (req, res) => {
     })
     res.end(body)
   } catch (error) {
-    res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
-    res.end(JSON.stringify({ error: String(error?.message ?? error) }))
+    sendJson(res, 500, { error: String(error?.message ?? error) })
   }
-})
+  })
+}
 
-server.listen(PORT, HOST, () => {
-  console.log(`Agent Ops dashboard → http://${HOST}:${PORT}  (repo: ${REPO}, Ctrl-C to stop)`)
-})
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const server = createDashboardServer()
+  server.listen(PORT, HOST, () => {
+    console.log(`Agent Ops dashboard → http://${HOST}:${PORT}  (repo: ${REPO}, Ctrl-C to stop)`)
+  })
+}
