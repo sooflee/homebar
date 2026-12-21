@@ -121,5 +121,17 @@ fi
 
 echo "merge-gate: all gates green on PR #$PR_NUMBER — squash merging"
 gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label automerge >/dev/null 2>&1 || true
-GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+merged=0
+for attempt in 1 2 3; do
+  if GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch; then
+    merged=1
+    break
+  fi
+  echo "merge-gate: merge attempt $attempt failed (base branch may have moved) — retrying shortly"
+  sleep 5
+done
+if [ "$merged" -ne 1 ]; then
+  echo "merge-gate: could not merge PR #$PR_NUMBER after 3 attempts — will retry on next gate event"
+  exit 0
+fi
 echo "merge-gate: merged PR #$PR_NUMBER"
