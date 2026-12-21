@@ -72,7 +72,18 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - `SESSION_SECRET` is a Worker secret (`npx wrangler secret put SESSION_SECRET`) and an env
   value locally/tests. Never commit it. In production the SPA and API share the `pages.dev`
   origin through the Pages `/api` proxy, so cookies are first-party with no CORS/SameSite
-  cross-site issues.
+  cross-site issues. The Playwright e2e backend (`scripts/e2e-backend.sh`) exports a fixed
+  local-only test `SESSION_SECRET` default so auth calls work against the seeded demo server.
+
+### Admin shift-code UI (implemented)
+
+`frontend/src/pages/AdminShiftCodesPage.tsx` (auto-routed at `/admin/shift-codes`) lists the
+admin's bar shift codes (label, role, created, expires/`Never`, revoked when set, and
+`Active`/`Expired`/`Revoked` state; never plaintext or `code_hash`), creates codes with a
+label, role, and optional expiry, and revokes codes after a `window.confirm` confirmation.
+The plaintext code returned once by `POST /api/admin/shift-codes` is shown in a one-time
+`New shift code` panel with a `Copy code` button and is never persisted in storage or the URL.
+A `401` from any admin call redirects to `/login`. See `frontend/e2e/admin-shift-codes.spec.ts`.
 
 ## Identities
 
