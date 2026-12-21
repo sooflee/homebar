@@ -68,6 +68,13 @@
       "paths": ["src/auth.py", "src/routes_auth.py", "src/db.py", "tests/test_auth.py"]
     },
     {
+      "id": "cap:bar-settings",
+      "type": "capability",
+      "label": "Admin bar settings API (GET/PATCH /api/admin/bar)",
+      "status": "done",
+      "paths": ["src/routes_admin.py", "src/auth.py", "tests/test_admin_bar.py"]
+    },
+    {
       "id": "cap:public-menu",
       "type": "capability",
       "label": "Public bar menu API + guest menu page",
@@ -332,6 +339,13 @@
       "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/19"
     },
+    {
+      "id": "issue:21",
+      "type": "issue",
+      "label": "Admin bar settings API and settings page",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/21"
+    },
 
     {
       "id": "comp:backend",
@@ -537,6 +551,7 @@
     {"from": "goal:staff-operations", "to": "cap:menu-management", "rel": "requires"},
 
     {"from": "goal:host-control", "to": "cap:admin-auth", "rel": "requires"},
+    {"from": "goal:host-control", "to": "cap:bar-settings", "rel": "requires"},
     {"from": "goal:host-control", "to": "cap:shift-code-admin", "rel": "requires"},
     {"from": "goal:host-control", "to": "cap:order-history", "rel": "requires"},
 
@@ -564,6 +579,7 @@
     {"from": "goal:quality-operability", "to": "cap:runbook", "rel": "requires"},
 
     {"from": "cap:admin-auth", "to": "issue:1", "rel": "tracked_by"},
+    {"from": "cap:bar-settings", "to": "issue:21", "rel": "tracked_by"},
     {"from": "cap:public-menu", "to": "issue:2", "rel": "tracked_by"},
     {"from": "cap:public-menu", "to": "issue:19", "rel": "tracked_by"},
     {"from": "cap:guest-cart", "to": "issue:3", "rel": "tracked_by"},
@@ -592,6 +608,8 @@
     {"from": "issue:12", "to": "goal:payments-ready", "rel": "serves"},
     {"from": "issue:13", "to": "goal:quality-operability", "rel": "serves"},
     {"from": "issue:19", "to": "goal:party-ready-ordering", "rel": "serves"},
+    {"from": "issue:21", "to": "goal:host-control", "rel": "serves"},
+    {"from": "issue:21", "to": "goal:multi-bar-isolation", "rel": "serves"},
 
     {"from": "issue:5", "to": "issue:1", "rel": "depends_on"},
     {"from": "issue:7", "to": "issue:5", "rel": "depends_on"},
@@ -601,6 +619,7 @@
     {"from": "issue:6", "to": "issue:5", "rel": "depends_on"},
     {"from": "issue:9", "to": "issue:5", "rel": "depends_on"},
     {"from": "issue:10", "to": "issue:1", "rel": "depends_on"},
+    {"from": "issue:21", "to": "issue:1", "rel": "depends_on"},
     {"from": "issue:10", "to": "issue:3", "rel": "depends_on"},
     {"from": "issue:8", "to": "issue:1", "rel": "depends_on"},
     {"from": "issue:12", "to": "issue:3", "rel": "depends_on"},
@@ -614,6 +633,7 @@
     {"from": "cap:shift-code-admin", "to": "comp:frontend", "rel": "implemented_in"},
     {"from": "cap:shift-code-admin", "to": "comp:e2e", "rel": "implemented_in"},
     {"from": "cap:admin-auth", "to": "comp:backend", "rel": "implemented_in"},
+    {"from": "cap:bar-settings", "to": "comp:backend", "rel": "implemented_in"},
     {"from": "cap:admin-auth", "to": "comp:database", "rel": "implemented_in"},
     {"from": "cap:guest-cart", "to": "comp:backend", "rel": "implemented_in"},
     {"from": "cap:guest-cart", "to": "comp:frontend", "rel": "implemented_in"},

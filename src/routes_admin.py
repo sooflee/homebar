@@ -18,10 +18,13 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
 from auth import (
+    RESERVED_SLUGS,
     STAFF_ROLES,
+    bar_json,
     generate_shift_code,
     hash_shift_code,
     is_utf8_encodable,
+    is_valid_slug,
     load_admin_session,
     session_secret,
     utc_now,
@@ -32,9 +35,17 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 _EXPIRES_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 _DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 OrderStatus = Literal[
     "pending", "accepted", "preparing", "ready", "served", "cancelled"
 ]
+
+
+class BarUpdateRequest(BaseModel):
+    name: Any = None
+    tagline: Any = None
+    slug: Any = None
+    currency: Any = None
 
 
 class ShiftCodeCreateRequest(BaseModel):
@@ -87,6 +98,112 @@ async def _require_admin(request: Request, db: DbSession) -> dict[str, Any]:
         )
     assert user is not None
     return user
+
+
+@router.get("/bar")
+async def get_admin_bar(request: Request, db: DbSession) -> JSONResponse:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+    bar = await db.fetch_one(
+        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        (user["bar_id"],),
+    )
+    if bar is None:
+        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
+    return JSONResponse(bar_json(bar))
+
+
+@router.patch("/bar")
+async def update_admin_bar(
+    payload: BarUpdateRequest, request: Request, db: DbSession
+) -> JSONResponse:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+
+    supplied = payload.model_dump(exclude_unset=True)
+    changes: dict[str, str] = {}
+    if "name" in supplied:
+        value = supplied["name"]
+        name = value.strip() if isinstance(value, str) else ""
+        if not isinstance(value, str) or not 1 <= len(name) <= 80 or not is_utf8_encodable(name):
+            return JSONResponse({"detail": "Bar name must be 1-80 characters"}, status_code=422)
+        changes["name"] = name
+    if "tagline" in supplied:
+        value = supplied["tagline"]
+        tagline = value.strip() if isinstance(value, str) else ""
+        if (
+            not isinstance(value, str)
+            or len(tagline) > 120
+            or not is_utf8_encodable(tagline)
+        ):
+            return JSONResponse(
+                {"detail": "Tagline must be at most 120 characters"}, status_code=422
+            )
+        changes["tagline"] = tagline
+    if "slug" in supplied:
+        value = supplied["slug"]
+        if not isinstance(value, str):
+            return JSONResponse({"detail": "Invalid slug"}, status_code=422)
+        if value in RESERVED_SLUGS:
+            return JSONResponse({"detail": "Slug is reserved"}, status_code=422)
+        if not is_valid_slug(value):
+            return JSONResponse({"detail": "Invalid slug"}, status_code=422)
+        changes["slug"] = value
+    if "currency" in supplied:
+        value = supplied["currency"]
+        currency = value.strip().upper() if isinstance(value, str) else ""
+        if (
+            not isinstance(value, str)
+            or not is_utf8_encodable(currency)
+            or _CURRENCY_RE.fullmatch(currency) is None
+        ):
+            return JSONResponse({"detail": "Currency must be a 3-letter code"}, status_code=422)
+        changes["currency"] = currency
+
+    bar = await db.fetch_one(
+        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        (user["bar_id"],),
+    )
+    if bar is None:
+        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
+    if not changes:
+        return JSONResponse(bar_json(bar))
+
+    if "slug" in changes:
+        conflict = await db.fetch_one(
+            "SELECT id FROM bars WHERE slug = ? AND id != ?",
+            (changes["slug"], user["bar_id"]),
+        )
+        if conflict is not None:
+            return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
+
+    updated = {**bar, **changes}
+    try:
+        await db.execute(
+            "UPDATE bars SET name = ?, tagline = ?, slug = ?, currency = ?, updated_at = ? "
+            "WHERE id = ?",
+            (
+                updated["name"],
+                updated["tagline"],
+                updated["slug"],
+                updated["currency"],
+                utc_now(),
+                user["bar_id"],
+            ),
+        )
+    except Exception:
+        if "slug" in changes and (
+            await db.fetch_one(
+                "SELECT id FROM bars WHERE slug = ? AND id != ?",
+                (changes["slug"], user["bar_id"]),
+            )
+            is not None
+        ):
+            return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
+        raise
+    return JSONResponse(bar_json(updated))
 
 
 @router.post("/shift-codes")

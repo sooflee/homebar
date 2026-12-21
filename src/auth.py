@@ -278,3 +278,15 @@ def is_valid_slug(slug: str) -> bool:
         and _SLUG_RE.fullmatch(slug) is not None
         and slug not in RESERVED_SLUGS
     )
+
+
+def bar_json(row: dict[str, Any]) -> dict[str, Any]:
+    """Serialize a ``bars`` row to the public/admin API shape."""
+    return {
+        "id": row["id"],
+        "slug": row["slug"],
+        "name": row["name"],
+        "tagline": row["tagline"],
+        "currency": row["currency"],
+        "payments_enabled": bool(row["payments_enabled"]),
+    }

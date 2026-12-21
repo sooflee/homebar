@@ -18,6 +18,7 @@ from auth import (
     RESERVED_SLUGS,
     SESSION_COOKIE,
     SESSION_MAX_AGE,
+    bar_json,
     dummy_password_check,
     hash_password,
     is_utf8_encodable,
@@ -53,17 +54,6 @@ def _user_json(row: dict[str, Any]) -> dict[str, Any]:
         "email": row["email"],
         "role": row["role"],
         "bar_id": row["bar_id"],
-    }
-
-
-def _bar_json(row: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "id": row["id"],
-        "slug": row["slug"],
-        "name": row["name"],
-        "tagline": row["tagline"],
-        "currency": row["currency"],
-        "payments_enabled": bool(row["payments_enabled"]),
     }
 
 
@@ -168,7 +158,7 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
             return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
         raise
     response = JSONResponse(
-        {"user": _user_json(user), "bar": _bar_json(bar)}, status_code=201
+        {"user": _user_json(user), "bar": bar_json(bar)}, status_code=201
     )
     _set_session_cookie(response, request, _new_token(user_id, bar_id, secret))
     return response
@@ -200,7 +190,7 @@ async def login(payload: LoginRequest, request: Request, db: DbSession) -> JSONR
     )
     if bar is None:
         return JSONResponse({"detail": "Invalid email or password"}, status_code=401)
-    response = JSONResponse({"user": _user_json(user), "bar": _bar_json(bar)})
+    response = JSONResponse({"user": _user_json(user), "bar": bar_json(bar)})
     _set_session_cookie(response, request, _new_token(user["id"], user["bar_id"], secret))
     return response
 
@@ -234,4 +224,4 @@ async def me(request: Request, db: DbSession) -> JSONResponse:
     )
     if bar is None:
         return JSONResponse({"detail": "Not authenticated"}, status_code=401)
-    return JSONResponse({"user": _user_json(user), "bar": _bar_json(bar)})
+    return JSONResponse({"user": _user_json(user), "bar": bar_json(bar)})
