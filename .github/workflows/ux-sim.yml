@@ -35,11 +35,11 @@ jobs:
       MAX_FINDINGS: ${{ inputs.max_findings || '3' }}
       UX_ARTIFACT_DIR: /tmp/ux-artifacts
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -72,7 +72,7 @@ jobs:
 
       - name: Upload persona artifacts (transcripts + screenshots)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ux-sim-artifacts
           path: /tmp/ux-artifacts
