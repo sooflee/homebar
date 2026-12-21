@@ -71,7 +71,7 @@
       "id": "cap:public-menu",
       "type": "capability",
       "label": "Public bar menu API + guest menu page",
-      "status": "in_review",
+      "status": "done",
       "paths": ["src/menu.py", "src/routes_public.py", "frontend/src/GuestMenu.tsx", "frontend/src/pages/GuestMenuPage.tsx", "tests/test_menu.py", "frontend/e2e/guest-menu.spec.ts"]
     },
     {
@@ -160,15 +160,22 @@
       "id": "cap:goal-alignment",
       "type": "capability",
       "label": "Goal alignment gate (PR vs goals + graph)",
-      "status": "in_progress",
+      "status": "current",
       "paths": [".github/workflows/alignment.yml", ".github/agent/alignment-prompt.md", ".github/scripts/alignment-check.sh", "scripts/check_graph.py"]
     },
     {
       "id": "cap:review-loop",
       "type": "capability",
       "label": "Fresh reviewer loop (inline PR review + revision rounds)",
-      "status": "in_progress",
+      "status": "current",
       "paths": [".github/agent/review-prompt.md", ".github/agent/revision-prompt.md", ".github/scripts/review-check.sh", ".github/scripts/review-loop.sh", ".github/workflows/review.yml"]
+    },
+    {
+      "id": "cap:ops-dashboard",
+      "type": "capability",
+      "label": "Local agent ops dashboard (agents now, pipeline, PRs, gates, tests, goals)",
+      "status": "current",
+      "paths": ["tools/dashboard/server.mjs", "tools/dashboard/app.js", "tools/dashboard/index.html", "tools/dashboard/styles.css"]
     },
     {
       "id": "cap:ci-cd",
@@ -194,7 +201,7 @@
       "id": "cap:runbook",
       "type": "capability",
       "label": "Local dev and deployment runbook",
-      "status": "in_review",
+      "status": "done",
       "paths": ["docs/RUNBOOK.md"]
     },
 
@@ -209,7 +216,7 @@
       "id": "issue:2",
       "type": "issue",
       "label": "Public bar menu API and guest menu page",
-      "status": "in_review",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/2",
       "pr": "https://github.com/sooflee/homebar/pull/14"
     },
@@ -287,8 +294,9 @@
       "id": "issue:13",
       "type": "issue",
       "label": "Local dev and deployment runbook",
-      "status": "in_review",
-      "url": "https://github.com/sooflee/homebar/issues/13"
+      "status": "done",
+      "url": "https://github.com/sooflee/homebar/issues/13",
+      "pr": "https://github.com/sooflee/homebar/pull/16"
     },
 
     {
@@ -462,6 +470,7 @@
     {"from": "goal:agent-workflow", "to": "cap:ui-validation", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "cap:goal-alignment", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "cap:review-loop", "rel": "requires"},
+    {"from": "goal:agent-workflow", "to": "cap:ops-dashboard", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "constraint:human-owned-goals", "rel": "requires"},
 
     {"from": "goal:quality-operability", "to": "cap:ci-cd", "rel": "requires"},

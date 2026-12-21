@@ -75,6 +75,8 @@ Repo secrets / variables:
 - Dev ports: FastAPI **8100**, Vite **5173**, Playwright Vite **4173** (8000 may be taken by
   other local tools).
 - Local DB: `homebar.db` (ignored) for `make api-dev`; `/tmp/homebar-e2e.db` for e2e.
+- Local ops dashboard: `make dashboard` → http://127.0.0.1:4310 (reads GitHub via `gh`; see
+  [agent-dashboard.md](agent-dashboard.md)).
 - Cloudflare wrangler OAuth login on this Mac; agent detection causes
   `wrangler pages project create` to delegate to Workers — that is why the Pages project was
   created once with `--force`. Deploys are unaffected.

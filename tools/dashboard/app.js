@@ -1,0 +1,423 @@
+// Homebar Ops local dashboard frontend (vanilla JS, no build step).
+const REFRESH_MS = 10_000
+const app = document.getElementById('app')
+
+let state = null
+let lastError = null
+let loading = false
+let timer = null
+
+const esc = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+
+function timeAgo(iso) {
+  if (!iso) return ''
+  const diff = Date.now() - Date.parse(iso)
+  const abs = Math.abs(diff)
+  const mins = Math.floor(abs / 60_000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins}m ${diff >= 0 ? 'ago' : 'from now'}`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours}h ${diff >= 0 ? 'ago' : 'from now'}`
+  return `${Math.floor(hours / 24)}d ago`
+}
+
+function elapsed(iso) {
+  const secs = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000))
+  const m = Math.floor(secs / 60)
+  const s = secs % 60
+  return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`
+}
+
+function shortTitle(title) {
+  return String(title ?? '').replace(/^\[(idea|feature|bug|docs|test)\]\s*/i, '')
+}
+
+function laneChip(lane) {
+  if (!lane) return ''
+  const tone = { feature: 'blue', bug: 'red', test: 'purple', docs: 'amber', refactor: 'purple', deps: 'blue' }[lane] ?? ''
+  return `<span class="chip ${tone} lane">${esc(lane)}</span>`
+}
+
+function labelChip(label) {
+  if (label === 'priority:p0') return '<span class="chip red">P0</span>'
+  if (label === 'priority:p1') return '<span class="chip amber">P1</span>'
+  if (label.startsWith('risk:')) {
+    const risk = label.slice(5)
+    const tone = risk === 'low' ? 'green' : risk === 'high' ? 'red' : 'amber'
+    return `<span class="chip ${tone}">risk ${esc(risk)}</span>`
+  }
+  if (label.startsWith('lane:')) return laneChip(label.slice(5))
+  return `<span class="chip">${esc(label)}</span>`
+}
+
+function statCard({ label, value, unit, foot, attention = false, meter = '' }) {
+  return `
+    <div class="stat ${attention ? 'attention' : ''}">
+      <div class="label">${esc(label)}</div>
+      <div class="value">${esc(value)}${unit ? ` <small>${esc(unit)}</small>` : ''}</div>
+      ${meter}
+      ${foot ? `<div class="foot">${foot}</div>` : ''}
+    </div>`
+}
+
+function renderAgents(s) {
+  const agents = s.agentsWorking
+  const infra = s.infraActive ?? []
+  const body = agents.length
+    ? agents
+        .map((a) => {
+          const pct = a.stepsTotal ? Math.round((a.stepsCompleted / a.stepsTotal) * 100) : 0
+          return `
+          <div class="agent">
+            <span class="spinner" aria-hidden="true"></span>
+            <div class="main">
+              <div class="who">${esc(a.agent)} <span class="wf" style="font-weight:500;color:var(--ink-faint)">· ${esc(a.workflow)}</span></div>
+              <div class="title"><a href="${esc(a.url)}" target="_blank" rel="noreferrer">${esc(shortTitle(a.title))}</a></div>
+              <div class="step">
+                ${a.currentStep ? `<code>${esc(a.currentStep)}</code>` : '<span>starting up…</span>'}
+                <span>${a.stepsCompleted}/${a.stepsTotal} steps</span>
+                <span>${elapsed(a.createdAt)}</span>
+                ${a.branch ? `<span>${esc(a.branch)}</span>` : ''}
+              </div>
+              <div class="bar"><i style="width:${pct}%"></i></div>
+            </div>
+          </div>`
+        })
+        .join('')
+    : '<div class="empty">No agents are running right now. Approve a spec (<code>spec:approved</code>) and the Scheduler will dispatch it.</div>'
+  const infraNote = infra.length
+    ? `<div class="empty" style="margin-top:${agents.length ? '10px' : '2px'};padding-top:${agents.length ? '9px' : '0'};border-top:${agents.length ? '1px dashed var(--line)' : 'none'}">
+        Infrastructure running: ${infra
+          .map(
+            (r) =>
+              `<a href="${esc(r.url)}" target="_blank" rel="noreferrer"><b>${esc(r.agent)}</b>${r.currentStep ? ` — ${esc(r.currentStep)}` : ''}</a>`,
+          )
+          .join(' · ')}
+      </div>`
+    : ''
+  return `
+    <section class="card">
+      <header><h2>Agents working now</h2><span class="count">${agents.length}</span><span class="hint">${infra.length ? `+${infra.length} infra run${infra.length === 1 ? '' : 's'}` : 'live workflow runs'}</span></header>
+      ${body}
+      ${infraNote}
+    </section>`
+}
+
+function miniIssue(item) {
+  const chips = [
+    item.priority ? `<span class="chip ${item.priority === 'p0' ? 'red' : 'amber'}">${esc(item.priority.toUpperCase())}</span>` : '',
+    laneChip(item.lane),
+    item.blocked ? '<span class="chip red">conflict</span>' : '',
+    item.queue === 'queued' ? '<span class="chip blue">queued</span>' : '',
+  ]
+    .filter(Boolean)
+    .join('')
+  return `
+    <a class="mini" href="${esc(item.url)}" target="_blank" rel="noreferrer">
+      <div class="t">${esc(shortTitle(item.title))}</div>
+      <div class="m"><span class="num">#${item.number}</span>${chips || `<span>${item.ageDays}d old</span>`}</div>
+    </a>`
+}
+
+function boardColumn(title, items) {
+  return `
+    <div class="col-box">
+      <h3><span>${esc(title)}</span><b>${items.length}</b></h3>
+      ${items.length ? items.map(miniIssue).join('') : '<div class="col-empty">empty</div>'}
+    </div>`
+}
+
+function renderPipeline(s) {
+  const p = s.pipeline
+  const specsCount = p.spec_review.length + p.approved.length + p.running.length
+  return `
+    <section class="card">
+      <header><h2>Work pipeline</h2><span class="count">${specsCount + p.in_pr.length + p.ideas.length}</span><span class="hint">ideas → spec → build → PR</span></header>
+      <div class="board">
+        ${boardColumn('Ideas & triage', p.ideas)}
+        ${boardColumn('Spec review', p.spec_review)}
+        ${boardColumn('Approved / queue', p.approved)}
+        ${boardColumn('Building / queued', p.running)}
+      </div>
+      ${
+        p.in_pr.length
+          ? `<div style="margin-top:12px"><div class="hint" style="margin:0 0 6px;color:var(--ink-faint);font-size:12px">Linked to open PRs: ${p.in_pr
+              .map((i) => `<a href="${esc(i.url)}" target="_blank" rel="noreferrer">#${i.number}</a>`)
+              .join(', ')}</div></div>`
+          : ''
+      }
+    </section>`
+}
+
+function gateChip(kind, value) {
+  if (kind === 'review') {
+    if (value === 'clean') return '<span class="chip green">✓ review clean</span>'
+    if (value === 'needs_revision') return '<span class="chip red">needs revision</span>'
+    return '<span class="chip">review pending</span>'
+  }
+  if (kind === 'alignment') {
+    if (value === 'aligned') return '<span class="chip green">✓ on goal</span>'
+    if (value === 'needs_confirmation') return '<span class="chip amber">goal question</span>'
+    return '<span class="chip">alignment pending</span>'
+  }
+  return ''
+}
+
+function renderPRs(s) {
+  const prs = s.openPrs
+  const body = prs.length
+    ? prs
+        .map(
+          (pr) => `
+        <div class="pr">
+          <div>
+            <div class="t"><span class="num">#${pr.number}</span><a href="${esc(pr.url)}" target="_blank" rel="noreferrer">${esc(pr.title)}</a></div>
+            <div class="sub">
+              <span>${esc(pr.branch)}${pr.linkedIssue ? ` · issue #${pr.linkedIssue}` : ''}</span>
+              <span>opened ${timeAgo(pr.createdAt)}</span>
+              ${pr.risk ? labelChip(`risk:${pr.risk}`) : ''}
+              ${laneChip(pr.lane)}
+            </div>
+            <div class="gates">
+              ${gateChip('review', pr.review)}
+              ${gateChip('alignment', pr.alignment)}
+              ${pr.labels.includes('automerge') ? '<span class="chip green">automerge</span>' : ''}
+            </div>
+          </div>
+          <div class="side">
+            <span class="diffstat"><span style="color:var(--green)">+${pr.additions}</span> <span style="color:var(--red)">−${pr.deletions}</span></span>
+            <span class="chip">${pr.draft ? 'draft' : 'open'}</span>
+          </div>
+        </div>`,
+        )
+        .join('')
+    : '<div class="empty">No open pull requests.</div>'
+  return `
+    <section class="card">
+      <header><h2>Open pull requests</h2><span class="count">${prs.length}</span><span class="hint">gates: review · goals · CI</span></header>
+      ${body}
+    </section>`
+}
+
+function renderNeeds(s) {
+  const items = s.needsAttention
+  const body = items.length
+    ? items
+        .map(
+          (item) => `
+        <div class="need">
+          <div class="top">⚠ ${esc(item.reason)}</div>
+          <div class="t"><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${item.type === 'pr' ? `PR #${item.number}` : `Issue #${item.number}`} — ${esc(shortTitle(item.title))}</a></div>
+          ${item.question ? `<p class="q">${esc(item.question)}</p>` : ''}
+          <div class="d">${esc(item.detail)}</div>
+        </div>`,
+        )
+        .join('')
+    : '<div class="empty">Nothing needs you right now — humans spot-check clean PRs before merge.</div>'
+  return `
+    <section class="card">
+      <header><h2>Needs you</h2><span class="count">${items.length}</span><span class="hint">human decisions</span></header>
+      ${body}
+    </section>`
+}
+
+function stepState(step) {
+  if (step.status === 'completed' && step.conclusion === 'success') return 'ok'
+  if (step.status === 'completed' && step.conclusion === 'skipped') return 'skip'
+  if (step.status === 'completed') return 'fail'
+  if (step.status === 'in_progress' || step.status === 'queued') return 'run'
+  return ''
+}
+
+function renderLatestBuild(s) {
+  const b = s.latestBuild
+  if (!b) {
+    return `<section class="card"><header><h2>Latest build pipeline</h2></header><div class="empty">No build runs yet.</div></section>`
+  }
+  const sym = { ok: '✓', fail: '✗', run: '•', skip: '–' }
+  const steps = b.steps.length
+    ? b.steps
+        .map((step) => {
+          const st = stepState(step)
+          return `<li class="${st}"><span class="state">${sym[st] ?? '·'}</span><span class="name">${esc(step.name)}</span><span class="when">${step.conclusion && st !== 'run' ? esc(step.conclusion) : esc(step.status)}</span></li>`
+        })
+        .join('')
+    : '<li><span class="state">·</span><span class="name">Waiting for step details…</span></li>'
+  const okCount = b.steps.filter((st) => stepState(st) === 'ok').length
+  return `
+    <section class="card">
+      <header><h2>Latest build pipeline</h2><span class="count">${okCount}/${b.steps.length} ✓</span><span class="hint">${timeAgo(b.updatedAt)}</span></header>
+      <div class="run-meta">
+        <span class="chip ${b.conclusion === 'success' ? 'green' : b.conclusion ? 'red' : 'amber'}">${b.status === 'completed' ? esc(b.conclusion) : esc(b.status)}</span>
+        <a href="${esc(b.url)}" target="_blank" rel="noreferrer"><b>${esc(shortTitle(b.title))}</b></a>
+        <span>${esc(b.event)}</span>
+      </div>
+      <ul class="steps">${steps}</ul>
+    </section>`
+}
+
+function renderActivity(s) {
+  const sym = { success: '✓', failure: '✗', cancelled: '×', timed_out: '!' }
+  const body = s.activity.length
+    ? s.activity
+        .map((item) => {
+          const st =
+            item.status !== 'completed' ? 'run' : item.conclusion === 'success' ? 'ok' : 'fail'
+          const icon = st === 'run' ? '•' : (sym[item.conclusion] ?? '·')
+          return `
+          <div class="act ${st}">
+            <span class="ico">${icon}</span>
+            <div class="body">
+              <div class="wf">${esc(item.workflow)} · ${esc(item.event)}</div>
+              <div class="title"><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(shortTitle(item.title))}</a></div>
+            </div>
+            <span class="time">${timeAgo(item.updatedAt)}</span>
+          </div>`
+        })
+        .join('')
+    : '<div class="empty">No recent runs yet.</div>'
+  return `
+    <section class="card">
+      <header><h2>Recent activity</h2><span class="hint">workflows (skipped hidden)</span></header>
+      ${body}
+    </section>`
+}
+
+function renderGoals(s) {
+  const rows = s.goals
+    .map(
+      (goal) => `
+      <div class="goal">
+        <span class="gid">${esc(goal.id)}</span>
+        <div>
+          <div class="gname">${esc(goal.name)}</div>
+          <div class="gmeta">${goal.capabilities.active}/${goal.capabilities.total} capabilities active or in review</div>
+        </div>
+        <span class="gstatus chip ${goal.status === 'current' ? 'green' : goal.status === 'ongoing' ? 'blue' : 'amber'}">${esc(String(goal.status).replace('_', ' '))}</span>
+      </div>`,
+    )
+    .join('')
+  return `
+    <section class="card">
+      <header><h2>Goals</h2><span class="hint">${esc(s.phase ?? '')}</span></header>
+      ${rows}
+      <div class="gmeta" style="margin-top:8px;color:var(--ink-faint);font-size:11.5px">Source: docs/GOALS.md + docs/kb/graph.json · only humans change goals</div>
+    </section>`
+}
+
+function render() {
+  const s = state
+  if (!s) {
+    app.innerHTML = lastError
+      ? `<div class="boot">Could not load state.<br /><small>${esc(lastError)}</small></div>`
+      : '<div class="boot">Loading mission control…</div>'
+    return
+  }
+  const wip = s.concurrency
+  const meterCells = Array.from({ length: wip.wipLimit }, (_, i) => {
+    const cls = i < wip.wipActive ? 'on' : i < wip.wipActive + wip.wipQueued ? 'on queued' : ''
+    return `<span class="${cls}"></span>`
+  }).join('')
+  const stats = [
+    statCard({
+      label: 'Agents working',
+      value: s.counts.agentsWorking,
+      unit: 'live',
+      foot: s.counts.agentsWorking ? 'building, reviewing, aligning…' : 'idle — approve a spec to dispatch',
+    }),
+    statCard({
+      label: 'WIP slots',
+      value: `${wip.wipActive}/${wip.wipLimit}`,
+      unit: 'running',
+      meter: `<div class="meter">${meterCells}</div>`,
+      foot: `${wip.wipQueued} approved waiting · WIP limit ${wip.wipLimit}`,
+    }),
+    statCard({
+      label: 'Open PRs',
+      value: s.counts.openPrs,
+      unit: 'awaiting merge',
+      foot: s.openPrs.length
+        ? `${s.openPrs.filter((pr) => pr.review === 'clean' && pr.alignment === 'aligned').length} clean + aligned`
+        : 'none yet',
+    }),
+    statCard({
+      label: 'Needs you',
+      value: s.counts.needsAttention,
+      unit: 'decisions',
+      attention: s.counts.needsAttention > 0,
+      foot: s.counts.needsAttention
+        ? 'goal questions, revisions, failures'
+        : 'no human blockers',
+    }),
+    statCard({
+      label: 'Ideas & specs',
+      value: s.counts.sessions,
+      unit: 'in pipeline',
+      foot: `${s.pipeline.spec_review.length} awaiting review · ${s.pipeline.approved.length} queued`,
+    }),
+  ].join('')
+
+  app.innerHTML = `
+    <header class="topbar">
+      <div class="brand">
+        <h1>Homebar Ops</h1>
+        <span class="sub">agent mission control · <a href="${esc(s.repoUrl)}" target="_blank" rel="noreferrer">${esc(s.repo)}</a></span>
+      </div>
+      <span class="spacer"></span>
+      <span class="live ${lastError ? 'error' : ''}"><span class="dot"></span>${lastError ? 'stale — refresh failed' : `live · updated ${timeAgo(s.generatedAt)}`}</span>
+      <button class="btn" id="refresh" ${loading ? 'disabled' : ''}>${loading ? 'Refreshing…' : '↻ Refresh'}</button>
+    </header>
+    ${lastError ? `<div class="error-banner"><b>Refresh failed:</b> ${esc(lastError)} — showing the last good snapshot.</div>` : ''}
+    <section class="stats">${stats}</section>
+    <div class="grid">
+      <div class="col">
+        ${renderAgents(s)}
+        ${renderPipeline(s)}
+        ${renderPRs(s)}
+      </div>
+      <div class="col">
+        ${renderNeeds(s)}
+        ${renderLatestBuild(s)}
+        ${renderGoals(s)}
+        ${renderActivity(s)}
+      </div>
+    </div>
+    <footer class="foot">Local only (${esc(location.host)}) · reads GitHub via your <code>gh</code> login · refreshes every ${REFRESH_MS / 1000}s · <code>make dashboard</code></footer>
+  `
+  document.getElementById('refresh')?.addEventListener('click', () => load(true))
+}
+
+async function load(force = false) {
+  if (loading) return
+  loading = true
+  render()
+  try {
+    const res = await fetch(`/api/state${force ? '?force=1' : ''}`, { cache: 'no-store' })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      throw new Error(body.error ?? `HTTP ${res.status}`)
+    }
+    state = await res.json()
+    lastError = null
+  } catch (error) {
+    lastError = String(error?.message ?? error)
+  } finally {
+    loading = false
+    render()
+  }
+}
+
+load()
+timer = setInterval(() => {
+  if (!document.hidden) load()
+}, REFRESH_MS)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) load()
+})
+window.addEventListener('beforeunload', () => clearInterval(timer))

@@ -26,6 +26,7 @@ make api-dev        # FastAPI on :8100, SQLite file homebar.db (migrations auto-
 make web-dev        # Vite on :5173, proxies /api -> :8100
 make check          # ruff + pytest + tsc/vite build + oxlint (what CI runs)
 npm --prefix frontend run test:e2e   # Playwright e2e against seeded demo bar (auto-starts servers)
+make dashboard      # local agent ops dashboard → http://127.0.0.1:4310 (what agents are doing)
 ```
 
 To run the real Cloudflare runtime locally (D1 + static assets):

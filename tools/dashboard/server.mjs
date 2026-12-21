@@ -1,0 +1,531 @@
+#!/usr/bin/env node
+// Homebar local agent operations dashboard.
+//
+// A zero-dependency local server (binds 127.0.0.1 only) that aggregates live GitHub state via
+// the `gh` CLI (your existing login) plus local repo config (docs/kb/concurrency.json,
+// docs/kb/graph.json, docs/GOALS.md) and serves a small SPA. Read-only: it never mutates GitHub.
+//
+// Usage:
+//   node tools/dashboard/server.mjs            # http://127.0.0.1:4310
+//   DASHBOARD_PORT=5000 DASHBOARD_REPO=owner/repo node tools/dashboard/server.mjs
+//   make dashboard
+import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+const execFileP = promisify(execFile)
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(__dirname, '..', '..')
+const PORT = Number(process.env.DASHBOARD_PORT || 4310)
+const HOST = '127.0.0.1'
+const REPO = process.env.DASHBOARD_REPO || 'sooflee/homebar'
+const CACHE_TTL_MS = 4000
+
+const ACTIVE_STATUSES = new Set(['queued', 'in_progress', 'waiting', 'requested', 'pending'])
+const WORKFLOW_AGENTS = {
+  'Groom spec': 'Spec groomer',
+  'Goal alignment': 'Alignment reviewer',
+  Review: 'Fresh reviewer',
+  Scheduler: 'Scheduler',
+  CI: 'CI runner',
+  Deploy: 'Deploy',
+}
+const AGENT_WORKFLOWS = new Set(['Groom spec', 'Build spec', 'Goal alignment', 'Review'])
+
+async function gh(...args) {
+  const { stdout } = await execFileP('gh', [...args], {
+    env: { ...process.env, GH_REPO: REPO },
+    maxBuffer: 32 * 1024 * 1024,
+    timeout: 30_000,
+  })
+  return stdout.trim()
+}
+
+async function ghJson(...args) {
+  const out = await gh(...args)
+  return out ? JSON.parse(out) : null
+}
+
+function labelsOf(item) {
+  return (item.labels ?? []).map((label) => (typeof label === 'string' ? label : label.name))
+}
+
+function hasLabel(item, name) {
+  return labelsOf(item).includes(name)
+}
+
+function buildAgentForStep(stepName, workflowName) {
+  if (workflowName !== 'Build spec') {
+    return WORKFLOW_AGENTS[workflowName] ?? workflowName
+  }
+  const step = stepName ?? ''
+  if (/Implement spec/i.test(step)) return 'Builder agent'
+  if (/Review loop/i.test(step)) return 'Reviewer + revision agent'
+  if (/Goal alignment/i.test(step)) return 'Alignment reviewer'
+  if (/Playwright user/i.test(step)) return 'Playwright user validation'
+  if (/Verify build|Repro gate/i.test(step)) return 'Verification gates'
+  if (/Open pull request/i.test(step)) return 'PR publisher'
+  return 'Builder pipeline'
+}
+
+const KEY_STEP_RE =
+  /Implement spec|Verify build|Repro gate|Playwright user|Open pull request|Review loop|Goal alignment|Mark issue/
+
+function summarizeRunDetail(detail) {
+  const jobs = detail?.jobs ?? []
+  const steps = jobs.flatMap((job) =>
+    (job.steps ?? []).map((step) => ({
+      name: step.name,
+      status: step.status,
+      conclusion: step.conclusion ?? null,
+      job: job.name,
+      number: step.number,
+    })),
+  )
+  const current =
+    steps.find((s) => s.status === 'in_progress') ?? steps.find((s) => s.status === 'queued') ?? null
+  const completed = steps.filter((s) => s.status === 'completed').length
+  return {
+    steps: steps.filter((s) => KEY_STEP_RE.test(s.name)),
+    total: steps.length,
+    completed,
+    currentStep: current?.name ?? null,
+  }
+}
+
+function extractQuotedQuestion(body) {
+  const lines = String(body ?? '').split('\n')
+  for (const line of lines) {
+    if (line.startsWith('> ')) {
+      return line.slice(2).trim()
+    }
+  }
+  return ''
+}
+
+function extractReviewSummary(body) {
+  const match = /\*\*Summary:\*\*\s*(.+)/.exec(String(body ?? ''))
+  return match ? match[1].trim() : ''
+}
+
+async function fetchGoals() {
+  const [graph, goalsText] = await Promise.all([
+    readFile(path.join(ROOT, 'docs/kb/graph.json'), 'utf8').then(JSON.parse),
+    readFile(path.join(ROOT, 'docs/GOALS.md'), 'utf8'),
+  ])
+  const nodes = new Map((graph.nodes ?? []).map((node) => [node.id, node]))
+  const goals = (graph.nodes ?? [])
+    .filter((node) => node.type === 'goal')
+    .sort((a, b) => String(a.goal_id).localeCompare(String(b.goal_id)))
+    .map((goal) => {
+      const caps = (graph.edges ?? [])
+        .filter((edge) => edge.rel === 'requires' && edge.from === goal.id)
+        .map((edge) => nodes.get(edge.to))
+        .filter((node) => node && node.type === 'capability')
+      return {
+        id: goal.goal_id,
+        name: goal.label,
+        status: goal.status,
+        capabilities: {
+          total: caps.length,
+          active: caps.filter((cap) =>
+            ['current', 'in_progress', 'in_review', 'ongoing'].includes(cap.status),
+          ).length,
+        },
+      }
+    })
+  const phaseMatch = /\*\*(Phase[^*]+)\*\*/.exec(goalsText)
+  return { goals, phase: phaseMatch ? phaseMatch[1].trim() : '' }
+}
+
+async function fetchPRAttention(pr) {
+  const labels = labelsOf(pr)
+  const out = { reason: '', question: '', detail: '' }
+  try {
+    if (labels.includes('needs-goal-confirmation')) {
+      const data = await ghJson('pr', 'view', String(pr.number), '--json', 'comments')
+      const comment = (data.comments ?? [])
+        .filter((item) => String(item.body).includes('homebar-agent:alignment'))
+        .pop()
+      out.reason = 'Goal confirmation needed'
+      out.question = extractQuotedQuestion(comment?.body)
+      out.detail = 'Answer the goal question on the PR, then re-run the Goal alignment workflow.'
+    } else if (labels.includes('needs-revision')) {
+      const data = await ghJson('pr', 'view', String(pr.number), '--json', 'reviews')
+      const review = (data.reviews ?? [])
+        .filter((item) => String(item.body).includes('homebar-agent:review'))
+        .pop()
+      out.reason = 'Reviewer requested revisions'
+      out.detail =
+        extractReviewSummary(review?.body) ||
+        'Review loop ended with must-fix findings — see the inline review comments.'
+    } else if (labels.includes('agent:needs-human')) {
+      out.reason = 'Agent needs a human'
+      out.detail = 'Reviewer could not complete or another agent step failed — check the PR.'
+    }
+  } catch (error) {
+    out.detail = `Could not load details: ${error.message}`
+  }
+  return out
+}
+
+async function fetchState() {
+  const [issuesRaw, prsRaw, runsRaw, concurrency, goals] = await Promise.all([
+    ghJson(
+      'issue',
+      'list',
+      '--state',
+      'open',
+      '--limit',
+      '100',
+      '--json',
+      'number,title,labels,createdAt,updatedAt,url',
+    ),
+    ghJson(
+      'pr',
+      'list',
+      '--state',
+      'open',
+      '--limit',
+      '50',
+      '--json',
+      'number,title,labels,headRefName,baseRefName,additions,deletions,isDraft,createdAt,updatedAt,url,body',
+    ),
+    ghJson(
+      'run',
+      'list',
+      '--limit',
+      '60',
+      '--json',
+      'databaseId,workflowName,status,conclusion,displayTitle,event,createdAt,updatedAt,url,headBranch',
+    ),
+    readFile(path.join(ROOT, 'docs/kb/concurrency.json'), 'utf8').then(JSON.parse),
+    fetchGoals(),
+  ])
+
+  const issues = issuesRaw ?? []
+  const prs = prsRaw ?? []
+  const runs = (runsRaw ?? []).filter(Boolean)
+
+  // Fetch job/step detail for active runs + the latest non-skipped build.
+  const activeRuns = runs.filter((run) => ACTIVE_STATUSES.has(run.status))
+  const latestBuild = runs
+    .filter((run) => run.workflowName === 'Build spec' && run.conclusion !== 'skipped')
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0]
+  const detailIds = new Set(activeRuns.map((run) => run.databaseId))
+  if (latestBuild) detailIds.add(latestBuild.databaseId)
+  // Agent-branch PRs created by GITHUB_TOKEN can leave zero-job failed pull_request run
+  // stubs; check them so we can hide that noise from activity.
+  const suspicious = runs.filter(
+    (run) =>
+      run.event === 'pull_request' &&
+      run.conclusion === 'failure' &&
+      String(run.headBranch ?? '').startsWith('agent/'),
+  )
+  for (const run of suspicious) detailIds.add(run.databaseId)
+  const details = new Map()
+  await Promise.all(
+    [...detailIds].map(async (id) => {
+      try {
+        const detail = await ghJson('run', 'view', String(id), '--json', 'jobs')
+        details.set(String(id), summarizeRunDetail(detail))
+      } catch {
+        details.set(String(id), summarizeRunDetail(null))
+      }
+    }),
+  )
+
+  const runToAgent = (run) => {
+    const detail = details.get(String(run.databaseId))
+    return {
+      id: run.databaseId,
+      workflow: run.workflowName,
+      agent: buildAgentForStep(detail?.currentStep, run.workflowName),
+      title: run.displayTitle,
+      event: run.event,
+      status: run.status,
+      branch: run.headBranch,
+      currentStep: detail?.currentStep,
+      stepsCompleted: detail?.completed ?? 0,
+      stepsTotal: detail?.total ?? 0,
+      createdAt: run.createdAt,
+      url: run.url,
+    }
+  }
+  const sortedActive = [...activeRuns].sort((a, b) =>
+    String(a.createdAt).localeCompare(String(b.createdAt)),
+  )
+  const agentsWorking = sortedActive
+    .filter((run) => AGENT_WORKFLOWS.has(run.workflowName))
+    .map(runToAgent)
+  const infraActive = sortedActive
+    .filter((run) => !AGENT_WORKFLOWS.has(run.workflowName))
+    .map(runToAgent)
+
+  const openPrBranches = new Set(prs.map((pr) => pr.headRefName))
+  const prForIssue = new Map()
+  for (const pr of prs) {
+    const match = /^agent\/issue-(\d+)$/.exec(pr.headRefName ?? '')
+    if (match) prForIssue.set(Number(match[1]), pr.number)
+  }
+
+  const withMeta = (item) => {
+    const labels = labelsOf(item)
+    return {
+      number: item.number,
+      title: item.title,
+      url: item.url,
+      labels,
+      lane: labels.find((label) => label.startsWith('lane:'))?.slice(5) ?? null,
+      priority: labels.find((label) => label.startsWith('priority:'))?.slice(9) ?? null,
+      risk: labels.find((label) => label.startsWith('risk:'))?.slice(5) ?? null,
+      ageDays: Math.max(0, Math.floor((Date.now() - Date.parse(item.createdAt)) / 86_400_000)),
+      updatedAt: item.updatedAt,
+    }
+  }
+
+  const pipeline = {
+    ideas: [],
+    spec_review: [],
+    approved: [],
+    running: [],
+    in_pr: [],
+    done: [],
+  }
+  for (const issue of issues) {
+    const item = withMeta(issue)
+    const labels = item.labels
+    if (prForIssue.has(item.number)) {
+      item.prNumber = prForIssue.get(item.number)
+      pipeline.in_pr.push(item)
+    } else if (labels.includes('agent:running') || labels.includes('agent:queued')) {
+      item.queue = labels.includes('agent:queued') ? 'queued' : 'running'
+      pipeline.running.push(item)
+    } else if (labels.includes('spec:approved')) {
+      item.blocked = labels.includes('blocked:conflict')
+      pipeline.approved.push(item)
+    } else if (labels.includes('spec:ready-for-review')) {
+      pipeline.spec_review.push(item)
+    } else {
+      pipeline.ideas.push(item)
+    }
+  }
+  for (const key of Object.keys(pipeline)) {
+    pipeline[key].sort((a, b) => {
+      const pr = (a.priority ?? 'p9').localeCompare(b.priority ?? 'p9')
+      return pr !== 0 ? pr : a.number - b.number
+    })
+  }
+
+  const pipelineSteps = latestBuild
+    ? (details.get(String(latestBuild.databaseId))?.steps ?? []).map((step) => ({
+        name: step.name,
+        status: step.status,
+        conclusion: step.conclusion,
+        job: step.job,
+      }))
+    : []
+
+  const openPrs = prs.map((pr) => {
+    const labels = labelsOf(pr)
+    const issueMatch = /^agent\/issue-(\d+)$/.exec(pr.headRefName ?? '')
+    return {
+      number: pr.number,
+      title: pr.title,
+      url: pr.url,
+      branch: pr.headRefName,
+      base: pr.baseRefName,
+      draft: pr.isDraft,
+      additions: pr.additions,
+      deletions: pr.deletions,
+      labels,
+      linkedIssue: issueMatch ? Number(issueMatch[1]) : null,
+      review: labels.includes('agent:reviewed')
+        ? 'clean'
+        : labels.includes('needs-revision')
+          ? 'needs_revision'
+          : 'pending',
+      alignment: labels.includes('goal:aligned')
+        ? 'aligned'
+        : labels.includes('needs-goal-confirmation')
+          ? 'needs_confirmation'
+          : 'pending',
+      risk: labels.find((label) => label.startsWith('risk:'))?.slice(5) ?? null,
+      lane: labels.find((label) => label.startsWith('lane:'))?.slice(5) ?? null,
+      createdAt: pr.createdAt,
+      updatedAt: pr.updatedAt,
+    }
+  })
+
+  // "Needs you": human-blocked PRs + issues.
+  const needsAttention = []
+  for (const pr of prs) {
+    const labels = labelsOf(pr)
+    if (
+      labels.includes('needs-goal-confirmation') ||
+      labels.includes('needs-revision') ||
+      labels.includes('agent:needs-human')
+    ) {
+      const info = await fetchPRAttention(pr)
+      needsAttention.push({
+        type: 'pr',
+        number: pr.number,
+        title: pr.title,
+        url: pr.url,
+        reason: info.reason,
+        question: info.question,
+        detail: info.detail,
+        createdAt: pr.createdAt,
+      })
+    }
+  }
+  for (const issue of issues) {
+    if (hasLabel(issue, 'agent:needs-human')) {
+      needsAttention.push({
+        type: 'issue',
+        number: issue.number,
+        title: issue.title,
+        url: issue.url,
+        reason: 'Agent build needs a human',
+        question: '',
+        detail:
+          'A build, check, review, or alignment step failed. Check the issue labels/comments and the latest workflow run, fix the cause, then remove agent:needs-human.',
+        createdAt: issue.createdAt,
+      })
+    }
+  }
+
+  const activity = runs
+    .filter((run) => run.conclusion !== 'skipped')
+    .filter((run) => {
+      if (!suspicious.includes(run)) return true
+      const detail = details.get(String(run.databaseId))
+      return Boolean(detail && detail.total > 0) // drop zero-job GITHUB_TOKEN run stubs
+    })
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .slice(0, 12)
+    .map((run) => ({
+      id: run.databaseId,
+      workflow: run.workflowName,
+      title: run.displayTitle,
+      event: run.event,
+      status: run.status,
+      conclusion: run.conclusion,
+      updatedAt: run.updatedAt,
+      url: run.url,
+    }))
+
+  const wipLimit = Number(concurrency.wip_limit ?? 3)
+  const wipActive = pipeline.running.length
+  const wipQueued = pipeline.approved.length
+
+  return {
+    generatedAt: new Date().toISOString(),
+    repo: REPO,
+    repoUrl: `https://github.com/${REPO}`,
+    phase: goals.phase,
+    goals: goals.goals,
+    concurrency: {
+      wipLimit,
+      wipActive,
+      wipQueued,
+      freeSlots: Math.max(0, wipLimit - wipActive),
+      serializePaths: concurrency.serialize_paths ?? [],
+    },
+    counts: {
+      agentsWorking: agentsWorking.length,
+      infraActive: infraActive.length,
+      openPrs: openPrs.length,
+      needsAttention: needsAttention.length,
+      sessions: pipeline.ideas.length + pipeline.spec_review.length,
+    },
+    agentsWorking,
+    infraActive,
+    needsAttention,
+    pipeline,
+    openPrs,
+    latestBuild: latestBuild
+      ? {
+          id: latestBuild.databaseId,
+          title: latestBuild.displayTitle,
+          status: latestBuild.status,
+          conclusion: latestBuild.conclusion,
+          event: latestBuild.event,
+          createdAt: latestBuild.createdAt,
+          updatedAt: latestBuild.updatedAt,
+          url: latestBuild.url,
+          steps: pipelineSteps,
+        }
+      : null,
+    activity,
+    hint: `gh CLI as ${REPO}; open PR branches: ${openPrBranches.size} tracked`,
+  }
+}
+
+let cache = { at: 0, data: null }
+let inflight = null
+
+async function getState(force) {
+  const fresh = Date.now() - cache.at < CACHE_TTL_MS
+  if (!force && fresh && cache.data) return cache.data
+  if (inflight) return inflight
+  inflight = fetchState()
+    .then((data) => {
+      cache = { at: Date.now(), data }
+      return data
+    })
+    .finally(() => {
+      inflight = null
+    })
+  return inflight
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url ?? '/', `http://${HOST}`)
+  try {
+    if (url.pathname === '/api/state') {
+      const data = await getState(url.searchParams.get('force') === '1')
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      })
+      res.end(JSON.stringify(data))
+      return
+    }
+    if (req.method !== 'GET') {
+      res.writeHead(405, { 'content-type': 'text/plain' })
+      res.end('Method not allowed')
+      return
+    }
+    const staticMap = { '/': 'index.html', '/app.js': 'app.js', '/styles.css': 'styles.css' }
+    const relative = staticMap[url.pathname]
+    if (!relative) {
+      res.writeHead(404, { 'content-type': 'text/plain' })
+      res.end('Not found')
+      return
+    }
+    const body = await readFile(path.join(__dirname, relative))
+    res.writeHead(200, {
+      'content-type': MIME[path.extname(relative)] ?? 'application/octet-stream',
+      'cache-control': 'no-store',
+    })
+    res.end(body)
+  } catch (error) {
+    res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+    res.end(JSON.stringify({ error: String(error?.message ?? error) }))
+  }
+})
+
+server.listen(PORT, HOST, () => {
+  console.log(`Homebar ops dashboard → http://${HOST}:${PORT}  (repo: ${REPO}, Ctrl-C to stop)`)
+})
