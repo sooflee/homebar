@@ -35,7 +35,9 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   catch-all, and one-time router registration (feature PRs don't edit it).
 - **`src/deps.py`** — `get_db()` dependency + `DbSession` annotation.
 - **`src/routes_auth.py`, `routes_public.py`, `routes_staff.py`, `routes_admin.py`** — domain
-  router slots (prefixes `/api/auth`, `/api/bars`, `/api/staff`, `/api/admin`). Features add
+  router slots (prefixes `/api/auth`, `/api/bars`, `/api/staff`, `/api/admin`); plus
+  **`src/routes_internal.py`** (`/api/internal`, bearer `ERROR_MONITOR_TOKEN`) serving
+  `GET /api/internal/error-digest` for the Error monitor workflow (issue #54). Features add
   endpoints here, never in `main.py`. `routes_public.py` serves
   `GET /api/bars/{slug}` (public menu, from issue #2), guest order routes, and
   `POST /api/bars/client-errors` (bounded client error reports stored in `client_errors` and
@@ -50,15 +52,20 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   effort inserts a bounded, redacted row into `server_errors` (nullable `bar_id` resolved from
   the public slug or a validated staff/admin session), and returns the stable generic
   `{"detail": "Internal server error"}` 500 response; handled HTTP/validation/404 errors and
-  non-`/api` requests are untouched (issue #53).
+  non-`/api` requests are untouched (issue #53). Records include `release` and are pruned by
+  `src/error_store.py` (30 days / newest 1000 rows per table, best effort; issue #68).
+- **`src/release.py`** — resolves `RELEASE` (Workers env binding / process env; full git SHAs
+  normalized to 7 chars); `/api/health` returns `{"status","database","release"}` and error
+  reports/logs carry the same release (issue #75).
 - **`src/db.py`** — `Database` protocol + `D1Database` (JsProxy → Python via `to_py()`).
 - **`src/local_db.py`** — `LocalDatabase` SQLite adapter; imported lazily for local dev/tests
   only (Pyodide on Workers has no `sqlite3`).
 - **`src/worker.py`** — Workers entrypoint: `Default = asgi.entrypoint(app)`.
 - **`frontend/`** — React 19 + Vite + TypeScript SPA with `react-router-dom`; `/api` proxy to
   `127.0.0.1:8100` in dev. Root `ErrorBoundary.tsx` renders a recovery screen for uncaught
-  render errors and `errorReporting.ts` posts bounded, token-redacted reports (plus global
-  `error`/`unhandledrejection` handlers installed in `main.tsx`). Pages are auto-discovered: each
+  render errors and `errorReporting.ts` posts bounded, token-redacted reports with the app
+  `release` (plus global `error`/`unhandledrejection` handlers installed in `main.tsx`); Vite
+  injects `__APP_RELEASE__` + `<meta name="homebar-release">` at build time. Pages are auto-discovered: each
   `frontend/src/pages/<Name>Page.tsx` exports `path` + a default component
   (`import.meta.glob` in `src/routes.tsx`); own CSS per page/component.
   `pages/GuestMenuPage.tsx` (`/b/:slug`) renders the read-only guest menu

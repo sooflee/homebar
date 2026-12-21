@@ -53,8 +53,17 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
+      - name: Resolve expected main release
+        id: expected_release
+        run: |
+          expected="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq '.sha[0:7]')"
+          echo "release=${expected}" >> "$GITHUB_OUTPUT"
+          echo "Expected main release: ${expected}"
+
       - name: Run live smoke against production
         working-directory: frontend
+        env:
+          EXPECTED_RELEASE: ${{ steps.expected_release.outputs.release }}
         run: |
           set -o pipefail
           npm run test:live 2>&1 | tee /tmp/live-smoke.log

@@ -56,9 +56,16 @@ something breaks.
 - **UX simulation** (daily 15:00 UTC): 9 personas (incl. host setup, bartender rush,
   guest group order) act as users in Chromium + WebKit → transcripts/screenshots → read-only
   critic → `idea` + `source:ux-sim` findings.
-- **Quality/telemetry issues**: live smoke, flake check and security scan (non-PR failures)
-  open/comment deduped bug issues (`source:live-smoke`, `source:flake-check`,
-  `source:security`). G8 gap issues are filed with `source:goal-gap` until tracked.
+- **Error monitor** (every 6h + manual): fetches the bearer-protected production error digest
+  (`client_errors` + `server_errors`, release-tagged, retention-pruned) and opens/updates one
+  deduped `bug` + `lane:bug` + `source:error-monitor` issue per fingerprint (assigned to you).
+- **Security audit** (weekly Mon 05:00 UTC + manual): read-only security agent reviews code,
+  auth, isolation, headers, secrets and CI; files up to 4 evidence-backed `idea` issues
+  labeled `lane:*`, `security`, `source:security-audit` (zero findings allowed; deduped).
+- **Quality/telemetry issues**: live smoke (now also checks release drift vs `main`), flake
+  check and security scan (non-PR failures) open/comment deduped bug issues
+  (`source:live-smoke`, `source:flake-check`, `source:security`). G8 gap issues are filed
+  with `source:goal-gap` until tracked.
 - **CI / Deploy / KB**: checks on PRs, deploy workflow when `DEPLOY_ENABLED=true`, KB/graph
   updates inside PRs and by the KB rule (see rule 12 in `AGENTS.md`).
 
@@ -72,7 +79,7 @@ idea ──auto-groom──► spec:ready-for-review ──HUMAN spec:approved�
                                     └── HUMAN resolves ──► continues
 ```
 
-Labels you will see: `idea`, `source:scout`, `source:ux-sim`, `source:goal-gap`, `source:security`, `idea:declined`,
+Labels you will see: `idea`, `source:scout`, `source:ux-sim`, `source:goal-gap`, `source:security`, `source:error-monitor`, `source:security-audit`, `security`, `idea:declined`,
 `agent:grooming`, `spec:ready-for-review`, `spec:approved`, `needs-spec`,
 `blocked:conflict`, `blocked:dependency`, `agent:queued`, `agent:running`,
 `agent:reviewed`, `needs-revision`, `goal:aligned`, `needs-goal-confirmation`,
@@ -329,6 +336,8 @@ npm --prefix frontend run test:live                                  # local run
 npm --prefix frontend run test:e2e:flake                             # e2e suite twice, no retries
 gh workflow run merge-gate.yml -R sooflee/homebar -f pr_number=N     # re-check low-risk merge gate
 gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=N -f force=true # retry auto conflict repair
+gh workflow run error-monitor.yml -R sooflee/homebar -f threshold=1 -f window_hours=24 # pull error digest
+gh workflow run security-audit.yml -R sooflee/homebar -f max_findings=4 # run security audit agent now
 GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
 uv run python scripts/idea_signals.py --no-github            # capability gaps + TODO/failure signals
 make check && make graph-check && npm --prefix frontend run test:e2e # local verification

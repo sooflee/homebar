@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { installGlobalErrorHandlers, reportClientError } from '../errorReporting'
+import { APP_RELEASE, installGlobalErrorHandlers, reportClientError } from '../errorReporting'
 
 afterEach(() => {
   window.history.replaceState({}, '', '/')
@@ -34,6 +34,7 @@ describe('errorReporting', () => {
     expect(body.route).toBe('/b/demo-bar')
     expect(body.error_name).toBe('Error')
     expect(body.error_message).toBe('m'.repeat(500))
+    expect(body.release).toBe(APP_RELEASE)
     expect(body.bar_slug).toBe('demo-bar')
     expect('guest_token' in body).toBe(false)
     expect(JSON.stringify(body)).not.toContain('storage-secret')
@@ -67,11 +68,13 @@ describe('errorReporting', () => {
       route: '/',
       error_name: 'Error',
       error_message: 'global boom',
+      release: APP_RELEASE,
     })
     expect(second).toEqual({
       route: '/',
       error_name: 'Error',
       error_message: 'unhandled boom',
+      release: APP_RELEASE,
     })
 
     uninstall()

@@ -8,7 +8,31 @@ import { screenshot } from '../e2e/helpers'
 test('API health + database are reachable through the Pages proxy', async ({ request }) => {
   const response = await request.get('/api/health')
   expect(response.status()).toBe(200)
-  expect(await response.json()).toEqual({ status: 'ok', database: true })
+  const body = (await response.json()) as {
+    status: string
+    database: boolean
+    release?: string
+  }
+  expect(body.status).toBe('ok')
+  expect(body.database).toBe(true)
+  expect(typeof body.release).toBe('string')
+  expect((body.release ?? '').length).toBeGreaterThan(0)
+})
+
+test('deployed release matches main HEAD (no stale deploy)', async ({ request }) => {
+  const expected = process.env.EXPECTED_RELEASE?.trim()
+  test.skip(!expected, 'EXPECTED_RELEASE not set (set it to the main short SHA)')
+  const healthResponse = await request.get('/api/health')
+  expect(healthResponse.status()).toBe(200)
+  const health = (await healthResponse.json()) as { release?: string }
+  expect(health.release, 'Worker/API release differs from main HEAD').toBe(expected)
+  const htmlResponse = await request.get('/')
+  expect(htmlResponse.status()).toBe(200)
+  const html = await htmlResponse.text()
+  const match = /<meta name="homebar-release" content="([^"]+)"/.exec(html)
+  expect(match?.[1], 'Pages SPA build release meta is missing or differs from main HEAD').toBe(
+    expected,
+  )
 })
 
 test('landing page renders and reaches the API', async ({ page }) => {

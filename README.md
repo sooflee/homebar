@@ -115,8 +115,11 @@ merging), playbooks, and command cheat sheet.
    signals from `scripts/idea_signals.py` (capability gaps, out-of-scope harvest, TODO
    ledger, failed runs) and opens a few evidence-backed `idea` issues labeled `source:scout`
    for human triage. **UX simulation** runs 9 personas (Chromium + WebKit) daily; **live
-   smoke**, **flake check** and **security scan** failures open deduped bug issues. G8 gap
-   issues are tracked with `source:goal-gap` (#52–#56). New raw ideas are **auto-groomed**
+   smoke** (which also fails on stale production releases), **error monitor** (deduped
+   `source:error-monitor` issues from `client_errors`/`server_errors`) and **security scan**
+   failures open issues; the weekly **security audit** agent files `security` +
+   `source:security-audit` findings. G8 gap issues are tracked with `source:goal-gap`.
+   New raw ideas are **auto-groomed**
    into specs while fewer than 5 await review. If you add `spec:approved` to an issue that
    has no spec yet, the Scheduler auto-dispatches Groom spec first (up to 3 at a time,
    `agent:grooming`) and then builds it once the spec exists — no build ever runs without a

@@ -33,6 +33,8 @@ test('render error shows recovery screen and reports error', async ({ page }) =>
   expect(body.bar_slug).toBe('demo-bar')
   expect(typeof body.error_name).toBe('string')
   expect(String(body.error_name).length).toBeGreaterThan(0)
+  expect(typeof body.release).toBe('string')
+  expect(String(body.release).length).toBeGreaterThan(0)
   expect(typeof body.error_message).toBe('string')
   expect(String(body.error_message).length).toBeGreaterThan(0)
   expect('guest_token' in body).toBe(false)

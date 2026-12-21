@@ -41,7 +41,7 @@ lint:
 	uv run ruff check .
 
 web-build:
-	cd frontend && npm run build
+	cd frontend && VITE_RELEASE="$$(git rev-parse --short=7 HEAD)" npm run build
 
 web-test:
 	cd frontend && npm test
@@ -73,7 +73,7 @@ deploy: deploy-worker deploy-pages
 
 deploy-worker: web-build
 	uv sync
-	uv run pywrangler deploy
+	uv run pywrangler deploy --var "RELEASE:$$(git rev-parse --short=7 HEAD)"
 
 deploy-pages: web-build
 	npx wrangler pages deploy frontend/dist --project-name homebar --branch main

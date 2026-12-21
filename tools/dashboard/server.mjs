@@ -30,6 +30,8 @@ const WORKFLOW_AGENTS = {
   'Goal alignment': 'Alignment reviewer',
   Review: 'Fresh reviewer',
   'Conflict repair': 'Conflict repairer',
+  'Error monitor': 'Error monitor',
+  'Security audit': 'Security auditor',
   'Auto-assign issues': 'Issue assigner',
   Scheduler: 'Scheduler',
   CI: 'CI runner',
@@ -545,9 +547,11 @@ async function fetchState() {
         ? 'ux-sim'
         : labels.includes('source:goal-gap')
           ? 'goal-gap'
-          : labels.includes('source:security')
+          : labels.includes('source:security') || labels.includes('source:security-audit')
             ? 'security'
-            : 'human'
+            : labels.includes('source:error-monitor')
+              ? 'error-monitor'
+              : 'human'
 
   for (const issue of specReviewIssues) {
     const meta = specMeta.get(issue.number) ?? { goalIds: [], problem: '' }

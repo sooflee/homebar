@@ -21,7 +21,9 @@ from fastapi.responses import JSONResponse
 
 from auth import load_staff_session
 from deps import get_db
+from error_store import prune_error_table
 from menu import fetch_bar_by_slug
+from release import release_id
 
 SERVER_ERROR_LOGGER = logging.getLogger("homebar.server_errors")
 
@@ -95,6 +97,7 @@ async def record_server_error(scope: dict[str, Any], exc: BaseException) -> None
         "status_code": 500,
         "error_type": error_type,
         "error_message": redact(str(exc))[:500],
+        "release": release_id(request),
         "created_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
 
@@ -107,8 +110,8 @@ async def record_server_error(scope: dict[str, Any], exc: BaseException) -> None
         with contextlib.suppress(Exception):
             await db.execute(
                 "INSERT INTO server_errors (id, request_id, bar_id, method, path, "
-                "status_code, error_type, error_message, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "status_code, error_type, error_message, release, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     record["id"],
                     record["request_id"],
@@ -118,9 +121,11 @@ async def record_server_error(scope: dict[str, Any], exc: BaseException) -> None
                     record["status_code"],
                     record["error_type"],
                     record["error_message"],
+                    record["release"],
                     record["created_at"],
                 ),
             )
+            await prune_error_table(db, "server_errors")
 
 
 class ServerErrorLoggingMiddleware:

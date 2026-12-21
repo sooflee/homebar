@@ -39,6 +39,7 @@ describe('ErrorBoundary', () => {
     expect(body.route).toBe('/b/demo-bar')
     expect(body.error_name).toBe('TypeError')
     expect(body.error_message).toBe('boom in render')
+    expect(typeof body.release).toBe('string')
     expect(body.bar_slug).toBe('demo-bar')
     expect('guest_token' in body).toBe(false)
     expect(getItem).not.toHaveBeenCalled()

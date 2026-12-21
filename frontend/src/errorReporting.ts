@@ -1,7 +1,11 @@
+export const APP_RELEASE =
+  typeof __APP_RELEASE__ === 'string' && __APP_RELEASE__ ? __APP_RELEASE__ : 'dev'
+
 type ClientErrorPayload = {
   route: string
   error_name: string
   error_message: string
+  release: string
   bar_slug?: string
 }
 
@@ -55,6 +59,7 @@ export function reportClientError(error: unknown, route?: string): void {
     route: sanitizeRoute(route ?? pathname),
     error_name: errorName,
     error_message: errorMessage,
+    release: APP_RELEASE,
   }
   const barSlug = barSlugFromPath(pathname)
   if (barSlug) {

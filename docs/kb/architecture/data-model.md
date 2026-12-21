@@ -16,9 +16,9 @@ specs ship)
 | `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, timestamps |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
-| `client_errors` | Bounded frontend error reports (issue #43) | `id`, `bar_id` (SET NULL), `route` (pathname only), `error_name`, `error_message` (token-redacted), `created_at` |
+| `client_errors` | Bounded frontend error reports (issues #43/#75; pruned to 30 days / newest 1000 by `error_store.prune_error_table`) | `id`, `bar_id` (SET NULL), `route` (pathname only), `error_name`, `error_message` (token-redacted), `release`, `created_at` |
 | `feedback` | In-app guest/staff feedback (issue #41; no PII or guest token stored) | `id`, `bar_id` (CASCADE), `source` (`guest`\|`staff`), `kind` (`bug`\|`idea`), `message` (trimmed, 1–500 chars), `created_at` |
-| `server_errors` | Bounded Worker/API server error records for unhandled `/api/*` exceptions (issue #53) | `id`, `request_id`, `bar_id` (SET NULL, best-effort), `method`, `path` (pathname only, redacted), `status_code` (500), `error_type`, `error_message` (redacted, bounded), `created_at` |
+| `server_errors` | Bounded Worker/API server error records for unhandled `/api/*` exceptions (issues #53/#75; pruned to 30 days / newest 1000) | `id`, `request_id`, `bar_id` (SET NULL, best-effort), `method`, `path` (pathname only, redacted), `status_code` (500), `error_type`, `error_message` (redacted, bounded), `release`, `created_at` |
 | `funnel_events` | Cookie-free aggregate guest funnel counters (issue #52; no guest token, IP, user agent, or per-person id) | `id`, `bar_id` (SET NULL), `event` (`menu_viewed`\|`cart_opened`\|`order_placed`\|`orders_viewed`), `created_at` |
 
 ## Conventions
@@ -34,6 +34,9 @@ specs ship)
   from `pending|accepted|preparing`; `served`/`cancelled` terminal; invalid transition → 409.
 - **Payment status:** `not_required` while `payments_enabled=0`; `unpaid`, `paid`, `comped`,
   `void` for the future payment flow.
+- **Error retention/digest:** `error_store.prune_error_table` runs best-effort on each error
+  insert (30-day age cutoff + newest 1000 rows per table); `GET /api/internal/error-digest`
+  groups `client_errors`/`server_errors` by fingerprint for the Error monitor workflow.
 - **Migrations:** append-only, idempotent (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT
   EXISTS`). `0001_initial.sql` is the applied baseline; new files are named
   `migrations/<UTC YYYYMMDDHHMM>_issue-<N>_<slug>.sql` so parallel PRs never collide. Never
