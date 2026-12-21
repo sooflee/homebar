@@ -33,6 +33,10 @@ body {
   padding: 0;
 }
 
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background:
     radial-gradient(1100px 500px at 90% -10%, #f0dfc4 0%, transparent 60%),
@@ -69,11 +73,32 @@ a:hover {
 
 /* ---------------------------------------------------------------- top bar */
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
-  padding: 20px 2px 14px;
+  margin: 0 -22px 12px;
+  padding: 14px 22px;
+  background: rgba(245, 239, 227, 0.92);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+
+.topnav {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.topnav .btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
 }
 
 .brand {
@@ -149,6 +174,18 @@ a:hover {
 
 .btn:hover {
   background: #fff;
+  text-decoration: none;
+}
+
+a.btn:hover {
+  text-decoration: none;
+}
+
+.btn:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .btn:disabled {
@@ -305,6 +342,11 @@ a:hover {
   padding: 8px 2px 4px;
 }
 
+.empty a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 /* ---------------------------------------------------------------- agent cards */
 .agent {
   display: flex;
@@ -447,9 +489,13 @@ a:hover {
 }
 
 /* ---------------------------------------------------------------- pipeline board */
+.pipeline-card {
+  margin-bottom: 16px;
+}
+
 .board {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -518,6 +564,12 @@ a:hover {
   font-weight: 650;
 }
 
+.mini:hover {
+  border-color: #cdbfa6;
+  box-shadow: 0 1px 0 rgba(36, 29, 41, 0.05);
+  text-decoration: none;
+}
+
 /* ---------------------------------------------------------------- PR table */
 .pr {
   display: grid;
@@ -561,6 +613,14 @@ a:hover {
   gap: 5px;
 }
 
+.pr.conflict {
+  border: 1px solid #e8c3bb;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fffaf1, #fdf0ed);
+  padding: 10px 12px;
+  margin-top: 8px;
+}
+
 .diffstat {
   font-family: var(--mono);
   font-size: 11.5px;
@@ -585,6 +645,15 @@ a:hover {
 
 .need + .need {
   margin-top: 9px;
+}
+
+.need.conflict {
+  border-color: #e8c3bb;
+  background: linear-gradient(180deg, #fffaf1, #fdf0ed);
+}
+
+.need.conflict .top {
+  color: var(--red);
 }
 
 .need .top {
@@ -677,6 +746,13 @@ a:hover {
 .metric-summary b {
   color: var(--ink);
   font-weight: 700;
+}
+
+.pm-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 0 10px;
 }
 
 .metric-row {
@@ -1009,6 +1085,76 @@ a:hover {
   color: var(--ink-soft);
 }
 
+.dod {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.dod-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.dod-head b {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.dod .metric-bar {
+  margin-top: 6px;
+  height: 6px;
+  border-radius: 4px;
+}
+
+.dod .metric-bar i {
+  background: var(--green);
+  border-radius: 4px;
+}
+
+.dod summary {
+  margin-top: 8px;
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dod ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+.dod li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.dod li span {
+  color: var(--amber);
+  font-weight: 700;
+  flex: none;
+}
+
+.dod li.done span {
+  color: var(--green);
+}
+
+.dod li.done {
+  color: var(--ink-faint);
+}
+
 .foot {
   margin-top: 22px;
   text-align: center;
@@ -1028,9 +1174,22 @@ a:hover {
   .stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .board {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 760px) {
+  .app {
+    padding: 0 14px 36px;
+  }
+  .topbar {
+    margin: 0 -14px 12px;
+    padding: 12px 14px;
+  }
+  .brand h1 {
+    font-size: 25px;
+  }
   .stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
