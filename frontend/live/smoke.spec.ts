@@ -69,3 +69,44 @@ test('staff login page renders', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible()
   await expect(page.getByLabel('Shift code')).toBeVisible()
 })
+
+test('signed-out staff queue shows the sign-in prompt', async ({ page }) => {
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('alert')).toHaveText('Not signed in')
+  const link = page.getByRole('link', { name: 'Staff sign in' })
+  await expect(link).toBeVisible()
+  await expect(link).toHaveAttribute('href', '/staff')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toHaveCount(0)
+  await screenshot(page, 'live-staff-queue-signed-out.png')
+})
+
+test('signed-out staff menu manager shows the sign-in prompt', async ({ page }) => {
+  await page.goto('/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Sign in as staff or admin to manage the menu.',
+  )
+  const link = page.getByRole('link', { name: 'Staff sign in' })
+  await expect(link).toBeVisible()
+  await expect(link).toHaveAttribute('href', '/staff')
+  await screenshot(page, 'live-staff-menu-signed-out.png')
+})
+
+test('fresh guest orders page shows the empty state', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('homebar_guest_token', crypto.randomUUID())
+  })
+  // Loading the orders page posts an analytics event; keep the live smoke strictly read-only.
+  await page.route('**/api/bars/funnel-events', (route) =>
+    route.fulfill({ status: 204 }),
+  )
+  await page.goto('/b/demo-bar/orders')
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+  await expect(page.getByText('The Home Bar')).toBeVisible()
+  await expect(page.getByText('No orders yet')).toBeVisible()
+  const backLink = page.getByRole('link', { name: 'Back to menu' })
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/b/demo-bar')
+  await expect(page.locator('.order-card')).toHaveCount(0)
+  await screenshot(page, 'live-guest-orders-empty.png')
+})
