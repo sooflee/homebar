@@ -30,8 +30,9 @@ corresponding specs ship)
 - **Payment status:** `not_required` while `payments_enabled=0`; `unpaid`, `paid`, `comped`,
   `void` for the future payment flow.
 - **Migrations:** append-only, idempotent (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT
-  EXISTS`). Never edit an applied migration — add `migrations/NNNN_name.sql`. Apply remote:
-  `make db-migrate-remote` (wrangler D1 migrations).
+  EXISTS`). `0001_initial.sql` is the applied baseline; new files are named
+  `migrations/<UTC YYYYMMDDHHMM>_issue-<N>_<slug>.sql` so parallel PRs never collide. Never
+  edit an applied migration. Apply remote: `make db-migrate-remote` (wrangler D1 migrations).
 - **Access layer:** no ORM. `Database` protocol: `fetch_all`, `fetch_one`, `execute`; `?`
   placeholders; dict rows. Atomic multi-row writes need an adapter extension on both sides
   (D1 `batch()`, `LocalDatabase.execute_many`).

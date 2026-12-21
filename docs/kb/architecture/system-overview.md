@@ -31,16 +31,27 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
 
 ## Key components
 
-- **`src/main.py`** — `create_app()`, `get_db()` dependency, health route, public bar menu
-  route (`GET /api/bars/{slug}`), static catch-all.
+- **`src/main.py`** — composition root: `create_app()`, lifespan, health route, static
+  catch-all, and one-time router registration (feature PRs don't edit it).
+- **`src/deps.py`** — `get_db()` dependency + `DbSession` annotation.
+- **`src/routes_auth.py`, `routes_public.py`, `routes_staff.py`, `routes_admin.py`** — domain
+  router slots (prefixes `/api/auth`, `/api/bars`, `/api/staff`, `/api/admin`). Features add
+  endpoints here, never in `main.py`. `routes_public.py` currently serves
+  `GET /api/bars/{slug}` (public menu, from issue #2).
 - **`src/menu.py`** — public read-only menu query (`fetch_public_menu`) returning bar,
   categories, and drinks; Worker-safe (no `sqlite3`/`local_db`).
 - **`src/db.py`** — `Database` protocol + `D1Database` (JsProxy → Python via `to_py()`).
 - **`src/local_db.py`** — `LocalDatabase` SQLite adapter; imported lazily for local dev/tests
   only (Pyodide on Workers has no `sqlite3`).
 - **`src/worker.py`** — Workers entrypoint: `Default = asgi.entrypoint(app)`.
-- **`frontend/`** — React 19 + Vite + TypeScript SPA; `/api` proxy to `127.0.0.1:8100` in dev.
-  `/b/:slug` renders the read-only guest menu (`GuestMenu.tsx`).
+- **`frontend/`** — React 19 + Vite + TypeScript SPA with `react-router-dom`; `/api` proxy to
+  `127.0.0.1:8100` in dev. Pages are auto-discovered: each
+  `frontend/src/pages/<Name>Page.tsx` exports `path` + a default component
+  (`import.meta.glob` in `src/routes.tsx`); own CSS per page/component.
+  `pages/GuestMenuPage.tsx` (`/b/:slug`) renders the read-only guest menu
+  (`GuestMenu.tsx` + `GuestMenu.css`).
+- **`docs/kb/concurrency.json` + `.github/scripts/scheduler.py`** — WIP limit, conflict locks,
+  hot paths, priorities; scheduler workflow dispatches builds.
 - **`frontend/e2e/`** — Playwright tests + `screenshot()` helper; config starts seeded API + Vite.
 - **`scripts/seed_demo.py`** — deterministic demo bar ("The Home Bar", slug `demo-bar`) for
   local e2e and screenshots.

@@ -34,7 +34,15 @@ coding agent can execute in a single small PR.
   require a new goal, do not invent one: write the spec conservatively and state the goal
   question explicitly under "Open questions / assumptions" so a human can confirm.
 - Name concrete files to create or change, concrete functions/endpoints, and concrete test
-  files and test names.
+  files and test names. The `Touches:` header must list **exact** file paths (the scheduler
+  locks them to run builds in parallel without conflicts).
+- Use the parallel-safe structure: backend endpoints belong in the domain router
+  (`src/routes_auth.py`, `src/routes_public.py`, `src/routes_staff.py`, `src/routes_admin.py`)
+  with `db: DbSession` from `deps` — never `src/main.py`/`src/deps.py`; frontend pages are new
+  files in `frontend/src/pages/<Name>Page.tsx` exporting `path` + a default component with
+  their own CSS file (never `App.tsx`/`routes.tsx`/`App.css`); new migrations use
+  `migrations/<YYYYMMDDHHMM>_issue-<N>_<slug>.sql`. Avoid hot paths in
+  `docs/kb/concurrency.json` unless the spec is explicitly about them.
 - If the spec touches `frontend/`, fill in the "UI validation" section: name the Playwright
   e2e spec file under `frontend/e2e/`, the user-level flow and assertions, and the screenshot
   file names captured via the `screenshot(page, "<name>.png")` helper (the build workflow sets

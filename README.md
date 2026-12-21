@@ -87,12 +87,19 @@ an agent into a PR with verification and UI screenshots. The organized knowledge
    `.github/agent/SPEC_TEMPLATE.md`.
 3. The workflow posts the spec as a comment (updating the previous draft on re-runs) and
    swaps the label to `spec:ready-for-review`. You edit/skim, then add `spec:approved`.
-4. `spec:approved` triggers `.github/workflows/build.yml`: the agent implements the spec, the
-   harness runs `make check`, the **repro gate** (the new tests must fail on `main` and pass
-   on the branch), and **Playwright user validation** (headless Chromium, mobile viewport,
-   seeded demo bar). It then opens a PR (`Closes #N`) with the repro log, validation notes,
-   and screenshots published to the `pr-assets` branch and embedded in the PR body. PRs wait
-   for human review — auto-merge is not enabled yet (see `docs/kb/decisions/0004`).
+4. `spec:approved` queues the spec. The **Scheduler** workflow
+   (`.github/scripts/scheduler.py`, config `docs/kb/concurrency.json`) dispatches
+   `.github/workflows/build.yml` within a WIP limit (3), locking predicted files
+   (`Touches:` + `In scope` + graph paths) against open PRs and other builds, serializing hot
+   paths, and honoring `priority:p0`/`priority:p1`; blocked specs get `blocked:conflict`.
+   The agent implements the spec, the harness runs `make check`, the **repro gate** (the new
+   tests must fail on `main` and pass on the branch), and **Playwright user validation**
+   (headless Chromium, mobile viewport, seeded demo bar). It then opens a PR (`Closes #N`)
+   with the repro log, validation notes, and screenshots published to the `pr-assets` branch
+   and embedded in the PR body. PRs wait for human review — auto-merge is not enabled yet (see
+   `docs/kb/decisions/0004`). Parallel-safe structure: backend endpoints go in domain routers
+   (`src/routes_*.py`), frontend pages are new files in `frontend/src/pages/` (auto-routed),
+   and new migrations use timestamped names.
    Every PR is also checked against [`docs/GOALS.md`](docs/GOALS.md) and the knowledge graph
    [`docs/kb/graph.json`](docs/kb/graph.json): aligned PRs get `goal:aligned`; unclear or
    off-goal PRs get `needs-goal-confirmation`, a comment with one question for a human, and a

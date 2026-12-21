@@ -3,12 +3,16 @@
 **Status:** Current (PRs await human review; auto-merge not enabled yet — see
 [decisions/0004-no-auto-merge-yet.md](../decisions/0004-no-auto-merge-yet.md))
 
-`.github/workflows/build.yml` runs when an issue gets the `spec:approved` label (or is
-dispatched manually with `issue_number`). Concurrent builds per issue are serialized.
+`.github/workflows/build.yml` is dispatched with `workflow_dispatch` (`issue_number`) by the
+**Scheduler** workflow (`.github/workflows/scheduler.yml`) — approving a spec (`spec:approved`)
+queues it, and the scheduler enforces the WIP limit, file-conflict locks, hot-path
+serialization, and priority order ([parallel-development.md](parallel-development.md)). You
+can still dispatch it manually for a one-off run. Builds per issue are serialized.
 
 ## Flow
 
-1. Label the issue `agent:running` (remove `agent:needs-human` if present).
+1. Remove `agent:queued`, `blocked:conflict`, `agent:needs-human`; label the issue
+   `agent:running`.
 2. Checkout `main` (full history), install uv + Node 22, `uv sync --frozen`,
    `frontend npm ci`, install the agent CLI and Playwright Chromium.
 3. **Agent implements the spec** with `AGENT_MODE=write` (full edit/shell permissions —
@@ -40,7 +44,9 @@ dispatched manually with `issue_number`). Concurrent builds per issue are serial
    PR comment with one human question, and the build job fails (so the issue also gets
    `agent:needs-human`) until a human resolves the goal.
 9. On failure (agent, checks, repro gate, e2e, PR creation, or alignment):
-   `agent:needs-human` is added to the issue (stdout/stderr tails are in the failed step log).
+   `agent:needs-human` is added to the issue (stdout/stderr tails are in the failed step log)
+   and `agent:running`/`agent:queued` are removed; the scheduler skips `agent:needs-human`
+   issues until a human removes that label.
 
 Agents must read `docs/GOALS.md` + `docs/kb/graph.json` before building and list any
 `goal_conflicts` in the result JSON; the PR body surfaces them under "⚠️ Goal conflicts

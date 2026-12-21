@@ -1,0 +1,20 @@
+.not-found {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+.not-found h1 {
+  margin: 0 0 0.75rem;
+  font-size: 2rem;
+  color: var(--ink);
+}
+
+.not-found p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.not-found a {
+  color: var(--accent);
+}

@@ -1,0 +1,47 @@
+name: Scheduler
+
+# Single dispatcher for agent builds: respects the WIP limit, file-conflict locks, exclusive
+# hot paths, and priority labels from docs/kb/concurrency.json. See docs/kb/workflow/
+# parallel-development.md.
+on:
+  issues:
+    types: [labeled, unlabeled]
+  workflow_run:
+    workflows: ["Build spec"]
+    types: [completed]
+  pull_request:
+    types: [closed]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: scheduler
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: >-
+      github.event_name != 'issues' ||
+      github.event.label.name == 'spec:approved' ||
+      github.event.label.name == 'agent:needs-human' ||
+      github.event.label.name == 'blocked:conflict' ||
+      github.event.label.name == 'agent:running' ||
+      github.event.label.name == 'agent:queued'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Plan and dispatch builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/scheduler.py

@@ -48,8 +48,8 @@ phase — or whether a human must confirm or define the goal first.
 
 ## Output
 
-Output ONLY a JSON object — no markdown fences, no prose before/after — with exactly these
-fields:
+Output ONLY a strictly valid JSON object — double quotes only, no comments, no trailing
+commas, no markdown fences, no prose before/after — with exactly these fields:
 
 {
   "pr": ${PR_NUMBER},

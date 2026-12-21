@@ -33,7 +33,8 @@ Workflows in `.github/workflows/`:
 |---|---|---|
 | `ci.yml` | PR + push to main | `api` (ruff + pytest), `web` (oxlint + build), `e2e` (Playwright vs seeded demo) |
 | `groom.yml` | issue labeled `groom` or manual `issue_number` | drafts/updates the spec comment |
-| `build.yml` | issue labeled `spec:approved` or manual `issue_number` | implements spec, repro gate, Playwright validation, PR with screenshots, goal alignment check |
+| `scheduler.yml` | issue label events, Build spec completion, PR close, 30-min cron, manual | single dispatcher: WIP limit + conflict locks + hot paths + priority → `gh workflow run build.yml` |
+| `build.yml` | `workflow_dispatch` by scheduler (or manual `issue_number`) | implements spec, repro gate, Playwright validation, PR with screenshots, goal alignment check |
 | `alignment.yml` | every PR (opened/synchronize/reopened/ready_for_review/edited) or manual `pr_number` | checks PR against `docs/GOALS.md` + `docs/kb/graph.json`; labels `goal:aligned` or `needs-goal-confirmation` with a human question |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
@@ -58,6 +59,10 @@ Repo secrets / variables:
 - Issue/branch naming: build branch `agent/issue-<N>`, PR title `Implement #<N>: <issue title>`.
 - Goal alignment labels: `goal:aligned`, `needs-goal-confirmation`. Goal questions are
   answered by a human on the PR, then the alignment workflow is re-run.
+- Scheduler labels: `priority:p0`, `priority:p1` (optional), `agent:queued`, `blocked:conflict`
+  (scheduler-managed); config `docs/kb/concurrency.json` (`wip_limit` 3, `serialize_paths`,
+  `shared_overlap_paths`). Dry-run: `GITHUB_REPOSITORY=sooflee/homebar python3
+  .github/scripts/scheduler.py --dry-run`.
 
 ## Local environment
 

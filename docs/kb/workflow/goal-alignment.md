@@ -26,8 +26,12 @@ human must confirm the goal before the PR can proceed.
    `aligned`, `verdict` (`aligned` | `needs_goal_confirmation` | `off_goal`), `goal_ids`,
    `graph_nodes`, `summary`, `concerns`, `missing_from_graph`, `human_question`,
    `suggested_graph_updates`.
-4. Script validates the JSON (types, consistency between `aligned` and `verdict`), upserts a
-   PR comment marked `<!-- homebar-agent:alignment -->` (edited on re-runs), and sets labels:
+4. Script validates the JSON (types, consistency between `aligned` and `verdict`). If parsing
+   fails, it retries once with a repair prompt (previous reply + validation error included).
+   On success it upserts a PR comment marked `<!-- homebar-agent:alignment -->` (edited on
+   re-runs) and sets labels (a PR with `needs-goal-confirmation` currently fails the step; if
+   the agent run/JSON still fails after the retry, the step fails without touching labels so
+   a human can re-run it):
    - **aligned** → `goal:aligned` added, `needs-goal-confirmation` removed, exit 0.
    - **not aligned** → `needs-goal-confirmation` added, `goal:aligned` removed, exit 1.
 5. Even if the agent says `aligned: true`, the prompt rule says any PR touching

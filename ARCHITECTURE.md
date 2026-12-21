@@ -41,9 +41,16 @@ next to the entrypoint into top-level modules, so `src/` has no package director
 are absolute:
 
 - `src/worker.py` — Workers entrypoint: `Default = asgi.entrypoint(app)`
-- `src/main.py` — `create_app()`, `get_db()`, lifespan, health route, SPA catch-all
+- `src/main.py` — composition root: `create_app()`, lifespan, health route, SPA catch-all, and
+  the one-time `include_router(...)` registrations
+- `src/deps.py` — `get_db(request)` dependency and the `DbSession` annotation routers use
 - `src/db.py` — `Database` protocol + `D1Database` adapter
 - `src/local_db.py` — `LocalDatabase` (sqlite3) adapter, imported lazily
+- **Domain routers (feature PRs edit these, never `main.py`/`deps.py`):**
+  - `src/routes_auth.py` → `/api/auth` (issue #1)
+  - `src/routes_public.py` → `/api/bars` (issues #2, #3, #4, #8: public menu, guest orders)
+  - `src/routes_staff.py` → `/api/staff` (issues #5, #6, #7: shift session, queue, menu)
+  - `src/routes_admin.py` → `/api/admin` (issues #5, #9, #10: shift codes, history, settings)
 
 Rules that follow from this:
 
@@ -52,9 +59,13 @@ Rules that follow from this:
   `worker.py`. Import it inside the local-dev lifespan branch only.
 - Keep new backend modules importable as top-level modules (add them to
   `[tool.ruff.lint.isort] known-first-party` and ideally a test).
-- Prefer split `src/*.py` modules (`auth.py`, `orders.py`, `menu.py`, …) over huge files.
+- Put endpoints in their domain router with `db: DbSession`; in a route module do
+  `from deps import DbSession` and `router = APIRouter(prefix=..., tags=[...])` already exists.
+  Logic helpers live in flat modules (e.g. `src/menu.py`, `src/auth.py`) owned by that domain.
+- If a new shared dependency must be added to `src/deps.py`/`src/main.py`, that is a hot-path
+  change — coordinate through the scheduler (see `docs/kb/workflow/parallel-development.md`).
 
-**Database access.** No ORM. `get_db(request)` returns a `Database`:
+**Database access.** No ORM. `get_db(request)` (in `src/deps.py`) returns a `Database`:
 
 - `app.state.db` is set in tests and in local dev (`HOMEBAR_LOCAL_DB` lifespan branch).
 - Otherwise on Workers, `request.scope["env"].DB` is wrapped in `D1Database`.
@@ -66,10 +77,13 @@ Rules that follow from this:
 - For multi-statement atomic writes, extend both adapters consistently (D1 `batch()`,
   `LocalDatabase.execute_many`) and cover the local path with tests.
 
-**Migrations.** `migrations/NNNN_name.sql`, append-only, idempotent (`CREATE TABLE IF NOT
-EXISTS`, `CREATE INDEX IF NOT EXISTS`). Never edit a migration that has been applied to D1 on
-`main`; add a new one. Local SQLite runs all migrations on startup; D1 uses
-`wrangler d1 migrations apply` (`make db-migrate-remote`).
+**Migrations.** Append-only, idempotent (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT
+EXISTS`). `0001_initial.sql` is the baseline; new files use collision-free names:
+`migrations/<UTC YYYYMMDDHHMM>_issue-<N>_<slug>.sql` (e.g.
+`202612211530_issue-3_create_orders.sql`). Wrangler and local SQLite apply them in sorted
+order. Never edit a migration that has been applied to D1 on `main`; add a new one. Local
+SQLite runs all migrations on startup; D1 uses `wrangler d1 migrations apply`
+(`make db-migrate-remote`).
 
 **Auth (planned, see docs/PRD.md and the auth specs).** No auth library:
 
@@ -102,14 +116,29 @@ serves the matching asset or falls back to `index.html` for client-side routes (
 runtime; keep them tiny and free of business logic. API calls are same-origin relative paths
 (`/api/...`) and cookies ride along automatically. Guest token lives in `localStorage`.
 
+**Auto-routed pages (parallel-safe).** `frontend/src/main.tsx` wraps the app in
+`BrowserRouter`; `src/App.tsx` renders `useRoutes(routes)` from `src/routes.tsx`, which uses
+`import.meta.glob('./pages/*.tsx', { eager: true })` to collect pages. Every file in
+`frontend/src/pages/` that exports `export const path = '/pattern'` (react-router pattern, e.g.
+`/b/:slug`) and a default React component becomes a route automatically. Feature styles live
+in the page/component's own CSS file imported by it. To add a screen, create a new file under
+`frontend/src/pages/` — never edit `App.tsx`, `routes.tsx`, `main.tsx`, or `App.css`.
+
 ## CI / CD
 
-- `.github/workflows/ci.yml` — on PR and push to `main`: `ruff check`, `pytest`,
-  frontend `npm run lint` + `npm run build`.
+- `.github/workflows/ci.yml` — on PR and push to `main`: `api` job (`ruff`, graph check,
+  `pytest`), `web` job (oxlint + build), `e2e` job (Playwright against the seeded demo bar).
 - `.github/workflows/deploy.yml` — on push to `main` when repo variable `DEPLOY_ENABLED` is
   `true`: apply D1 migrations, build frontend, `pywrangler deploy` (Worker), then
   `wrangler pages deploy frontend/dist` (Pages SPA + Functions).
 - `.github/workflows/groom.yml` — issues labeled `groom` get an agent-drafted spec comment.
+- `.github/workflows/scheduler.yml` + `.github/scripts/scheduler.py` — the single dispatcher:
+  enforces WIP limit, file-conflict locks, hot-path serialization, and priority labels
+  (`docs/kb/concurrency.json`), then calls `build.yml` via `workflow_dispatch`.
+- `.github/workflows/build.yml` — implements an approved spec, runs `make check`, repro gate,
+  Playwright e2e/screenshots, opens/updates the PR, runs the alignment check.
+- `.github/workflows/alignment.yml` — checks every PR against `docs/GOALS.md` +
+  `docs/kb/graph.json`; labels `goal:aligned` or `needs-goal-confirmation`.
 - `.github/scripts/agent-run.sh` — interchangeable agent CLI adapter (deepseek / claude /
   opencode), used by GitHub workflows.
 
@@ -118,5 +147,7 @@ runtime; keep them tiny and free of business logic. API calls are same-origin re
 - Backend tests: pytest in `tests/`, use the `client` and `db` fixtures from `conftest.py`
   (in-memory SQLite with all migrations applied, `TestClient`). No network, no Workers needed.
 - Every bug fix PR includes a test that fails on `main` and passes on the branch.
-- Frontend tests are not set up yet (a backlog item); until then keep logic testable and rely
-  on typecheck/build.
+- Frontend: Playwright e2e in `frontend/e2e/` runs against a seeded demo bar
+  (`scripts/seed_demo.py`, `/b/demo-bar`) with `screenshot()` capture when `SHOT_DIR` is set;
+  `npm --prefix frontend run test:e2e` starts the servers itself. Unit testing (Vitest) is not
+  set up yet (issue #11); keep logic testable and rely on typecheck/build until then.

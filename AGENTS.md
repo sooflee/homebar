@@ -23,12 +23,20 @@ server. Project docs: `docs/PRD.md`, `ARCHITECTURE.md`, and the knowledge base a
 2. **Fail-before / pass-after.** Bug fixes and behavior changes must include a test that
    fails on `main` and passes with the change. Use the `client`/`db` pytest fixtures. Never
    weaken or delete an existing test to make something pass.
-3. **Flat `src/` modules only.** No package-relative imports in `src/`. Never import
-   `sqlite3` / `local_db` at top level in code reachable from `worker.py` (Pyodide has no
-   sqlite3). `local_db` is only imported lazily for local dev.
-4. **Migrations are append-only.** Add `migrations/NNNN_name.sql`; never edit an applied one.
-   Keep them idempotent (`IF NOT EXISTS`). New write paths must work on `LocalDatabase`
-   (pytest) and ideally `D1Database` (the adapter lives in `src/db.py`).
+3. **Flat `src/` modules and domain routers.** No package-relative imports in `src/`. Never
+   import `sqlite3` / `local_db` at top level in code reachable from `worker.py` (Pyodide has
+   no sqlite3). `local_db` is only imported lazily for local dev. **Add API endpoints to the
+   matching domain router** — `src/routes_auth.py` (`/api/auth`), `src/routes_public.py`
+   (`/api/bars`), `src/routes_staff.py` (`/api/staff`), `src/routes_admin.py` (`/api/admin`) —
+   using `db: DbSession` from `src/deps.py`. Do **not** edit `src/main.py` or `src/deps.py` in
+   a feature PR; the routers are already registered there. If you truly need a new top-level
+   module, keep it flat in `src/`.
+4. **Migrations are append-only, collision-free names.** New files are named
+   `migrations/<UTC YYYYMMDDHHMM>_issue-<N>_<slug>.sql` (e.g.
+   `202612211530_issue-3_create_orders.sql`) so parallel PRs never pick the same number.
+   Never edit an applied migration (including `0001_initial.sql`). Keep migrations idempotent
+   (`IF NOT EXISTS`). New write paths must work on `LocalDatabase` (pytest) and ideally
+   `D1Database` (the adapter lives in `src/db.py`).
 5. **No new dependencies without a clear need.** Backend deps must be Pyodide/Workers
    compatible (stdlib + FastAPI/Pydantic are safe; no native C extensions like bcrypt or
    asyncpg). Prefer stdlib (`hashlib.pbkdf2_hmac`, `hmac`, `secrets`, `uuid`). Frontend: keep
@@ -43,6 +51,11 @@ server. Project docs: `docs/PRD.md`, `ARCHITECTURE.md`, and the knowledge base a
    orders (matched by `guest_token`).
 9. **Frontend:** TypeScript strict, React function components, relative `/api/...` fetches,
    mobile-first (guests order from phones). Keep `npm run lint` and `npm run build` green.
+   **Pages are auto-routed:** add `frontend/src/pages/<Name>Page.tsx` exporting
+   `export const path = '/some/:param'` (react-router pattern) and a default component; Vite's
+   `import.meta.glob` in `src/routes.tsx` registers it automatically. Put feature styles in
+   that feature's own `*.css` file imported by the component/page — do **not** edit
+   `App.tsx`, `routes.tsx`, `main.tsx`, or `App.css` to add a page or feature styles.
 10. **Do not push to `main` directly or edit `.github/workflows`/scripts** unless the spec
     explicitly says so. Leave commits on the PR branch.
 11. **Frontend changes need user validation.** Add or update a Playwright test under
@@ -60,6 +73,12 @@ server. Project docs: `docs/PRD.md`, `ARCHITECTURE.md`, and the knowledge base a
     silently rewrite goals or expand scope: implement only the aligned part and flag the
     conflict. Goal changes happen only through human-approved edits to `docs/GOALS.md` and
     goal nodes in `docs/kb/graph.json`.
+14. **Respect parallel ownership.** Several specs may be building at once; the scheduler
+    (`.github/scripts/scheduler.py`, config `docs/kb/concurrency.json`) locks predicted paths
+    from the spec's `Touches:` line + `In scope` + `graph.json`. Edit only your spec's files;
+    keep the spec's `Touches:` list accurate (exact paths); avoid touching hot/serialized paths
+    (listed in `docs/kb/concurrency.json`) unless your spec explicitly owns them. See
+    `docs/kb/workflow/parallel-development.md`.
 
 ## PR description
 

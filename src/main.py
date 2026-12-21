@@ -7,6 +7,10 @@ The same app object runs in two places:
 - On Cloudflare Workers via ``worker.py``, backed by the D1 binding ``DB`` and serving
   the built React SPA from the static-assets binding ``ASSETS``.
 
+Composition root only: feature endpoints live in the domain routers (``routes_auth.py``,
+``routes_public.py``, ``routes_staff.py``, ``routes_admin.py``) registered below. Feature PRs
+edit their router module, never this file.
+
 Note: the Workers Python bundler flattens the files in ``src/`` into top-level modules,
 so imports here are absolute (``from db import ...``), not package-relative.
 """
@@ -17,34 +21,16 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
-from db import D1Database, Database
-from menu import fetch_public_menu
-
-
-def get_db(request: Request) -> Database:
-    """Resolve the database for this request.
-
-    Tests and local dev set ``app.state.db``. On Workers there is no local database;
-    the D1 binding comes from the request scope (``env.DB``).
-    """
-    db = getattr(request.app.state, "db", None)
-    if db is not None:
-        return db
-
-    env = request.scope.get("env")
-    binding = getattr(env, "DB", None) if env is not None else None
-    if binding is not None:
-        return D1Database(binding)
-
-    raise RuntimeError(
-        "No database configured: bind D1 as DB on Workers, or run locally with "
-        "HOMEBAR_LOCAL_DB=homebar.db"
-    )
+from deps import DbSession
+from routes_admin import router as admin_router
+from routes_auth import router as auth_router
+from routes_public import router as public_router
+from routes_staff import router as staff_router
 
 
 @asynccontextmanager
@@ -70,19 +56,16 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # Domain routers first (registered once here). Add new endpoints in these modules.
+    app.include_router(auth_router)
+    app.include_router(public_router)
+    app.include_router(staff_router)
+    app.include_router(admin_router)
+
     @app.get("/api/health")
-    async def health(db: Annotated[Database, Depends(get_db)]) -> dict[str, Any]:
+    async def health(db: DbSession) -> dict[str, Any]:
         row = await db.fetch_one("SELECT 1 AS ok")
         return {"status": "ok", "database": bool(row and row["ok"] == 1)}
-
-    @app.get("/api/bars/{slug}")
-    async def public_menu(
-        slug: str, db: Annotated[Database, Depends(get_db)]
-    ) -> JSONResponse:
-        menu = await fetch_public_menu(db, slug)
-        if menu is None:
-            return JSONResponse({"detail": "Bar not found"}, status_code=404)
-        return JSONResponse(menu)
 
     # On Workers, unmatched paths (including SPA routes like /b/my-bar) are served
     # from the static-assets binding. Locally Vite serves the SPA instead.

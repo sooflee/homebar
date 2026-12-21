@@ -21,18 +21,11 @@ body_file="$(mktemp)"
 
 sed 's/${PR_NUMBER}/'"$pr_number"'/g' .github/agent/alignment-prompt.md > "$prompt_file"
 
-set +e
-AGENT_MODE="${AGENT_MODE:-read}" .github/scripts/agent-run.sh "$prompt_file" > "$raw_out"
-rc=$?
-set -e
-if [ "$rc" -ne 0 ]; then
-  echo "alignment: agent run failed (exit $rc)" >&2
-  tail -n 25 "$raw_out" >&2 || true
-  exit 1
-fi
+parse_err_file="$(mktemp)"
 
 # Parse and validate the agent's JSON verdict (tolerating accidental code fences).
-python3 - "$raw_out" > "$verdict_json" <<'PY'
+parse_verdict() {
+  python3 - "$1" > "$verdict_json" 2> "$parse_err_file" <<'PY'
 import json
 import re
 import sys
@@ -65,6 +58,48 @@ if (obj["verdict"] == "aligned") != obj["aligned"]:
     sys.exit(2)
 print(json.dumps(obj, ensure_ascii=False))
 PY
+}
+
+# Run the agent; if its output is not valid JSON for the schema, retry once with a repair
+# prompt that includes the validation error and the previous raw reply.
+attempt=1
+while true; do
+  current_prompt="$prompt_file"
+  if [ "$attempt" -gt 1 ]; then
+    repair_prompt="$(mktemp)"
+    {
+      printf '%s\n' "Your previous reply was not valid JSON for the required schema. Validation errors:"
+      cat "$parse_err_file" || true
+      printf '\n\nRe-read the instructions below and return ONLY one corrected, valid JSON object matching the schema exactly (double quotes, no comments, no trailing commas, no markdown fences).\n\n'
+      cat "$prompt_file"
+      printf '\n\nYour previous reply (raw):\n<<<PREVIOUS\n'
+      cat "$raw_out"
+      printf '\nPREVIOUS>>>\n'
+    } > "$repair_prompt"
+    current_prompt="$repair_prompt"
+  fi
+
+  set +e
+  AGENT_MODE="${AGENT_MODE:-read}" .github/scripts/agent-run.sh "$current_prompt" > "$raw_out"
+  rc=$?
+  set -e
+  if [ "$rc" -ne 0 ]; then
+    echo "alignment: agent run failed (exit $rc)" >&2
+    tail -n 25 "$raw_out" >&2 || true
+    exit 1
+  fi
+
+  if parse_verdict "$raw_out"; then
+    break
+  fi
+  if [ "$attempt" -ge 2 ]; then
+    echo "alignment: agent did not return valid JSON after $attempt attempts:" >&2
+    cat "$parse_err_file" >&2 || true
+    exit 1
+  fi
+  echo "alignment: attempt $attempt returned invalid JSON ($(cat "$parse_err_file")); retrying once with a repair prompt" >&2
+  attempt=$((attempt + 1))
+done
 
 # Render the PR comment body.
 python3 - "$verdict_json" "$pr_number" "$GITHUB_REPOSITORY" > "$body_file" <<'PY'

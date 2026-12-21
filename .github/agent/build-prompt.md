@@ -20,6 +20,14 @@ issue #${ISSUE_NUMBER} in a throwaway checkout on an ephemeral CI runner.
   `sqlite3`/`local_db` imports on the Worker path, append-only idempotent migrations, integer
   cents, UUID4 hex IDs, UTC ISO-8601 timestamps ending in `Z`, `bar_id` scoping, small diff,
   no unnecessary dependencies.
+- Put backend endpoints in the matching domain router (`src/routes_auth.py`,
+  `src/routes_public.py`, `src/routes_staff.py`, `src/routes_admin.py`; use `db: DbSession`
+  from `deps`) — never edit `src/main.py` or `src/deps.py`. Put frontend pages in
+  `frontend/src/pages/<Name>Page.tsx` (export `path` + default component) with their own CSS
+  file — never edit `App.tsx`/`routes.tsx`/`App.css` for new pages. Migrations use
+  `migrations/<YYYYMMDDHHMM>_issue-<N>_<slug>.sql`.
+- Edit only files in the spec's `Touches` / `In scope` (plus your own tests/e2e); other
+  specs may be building in parallel.
 - Write the failing test(s) from the spec's test plan first, then make them pass.
 - Run `make check` and ensure it passes.
 - Keep the change inside the spec's In scope; do not implement Out of scope items.

@@ -72,7 +72,7 @@
       "type": "capability",
       "label": "Public bar menu API + guest menu page",
       "status": "in_review",
-      "paths": ["src/menu.py", "frontend/src/GuestMenu.tsx", "tests/test_menu.py", "frontend/e2e/guest-menu.spec.ts"]
+      "paths": ["src/menu.py", "src/routes_public.py", "frontend/src/GuestMenu.tsx", "frontend/src/pages/GuestMenuPage.tsx", "tests/test_menu.py", "frontend/e2e/guest-menu.spec.ts"]
     },
     {
       "id": "cap:guest-cart",
@@ -377,6 +377,14 @@
     },
 
     {
+      "id": "decision:0006-parallel-development-and-scheduler",
+      "type": "decision",
+      "label": "Parallel-safe structure (routers, auto-routed pages, timestamped migrations) + WIP/conflict scheduler",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0006-parallel-development-and-scheduler.md"
+    },
+
+    {
       "id": "constraint:no-live-payments",
       "type": "constraint",
       "label": "No real payments in the MVP (payments_enabled stays 0; no provider calls)",
@@ -493,6 +501,10 @@
     {"from": "decision:0004-no-auto-merge-yet", "to": "cap:build-pipeline", "rel": "affects"},
     {"from": "decision:0005-goal-alignment-gate", "to": "cap:goal-alignment", "rel": "affects"},
     {"from": "decision:0005-goal-alignment-gate", "to": "goal:agent-workflow", "rel": "supports"},
+    {"from": "decision:0006-parallel-development-and-scheduler", "to": "cap:build-pipeline", "rel": "affects"},
+    {"from": "decision:0006-parallel-development-and-scheduler", "to": "comp:backend", "rel": "affects"},
+    {"from": "decision:0006-parallel-development-and-scheduler", "to": "comp:frontend", "rel": "affects"},
+    {"from": "decision:0006-parallel-development-and-scheduler", "to": "goal:agent-workflow", "rel": "supports"},
 
     {"from": "constraint:worker-safety", "to": "comp:backend", "rel": "constrains"},
     {"from": "constraint:small-prs", "to": "cap:build-pipeline", "rel": "constrains"},

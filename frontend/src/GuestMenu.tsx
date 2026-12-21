@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import './GuestMenu.css'
 
 type Bar = {
   slug: string

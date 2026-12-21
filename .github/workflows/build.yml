@@ -1,12 +1,11 @@
 name: Build spec
 
-# Triggered by approving a groomed spec (spec:approved label) or manually with an issue number.
-# The agent implements the spec, the harness proves the fail-before/pass-after repro gate,
-# runs Playwright user validation (capturing screenshots), and opens a PR.
-# Auto-merge is deliberately NOT enabled yet — PRs wait for human review.
+# Dispatched by the Scheduler workflow (workflow_dispatch with an issue number) — approving a
+# spec (spec:approved label) queues it; the scheduler enforces WIP limits and file-conflict
+# locks. Can also be run manually. The agent implements the spec, the harness proves the
+# fail-before/pass-after repro gate, runs Playwright user validation (capturing screenshots),
+# opens a PR, and runs the goal alignment check. Auto-merge is deliberately NOT enabled yet.
 on:
-  issues:
-    types: [labeled]
   workflow_dispatch:
     inputs:
       issue_number:
@@ -25,9 +24,6 @@ concurrency:
 
 jobs:
   build:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'issues' && github.event.label.name == 'spec:approved')
     runs-on: ubuntu-latest
     env:
       ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
@@ -41,7 +37,9 @@ jobs:
     steps:
       - name: Mark issue running
         run: |
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:needs-human" >/dev/null 2>&1 || true
+          for label in agent:queued blocked:conflict agent:needs-human agent:running; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/$label" >/dev/null 2>&1 || true
+          done
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
             -f "labels[]=agent:running" >/dev/null
 
@@ -135,11 +133,16 @@ jobs:
           .github/scripts/alignment-check.sh "$pr_number"
 
       - name: Mark issue done
-        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:running" >/dev/null 2>&1 || true
+        run: |
+          for label in agent:running agent:queued; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/$label" >/dev/null 2>&1 || true
+          done
 
       - name: Mark issue needs human (on failure)
         if: failure()
         run: |
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:running" >/dev/null 2>&1 || true
+          for label in agent:running agent:queued; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/$label" >/dev/null 2>&1 || true
+          done
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
             -f "labels[]=agent:needs-human" >/dev/null || true

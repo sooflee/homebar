@@ -31,3 +31,11 @@
 | **`goal:aligned`** | Label added when the alignment check judges the PR on goal. |
 | **`needs-goal-confirmation`** | Label + failing check meaning a human must answer the goal question before merge. |
 | **Human question** | The single precise question written by the alignment agent asking a human to confirm/define the goal. |
+| **Scheduler** | `.github/scripts/scheduler.py` + `Scheduler` workflow — the only dispatcher of builds; enforces WIP limit, conflict locks, hot paths, priority. |
+| **WIP limit** | Max concurrent builds (`agent:running` + `agent:queued`), currently 3 (`docs/kb/concurrency.json`). |
+| **Hot / serialized path** | File in `serialize_paths` (`src/main.py`, `App.tsx`, `pyproject.toml`, `.github/`, …) — builds touching it run exclusively and are blocked while an open PR edits it. |
+| **`blocked:conflict`** | Scheduler label: this spec is waiting because its predicted paths overlap an open PR or another build. |
+| **`agent:queued`** | Scheduler dispatched the build; runner has not started it yet. |
+| **`priority:p0` / `priority:p1`** | Optional scheduling priority labels (p0 before p1 before default, then issue number). |
+| **Router slot** | Domain router module (`src/routes_auth.py`, `routes_public.py`, `routes_staff.py`, `routes_admin.py`) registered once in `src/main.py`; features add endpoints there. |
+| **Page module** | `frontend/src/pages/<Name>Page.tsx` exporting `path` + default component; auto-registered by `import.meta.glob` in `routes.tsx`. |

@@ -1,0 +1,22 @@
+{
+  "wip_limit": 3,
+  "serialize_paths": [
+    "src/main.py",
+    "src/deps.py",
+    "src/worker.py",
+    "frontend/src/App.tsx",
+    "frontend/src/App.css",
+    "frontend/src/routes.tsx",
+    "frontend/src/main.tsx",
+    "pyproject.toml",
+    "uv.lock",
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "tests/conftest.py",
+    "wrangler.jsonc",
+    "docs/GOALS.md",
+    ".github/"
+  ],
+  "shared_overlap_paths": ["docs/kb/graph.json"],
+  "notes": "wip_limit = max concurrent agent builds (running + queued). serialize_paths are exclusive: a build touching one only starts when nothing else is running and no open PR touches it. shared_overlap_paths may be touched concurrently (merge conflicts resolved on rebase). Everything else: a build waits if its predicted paths intersect an open PR's changed files or another in-flight/planned build. Specs list predicted files in the `Touches:` header and `In scope` backticked paths; capability paths from docs/kb/graph.json are added automatically."
+}

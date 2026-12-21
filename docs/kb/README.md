@@ -17,6 +17,7 @@ it points to stay where they are.
 | Architecture | [architecture/auth-model.md](architecture/auth-model.md) | Planned admin/staff/guest auth model (status: planned) |
 | Workflow | [workflow/spec-pipeline.md](workflow/spec-pipeline.md) | Idea → groom → spec review → `spec:approved` |
 | Workflow | [workflow/build-pipeline.md](workflow/build-pipeline.md) | Build workflow: agent → checks → repro gate → PR |
+| Workflow | [workflow/parallel-development.md](workflow/parallel-development.md) | Parallel-safe structure, scheduler, WIP limit, conflict locks, hot paths, priorities |
 | Workflow | [workflow/ui-validation.md](workflow/ui-validation.md) | Playwright user validation, demo seed, screenshot publishing |
 | Workflow | [workflow/goal-alignment.md](workflow/goal-alignment.md) | Goal alignment gate: every PR vs goals + graph; human confirmation when off-goal |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
@@ -50,8 +51,11 @@ Canonical documents (not duplicated here):
 - Product: walking skeleton live; feature backlog seeded as issues #1–#13; no auth yet.
 - Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
   a `Goals:` header from `docs/GOALS.md`).
-- Build pipeline: implemented (agent → `make check` → repro gate → Playwright validation →
-  PR with screenshots → goal alignment check). Auto-merge is not enabled yet.
+- Build pipeline: implemented (scheduler → agent → `make check` → repro gate → Playwright
+  validation → PR with screenshots → goal alignment check). Auto-merge is not enabled yet.
+- Parallel development: domain router slots (`src/routes_*.py`), auto-routed pages
+  (`frontend/src/pages/`), timestamped migrations, and a WIP/conflict/hot-path
+  **Scheduler** (`docs/kb/concurrency.json`). Specs run when the scheduler dispatches them.
 - UI validation: Playwright e2e + seeded demo bar + `pr-assets` screenshot branch.
 - Goal alignment: every PR checked against `docs/GOALS.md` + `docs/kb/graph.json`;
   `goal:aligned` or `needs-goal-confirmation` (+ human question). See

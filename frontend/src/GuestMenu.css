@@ -1,0 +1,147 @@
+.menu {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 6.5rem;
+}
+
+.menu-status {
+  margin: 3rem 0;
+  text-align: center;
+  font-size: 1.05rem;
+  color: var(--ink-soft);
+}
+
+.menu-header {
+  padding: 0.5rem 0.25rem 1rem;
+  border-bottom: 1px solid #e4d6c3;
+}
+
+.menu-header h1 {
+  margin: 0;
+  font-size: clamp(1.9rem, 8vw, 2.6rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.menu-tagline {
+  margin: 0.4rem 0 0;
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+
+.menu-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  margin-top: 1.25rem;
+}
+
+.menu-category {
+  margin: 0 0 0.5rem;
+  padding: 0 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+
+.menu-drinks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.drink {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem 0.9rem;
+  border-radius: 0.75rem;
+  background: #fffaf1;
+  border: 1px solid #eadbc6;
+}
+
+.drink--soldout {
+  opacity: 0.55;
+}
+
+.drink-thumb {
+  width: 3rem;
+  height: 3rem;
+  flex: none;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  background: #eadbc6;
+}
+
+.drink-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.drink-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.drink-name {
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.drink-soldout {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #b24c3d;
+}
+
+.drink-description {
+  margin: 0.2rem 0 0;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.drink-price {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cart-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
+}
+
+.cart-button {
+  display: block;
+  width: 100%;
+  max-width: 32rem;
+  min-height: 3rem;
+  margin: 0 auto;
+  border: none;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fffaf1;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cart-button:disabled {
+  background: #b8ada0;
+  cursor: not-allowed;
+}
