@@ -1,0 +1,200 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import './AdminSettingsPage.css'
+
+export const path = '/admin/settings'
+
+type Bar = {
+  id: string
+  slug: string
+  name: string
+  tagline: string
+  currency: string
+  payments_enabled: boolean
+}
+
+type LoadStatus = 'loading' | 'error' | 'ready'
+
+type Feedback = { kind: 'success' } | { kind: 'error'; message: string }
+
+async function fetchBar(): Promise<Bar | null> {
+  const response = await fetch('/api/admin/bar')
+  if (response.status === 401) {
+    return null
+  }
+  if (!response.ok) {
+    throw new Error('Could not load bar settings')
+  }
+  return (await response.json()) as Bar
+}
+
+export default function AdminSettingsPage() {
+  const navigate = useNavigate()
+  const [status, setStatus] = useState<LoadStatus>('loading')
+  const [bar, setBar] = useState<Bar | null>(null)
+  const [name, setName] = useState('')
+  const [tagline, setTagline] = useState('')
+  const [slug, setSlug] = useState('')
+  const [currency, setCurrency] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [feedback, setFeedback] = useState<Feedback | null>(null)
+
+  useEffect(() => {
+    let active = true
+    fetchBar()
+      .then((loaded) => {
+        if (!active) return
+        if (loaded === null) {
+          navigate('/login', { replace: true })
+          return
+        }
+        applyBar(loaded)
+        setStatus('ready')
+      })
+      .catch(() => {
+        if (active) setStatus('error')
+      })
+    return () => {
+      active = false
+    }
+  }, [navigate])
+
+  function applyBar(loaded: Bar) {
+    setBar(loaded)
+    setName(loaded.name)
+    setTagline(loaded.tagline)
+    setSlug(loaded.slug)
+    setCurrency(loaded.currency)
+  }
+
+  function retryLoad() {
+    setStatus('loading')
+    fetchBar()
+      .then((loaded) => {
+        if (loaded === null) {
+          navigate('/login', { replace: true })
+          return
+        }
+        applyBar(loaded)
+        setStatus('ready')
+      })
+      .catch(() => setStatus('error'))
+  }
+
+  function edit(setter: (value: string) => void, value: string) {
+    setter(value)
+    setFeedback(null)
+  }
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submitting) return
+    setSubmitting(true)
+    setFeedback(null)
+    try {
+      const response = await fetch('/api/admin/bar', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, tagline, slug, currency }),
+      })
+      if (response.status === 401) {
+        navigate('/login', { replace: true })
+        return
+      }
+      if (!response.ok) {
+        let message = 'Could not save settings.'
+        try {
+          const body = (await response.json()) as { detail?: unknown }
+          if (typeof body.detail === 'string') {
+            message = body.detail
+          }
+        } catch {
+          // Keep the generic message when the error body is not JSON.
+        }
+        setFeedback({ kind: 'error', message })
+        return
+      }
+      const updated = (await response.json()) as Bar
+      applyBar(updated)
+      setFeedback({ kind: 'success' })
+    } catch {
+      setFeedback({ kind: 'error', message: 'Could not save settings.' })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <main className="admin-settings">
+      <h1>Bar settings</h1>
+
+      {status === 'loading' && <p className="loading">Loading bar settings…</p>}
+
+      {status === 'error' && (
+        <div className="load-error">
+          <p role="alert">Could not load bar settings</p>
+          <button type="button" onClick={retryLoad}>
+            Retry
+          </button>
+        </div>
+      )}
+
+      {status === 'ready' && bar !== null && (
+        <>
+          <form className="settings-form" onSubmit={handleSave} noValidate>
+            <div className="field">
+              <label htmlFor="settings-name">Name</label>
+              <input
+                id="settings-name"
+                type="text"
+                value={name}
+                onChange={(event) => edit(setName, event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="settings-tagline">Tagline</label>
+              <input
+                id="settings-tagline"
+                type="text"
+                value={tagline}
+                onChange={(event) => edit(setTagline, event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="settings-slug">Slug</label>
+              <input
+                id="settings-slug"
+                type="text"
+                value={slug}
+                onChange={(event) => edit(setSlug, event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="settings-currency">Currency</label>
+              <input
+                id="settings-currency"
+                type="text"
+                value={currency}
+                onChange={(event) => edit(setCurrency, event.target.value)}
+              />
+            </div>
+            {feedback?.kind === 'error' && <p role="alert">{feedback.message}</p>}
+            {feedback?.kind === 'success' && <p role="status">Settings saved.</p>}
+            <button type="submit" disabled={submitting}>
+              Save settings
+            </button>
+          </form>
+
+          <section className="guest-link" aria-label="Guest link">
+            <h2>Guest link</h2>
+            <p>
+              Guests open your menu at <code>/b/{bar.slug}</code>.
+            </p>
+            <Link to={`/b/${encodeURIComponent(bar.slug)}`}>View guest menu</Link>
+          </section>
+        </>
+      )}
+    </main>
+  )
+}

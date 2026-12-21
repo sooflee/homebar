@@ -745,13 +745,24 @@
     {
       "id": "cap:bar-settings",
       "type": "capability",
-      "label": "Admin bar settings API (GET/PATCH /api/admin/bar)",
+      "label": "Admin bar settings API and page (GET/PATCH /api/admin/bar, /admin/settings)",
       "status": "done",
       "paths": [
         "src/routes_admin.py",
         "src/auth.py",
-        "tests/test_admin_bar.py"
+        "tests/test_admin_bar.py",
+        "frontend/src/pages/AdminSettingsPage.tsx",
+        "frontend/src/pages/AdminSettingsPage.css",
+        "frontend/src/pages/AdminPage.tsx",
+        "frontend/e2e/admin-settings.spec.ts"
       ]
+    },
+    {
+      "id": "issue:37",
+      "type": "issue",
+      "label": "Admin bar settings page using GET/PATCH /api/admin/bar",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/37"
     },
     {
       "id": "issue:21",
@@ -1595,6 +1606,21 @@
       "from": "issue:38",
       "to": "issue:6",
       "rel": "depends_on"
+    },
+    {
+      "from": "cap:bar-settings",
+      "to": "issue:37",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:37",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:37",
+      "to": "goal:multi-bar-isolation",
+      "rel": "serves"
     }
   ]
 }

@@ -80,7 +80,13 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   race during the `UPDATE`, detected by re-querying). Successful updates write one `UPDATE`
   scoped to the session `bar_id` with a refreshed UTC `updated_at`; public menu lookups by
   slug reflect the new name/tagline/currency, and the old slug returns 404.
-- Follow-up: the mobile admin settings page UI is out of scope for this slice (issue #21).
+- UI (issue #37): auto-routed `frontend/src/pages/AdminSettingsPage.tsx` (`/admin/settings`,
+  styles in `AdminSettingsPage.css`, linked from `/admin`) fetches `GET /api/admin/bar` on
+  mount (401 → `/login`, other errors show `role="alert"` + Retry), submits all four fields
+  via `PATCH /api/admin/bar`, renders server `detail` errors inline in `role="alert"`
+  (including 409 slug conflicts) while preserving typed values, and updates the displayed
+  guest link `/b/<slug>` after a saved slug change. Covered by
+  `frontend/e2e/admin-settings.spec.ts`.
 
 ## Staff sessions (implemented)
 
