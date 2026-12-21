@@ -249,6 +249,12 @@ function GuestMenu({ slug }: { slug: string }) {
       <header className="menu-header">
         <h1>{menu.bar.name}</h1>
         {menu.bar.tagline && <p className="menu-tagline">{menu.bar.tagline}</p>}
+        <Link
+          to={`/b/${encodeURIComponent(slug)}/orders`}
+          className="menu-orders-link"
+        >
+          My orders
+        </Link>
       </header>
 
       {placedOrder && (

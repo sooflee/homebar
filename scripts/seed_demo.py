@@ -24,6 +24,87 @@ DEMO_SLUG = "demo-bar"
 DEMO_BAR_ID = "demo-bar"
 DEMO_SHIFT_CODE = "DEMO-2345-6789"
 DEMO_REVOKED_CODE = "REVOKED-2345"
+DEMO_GUEST_TOKEN = "demo-guest-token"
+
+# (id, guest_token, guest_name, status, payment_status, total_cents, note, created_at, updated_at)
+ORDERS = [
+    (
+        "order-preparing",
+        DEMO_GUEST_TOKEN,
+        "Alex",
+        "preparing",
+        "not_required",
+        2300,
+        "No ice please",
+        "2026-12-21T00:10:00Z",
+        "2026-12-21T00:14:00Z",
+    ),
+    (
+        "order-served",
+        DEMO_GUEST_TOKEN,
+        "Alex",
+        "served",
+        "not_required",
+        0,
+        "",
+        "2026-12-20T23:40:00Z",
+        "2026-12-21T00:05:00Z",
+    ),
+    (
+        "order-other-guest",
+        "other-guest-token",
+        "Sam",
+        "pending",
+        "not_required",
+        900,
+        "",
+        "2026-12-21T00:15:00Z",
+        "2026-12-21T00:15:00Z",
+    ),
+]
+
+# (id, order_id, drink_id, drink_name, unit_price_cents, quantity, note)
+ORDER_ITEMS = [
+    (
+        "item-preparing-negroni",
+        "order-preparing",
+        "drink-negroni",
+        "Negroni",
+        1200,
+        1,
+        "extra orange",
+    ),
+    (
+        "item-preparing-margarita",
+        "order-preparing",
+        "drink-margarita",
+        "Margarita",
+        1100,
+        1,
+        "",
+    ),
+    ("item-served-water", "order-served", "drink-sparkling-water", "Sparkling Water", 0, 2, ""),
+    ("item-other-wine", "order-other-guest", "drink-red-wine", "Red Wine", 900, 1, ""),
+]
+
+# (id, order_id, status, actor_role, created_at)
+ORDER_EVENTS = [
+    ("event-preparing-pending", "order-preparing", "pending", "guest", "2026-12-21T00:10:00Z"),
+    ("event-preparing-accepted", "order-preparing", "accepted", "staff", "2026-12-21T00:12:00Z"),
+    (
+        "event-preparing-preparing",
+        "order-preparing",
+        "preparing",
+        "staff",
+        "2026-12-21T00:14:00Z",
+    ),
+    ("event-served-pending", "order-served", "pending", "guest", "2026-12-20T23:40:00Z"),
+    ("event-served-accepted", "order-served", "accepted", "staff", "2026-12-20T23:45:00Z"),
+    ("event-served-preparing", "order-served", "preparing", "staff", "2026-12-20T23:50:00Z"),
+    ("event-served-ready", "order-served", "ready", "staff", "2026-12-20T23:55:00Z"),
+    ("event-served-served", "order-served", "served", "staff", "2026-12-21T00:05:00Z"),
+    ("event-other-pending", "order-other-guest", "pending", "guest", "2026-12-21T00:15:00Z"),
+]
 
 CATEGORIES = [
     ("cat-classics", "Classics", 0),
@@ -96,6 +177,52 @@ async def seed(db: LocalDatabase) -> None:
                     NOW,
                     NOW,
                 ),
+            )
+        )
+    for (
+        order_id,
+        guest_token,
+        guest_name,
+        status,
+        payment_status,
+        total_cents,
+        note,
+        created_at,
+        updated_at,
+    ) in ORDERS:
+        statements.append(
+            (
+                "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
+                "payment_status, total_cents, note, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    order_id,
+                    DEMO_BAR_ID,
+                    guest_token,
+                    guest_name,
+                    status,
+                    payment_status,
+                    total_cents,
+                    note,
+                    created_at,
+                    updated_at,
+                ),
+            )
+        )
+    for item_id, order_id, drink_id, drink_name, unit_price_cents, quantity, note in ORDER_ITEMS:
+        statements.append(
+            (
+                "INSERT INTO order_items (id, order_id, drink_id, drink_name, "
+                "unit_price_cents, quantity, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (item_id, order_id, drink_id, drink_name, unit_price_cents, quantity, note),
+            )
+        )
+    for event_id, order_id, status, actor_role, created_at in ORDER_EVENTS:
+        statements.append(
+            (
+                "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (event_id, order_id, status, actor_role, created_at),
             )
         )
     statements.append(

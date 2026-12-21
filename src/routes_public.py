@@ -20,6 +20,8 @@ from menu import fetch_bar_by_slug, fetch_public_menu
 
 router = APIRouter(prefix="/api/bars", tags=["public"])
 
+RECENT_ORDERS_LIMIT = 20
+
 TrimmedToken = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
 ]
@@ -146,3 +148,102 @@ async def create_guest_order(db: DbSession, slug: str, payload: OrderCreate) -> 
 @router.post("/{slug}/orders", status_code=201)
 async def create_order(slug: str, payload: OrderCreate, db: DbSession) -> JSONResponse:
     return await create_guest_order(db, slug, payload)
+
+
+def _invalid_guest_token(guest_token: str) -> JSONResponse | None:
+    token = guest_token.strip()
+    if not token or len(token) > 100:
+        return JSONResponse({"detail": "Invalid guest_token"}, status_code=422)
+    return None
+
+
+async def fetch_guest_order(
+    db: DbSession, bar_id: str, order_id: str, guest_token: str
+) -> dict[str, Any] | None:
+    return await db.fetch_one(
+        "SELECT id, guest_name, status, payment_status, total_cents, note, created_at, "
+        "updated_at FROM orders WHERE id = ? AND bar_id = ? AND guest_token = ?",
+        (order_id, bar_id, guest_token),
+    )
+
+
+async def fetch_guest_orders(
+    db: DbSession, bar_id: str, guest_token: str
+) -> list[dict[str, Any]]:
+    return await db.fetch_all(
+        "SELECT id, guest_name, status, payment_status, total_cents, note, created_at, "
+        "updated_at FROM orders WHERE bar_id = ? AND guest_token = ? "
+        "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+        (bar_id, guest_token, RECENT_ORDERS_LIMIT),
+    )
+
+
+async def order_json(db: DbSession, order: dict[str, Any]) -> dict[str, Any]:
+    items = await db.fetch_all(
+        "SELECT id, drink_id, drink_name, unit_price_cents, quantity, note "
+        "FROM order_items WHERE order_id = ? ORDER BY rowid ASC",
+        (order["id"],),
+    )
+    events = await db.fetch_all(
+        "SELECT id, status, actor_role, created_at FROM order_events "
+        "WHERE order_id = ? ORDER BY created_at ASC, rowid ASC",
+        (order["id"],),
+    )
+    return {
+        "id": order["id"],
+        "guest_name": order["guest_name"],
+        "status": order["status"],
+        "payment_status": order["payment_status"],
+        "total_cents": order["total_cents"],
+        "note": order["note"],
+        "created_at": order["created_at"],
+        "updated_at": order["updated_at"],
+        "items": [
+            {
+                "id": item["id"],
+                "drink_id": item["drink_id"],
+                "drink_name": item["drink_name"],
+                "unit_price_cents": item["unit_price_cents"],
+                "quantity": item["quantity"],
+                "note": item["note"],
+            }
+            for item in items
+        ],
+        "status_history": [
+            {
+                "id": event["id"],
+                "status": event["status"],
+                "actor_role": event["actor_role"],
+                "created_at": event["created_at"],
+            }
+            for event in events
+        ],
+    }
+
+
+@router.get("/{slug}/orders/{order_id}")
+async def get_guest_order(
+    slug: str, order_id: str, guest_token: str, db: DbSession
+) -> JSONResponse:
+    invalid = _invalid_guest_token(guest_token)
+    if invalid is not None:
+        return invalid
+    bar = await fetch_bar_by_slug(db, slug)
+    if bar is None:
+        return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    order = await fetch_guest_order(db, bar["id"], order_id, guest_token.strip())
+    if order is None:
+        return JSONResponse({"detail": "Order not found"}, status_code=404)
+    return JSONResponse(await order_json(db, order))
+
+
+@router.get("/{slug}/orders")
+async def list_guest_orders(slug: str, guest_token: str, db: DbSession) -> JSONResponse:
+    invalid = _invalid_guest_token(guest_token)
+    if invalid is not None:
+        return invalid
+    bar = await fetch_bar_by_slug(db, slug)
+    if bar is None:
+        return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    orders = await fetch_guest_orders(db, bar["id"], guest_token.strip())
+    return JSONResponse({"orders": [await order_json(db, order) for order in orders]})
