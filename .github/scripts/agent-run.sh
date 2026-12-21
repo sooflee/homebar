@@ -89,9 +89,9 @@ case "$agent" in
       exit 1
     fi
     model="${AGENT_MODEL:-deepseek/deepseek-v4-pro}"
-    # --standalone avoids relying on the background server in CI; --auto approves tool
-    # permissions not explicitly denied (ephemeral CI runner; prompts still constrain tools).
-    opencode run --standalone --auto --model "$model" "$prompt" "$@"
+    # --auto approves tool permissions not explicitly denied (ephemeral CI runner; prompts
+    # still constrain tools). Verified against opencode v2.2.5 installed by opencode.ai/install.
+    opencode run --auto --model "$model" "$prompt" "$@"
     ;;
   codex)
     if ! command -v codex >/dev/null 2>&1; then

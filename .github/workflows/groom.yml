@@ -41,7 +41,7 @@ jobs:
           case "${AGENT:-deepseek}" in
             claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
             codex) npm install -g @openai/codex ;;
-            opencode) npm install -g opencode-ai ;;
+            opencode) curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH" ;;
             *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
           esac
 
