@@ -47,9 +47,12 @@ other harnesses are usable and how to switch per role.
 3. **`review.yml` dispatch overrides**: manual runs accept optional `agent` and `agent_model`
    inputs (e.g. `gh workflow run review.yml -f pr_number=26 -f agent=opencode`), so a role can
    be tried with another harness without changing repo variables.
-4. **Recommended split**: read-only JSON roles (groom, alignment, review, ideas, UX critic)
-   → OpenCode + DeepSeek; write roles (build/fix/revision) → Codex or OpenCode (or Claude
-   Code + real Claude later); fall back to anything if a harness misbehaves.
+4. **Recommended split**: read-only JSON roles with pre-fetched context (alignment, review)
+   → OpenCode + DeepSeek; read-only roles that still run `gh`/network commands in their
+   prompts (groom, ideas, UX critic, audits) → Claude Code + DeepSeek until their context is
+   pre-fetched (OpenCode/Codex read modes have no shell/network); write roles
+   (build/fix/revision) → Codex or OpenCode (or Claude Code + real Claude later); fall back
+   to anything if a harness misbehaves.
 5. **Read-only review/alignment context is pre-fetched**: `.github/scripts/pr-context.sh`
    fetches PR metadata, the diff, and linked issues (`Closes/Fixes/Resolves #N`) and fails
    closed on any `gh` error. `review-check.sh` and `alignment-check.sh` append that section

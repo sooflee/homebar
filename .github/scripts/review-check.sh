@@ -26,7 +26,10 @@ verdict_json="$(mktemp)"
 parse_err_file="$(mktemp)"
 
 sed 's/${PR_NUMBER}/'"$pr_number"'/g' "$PROMPT_SRC" > "$prompt_file"
-bash "$SCRIPT_DIR/pr-context.sh" "$pr_number" >> "$prompt_file"
+if ! bash "$SCRIPT_DIR/pr-context.sh" "$pr_number" >> "$prompt_file"; then
+  echo "review: failed to pre-fetch PR context" >&2
+  exit 2
+fi
 
 # Parse and validate the reviewer JSON (tolerating accidental code fences).
 parse_verdict() {

@@ -370,3 +370,26 @@ def test_readonly_checks_strip_github_tokens_and_append_prefetched_context(
     assert "## Pre-fetched PR context (harness)" in prompt
     assert 'print("hello")' in prompt
     assert "Linked issue seven" in prompt
+
+
+def test_review_check_maps_prefetch_failure_to_exit_2(tmp_path: Path) -> None:
+    marker = tmp_path / "invoked"
+    _write_executable(tmp_path / "bin" / "claude", MARKER_STUB.format(marker=marker))
+    env = _gh_env(
+        tmp_path,
+        pr_body="Closes #7",
+        GH_FAIL="pr view",
+        AGENT="claude",
+        ANTHROPIC_API_KEY="dummy",
+        REVIEW_RESULT_FILE=str(tmp_path / "review-result.json"),
+    )
+    review = subprocess.run(
+        ["bash", str(SCRIPTS / "review-check.sh"), "42"],
+        text=True,
+        capture_output=True,
+        env=env,
+        cwd=ROOT,
+    )
+    assert review.returncode == 2
+    assert "failed to pre-fetch PR context" in review.stderr
+    assert not marker.exists()
