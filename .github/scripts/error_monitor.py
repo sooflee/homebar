@@ -97,7 +97,7 @@ def _neutralize(text: str) -> str:
 
 
 def _code_value(value: object, limit: int) -> str:
-    """Render an untrusted scalar inside a single-backtick inline code span."""
+    """Render an untrusted scalar safely for plain text or an inline code span."""
     return _neutralize(_clean(value, limit)).replace("`", "'")
 
 
@@ -112,11 +112,6 @@ def _code_span(value: object, limit: int = 500) -> str:
     if text.startswith("`") or text.endswith("`"):
         text = f" {text} "
     return f"{fence}{text}{fence}"
-
-
-def _plain_title(value: object, limit: int) -> str:
-    """Render untrusted text for a plain issue title with mentions broken."""
-    return _neutralize(_clean(value, limit)).replace("`", "'")
 
 
 FINGERPRINT_UNSAFE_RE = re.compile(r"[^0-9a-f]")
@@ -142,9 +137,9 @@ def _parse_ts(value: object) -> datetime | None:
 
 def group_title(group: dict[str, Any]) -> str:
     source = "Server" if group.get("source") == "server_error" else "Frontend"
-    route = _plain_title(group.get("route"), 80)
-    name = _plain_title(group.get("error_name"), 50) or "Error"
-    release = _plain_title(group.get("release"), 12) or "unknown"
+    route = _code_value(group.get("route"), 80)
+    name = _code_value(group.get("error_name"), 50) or "Error"
+    release = _code_value(group.get("release"), 12) or "unknown"
     title = f"[bug] {source} {name} on {route} (release {release})"
     return title[:120]
 

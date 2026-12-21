@@ -235,6 +235,22 @@ def test_render_body_neutralizes_markdown_html_and_mentions() -> None:
     assert ">" not in stats["last_seen"]
 
 
+def test_code_span_uses_dynamic_fence_and_pads_edge_backticks() -> None:
+    monitor = _load()
+    assert monitor._code_span("boom") == "`boom`"
+    assert monitor._code_span("   ") == "(no message)"
+    # A longer backtick run in the text forces a longer fence so it cannot close the span.
+    assert monitor._code_span("a ``` b") == "````a ``` b````"
+    # Leading/trailing backticks are padded with spaces (CommonMark edge rule).
+    assert monitor._code_span("`x`") == "`` `x` ``"
+    assert monitor._code_span("`") == "`` ` ``"
+
+    body = monitor.render_body(_group(error_message="``` `x` ```"), 24)
+    message = "```` ``` `x` ``` ````"
+    assert monitor._code_span("``` `x` ```") == message
+    assert f"`TypeError`: {message}" in body
+
+
 def test_group_title_neutralizes_mentions_and_control_chars() -> None:
     monitor = _load()
     title = monitor.group_title(
