@@ -29,11 +29,19 @@ const WORKFLOW_AGENTS = {
   'Groom spec': 'Spec groomer',
   'Goal alignment': 'Alignment reviewer',
   Review: 'Fresh reviewer',
+  'Conflict repair': 'Conflict repairer',
+  'Auto-assign issues': 'Issue assigner',
   Scheduler: 'Scheduler',
   CI: 'CI runner',
   Deploy: 'Deploy',
 }
-const AGENT_WORKFLOWS = new Set(['Groom spec', 'Build spec', 'Goal alignment', 'Review'])
+const AGENT_WORKFLOWS = new Set([
+  'Groom spec',
+  'Build spec',
+  'Goal alignment',
+  'Review',
+  'Conflict repair',
+])
 
 async function gh(...args) {
   const { stdout } = await execFileP('gh', [...args], {

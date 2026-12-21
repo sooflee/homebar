@@ -26,12 +26,14 @@ it points to stay where they are.
 | Workflow | [workflow/auto-groom.md](workflow/auto-groom.md) | Auto-groom: `spec:approved` without spec → Groom spec auto-dispatched; approval cleared so spec returns for human review; `depends_on` dependency gate |
 | Workflow | [workflow/ux-sim.md](workflow/ux-sim.md) | UX persona simulation: 9 personas act as users in Chromium + WebKit → read-only critic → `idea`+`source:ux-sim` findings → Agent Ops Backlog yes/no |
 | Workflow | [workflow/fixer-agent.md](workflow/fixer-agent.md) | Fixer agent: bounded auto-repair of build-phase and PR check failures (CI/Review), max 2 attempts → `agent:needs-human` |
+| Workflow | [workflow/conflict-repair.md](workflow/conflict-repair.md) | Conflict repair: auto-merge `main` into conflicting PR branches + agent resolves conflict markers, verifies, pushes; capped, flags `agent:needs-human` |
 | Workflow | [decisions/0013-multi-harness-per-role-agents.md](decisions/0013-multi-harness-per-role-agents.md) | Agent harnesses (Claude Code/DeepSeek, Claude, OpenCode, Codex) + per-role repo variables (`AGENT_BUILD`, `AGENT_REVIEW`, …) |
 | Workflow | [decisions/0014-observability-and-quality-automation.md](decisions/0014-observability-and-quality-automation.md) | Live smoke on production + demo bar in D1, 6 personas × Chromium/WebKit + axe, Dependabot/CodeQL/coverage/flake, G8 goals |
 | Workflow | [decisions/0015-merge-gate-pm-metrics.md](decisions/0015-merge-gate-pm-metrics.md) | Merge gate low-risk auto-merge (Free-plan workaround), golden-path e2e, PM plan + metrics panels |
 | Workflow | [decisions/0016-throughput-levers.md](decisions/0016-throughput-levers.md) | Throughput: WIP 5 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, lighter review/alignment models, daily Scout/UX |
 | Workflow | [decisions/0017-phase-1-exit-review.md](decisions/0017-phase-1-exit-review.md) | Phase 1 exit review (G1/G3 shipped; G2/G5 carry-over #7/#12) + full party-rehearsal golden path |
 | Workflow | [decisions/0018-systematic-idea-generation.md](decisions/0018-systematic-idea-generation.md) | G8 gap issues #52–#56, deterministic Scout signals, security failure issues, 3 dogfood personas, triage discipline |
+| Workflow | [decisions/0019-auto-conflict-repair.md](decisions/0019-auto-conflict-repair.md) | Conflict repair workflow: auto-merge main + agent conflict resolution on open PR branches, bounded, verifies before push |
 | Operations | [`HUMAN.md`](../../HUMAN.md) | The human ops manager role: gates you own, daily playbooks, cadence, commands, do/don't |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/performance-budgets.md](operations/performance-budgets.md) | Performance budgets gated in CI: gzip JS/CSS bundle size (250 KB) and LCP (≤2500ms) on landing + guest menu |
@@ -115,3 +117,8 @@ Canonical documents (not duplicated here):
   times; the **Fix checks** workflow repairs red CI or `needs-revision` Review runs on open
   PRs (max 2 attempts per PR, pushes only when local checks pass, then `agent:needs-human`).
   Goal-alignment failures stay human. See [workflow/fixer-agent.md](workflow/fixer-agent.md).
+- Conflict repair: the **Conflict repair** workflow runs on main pushes, every 4h and
+  manually; when an open PR branch conflicts with main, a write-mode agent merges main into
+  the branch and resolves conflict markers (keeping both sides), verifies `make check` +
+  e2e, and pushes the merge commit; bounded to 2 attempts/PR then `agent:needs-human`. See
+  [workflow/conflict-repair.md](workflow/conflict-repair.md).

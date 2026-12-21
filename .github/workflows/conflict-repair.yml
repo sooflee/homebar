@@ -1,0 +1,133 @@
+name: Conflict repair
+
+# Watches for open PRs whose branch conflicts with main ("This branch has conflicts that
+# must be resolved"). A write-mode agent merges latest main into the PR branch, resolves
+# the conflict markers (keeping both sides), verifies `make check` + Playwright e2e, and
+# pushes the merge commit so CI/Review/Alignment re-run. Bounded (max 2 attempts per PR)
+# and flags `agent:needs-human` if it cannot resolve safely. Triggered on push to main,
+# every 4 hours as a safety net, or manually with a PR number.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to repair (empty = all conflicting open PRs)
+        required: false
+        default: ""
+        type: string
+      force:
+        description: Ignore the attempt cap / agent:needs-human skip
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: conflict-repair
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+      AGENT: ${{ vars.AGENT_CONFLICT || vars.AGENT_FIX || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_CONFLICT || vars.AGENT_MODEL_FIX || vars.AGENT_MODEL }}
+    steps:
+      - name: Find conflicting open PRs
+        id: detect
+        env:
+          INPUT_PR: ${{ inputs.pr_number }}
+        run: |
+          if [ -n "$INPUT_PR" ]; then
+            nums="$(gh pr view "$INPUT_PR" --repo "$GITHUB_REPOSITORY" --json number,state \
+              --jq 'if .state == "OPEN" then (.number|tostring) else "" end')"
+          else
+            nums="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 50 \
+              --json number,isDraft,isCrossRepository \
+              --jq '.[] | select((.isDraft|not) and (.isCrossRepository|not)) | .number' |
+              while read -r n; do
+                [ -n "$n" ] || continue
+                info="$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json mergeable,mergeStateStatus)"
+                m="$(printf '%s' "$info" | jq -r '.mergeable')"
+                s="$(printf '%s' "$info" | jq -r '.mergeStateStatus')"
+                if [ "$m" = "CONFLICTING" ] || [ "$s" = "DIRTY" ]; then echo "$n"; fi
+              done | xargs)"
+          fi
+          if [ -n "$nums" ]; then
+            echo "has_conflicts=true" >> "$GITHUB_OUTPUT"
+            echo "prs=$nums" >> "$GITHUB_OUTPUT"
+            echo "Conflict repair candidates: $nums"
+          else
+            echo "has_conflicts=false" >> "$GITHUB_OUTPUT"
+            echo "prs=" >> "$GITHUB_OUTPUT"
+            echo "No conflicting open PRs."
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.detect.outputs.has_conflicts == 'true'
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Save conflict-repair harness from main
+        if: steps.detect.outputs.has_conflicts == 'true'
+        run: cp -r .github /tmp/harness
+
+      - uses: astral-sh/setup-uv@v7
+        if: steps.detect.outputs.has_conflicts == 'true'
+
+      - uses: actions/setup-node@v7
+        if: steps.detect.outputs.has_conflicts == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Cache Playwright browsers
+        if: steps.detect.outputs.has_conflicts == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-
+
+      - name: Install dependencies and Playwright Chromium
+        if: steps.detect.outputs.has_conflicts == 'true'
+        run: |
+          uv sync --frozen
+          (cd frontend && npm ci && npx playwright install --with-deps chromium)
+
+      - name: Install agent CLI
+        if: steps.detect.outputs.has_conflicts == 'true'
+        run: |
+          case "${AGENT:-deepseek}" in
+            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
+            codex) npm install -g @openai/codex ;;
+            opencode) curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH" ;;
+            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
+          esac
+
+      - name: Repair conflicting PR branches (auto-merge main + agent resolution)
+        if: steps.detect.outputs.has_conflicts == 'true'
+        env:
+          PR_NUMBERS: ${{ steps.detect.outputs.prs }}
+          MAX_CONFLICT_ATTEMPTS: "2"
+          FORCE: ${{ inputs.force == 'true' && '1' || '0' }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: bash /tmp/harness/scripts/conflict-repair.sh

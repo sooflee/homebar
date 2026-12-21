@@ -983,6 +983,24 @@
       "label": "Systematic idea generation: G8 gap issues, deterministic Scout signals, security issues, dogfood personas, triage discipline",
       "status": "accepted",
       "doc": "docs/kb/decisions/0018-systematic-idea-generation.md"
+    },
+    {
+      "id": "cap:conflict-repair",
+      "type": "capability",
+      "label": "Conflict repair: auto-merge main into conflicting PR branches + agent resolution",
+      "status": "current",
+      "paths": [
+        ".github/workflows/conflict-repair.yml",
+        ".github/scripts/conflict-repair.sh",
+        ".github/agent/conflict-prompt.md"
+      ]
+    },
+    {
+      "id": "decision:0019-auto-conflict-repair",
+      "type": "decision",
+      "label": "Auto conflict repair: agent merges main into conflicting PR branches and resolves conflicts (bounded)",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0019-auto-conflict-repair.md"
     }
   ],
   "edges": [
@@ -2165,6 +2183,36 @@
       "from": "cap:menu-management",
       "to": "comp:e2e",
       "rel": "implemented_in"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:conflict-repair",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:conflict-repair",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:conflict-repair",
+      "to": "cap:merge-gate",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0019-auto-conflict-repair",
+      "to": "cap:conflict-repair",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0019-auto-conflict-repair",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:fixer-agent",
+      "to": "cap:conflict-repair",
+      "rel": "supports"
     }
   ]
 }

@@ -44,6 +44,11 @@ something breaks.
   e2e pass locally; then checks re-run). If it can't, the PR gets `agent:needs-human` +
   `Auto-fix attempt` / `Auto-fix stopped` comments. Goal-alignment failures are never
   auto-fixed.
+- **Conflict repair** (`.github/workflows/conflict-repair.yml`): when an open PR conflicts
+  with `main` (on main push, every 4h, or manual `pr_number`), a write-mode agent merges
+  main into the branch, resolves conflict markers keeping both sides, verifies `make check`
+  + Playwright e2e, and pushes the merge commit with `AGENT_PUSH_TOKEN` (max 2 attempts/PR;
+  else comments + `agent:needs-human`). No human rebase needed for normal conflicts.
 - **Idea Scout** (daily 13:00 UTC): read-only → `idea` + `source:scout` issues from
   goals/graph/backlog/`docs/inbox/`/code plus deterministic signals appended by
   `scripts/idea_signals.py` (capability gap audit, out-of-scope harvest from closed specs/PRs,
@@ -169,6 +174,12 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 > re-run automatically), or an `Auto-fix stopped` / failed-attempt comment + PR label
 > `agent:needs-human`. You only act when the fixer stops or the cap (2 attempts/PR) is reached.
 
+- **Conflicts / `agent:needs-human` on a PR**: the **Conflict repair** workflow should have
+  attempted an automated merge+resolution on the last main push (comment `### Auto conflict
+  repair — resolved` with a pushed merge commit, or an attempt comment + `agent:needs-human`).
+  If it stopped or you want to force another try:
+  `gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=<N> -f force=true`.
+  Otherwise rebase/merge locally and push, or re-run the build.
 - **`agent:needs-human` on an issue** → a workflow step failed. Each failed run now posts
   (and updates) an **"⚠️ Agent run failed — needs a human"** comment on the issue with the
   failed step(s), a run link, and the specific fix it needs from you. Read that first, then
@@ -317,6 +328,7 @@ bash scripts/seed_demo_d1.sh                                         # re-seed t
 npm --prefix frontend run test:live                                  # local run of live smoke
 npm --prefix frontend run test:e2e:flake                             # e2e suite twice, no retries
 gh workflow run merge-gate.yml -R sooflee/homebar -f pr_number=N     # re-check low-risk merge gate
+gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=N -f force=true # retry auto conflict repair
 GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
 uv run python scripts/idea_signals.py --no-github            # capability gaps + TODO/failure signals
 make check && make graph-check && npm --prefix frontend run test:e2e # local verification
