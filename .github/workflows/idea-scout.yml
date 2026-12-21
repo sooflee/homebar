@@ -29,8 +29,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GH_REPO: ${{ github.repository }}
-      AGENT: ${{ vars.AGENT || 'deepseek' }}
-      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT: ${{ vars.AGENT_IDEAS || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_IDEAS || vars.AGENT_MODEL }}
       MAX_IDEAS_PER_RUN: ${{ inputs.max_ideas || '3' }}
     steps:
       - uses: actions/checkout@v4
@@ -41,10 +41,12 @@ jobs:
 
       - name: Install agent CLI
         run: |
-          npm install -g @anthropic-ai/claude-code
-          if [ "$AGENT" = "opencode" ]; then
-            npm install -g opencode-ai
-          fi
+          case "${AGENT:-deepseek}" in
+            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
+            codex) npm install -g @openai/codex ;;
+            opencode) npm install -g opencode-ai ;;
+            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
+          esac
 
       - name: Scout for ideas (read-only) and open idea issues
         env:

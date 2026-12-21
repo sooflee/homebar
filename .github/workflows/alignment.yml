@@ -29,8 +29,8 @@ jobs:
     env:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
       GH_TOKEN: ${{ github.token }}
-      AGENT: ${{ vars.AGENT || 'deepseek' }}
-      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT: ${{ vars.AGENT_ALIGNMENT || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_ALIGNMENT || vars.AGENT_MODEL }}
       AGENT_MODE: read
     steps:
       # Always run from main: docs/GOALS.md and docs/kb/graph.json on main are the human-owned
@@ -46,10 +46,12 @@ jobs:
 
       - name: Install agent CLI
         run: |
-          npm install -g @anthropic-ai/claude-code
-          if [ "$AGENT" = "opencode" ]; then
-            npm install -g opencode-ai
-          fi
+          case "${AGENT:-deepseek}" in
+            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
+            codex) npm install -g @openai/codex ;;
+            opencode) npm install -g opencode-ai ;;
+            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
+          esac
 
       - name: Check PR against goals and knowledge graph
         env:

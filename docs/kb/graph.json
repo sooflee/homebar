@@ -479,6 +479,14 @@
     },
 
     {
+      "id": "decision:0013-multi-harness-per-role-agents",
+      "type": "decision",
+      "label": "Multiple agent harnesses (Claude Code, OpenCode, Codex) with per-role repo-variable selection",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0013-multi-harness-per-role-agents.md"
+    },
+
+    {
       "id": "constraint:no-live-payments",
       "type": "constraint",
       "label": "No real payments in the MVP (payments_enabled stays 0; no provider calls)",
@@ -623,6 +631,8 @@
     {"from": "decision:0001-cloudflare-topology", "to": "comp:pages-functions", "rel": "affects"},
     {"from": "decision:0001-cloudflare-topology", "to": "comp:backend", "rel": "affects"},
     {"from": "decision:0002-interchangeable-agent-runner", "to": "comp:agent-workflow", "rel": "affects"},
+    {"from": "decision:0013-multi-harness-per-role-agents", "to": "comp:agent-workflow", "rel": "affects"},
+    {"from": "decision:0013-multi-harness-per-role-agents", "to": "goal:agent-workflow", "rel": "supports"},
     {"from": "decision:0003-ui-validation-screenshots", "to": "comp:e2e", "rel": "affects"},
     {"from": "decision:0004-no-auto-merge-yet", "to": "cap:build-pipeline", "rel": "affects"},
     {"from": "decision:0005-goal-alignment-gate", "to": "cap:goal-alignment", "rel": "affects"},

@@ -13,6 +13,16 @@ on:
         description: Pull request number to review
         required: true
         type: string
+      agent:
+        description: Optional harness override for this run (deepseek|claude|opencode|codex)
+        required: false
+        default: ""
+        type: string
+      agent_model:
+        description: Optional model override for this run (e.g. deepseek/deepseek-v4-pro)
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -32,8 +42,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GH_REPO: ${{ github.repository }}
-      AGENT: ${{ vars.AGENT || 'deepseek' }}
-      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT: ${{ inputs.agent || vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ inputs.agent_model || vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -51,10 +61,12 @@ jobs:
 
       - name: Install agent CLI
         run: |
-          npm install -g @anthropic-ai/claude-code
-          if [ "$AGENT" = "opencode" ]; then
-            npm install -g opencode-ai
-          fi
+          case "${AGENT:-deepseek}" in
+            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
+            codex) npm install -g @openai/codex ;;
+            opencode) npm install -g opencode-ai ;;
+            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
+          esac
 
       - name: Fresh review (inline comments + verdict)
         env:

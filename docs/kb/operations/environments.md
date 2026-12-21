@@ -62,8 +62,9 @@ own gates (make check, repro gate, e2e, review loop, alignment) still ran before
 opened. Permanent fix: set the `AGENT_PUSH_TOKEN` secret; `open-pr.sh` then pushes/opens PRs
 as that token's identity and the runs start automatically.
 | `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
-| `AGENT` | variable | set: `deepseek` | agent runner selection |
-| `AGENT_MODEL` | variable | unset (default `deepseek-chat`) | model override |
+| `AGENT` | variable | set: `deepseek` | default agent harness (`deepseek` \| `claude` \| `opencode` \| `codex`) |
+| `AGENT_MODEL` | variable | unset | default model override |
+| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX` | variables | optional | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. E.g. `AGENT_REVIEW=opencode`, `AGENT_MODEL_REVIEW=deepseek/deepseek-v4-pro`; `AGENT_BUILD=codex` (default model `deepseek-chat`) |
 | `DEPLOY_ENABLED` | variable | unset | enables `deploy.yml` on push |
 
 ## GitHub repository settings

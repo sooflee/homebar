@@ -31,8 +31,8 @@ jobs:
       # Optional: fine-grained PAT / GitHub App token used to push & open the PR as a writer,
       # so pull_request workflows (CI, Review, Goal alignment) run without approval.
       PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
-      AGENT: ${{ vars.AGENT || 'deepseek' }}
-      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT: ${{ vars.AGENT_BUILD || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_BUILD || vars.AGENT_MODEL }}
       AGENT_MODE: write
       AGENT_RESULT_FILE: /tmp/agent-result.json
       SHOT_DIR: /tmp/ui-shots
@@ -74,10 +74,12 @@ jobs:
 
       - name: Install agent CLI and Playwright Chromium
         run: |
-          npm install -g @anthropic-ai/claude-code
-          if [ "$AGENT" = "opencode" ]; then
-            npm install -g opencode-ai
-          fi
+          case "${AGENT:-deepseek}" in
+            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
+            codex) npm install -g @openai/codex ;;
+            opencode) npm install -g opencode-ai ;;
+            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
+          esac
           (cd frontend && npx playwright install --with-deps chromium)
 
       - name: Build prompt

@@ -27,8 +27,8 @@ jobs:
     env:
       ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
       GH_TOKEN: ${{ github.token }}
-      AGENT: ${{ vars.AGENT || 'deepseek' }}
-      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT: ${{ vars.AGENT_GROOM || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_GROOM || vars.AGENT_MODEL }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,10 +38,12 @@ jobs:
 
       - name: Install agent CLI
         run: |
-          npm install -g @anthropic-ai/claude-code
-          if [ "$AGENT" = "opencode" ]; then
-            npm install -g opencode-ai
-          fi
+          case "${AGENT:-deepseek}" in
+            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
+            codex) npm install -g @openai/codex ;;
+            opencode) npm install -g opencode-ai ;;
+            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
+          esac
 
       - name: Build prompt
         run: sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' .github/agent/groom-prompt.md > /tmp/groom-prompt.md

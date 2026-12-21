@@ -221,7 +221,15 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 
 - **Secrets/variables** (`gh secret set … -R sooflee/homebar`, `gh variable set …`):
   - `DEEPSEEK_API_KEY` (current runner), optional `ANTHROPIC_API_KEY` /
-    `CLAUDE_CODE_OAUTH_TOKEN`; vars `AGENT=deepseek|claude|opencode`, `AGENT_MODEL`.
+    `CLAUDE_CODE_OAUTH_TOKEN`; vars `AGENT=deepseek|claude|opencode|codex`, `AGENT_MODEL`,
+    and per-role overrides `AGENT_BUILD`, `AGENT_FIX`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`,
+    `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX` (with matching `AGENT_MODEL_<ROLE>`), e.g.
+    `gh variable set AGENT_REVIEW -b opencode -R sooflee/homebar` +
+    `AGENT_MODEL_REVIEW=deepseek/deepseek-v4-pro`. One-off test:
+    `gh workflow run review.yml -R sooflee/homebar -f pr_number=N -f agent=opencode`.
+    Harnesses: `deepseek`/`claude` = Claude Code; `opencode` = OpenCode CLI (DeepSeek
+    provider, model default `deepseek/deepseek-v4-pro`); `codex` = Codex CLI on DeepSeek's
+    OpenAI-compatible API (model default `deepseek-chat`).
   - `AGENT_PUSH_TOKEN` (optional recommended): a fine-grained PAT with **Contents R/W,
     Pull requests R/W, Issues R/W, Workflows R/W, Metadata read**. (**Workflows: Read and
     write** is required whenever a PR touches `.github/workflows/*` — e.g. #11 frontend test
