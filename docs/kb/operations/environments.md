@@ -43,7 +43,7 @@ Workflows in `.github/workflows/`:
 | `live-smoke.yml` | every 2h cron, Deploy success, manual | read-only Playwright smoke against https://homebar-8d5.pages.dev (landing, /b/demo-bar from production D1, /staff, 404s, /api/health); opens/comments a deduped bug issue labeled `source:live-smoke` on failure |
 | `merge-gate.yml` | CI/Review/Goal-alignment completion, PR label/sync events, manual `pr_number` | low-risk auto-merge: `risk:low` + `goal:aligned` + `agent:reviewed`, no blocking labels, all checks (api, web, e2e, review, alignment) green → squash-merge with PAT; med/high stay human |
 | `flake-check.yml` | daily cron 07:00 UTC, manual | runs e2e suite twice with `--retries=0`; opens/comments a deduped bug issue labeled `source:flake-check` on failure |
-| `codeql.yml` | push/PR main, weekly cron, manual | CodeQL analysis for python + javascript-typescript (needs Code Security enabled on private repo) |
+| `security.yml` | push/PR main, weekly cron, manual | free security scans: Bandit (high severity) on `src/` + `npm audit` (high+, production deps). CodeQL/Code scanning is unavailable on private Free repos |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
 Repo secrets / variables:
@@ -78,8 +78,8 @@ as that token's identity and the runs start automatically.
   `allow_update_branch` are enabled; gating is done by the custom **Merge gate** workflow.
   Upgrade to Pro or make the repo public to use native protection/merge queue.
 - Dependabot (`dependabot.yml`, weekly grouped actions/pip/npm, labels lane:deps + risk:low),
-  vulnerability alerts + automated security fixes enabled (best effort), CodeQL workflow added
-  (requires GitHub Code Security on a private repo).
+  vulnerability alerts + automated security fixes enabled; CodeQL SARIF upload requires GitHub
+  Code Security (unavailable on private Free), so `security.yml` runs Bandit + npm audit instead.
 - Cloudflare Worker secret `SESSION_SECRET` is set (required by auth/staff APIs).
 - Production D1 has the seeded demo bar (`demo-bar`, shift code `DEMO-2345-6789`) via
   `bash scripts/seed_demo_d1.sh`; live smoke reads it read-only.

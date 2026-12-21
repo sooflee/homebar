@@ -27,11 +27,14 @@ revisiting to generate new work.
    (`@axe-core/playwright`) summaries of critical/serious/moderate violations plus DOM
    digests/console errors. `ux-sim.yml` installs Chromium + WebKit; critic prompt updated.
 3. **Quality automation.** `.github/dependabot.yml` (actions/pip/npm weekly, grouped,
-   lane:deps/risk:low); `.github/workflows/codeql.yml` (python +
-   javascript-typescript, push/PR/weekly; requires Code Security enabled on a private repo);
-   backend CI runs `pytest --cov=src --cov-fail-under=85` (measured 92% at adoption);
-   `.github/workflows/flake-check.yml` runs the e2e suite twice nightly with `--retries=0`
-   and opens a deduped `source:flake-check` bug issue on failure.
+   lane:deps/risk:low); backend CI runs `pytest --cov=src --cov-fail-under=85` (measured 92%
+   at adoption); `.github/workflows/flake-check.yml` runs the e2e suite twice nightly with
+   `--retries=0` and opens a deduped `source:flake-check` bug issue on failure.
+   **CodeQL note:** a CodeQL workflow was added and run, but its SARIF upload fails with
+   "Code scanning is not enabled for this repository" — GitHub Code Security (Advanced
+   Security) is not available on this private repo under GitHub Free, and the API cannot
+   enable it. It was replaced by `.github/workflows/security.yml`: Bandit high-severity gate
+   for `src/` + `npm audit --omit=dev --audit-level=high` for the frontend (both free).
 4. **Goals revisited (`docs/GOALS.md`, `docs/kb/graph.json`).** Phase 1 marked wrapping up
    (shipped: G1 core, G2 staff auth/queue/admin codes, G3 host control incl. bar settings,
    G1 landing entry, G6 workflow, G7 tests/docs); added **G8 — Party-proof reliability &

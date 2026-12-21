@@ -86,7 +86,7 @@ human confirmation.
 Green CI (api, web, e2e), one-command deploy to the `pages.dev` origin, an accurate knowledge
 base, and a runbook a human can follow.
 - **Success signals:** `make check` and CI pass on main (api with coverage gate ≥85%, web,
-  e2e, Vitest); Dependabot + CodeQL wired; daily flake check; live smoke green against
+  e2e, Vitest); Dependabot + security scan (Bandit + npm audit) wired; daily flake check; live smoke green against
   `https://homebar-8d5.pages.dev`; KB/goals/graph match reality; runbook works from a clean
   machine.
 - **Tracked by:** #11 ✅, #13 ✅, quality workflows (`.github/workflows/live-smoke.yml`,
