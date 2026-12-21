@@ -1,0 +1,307 @@
+from __future__ import annotations
+
+import asyncio
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from auth import SESSION_COOKIE, sign_session
+from local_db import LocalDatabase
+
+SECRET = "test-session-secret"
+SIGNUP = {
+    "email": "host@example.com",
+    "password": "correct horse",
+    "bar_name": "My Bar",
+    "slug": "my-bar",
+}
+
+
+@pytest.fixture(autouse=True)
+def session_secret_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SESSION_SECRET", SECRET)
+
+
+def _signup(client: TestClient, **overrides) -> tuple[str, str]:
+    response = client.post("/api/auth/signup", json={**SIGNUP, **overrides})
+    assert response.status_code == 201
+    body = response.json()
+    token = response.cookies[SESSION_COOKIE]
+    return body["bar"]["id"], token
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Cookie": f"{SESSION_COOKIE}={token}"}
+
+
+def _insert_order(
+    db: LocalDatabase,
+    order_id: str,
+    bar_id: str,
+    *,
+    status: str = "pending",
+    payment_status: str = "not_required",
+    total_cents: int = 0,
+    guest_name: str = "",
+    note: str = "",
+    created_at: str = "2026-12-21T00:00:00Z",
+    updated_at: str | None = None,
+    guest_token: str = "guest-secret",
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
+            "total_cents, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                order_id,
+                bar_id,
+                guest_token,
+                guest_name,
+                status,
+                payment_status,
+                total_cents,
+                note,
+                created_at,
+                updated_at or created_at,
+            ),
+        )
+    )
+
+
+def _insert_drink(db: LocalDatabase, drink_id: str, bar_id: str, name: str) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO drinks (id, bar_id, name, price_cents, is_available, created_at, "
+            "updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+            (drink_id, bar_id, name, 1200, "2026-12-21T00:00:00Z", "2026-12-21T00:00:00Z"),
+        )
+    )
+
+
+def _insert_item(
+    db: LocalDatabase,
+    item_id: str,
+    order_id: str,
+    *,
+    drink_id: str | None = None,
+    drink_name: str = "Negroni",
+    unit_price_cents: int = 1200,
+    quantity: int = 1,
+    note: str = "",
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO order_items (id, order_id, drink_id, drink_name, unit_price_cents, "
+            "quantity, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (item_id, order_id, drink_id, drink_name, unit_price_cents, quantity, note),
+        )
+    )
+
+
+def test_list_orders_requires_admin_session(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    response = client.get("/api/admin/orders")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Not authenticated"}
+
+    _, token = _signup(client)
+
+    tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
+    response = client.get("/api/admin/orders", headers=_auth(tampered))
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Not authenticated"}
+
+    expired = sign_session(
+        {
+            "sub": "user-1",
+            "bar_id": "bar-1",
+            "role": "admin",
+            "iat": int(time.time()) - 1000,
+            "exp": int(time.time()) - 1,
+        },
+        SECRET,
+    )
+    response = client.get("/api/admin/orders", headers=_auth(expired))
+    assert response.status_code == 401
+
+    assert client.post("/api/auth/logout").status_code == 204
+    response = client.get("/api/admin/orders")
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Not authenticated"}
+
+    monkeypatch.delenv("SESSION_SECRET")
+    response = client.get("/api/admin/orders", headers=_auth(token))
+    assert response.status_code == 500
+    assert response.json() == {"detail": "SESSION_SECRET is not configured"}
+
+
+def test_list_orders_bar_scoped_newest_first_with_items_and_totals(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_one, token_one = _signup(client)
+    bar_two, token_two = _signup(
+        client, email="other@example.com", bar_name="Other Bar", slug="other-bar"
+    )
+
+    _insert_order(
+        db,
+        "order-a",
+        bar_one,
+        status="served",
+        total_cents=2400,
+        guest_name="Ada",
+        note="no ice",
+        created_at="2026-12-21T15:04:05Z",
+        updated_at="2026-12-21T15:20:00Z",
+    )
+    _insert_drink(db, "drink-negroni", bar_one, "Negroni")
+    _insert_item(
+        db,
+        "item-a",
+        "order-a",
+        drink_id="drink-negroni",
+        drink_name="Negroni",
+        unit_price_cents=1200,
+        quantity=2,
+        note="extra orange",
+    )
+    _insert_order(
+        db, "order-b", bar_one, created_at="2026-12-21T15:04:05Z", total_cents=1200
+    )
+    _insert_order(
+        db, "order-c", bar_one, created_at="2026-12-21T16:00:00Z", total_cents=1100
+    )
+    _insert_item(db, "item-c", "order-c", drink_name="Margarita", unit_price_cents=1100)
+    _insert_order(db, "order-other", bar_two, created_at="2026-12-21T17:00:00Z")
+
+    response = client.get("/api/admin/orders", headers=_auth(token_one))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 3
+    assert body["limit"] == 20
+    assert body["offset"] == 0
+    assert [o["id"] for o in body["orders"]] == ["order-c", "order-b", "order-a"]
+
+    order_a = body["orders"][2]
+    assert set(order_a) == {
+        "id",
+        "guest_name",
+        "status",
+        "payment_status",
+        "total_cents",
+        "note",
+        "created_at",
+        "updated_at",
+        "items",
+    }
+    assert "guest_token" not in order_a
+    assert order_a["guest_name"] == "Ada"
+    assert order_a["status"] == "served"
+    assert order_a["payment_status"] == "not_required"
+    assert order_a["total_cents"] == 2400
+    assert order_a["note"] == "no ice"
+    assert order_a["created_at"] == "2026-12-21T15:04:05Z"
+    assert order_a["updated_at"] == "2026-12-21T15:20:00Z"
+    assert order_a["items"] == [
+        {
+            "id": "item-a",
+            "drink_id": "drink-negroni",
+            "drink_name": "Negroni",
+            "unit_price_cents": 1200,
+            "quantity": 2,
+            "note": "extra orange",
+        }
+    ]
+
+    response_two = client.get("/api/admin/orders", headers=_auth(token_two))
+    assert response_two.status_code == 200
+    body_two = response_two.json()
+    assert body_two["total"] == 1
+    assert [o["id"] for o in body_two["orders"]] == ["order-other"]
+
+
+def test_list_orders_filters_by_status_and_date_range(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_id, token = _signup(client)
+    _insert_order(db, "o-start", bar_id, created_at="2026-12-01T00:00:00Z", status="pending")
+    _insert_order(db, "o-mid", bar_id, created_at="2026-12-01T12:00:00Z", status="served")
+    _insert_order(db, "o-end", bar_id, created_at="2026-12-01T23:59:59Z", status="served")
+    _insert_order(db, "o-next", bar_id, created_at="2026-12-02T00:00:00Z", status="served")
+
+    def ids(query: str) -> list[str]:
+        response = client.get(f"/api/admin/orders{query}", headers=_auth(token))
+        assert response.status_code == 200, response.text
+        return [o["id"] for o in response.json()["orders"]]
+
+    assert ids("?status=served") == ["o-next", "o-end", "o-mid"]
+    assert ids("?start=2026-12-01&end=2026-12-01") == ["o-end", "o-mid", "o-start"]
+    assert ids("?start=2026-12-01") == ["o-next", "o-end", "o-mid", "o-start"]
+    assert ids("?end=2026-12-01") == ["o-end", "o-mid", "o-start"]
+    assert (
+        ids("?start=2026-12-01T12:00:00Z&end=2026-12-01T23:59:59Z")
+        == ["o-end", "o-mid"]
+    )
+    assert ids("?status=served&start=2026-12-01&end=2026-12-01") == ["o-end", "o-mid"]
+    assert ids("?status=cancelled") == []
+    empty = client.get("/api/admin/orders?status=cancelled", headers=_auth(token)).json()
+    assert empty == {"orders": [], "total": 0, "limit": 20, "offset": 0}
+
+    for query in (
+        "?status=bogus",
+        "?start=not-a-date",
+        "?start=2026-13-01",
+        "?end=2026-12-01T25:00:00Z",
+        "?end=2026-12-01T00:00:00",
+        "?start=2026-12-02&end=2026-12-01",
+        "?start=2026-12-01T12:00:00Z&end=2026-12-01T11:59:59Z",
+    ):
+        response = client.get(f"/api/admin/orders{query}", headers=_auth(token))
+        assert response.status_code == 422, query
+        assert "detail" in response.json()
+
+
+def test_list_orders_paginates_with_limit_offset_and_total(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_id, token = _signup(client)
+    for i in range(5):
+        _insert_order(
+            db,
+            f"order-{i}",
+            bar_id,
+            created_at=f"2026-12-21T0{i}:00:00Z",
+        )
+
+    pages = []
+    for offset in (0, 2, 4):
+        response = client.get(
+            f"/api/admin/orders?limit=2&offset={offset}", headers=_auth(token)
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["total"] == 5
+        assert body["limit"] == 2
+        assert body["offset"] == offset
+        pages.append([o["id"] for o in body["orders"]])
+    assert pages == [["order-4", "order-3"], ["order-2", "order-1"], ["order-0"]]
+
+    past_end = client.get("/api/admin/orders?offset=5", headers=_auth(token)).json()
+    assert past_end["orders"] == []
+    assert past_end["total"] == 5
+
+    for query in ("?limit=0", "?limit=101", "?limit=abc", "?offset=-1"):
+        response = client.get(f"/api/admin/orders{query}", headers=_auth(token))
+        assert response.status_code == 422, query
+        assert "detail" in response.json()
+
+
+def test_list_orders_empty_bar_returns_empty_list(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _, token = _signup(client)
+    response = client.get("/api/admin/orders", headers=_auth(token))
+    assert response.status_code == 200
+    assert response.json() == {"orders": [], "total": 0, "limit": 20, "offset": 0}

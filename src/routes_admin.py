@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -30,6 +30,10 @@ from deps import DbSession
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 _EXPIRES_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+OrderStatus = Literal[
+    "pending", "accepted", "preparing", "ready", "served", "cancelled"
+]
 
 
 class ShiftCodeCreateRequest(BaseModel):
@@ -132,6 +136,110 @@ async def list_shift_codes(request: Request, db: DbSession) -> JSONResponse:
         (user["bar_id"],),
     )
     return JSONResponse({"shift_codes": [_shift_code_json(row) for row in rows]})
+
+
+def _parse_date_bound(value: str, *, end_of_day: bool) -> str | None:
+    """Normalize a date (YYYY-MM-DD) or UTC timestamp bound; None if malformed."""
+    if _DATE_RE.fullmatch(value):
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError:
+            return None
+        return value + ("T23:59:59Z" if end_of_day else "T00:00:00Z")
+    if _EXPIRES_RE.fullmatch(value):
+        try:
+            datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            return None
+        return value
+    return None
+
+
+@router.get("/orders")
+async def list_admin_orders(
+    request: Request,
+    db: DbSession,
+    status: OrderStatus | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> JSONResponse:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+
+    start_bound = _parse_date_bound(start, end_of_day=False) if start is not None else None
+    if start is not None and start_bound is None:
+        return JSONResponse({"detail": "Invalid start date"}, status_code=422)
+    end_bound = _parse_date_bound(end, end_of_day=True) if end is not None else None
+    if end is not None and end_bound is None:
+        return JSONResponse({"detail": "Invalid end date"}, status_code=422)
+    if start_bound is not None and end_bound is not None and start_bound > end_bound:
+        return JSONResponse({"detail": "start must be before end"}, status_code=422)
+
+    where = ["o.bar_id = ?"]
+    params: list[Any] = [user["bar_id"]]
+    if status is not None:
+        where.append("o.status = ?")
+        params.append(status)
+    if start_bound is not None:
+        where.append("o.created_at >= ?")
+        params.append(start_bound)
+    if end_bound is not None:
+        where.append("o.created_at <= ?")
+        params.append(end_bound)
+    where_sql = " AND ".join(where)
+
+    count_row = await db.fetch_one(
+        f"SELECT COUNT(*) AS total FROM orders o WHERE {where_sql}", tuple(params)
+    )
+    total = count_row["total"] if count_row is not None else 0
+    rows = await db.fetch_all(
+        "SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, o.note, "
+        f"o.created_at, o.updated_at FROM orders o WHERE {where_sql} "
+        "ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?",
+        (*params, limit, offset),
+    )
+
+    items_by_order: dict[str, list[dict[str, Any]]] = {row["id"]: [] for row in rows}
+    if rows:
+        placeholders = ",".join("?" for _ in rows)
+        item_rows = await db.fetch_all(
+            "SELECT oi.id, oi.order_id, oi.drink_id, oi.drink_name, oi.unit_price_cents, "
+            "oi.quantity, oi.note FROM order_items oi JOIN orders o ON o.id = oi.order_id "
+            f"WHERE o.bar_id = ? AND oi.order_id IN ({placeholders}) ORDER BY oi.rowid ASC",
+            (user["bar_id"], *(row["id"] for row in rows)),
+        )
+        for item in item_rows:
+            items_by_order[item["order_id"]].append(
+                {
+                    "id": item["id"],
+                    "drink_id": item["drink_id"],
+                    "drink_name": item["drink_name"],
+                    "unit_price_cents": item["unit_price_cents"],
+                    "quantity": item["quantity"],
+                    "note": item["note"],
+                }
+            )
+
+    orders = [
+        {
+            "id": row["id"],
+            "guest_name": row["guest_name"],
+            "status": row["status"],
+            "payment_status": row["payment_status"],
+            "total_cents": row["total_cents"],
+            "note": row["note"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "items": items_by_order[row["id"]],
+        }
+        for row in rows
+    ]
+    return JSONResponse(
+        {"orders": orders, "total": total, "limit": limit, "offset": offset}
+    )
 
 
 @router.delete("/shift-codes/{shift_code_id}")
