@@ -194,7 +194,8 @@
         "frontend/src/pages/AdminOrdersPage.tsx",
         "frontend/src/pages/AdminOrdersPage.css",
         "frontend/src/pages/AdminPage.tsx",
-        "frontend/e2e/admin-orders.spec.ts"
+        "frontend/e2e/admin-orders.spec.ts",
+        "frontend/src/test/AdminOrdersPage.test.tsx"
       ]
     },
     {
@@ -858,6 +859,13 @@
       "label": "Admin order history page using GET /api/admin/orders",
       "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/36"
+    },
+    {
+      "id": "issue:66",
+      "type": "issue",
+      "label": "Date-range filters on admin order history page",
+      "status": "done",
+      "url": "https://github.com/sooflee/homebar/issues/66"
     },
     {
       "id": "issue:39",
@@ -1936,6 +1944,11 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:order-history",
+      "to": "issue:66",
+      "rel": "tracked_by"
+    },
+    {
       "from": "cap:order-queue",
       "to": "issue:39",
       "rel": "tracked_by"
@@ -1987,6 +2000,11 @@
     },
     {
       "from": "issue:36",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:66",
       "to": "goal:host-control",
       "rel": "serves"
     },
