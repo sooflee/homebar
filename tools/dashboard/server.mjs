@@ -2,15 +2,16 @@
 // Homebar local agent operations dashboard.
 //
 // A zero-dependency local server (binds 127.0.0.1 only) that aggregates live GitHub state via
-// the `gh` CLI (your existing login) plus local repo config (docs/kb/concurrency.json,
-// docs/kb/graph.json, docs/GOALS.md) and serves a small SPA. Read-only: it never mutates GitHub.
+// the `gh` CLI (your existing login), production health, and local repo config
+// (docs/kb/concurrency.json, docs/kb/graph.json, docs/GOALS.md) and serves a small SPA.
+// Reads are read-only; POST /api/action performs reviewed backlog edits and workflow dispatches.
 //
 // Usage:
 //   node tools/dashboard/server.mjs            # http://127.0.0.1:4310
 //   DASHBOARD_PORT=5000 DASHBOARD_REPO=owner/repo node tools/dashboard/server.mjs
 //   make dashboard
 import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +24,8 @@ const PORT = Number(process.env.DASHBOARD_PORT || 4310)
 const HOST = '127.0.0.1'
 const REPO = process.env.DASHBOARD_REPO || 'sooflee/homebar'
 const CACHE_TTL_MS = 4000
+const AUX_TTL_MS = 30_000
+const LIVE_BASE_URL = process.env.LIVE_BASE_URL || 'https://homebar-8d5.pages.dev'
 
 const ACTIVE_STATUSES = new Set(['queued', 'in_progress', 'waiting', 'requested', 'pending'])
 const WORKFLOW_AGENTS = {
@@ -32,6 +35,7 @@ const WORKFLOW_AGENTS = {
   'Conflict repair': 'Conflict repairer',
   'Error monitor': 'Error monitor',
   'Security audit': 'Security auditor',
+  'Fix checks': 'Fixer agent',
   'Auto-assign issues': 'Issue assigner',
   Scheduler: 'Scheduler',
   CI: 'CI runner',
@@ -61,6 +65,293 @@ async function ghJson(...args) {
 
 function labelsOf(item) {
   return (item.labels ?? []).map((label) => (typeof label === 'string' ? label : label.name))
+}
+
+function simplifyRun(run) {
+  if (!run) return null
+  return {
+    id: run.databaseId ?? run.id ?? null,
+    workflow: run.workflowName ?? null,
+    status: run.status ?? null,
+    conclusion: run.conclusion ?? null,
+    event: run.event ?? null,
+    title: run.displayTitle ?? '',
+    createdAt: run.createdAt ?? null,
+    updatedAt: run.updatedAt ?? null,
+    url: run.url ?? null,
+    branch: run.headBranch ?? null,
+  }
+}
+
+async function fetchProductionHealth() {
+  const started = Date.now()
+  const url = `${LIVE_BASE_URL}/api/health`
+  try {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 6000)
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Homebar-Agent-Ops/1.0 (+https://github.com/sooflee/homebar)' },
+    })
+    clearTimeout(timer)
+    const body = await response.json().catch(() => null)
+    return {
+      ok: response.ok && body?.status === 'ok',
+      status: response.status,
+      release: body?.release ?? null,
+      database: body?.database ?? null,
+      latencyMs: Date.now() - started,
+      url,
+      checkedAt: new Date().toISOString(),
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      status: null,
+      release: null,
+      database: null,
+      latencyMs: Date.now() - started,
+      error: String(error?.message ?? error).slice(0, 160),
+      url,
+      checkedAt: new Date().toISOString(),
+    }
+  }
+}
+
+async function fetchLatestWorkflowRun(workflow) {
+  try {
+    const list = await ghJson(
+      'run',
+      'list',
+      '--workflow',
+      workflow,
+      '--limit',
+      '10',
+      '--json',
+      'databaseId,workflowName,status,conclusion,event,displayTitle,createdAt,updatedAt,url,headBranch',
+    )
+    const rows = Array.isArray(list) ? list : []
+    const picked = rows.find((run) => run.conclusion !== 'skipped') ?? rows[0] ?? null
+    return simplifyRun(picked)
+  } catch {
+    return null
+  }
+}
+
+let d1Cache = { at: 0, data: null }
+async function fetchD1MigrationStatus() {
+  if (Date.now() - d1Cache.at < 5 * 60_000 && d1Cache.data) return d1Cache.data
+  let localCount = null
+  try {
+    localCount = (await readdir(path.join(ROOT, 'migrations'))).filter((f) => f.endsWith('.sql')).length
+  } catch {}
+  try {
+    const { stdout, stderr } = await execFileP(
+      'npx',
+      ['--yes', 'wrangler', 'd1', 'migrations', 'list', 'homebar-db', '--remote'],
+      {
+        cwd: ROOT,
+        env: { ...process.env, WRANGLER_HIDE_BANNER: 'true' },
+        timeout: 15_000,
+        maxBuffer: 4 * 1024 * 1024,
+      },
+    )
+    const cleaned = `${stdout}\n${stderr}`.replace(/\x1b\[[0-9;]*m/g, '')
+    if (/No migrations to apply/i.test(cleaned)) {
+      d1Cache = { at: Date.now(), data: { ok: true, pending: 0, pendingNames: [], localCount, note: 'All remote D1 migrations applied' } }
+      return d1Cache.data
+    }
+    const names = [...new Set([...cleaned.matchAll(/│\s*([A-Za-z0-9_.-]+\.sql)\s*│/g)].map((m) => m[1]))]
+    d1Cache = {
+      at: Date.now(),
+      data: {
+        ok: true,
+        pending: names.length,
+        pendingNames: names.slice(0, 8),
+        localCount,
+        note: names.length ? 'Pending remote migrations' : 'No pending remote migrations',
+      },
+    }
+  } catch (error) {
+    d1Cache = {
+      at: Date.now(),
+      data: {
+        ok: false,
+        pending: null,
+        pendingNames: [],
+        localCount,
+        note: `Unavailable: ${String(error?.message ?? error).split('\n')[0].slice(0, 100)}`,
+      },
+    }
+  }
+  return d1Cache.data
+}
+
+async function fetchMonthlyActions() {
+  const now = new Date()
+  const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`
+  try {
+    const list = await ghJson(
+      'run',
+      'list',
+      '--created',
+      `>=${monthStart}`,
+      '--limit',
+      '300',
+      '--json',
+      'status,conclusion,createdAt,updatedAt',
+    )
+    const rows = Array.isArray(list) ? list : []
+    const completed = rows.filter((run) => run.conclusion && run.conclusion !== 'skipped')
+    const minutes = completed.reduce(
+      (sum, run) => sum + Math.max(0, (Date.parse(run.updatedAt) - Date.parse(run.createdAt)) / 60_000),
+      0,
+    )
+    return {
+      month: monthStart.slice(0, 7),
+      runs: completed.length,
+      minutes: Math.round(minutes * 10) / 10,
+      sampled: rows.length,
+      cap: 2000,
+      approximate: true,
+    }
+  } catch {
+    return null
+  }
+}
+
+async function fetchAux() {
+  const [
+    mainSha,
+    health,
+    deploy,
+    liveSmoke,
+    securityAudit,
+    errorMonitor,
+    securityScan,
+    d1,
+    monthlyActions,
+  ] = await Promise.all([
+    gh('api', `repos/${REPO}/commits/main`, '--jq', '.sha')
+      .then((sha) => sha.slice(0, 7))
+      .catch(() => null),
+    fetchProductionHealth(),
+    fetchLatestWorkflowRun('Deploy'),
+    fetchLatestWorkflowRun('Live smoke'),
+    fetchLatestWorkflowRun('Security audit'),
+    fetchLatestWorkflowRun('Error monitor'),
+    fetchLatestWorkflowRun('Security scan'),
+    fetchD1MigrationStatus(),
+    fetchMonthlyActions(),
+  ])
+  return {
+    mainSha,
+    health,
+    deploy,
+    liveSmoke,
+    securityAudit,
+    errorMonitor,
+    securityScan,
+    d1,
+    monthlyActions,
+  }
+}
+
+let auxCache = { at: 0, data: null }
+let auxInflight = null
+async function getAux(force = false) {
+  const fresh = Date.now() - auxCache.at < AUX_TTL_MS
+  if (!force && fresh && auxCache.data) return auxCache.data
+  if (auxInflight) return auxInflight
+  auxInflight = fetchAux()
+    .then((data) => {
+      auxCache = { at: Date.now(), data }
+      return data
+    })
+    .finally(() => {
+      auxInflight = null
+    })
+  return auxInflight
+}
+
+async function fetchSchedulerPlan() {
+  try {
+    const { stdout } = await execFileP(
+      'python3',
+      [path.join(ROOT, '.github/scripts/scheduler.py'), '--dry-run'],
+      {
+        cwd: ROOT,
+        env: { ...process.env, GITHUB_REPOSITORY: REPO, GH_REPO: REPO },
+        timeout: 30_000,
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    )
+    const blockers = {}
+    for (const line of stdout.split('\n')) {
+      const match = /^\s*#(\d+):\s+(BLOCKED|WAIT)\s+\(([^)]+)\):\s*(.*)$/.exec(line)
+      if (match) {
+        blockers[Number(match[1])] = {
+          kind: match[2],
+          reason: match[3],
+          detail: match[4].trim(),
+        }
+      }
+    }
+    return { blockers }
+  } catch {
+    return { blockers: {} }
+  }
+}
+
+function extractAutomationSummary(body) {
+  const lines = String(body ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const heading = lines.findIndex((line) => line.startsWith('### '))
+  const line = lines.slice(heading + 1).find((entry) => !entry.startsWith('- ') && !entry.startsWith('<!--')) ?? ''
+  return line.replace(/[*`]/g, '').slice(0, 140)
+}
+
+function summarizeAutomation(comments, activeFixer, activeConflictRepair) {
+  const list = Array.isArray(comments) ? comments : []
+  const bodies = list.map((comment) => String(comment?.body ?? ''))
+  const fixBodies = bodies.filter((body) => body.includes('<!-- homebar-agent:fix -->'))
+  const fixFailed = fixBodies.filter(
+    (body) => body.includes('⚠️') || body.includes('agent error') || body.includes('Auto-fix stopped'),
+  )
+  const conflictBodies = bodies.filter((body) => body.includes('<!-- homebar-agent:conflict-repair -->'))
+  const conflictFailedBodies = bodies.filter((body) =>
+    body.includes('<!-- homebar-agent:conflict-repair-failed -->'),
+  )
+  const automationComments = list
+    .filter((comment) => /homebar-agent:(fix|conflict-repair) -->/.test(String(comment?.body ?? '')))
+    .sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')))
+  const last = automationComments[automationComments.length - 1] ?? null
+  const lastKind = last ? (String(last.body ?? '').includes('conflict-repair') ? 'conflict-repair' : 'fix') : null
+  const lastFailed = last
+    ? String(last.body ?? '').includes('conflict-repair-failed') ||
+      String(last.body ?? '').includes('⚠️') ||
+      String(last.body ?? '').includes('agent error')
+    : false
+  return {
+    fixAttempts: fixBodies.length,
+    fixFailedAttempts: fixFailed.length,
+    fixExhausted: bodies.some((body) => body.includes('homebar-agent:fix-exhausted')),
+    conflictRepairAttempts: conflictBodies.length,
+    conflictFailedAttempts: conflictFailedBodies.length,
+    conflictExhausted: bodies.some((body) => body.includes('homebar-agent:conflict-exhausted')),
+    activeFixer,
+    activeConflictRepair,
+    lastAutomation: last
+      ? {
+          kind: lastKind,
+          ok: !lastFailed,
+          at: last.createdAt ?? null,
+          summary: extractAutomationSummary(last.body),
+        }
+      : null,
+  }
 }
 
 function hasLabel(item, name) {
@@ -149,15 +440,22 @@ function summarizeChecks(rollup) {
       state = 'skipped'
     }
     const prev = byName.get(name)
-    if (!prev || rank[state] > rank[prev]) byName.set(name, state)
+    if (!prev || rank[state] > rank[prev.state]) {
+      byName.set(name, {
+        name,
+        state,
+        url: item.detailsUrl || item.targetUrl || item.url || null,
+      })
+    }
   }
-  const items = [...byName.entries()].map(([name, state]) => ({ name, state }))
+  const items = [...byName.values()]
   return {
     total: items.length,
     passed: items.filter((item) => item.state === 'passed').length,
     failed: items.filter((item) => item.state === 'failed').length,
     pending: items.filter((item) => item.state === 'pending').length,
     skipped: items.filter((item) => item.state === 'skipped').length,
+    items,
   }
 }
 
@@ -266,11 +564,35 @@ async function fetchGoals() {
     }
   }
   const phaseMatch = /\*\*(Phase[^*]+)\*\*/.exec(goalsText)
+  let goalsMeta = { stale: false, commitsSince: 0, lastChanged: null, lastCommit: null, lastMessage: null }
+  try {
+    const last = await execFileP(
+      'git',
+      ['log', '-1', '--format=%H%x09%h%x09%cI%x09%s', '--', 'docs/GOALS.md'],
+      { cwd: ROOT, timeout: 5000 },
+    )
+    const [fullSha, shortSha, when, subject] = last.stdout.trim().split('\t')
+    if (fullSha) {
+      const count = await execFileP('git', ['rev-list', '--count', `${fullSha}..HEAD`], {
+        cwd: ROOT,
+        timeout: 5000,
+      })
+      const commitsSince = Number(count.stdout.trim()) || 0
+      goalsMeta = {
+        stale: commitsSince >= 5,
+        commitsSince,
+        lastChanged: when || null,
+        lastCommit: shortSha || null,
+        lastMessage: (subject || '').slice(0, 120),
+      }
+    }
+  } catch {}
   return {
     goals,
     phase: phaseMatch ? phaseMatch[1].trim() : '',
     dependencies,
     phase2DoD: parsePhase2DoD(goalsText),
+    goalsMeta,
   }
 }
 
@@ -305,8 +627,8 @@ async function fetchPRAttention(pr) {
   return out
 }
 
-async function fetchState() {
-  const [issuesRaw, prsRaw, runsRaw, mergedPrsRaw, closedIssuesRaw, concurrency, goals] = await Promise.all([
+async function fetchState(force = false) {
+  const [issuesRaw, prsRaw, runsRaw, mergedPrsRaw, closedIssuesRaw, concurrency, goals, aux, schedulerPlan] = await Promise.all([
     ghJson(
       'issue',
       'list',
@@ -343,11 +665,13 @@ async function fetchState() {
       '--limit',
       '20',
       '--json',
-      'number,title,createdAt,mergedAt,headRefName',
+      'number,title,createdAt,mergedAt,headRefName,labels',
     ),
     ghJson('issue', 'list', '--state', 'closed', '--limit', '100', '--json', 'number'),
     readFile(path.join(ROOT, 'docs/kb/concurrency.json'), 'utf8').then(JSON.parse),
     fetchGoals(),
+    getAux(force),
+    fetchSchedulerPlan(),
   ])
 
   const issues = issuesRaw ?? []
@@ -414,12 +738,17 @@ async function fetchState() {
   const runToAgent = (run) => {
     const detail = details.get(String(run.databaseId))
     const branchIssue = /^agent\/issue-(\d+)$/.exec(run.headBranch ?? '')
+    const titleIssue = /^Build\s+#(\d+)\b/i.exec(run.displayTitle ?? '')
     return {
       id: run.databaseId,
       workflow: run.workflowName,
       agent: buildAgentForStep(detail?.currentStep, run.workflowName),
       title: run.displayTitle,
-      issueNumber: branchIssue ? Number(branchIssue[1]) : null,
+      issueNumber: branchIssue
+        ? Number(branchIssue[1])
+        : titleIssue
+          ? Number(titleIssue[1])
+          : null,
       event: run.event,
       status: run.status,
       branch: run.headBranch,
@@ -439,6 +768,24 @@ async function fetchState() {
   const infraActive = sortedActive
     .filter((run) => !AGENT_WORKFLOWS.has(run.workflowName))
     .map(runToAgent)
+  const activeBuildRuns = sortedActive.filter((run) => run.workflowName === 'Build spec')
+  const buildIssueCounts = new Map()
+  for (const run of activeBuildRuns) {
+    const titleIssue = /^Build\s+#(\d+)\b/i.exec(run.displayTitle ?? '')
+    const number = titleIssue ? Number(titleIssue[1]) : null
+    if (number) buildIssueCounts.set(number, (buildIssueCounts.get(number) ?? 0) + 1)
+  }
+  const duplicateBuilds = [...buildIssueCounts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([issue, count]) => ({ issue, count }))
+  const duplicateBuildIssues = new Set(duplicateBuilds.map((item) => item.issue))
+  for (const agent of agentsWorking) {
+    agent.duplicate = duplicateBuildIssues.has(agent.issueNumber)
+  }
+  agentsWorking.sort((a, b) => {
+    if (Boolean(a.duplicate) !== Boolean(b.duplicate)) return a.duplicate ? -1 : 1
+    return String(a.createdAt).localeCompare(String(b.createdAt))
+  })
 
   const openPrBranches = new Set(prs.map((pr) => pr.headRefName))
   const prForIssue = new Map()
@@ -594,9 +941,49 @@ async function fetchState() {
     return a.stage === 'spec_review' ? a.number - b.number : b.number - a.number
   })
 
+  const anyConflictRepairActive = activeRuns.some((run) => run.workflowName === 'Conflict repair')
+  const prAutomation = new Map()
+  await Promise.all(
+    prs.map(async (pr) => {
+      const conflict = pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY'
+      const activeFixer = activeRuns.some(
+        (run) => run.workflowName === 'Fix checks' && run.headBranch === pr.headRefName,
+      )
+      const activeConflictRepair =
+        anyConflictRepairActive &&
+        (conflict ||
+          activeRuns.some(
+            (run) =>
+              run.workflowName === 'Conflict repair' && run.headBranch === pr.headRefName,
+          ))
+      try {
+        const data = await ghJson('pr', 'view', String(pr.number), '--json', 'comments')
+        prAutomation.set(
+          pr.number,
+          summarizeAutomation(data?.comments ?? [], activeFixer, activeConflictRepair),
+        )
+      } catch {
+        prAutomation.set(pr.number, summarizeAutomation([], activeFixer, activeConflictRepair))
+      }
+    }),
+  )
   const openPrs = prs.map((pr) => {
     const labels = labelsOf(pr)
     const issueMatch = /^agent\/issue-(\d+)$/.exec(pr.headRefName ?? '')
+    const checks = summarizeChecks(pr.statusCheckRollup)
+    const conflict = pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY'
+    const review = labels.includes('agent:reviewed')
+      ? 'clean'
+      : labels.includes('needs-revision')
+        ? 'needs_revision'
+        : 'pending'
+    const alignment = labels.includes('goal:aligned')
+      ? 'aligned'
+      : labels.includes('needs-goal-confirmation')
+        ? 'needs_confirmation'
+        : 'pending'
+    const risk = labels.find((label) => label.startsWith('risk:'))?.slice(5) ?? null
+    const checksGreen = checks.total > 0 && checks.failed === 0 && checks.pending === 0
     return {
       number: pr.number,
       title: pr.title,
@@ -608,26 +995,39 @@ async function fetchState() {
       deletions: pr.deletions,
       labels,
       linkedIssue: issueMatch ? Number(issueMatch[1]) : null,
-      review: labels.includes('agent:reviewed')
-        ? 'clean'
-        : labels.includes('needs-revision')
-          ? 'needs_revision'
-          : 'pending',
-      alignment: labels.includes('goal:aligned')
-        ? 'aligned'
-        : labels.includes('needs-goal-confirmation')
-          ? 'needs_confirmation'
-          : 'pending',
-      risk: labels.find((label) => label.startsWith('risk:'))?.slice(5) ?? null,
+      review,
+      alignment,
+      risk,
       lane: labels.find((label) => label.startsWith('lane:'))?.slice(5) ?? null,
       mergeable: pr.mergeable ?? null,
       mergeStateStatus: pr.mergeStateStatus ?? null,
       reviewDecision: pr.reviewDecision ?? null,
-      checks: summarizeChecks(pr.statusCheckRollup),
+      checks,
+      failedCheckNames: checks.items
+        .filter((item) => item.state === 'failed')
+        .map((item) => item.name),
+      readyForHumanMerge:
+        review === 'clean' && alignment === 'aligned' && checksGreen && !conflict && risk !== 'low',
+      readyForAutoMerge:
+        review === 'clean' && alignment === 'aligned' && checksGreen && !conflict && risk === 'low',
+      ...prAutomation.get(pr.number),
       createdAt: pr.createdAt,
       updatedAt: pr.updatedAt,
     }
   })
+  const prUrgency = (pr) => {
+    if (pr.labels.includes('agent:needs-human')) return 0
+    if (pr.readyForHumanMerge) return 1
+    if (pr.checks.failed > 0) return 2
+    if (pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY') return 3
+    if (pr.checks.pending > 0) return 4
+    return 5
+  }
+  openPrs.sort(
+    (a, b) =>
+      prUrgency(a) - prUrgency(b) ||
+      (Date.parse(b.updatedAt ?? 0) || 0) - (Date.parse(a.updatedAt ?? 0) || 0),
+  )
   for (const item of pipeline.in_pr) {
     const pr = openPrs.find((entry) => entry.number === item.prNumber)
     if (!pr) continue
@@ -635,10 +1035,12 @@ async function fetchState() {
     item.prAlignment = pr.alignment
     item.prMergeable = pr.mergeable
     item.prRisk = pr.risk
+    item.prFailedChecks = pr.checks.failed
   }
 
-  // "Needs you": human-blocked PRs + issues.
+  // "Needs you": human-blocked PRs/issues + derived human tasks.
   const needsAttention = []
+  const needsPrNumbers = new Set()
   for (const pr of prs) {
     const labels = labelsOf(pr)
     const hasBlocker =
@@ -663,7 +1065,10 @@ async function fetchState() {
       question: info.question,
       detail: info.detail,
       createdAt: pr.createdAt,
+      order: 0,
+      derived: 'blocker',
     })
+    needsPrNumbers.add(pr.number)
   }
   for (const issue of issues) {
     if (hasLabel(issue, 'agent:needs-human')) {
@@ -677,9 +1082,87 @@ async function fetchState() {
         detail:
           'A build, check, review, or alignment step failed. Check the issue labels/comments and the latest workflow run, fix the cause, then remove agent:needs-human.',
         createdAt: issue.createdAt,
+        order: 0,
+        derived: 'blocker',
       })
     }
   }
+  for (const pr of openPrs) {
+    if (needsPrNumbers.has(pr.number)) continue
+    if (pr.readyForHumanMerge) {
+      needsAttention.push({
+        type: 'pr',
+        number: pr.number,
+        title: pr.title,
+        url: pr.url,
+        reason: 'Ready for your merge',
+        question: '',
+        detail: `risk:${pr.risk} PR is clean, on goal, and all checks are green — review the diff and merge.`,
+        createdAt: pr.createdAt,
+        order: 1,
+        derived: 'merge',
+      })
+      needsPrNumbers.add(pr.number)
+      continue
+    }
+    if (pr.checks.failed > 0 && !pr.activeFixer && !pr.activeConflictRepair) {
+      const names = pr.failedCheckNames.length ? pr.failedCheckNames.join(', ') : 'CI'
+      needsAttention.push({
+        type: 'pr',
+        number: pr.number,
+        title: pr.title,
+        url: pr.url,
+        reason: `Failing check: ${names}`,
+        question: '',
+        detail: pr.fixExhausted
+          ? 'Auto-fix attempts are exhausted — retry the fixer or fix manually.'
+          : 'No Fix checks run is active — open the failed job log, retry the fixer, or fix manually.',
+        createdAt: pr.createdAt,
+        order: 2,
+        derived: 'checks',
+      })
+      needsPrNumbers.add(pr.number)
+    }
+  }
+  const prodHealth = aux?.health
+  const mainSha = aux?.mainSha
+  if (prodHealth && (!prodHealth.ok || (mainSha && prodHealth.release && mainSha !== prodHealth.release))) {
+    const stale = prodHealth.ok && mainSha && prodHealth.release && mainSha !== prodHealth.release
+    needsAttention.push({
+      type: 'deploy',
+      number: null,
+      title: stale ? 'Production release is stale' : 'Production health check failing',
+      url: `https://github.com/${REPO}/actions/workflows/deploy.yml`,
+      reason: stale ? 'Production deploy is stale' : 'Production health check failing',
+      question: '',
+      detail: stale
+        ? `Production is on ${prodHealth.release}; main is ${mainSha}. Run make db-migrate-remote && make deploy (or enable CI deploy).`
+        : `Production health check failed: ${prodHealth.error ?? `HTTP ${prodHealth.status}`}.`,
+      createdAt: new Date().toISOString(),
+      order: 2,
+      derived: 'deploy',
+    })
+  }
+  const readySpecs = backlog.filter((item) => item.stage === 'spec_review')
+  if (readySpecs.length) {
+    needsAttention.push({
+      type: 'backlog',
+      number: null,
+      title: `${readySpecs.length} spec${readySpecs.length === 1 ? '' : 's'} waiting for review`,
+      url: '#backlog',
+      reason: 'Specs awaiting approval',
+      question: '',
+      detail: 'Review the specs in Backlog and approve, regenerate, or decline them.',
+      createdAt: new Date().toISOString(),
+      order: 5,
+      derived: 'backlog',
+    })
+  }
+  needsAttention.sort(
+    (a, b) =>
+      (a.order ?? 9) - (b.order ?? 9) ||
+      String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')),
+  )
 
   const activity = runs
     .filter((run) => run.conclusion !== 'skipped')
@@ -709,6 +1192,7 @@ async function fetchState() {
       const number = Number(issue.number)
       const labels = labelsOf(issue)
       const prNumber = prForIssue.get(number)
+      const blocker = schedulerPlan.blockers?.[number] ?? null
       const unmetDeps = (goals.dependencies[number] ?? []).filter(
         (dep) => !closedIssues.has(dep) && openIssueNumbers.has(dep),
       )
@@ -755,9 +1239,9 @@ async function fetchState() {
           status = 'blocked: dependency'
           action = `waiting on ${unmetDeps.map((dep) => `#${dep}`).join(', ')}`
           order = 8
-        } else if (labels.includes('blocked:conflict')) {
+        } else if (labels.includes('blocked:conflict') || blocker?.reason === 'conflict') {
           status = 'blocked: conflict'
-          action = 'waiting on overlapping PRs/builds to finish'
+          action = blocker?.detail || 'waiting on overlapping PRs/builds to finish'
           order = 7
         } else {
           status = 'ready to build'
@@ -777,7 +1261,15 @@ async function fetchState() {
         action = 'yes / not now in Backlog'
         order = 6
       }
-      return { number, title: issue.title, url: issue.url, status, action, order }
+      return {
+        number,
+        title: issue.title,
+        url: issue.url,
+        status,
+        action,
+        order,
+        blocker: blocker?.detail ?? null,
+      }
     })
     .sort((a, b) => a.order - b.order || a.number - b.number)
   const pmItems = allPmItems.slice(0, 14)
@@ -824,6 +1316,33 @@ async function fetchState() {
     .filter((pr) => pr.mergedAt && pr.createdAt)
     .slice(0, 10)
     .map((pr) => (Date.parse(pr.mergedAt) - Date.parse(pr.createdAt)) / 3_600_000)
+  const daily = []
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const start = new Date()
+    start.setUTCHours(0, 0, 0, 0)
+    start.setUTCDate(start.getUTCDate() - offset)
+    const end = new Date(start.getTime() + 86_400_000)
+    const dayRuns = completedRecent.filter((run) => {
+      const at = Date.parse(run.createdAt)
+      return at >= start.getTime() && at < end.getTime()
+    })
+    const dayMinutes = dayRuns.reduce(
+      (sum, run) => sum + Math.max(0, (Date.parse(run.updatedAt) - Date.parse(run.createdAt)) / 60_000),
+      0,
+    )
+    daily.push({
+      date: start.toISOString().slice(5, 10),
+      runs: dayRuns.length,
+      ok: dayRuns.filter((run) => run.conclusion === 'success').length,
+      minutes: Math.round(dayMinutes * 10) / 10,
+    })
+  }
+  const automergeMerged = mergedRecent.filter((pr) => labelsOf(pr).includes('automerge')).length
+  const humanMerged = Math.max(0, mergedRecent.length - automergeMerged)
+  const fixAttemptRuns = completedRecent.filter(
+    (run) => run.workflowName === 'Fix checks' && run.event === 'workflow_run',
+  ).length
+  const conflictRepairRuns = completedRecent.filter((run) => run.workflowName === 'Conflict repair').length
   const metrics = {
     windowDays: 7,
     completedRuns: totalRuns,
@@ -831,16 +1350,53 @@ async function fetchState() {
     totalMinutes,
     workflowStats: workflowStats.slice(0, 8),
     mergedLast7Days: mergedRecent.length,
+    automergeMerged,
+    humanMerged,
+    humanMergePct: mergedRecent.length ? Math.round((humanMerged / mergedRecent.length) * 100) : 0,
+    fixAttemptRuns,
+    conflictRepairRuns,
+    daily,
+    actionsMonth: aux?.monthlyActions ?? null,
     avgMergeHours:
       mergeDurations.length > 0
         ? Math.round((mergeDurations.reduce((a, b) => a + b, 0) / mergeDurations.length) * 10) / 10
         : 0,
-    note: 'Workflow minutes are GitHub Actions run durations (Linux multiplier 1); LLM token cost is billed by DeepSeek separately.',
+    note: 'Workflow minutes are GitHub Actions run durations (Linux multiplier 1); monthly total is approximate from recent runs; LLM token/cost is not instrumented (billed separately by DeepSeek).',
   }
 
-  const wipLimit = Number(concurrency.wip_limit ?? 3)
-  const wipActive = pipeline.running.length
+  const wipLimit = Number(concurrency.wip_limit ?? 5)
+  const activeBuildIssues = new Set(
+    activeBuildRuns
+      .map((run) => {
+        const match = /^Build\s+#(\d+)\b/i.exec(run.displayTitle ?? '')
+        return match ? Number(match[1]) : null
+      })
+      .filter(Boolean),
+  )
+  const wipActive = new Set([...pipeline.running.map((item) => item.number), ...activeBuildIssues]).size
   const wipQueued = pipeline.approved.length
+  const securityFindings = issues
+    .filter((issue) => {
+      const labels = labelsOf(issue)
+      return labels.includes('security') || labels.includes('source:security-audit')
+    })
+    .map((issue) => ({
+      number: issue.number,
+      title: issue.title,
+      url: issue.url,
+      labels: labelsOf(issue),
+      ageDays: Math.max(0, Math.floor((Date.now() - Date.parse(issue.createdAt)) / 86_400_000)),
+      severity:
+        (/\*\*Severity:\*\*\s*(high|med|low)/i.exec(String(issue.body ?? ''))?.[1] ?? 'med').toLowerCase(),
+    }))
+  const errorMonitorIssues = issues
+    .filter((issue) => hasLabel(issue, 'source:error-monitor'))
+    .map((issue) => ({
+      number: issue.number,
+      title: issue.title,
+      url: issue.url,
+      ageDays: Math.max(0, Math.floor((Date.now() - Date.parse(issue.createdAt)) / 86_400_000)),
+    }))
 
   return {
     generatedAt: new Date().toISOString(),
@@ -853,6 +1409,8 @@ async function fetchState() {
       wipActive,
       wipQueued,
       freeSlots: Math.max(0, wipLimit - wipActive),
+      activeBuildRuns: activeBuildRuns.length,
+      duplicateBuilds,
       serializePaths: concurrency.serialize_paths ?? [],
     },
     counts: {
@@ -868,6 +1426,28 @@ async function fetchState() {
     backlog,
     pmPlan: { items: pmItems, counts: pmCounts, total: allPmItems.length },
     phase2DoD: goals.phase2DoD,
+    goalsMeta: goals.goalsMeta,
+    deploy: {
+      liveUrl: LIVE_BASE_URL,
+      production: aux?.health ?? null,
+      mainSha: aux?.mainSha ?? null,
+      releaseMatches: Boolean(
+        aux?.health?.ok &&
+          aux?.mainSha &&
+          aux?.health?.release &&
+          aux.health.release === aux.mainSha,
+      ),
+      lastDeploy: aux?.deploy ?? null,
+      lastLiveSmoke: aux?.liveSmoke ?? null,
+      d1: aux?.d1 ?? null,
+    },
+    security: {
+      findings: securityFindings,
+      errorMonitorIssues,
+      lastSecurityAudit: aux?.securityAudit ?? null,
+      lastErrorMonitor: aux?.errorMonitor ?? null,
+      lastSecurityScan: aux?.securityScan ?? null,
+    },
     metrics,
     needsAttention,
     pipeline,
@@ -897,7 +1477,7 @@ async function getState(force) {
   const fresh = Date.now() - cache.at < CACHE_TTL_MS
   if (!force && fresh && cache.data) return cache.data
   if (inflight) return inflight
-  inflight = fetchState()
+  inflight = fetchState(force)
     .then((data) => {
       cache = { at: Date.now(), data }
       return data
@@ -941,32 +1521,105 @@ const server = createServer(async (req, res) => {
         res.end(JSON.stringify({ error: 'Invalid JSON body' }))
         return
       }
-      const issueNumber = Number(payload?.issue)
       const action = String(payload?.action ?? '')
-      const validActions = new Set(['approve', 'need', 'regenerate', 'decline'])
-      if (!Number.isInteger(issueNumber) || issueNumber <= 0 || !validActions.has(action)) {
+      const backlogActions = new Set(['approve', 'need', 'regenerate', 'decline'])
+      const workflowActions = {
+        run_scheduler: { workflow: 'scheduler.yml', args: () => [] },
+        run_live_smoke: { workflow: 'live-smoke.yml', args: () => [] },
+        run_security_audit: { workflow: 'security-audit.yml', args: () => [] },
+        run_error_monitor: { workflow: 'error-monitor.yml', args: () => [] },
+        run_conflict_repair: { workflow: 'conflict-repair.yml', args: () => [] },
+        retry_fix: {
+          workflow: 'fix.yml',
+          args: (pr) => ['-f', `pr_number=${pr}`, '-f', 'force=true'],
+          needsPr: true,
+        },
+        rerun_review: {
+          workflow: 'review.yml',
+          args: (pr) => ['-f', `pr_number=${pr}`],
+          needsPr: true,
+        },
+        rerun_alignment: {
+          workflow: 'alignment.yml',
+          args: (pr) => ['-f', `pr_number=${pr}`],
+          needsPr: true,
+        },
+        repair_conflict_pr: {
+          workflow: 'conflict-repair.yml',
+          args: (pr) => ['-f', `pr_number=${pr}`],
+          needsPr: true,
+        },
+      }
+
+      if (backlogActions.has(action)) {
+        const issueNumber = Number(payload?.issue)
+        if (!Number.isInteger(issueNumber) || issueNumber <= 0) {
+          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(
+            JSON.stringify({
+              error: 'Expected {issue: <positive int>, action: one of approve|need|regenerate|decline}',
+            }),
+          )
+          return
+        }
+        const issueInfo = await ghJson('issue', 'view', String(issueNumber), '--json', 'state')
+        if (issueInfo?.state !== 'OPEN') {
+          res.writeHead(409, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ error: `Issue #${issueNumber} is not open` }))
+          return
+        }
+        if (action === 'approve') {
+          await gh('issue', 'edit', String(issueNumber), '--add-label', 'spec:approved')
+        } else if (action === 'need' || action === 'regenerate') {
+          await gh('issue', 'edit', String(issueNumber), '--add-label', 'groom')
+        } else if (action === 'decline') {
+          await gh('issue', 'edit', String(issueNumber), '--add-label', 'idea:declined')
+          await gh('issue', 'comment', String(issueNumber), '--body', 'Not now — declined via Agent Ops.')
+          await gh('issue', 'close', String(issueNumber), '--reason', 'not planned')
+        }
+        cache = { at: 0, data: null }
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: true, action, issue: issueNumber, message: `Issue #${issueNumber}: ${action}` }))
+        return
+      }
+
+      const workflowCfg = workflowActions[action]
+      if (!workflowCfg) {
         res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify({ error: 'Expected {issue: <positive int>, action: one of approve|need|regenerate|decline}' }))
+        res.end(
+          JSON.stringify({
+            error: `Unknown action '${action}'. Use a backlog action or one of: ${Object.keys(workflowActions).join(', ')}`,
+          }),
+        )
         return
       }
-      const issueInfo = await ghJson('issue', 'view', String(issueNumber), '--json', 'state')
-      if (issueInfo?.state !== 'OPEN') {
-        res.writeHead(409, { 'content-type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify({ error: `Issue #${issueNumber} is not open` }))
-        return
+      let prNumber = null
+      if (workflowCfg.needsPr) {
+        prNumber = Number(payload?.pr)
+        if (!Number.isInteger(prNumber) || prNumber <= 0) {
+          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ error: 'Expected {pr: <positive int>, action}' }))
+          return
+        }
+        const prInfo = await ghJson('pr', 'view', String(prNumber), '--json', 'state')
+        if (prInfo?.state !== 'OPEN') {
+          res.writeHead(409, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ error: `PR #${prNumber} is not open` }))
+          return
+        }
       }
-      if (action === 'approve') {
-        await gh('issue', 'edit', String(issueNumber), '--add-label', 'spec:approved')
-      } else if (action === 'need' || action === 'regenerate') {
-        await gh('issue', 'edit', String(issueNumber), '--add-label', 'groom')
-      } else if (action === 'decline') {
-        await gh('issue', 'edit', String(issueNumber), '--add-label', 'idea:declined')
-        await gh('issue', 'comment', String(issueNumber), '--body', 'Not now — declined via Agent Ops.')
-        await gh('issue', 'close', String(issueNumber), '--reason', 'not planned')
-      }
+      await gh('workflow', 'run', workflowCfg.workflow, ...workflowCfg.args(prNumber))
       cache = { at: 0, data: null }
+      auxCache = { at: 0, data: null }
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
-      res.end(JSON.stringify({ ok: true, action, issue: issueNumber }))
+      res.end(
+        JSON.stringify({
+          ok: true,
+          action,
+          pr: prNumber,
+          message: `Triggered ${workflowCfg.workflow}${prNumber ? ` for PR #${prNumber}` : ''}`,
+        }),
+      )
       return
     }
     if (req.method !== 'GET') {
