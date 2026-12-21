@@ -706,8 +706,20 @@
     {
       "id": "cap:error-monitoring",
       "type": "capability",
-      "label": "Error monitoring (Sentry/Workers logs) with auto-filed deduped bugs",
-      "status": "backlog"
+      "label": "Frontend error recovery screen + bounded client error capture (D1/Workers logs; auto-filed deduped bugs pending)",
+      "status": "in_progress",
+      "paths": [
+        "src/routes_public.py",
+        "migrations/202612211600_issue-43_client_errors.sql",
+        "tests/test_client_errors.py",
+        "frontend/src/errorReporting.ts",
+        "frontend/src/ErrorBoundary.tsx",
+        "frontend/src/ErrorBoundary.css",
+        "frontend/src/main.tsx",
+        "frontend/src/test/ErrorBoundary.test.tsx",
+        "frontend/src/test/errorReporting.test.ts",
+        "frontend/e2e/error-boundary.spec.ts"
+      ]
     },
     {
       "id": "cap:analytics-funnel",

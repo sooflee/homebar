@@ -1,7 +1,8 @@
 # Data model
 
-**Status:** Current (schema in `migrations/0001_initial.sql`; some tables only used once the
-corresponding specs ship)
+**Status:** Current (schema in `migrations/0001_initial.sql` plus append-only migrations such
+as `202612211600_issue-43_client_errors.sql`; some tables only used once the corresponding
+specs ship)
 
 ## Tables
 
@@ -15,6 +16,7 @@ corresponding specs ship)
 | `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, timestamps |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
+| `client_errors` | Bounded frontend error reports (issue #43) | `id`, `bar_id` (SET NULL), `route` (pathname only), `error_name`, `error_message` (token-redacted), `created_at` |
 
 ## Conventions
 
