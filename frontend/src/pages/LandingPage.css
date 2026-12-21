@@ -109,3 +109,33 @@
 .landing .status[data-state='down']::before {
   background: #b24c3d;
 }
+
+.landing .host-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 1.5rem;
+}
+
+.landing .host-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.landing .host-links a:first-child {
+  background: var(--accent);
+  color: #fffdf9;
+}
+
+.landing .host-links a:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}

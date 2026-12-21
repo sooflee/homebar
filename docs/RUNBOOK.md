@@ -35,6 +35,10 @@ The local database is the ignored SQLite file `homebar.db`; every `migrations/*.
 applied in sorted order automatically on startup, so no manual migration step is needed. Check
 `http://127.0.0.1:8100/api/health` and Swagger docs at `http://127.0.0.1:8100/api/docs`.
 
+Auth endpoints (`/api/auth/*`) require `SESSION_SECRET` and fail closed with 500 when it is
+unset. For local API dev, supply a throwaway value, e.g.
+`SESSION_SECRET=dev-secret make api-dev` (never reuse a production secret).
+
 ### Frontend on :5173
 
 ```sh
