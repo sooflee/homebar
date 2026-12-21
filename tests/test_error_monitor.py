@@ -42,7 +42,7 @@ def test_render_body_includes_markers_stats_and_details() -> None:
     assert "`client_error`" in body
     assert "`/b/demo-bar`" in body
     assert "`TypeError`" in body
-    assert "```text\nboom\n```" in body
+    assert "`TypeError`: `boom`" in body
     assert "`abc1234`" in body
     assert "3 in the last 24h" in body
     assert monitor.parse_fingerprint(body) == "0123456789abcdef"
@@ -194,3 +194,62 @@ def test_main_passes_threshold_and_caps_new_issues(monkeypatch: Any) -> None:
     assert captured["threshold"] == 3
     creates = [call for call in captured["calls"] if call[:2] == ("issue", "create")]
     assert len(creates) == 2
+
+
+def test_render_body_neutralizes_markdown_html_and_mentions() -> None:
+    monitor = _load()
+    body = monitor.render_body(
+        _group(
+            route="/b/demo-bar [link](https://evil) `tick` @sooflee",
+            error_name="E`[link](https://evil) <img src=x> @sooflee",
+            error_message=(
+                "boom ![img](https://evil/x.png) <img src=x> <script>alert(1)</script> "
+                "@sooflee ``` [link](https://evil)"
+            ),
+            release="rel` @sooflee <img src=x> [link](https://evil)",
+        ),
+        24,
+    )
+    assert "[link](" not in body
+    assert "![img](" not in body
+    assert "<img" not in body
+    assert "<script" not in body
+    assert "@sooflee" not in body
+    assert monitor.parse_fingerprint(body) == "0123456789abcdef"
+    assert monitor.parse_stats(body) == {"count": 3, "last_seen": "2026-12-21T11:00:00Z"}
+
+    # Markers must stay constrained even for legacy/untrusted marker fields.
+    unsafe = monitor.render_body(
+        _group(
+            fingerprint="zz!@#0123456789abcdef",
+            last_seen='2026-12-21T11:00:00Z"><!--',
+        ),
+        24,
+    )
+    assert monitor.parse_fingerprint(unsafe) == "0123456789abcdef"
+    stats = monitor.parse_stats(unsafe)
+    assert stats is not None
+    assert stats["count"] == 3
+    assert "z" not in stats["last_seen"]
+    assert "<" not in stats["last_seen"]
+    assert ">" not in stats["last_seen"]
+
+
+def test_group_title_neutralizes_mentions_and_control_chars() -> None:
+    monitor = _load()
+    title = monitor.group_title(
+        _group(
+            error_name="TypeError @victim\x00\nboom",
+            route="/b/x @victim [x](https://evil)",
+            release="v1 @victim",
+        )
+    )
+    assert "@victim" not in title
+    assert "@\u200bvictim" in title
+    assert "\x00" not in title
+    assert "\n" not in title
+    assert len(title) <= 120
+
+    long_title = monitor.group_title(_group(error_name="E" * 500, route="/" + "a" * 500))
+    assert len(long_title) <= 120
+    assert "@victim" not in long_title

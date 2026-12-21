@@ -10,7 +10,9 @@ the scheduled **Error monitor** workflow.
 
 | Piece | Path | Role |
 |---|---|---|
-| Frontend capture | `frontend/src/errorReporting.ts`, `ErrorBoundary.tsx`, `src/routes_public.py` (`POST /api/bars/client-errors`) | Global `error` / `unhandledrejection` + render errors → bounded, token-redacted reports with `route`, `error_name`, `error_message`, `release`, `bar_slug` → `client_errors` × `release` |
+| Frontend capture | `frontend/src/errorReporting.ts`, `ErrorBoundary.tsx`, `src/routes_public.py` (`POST /api/bars/client-errors`) | Global `error` / `unhandledrejection` + render errors → validated, bounded, token-redacted reports with `route`, `error_name`, `error_message`, `release`, `bar_slug` → `client_errors` × `release` |
+| Ingress validation | `src/routes_public.py` (`ClientErrorReport`) | `route` must start with `/` and match `^/[A-Za-z0-9._~%/-]*$` (query/fragment stripped, 1–200 chars); `error_name` 1–100 chars of `[A-Za-z0-9_.$: -]`; `error_message` control chars become spaces, max 500 chars, `guest_token` redacted; `release` must be `dev` or a 7–40 hex SHA (40-char SHA normalized to 7). Invalid payloads return `422` and store/log nothing |
+| Report throttle | `src/error_store.py` (`allow_client_error_report`), migration `202612211900_issue-79_client_error_rate_limits.sql` | Fixed 60-second UTC window per client IP (`CF-Connecting-IP`, else socket host): `30` reports allowed, the 31st returns `429` with `Retry-After: 60` before insert/prune/log; only `sha256(ip|window_start)` is stored, never the raw IP |
 | Worker/API capture | `src/error_logging.py` (`ServerErrorLoggingMiddleware`) | Unhandled `/api/*` exceptions → generic 500 + structured log + `server_errors` row (bounded/redacted, `release`, best-effort bar resolution) |
 | Retention | `src/error_store.py` (`prune_error_table`) | Best-effort prune after each insert: delete rows older than **30 days** and cap each table at the newest **1000 rows**; failures never break error capture |
 | Release stamp | `vite.config.ts` + `src/release.py` | Build injects `__APP_RELEASE__` + `<meta name="homebar-release">`; Worker exports `RELEASE` in `/api/health`; both normalize full git SHAs to 7-char short SHAs |
@@ -32,8 +34,9 @@ the scheduled **Error monitor** workflow.
   - embeds `<!-- homebar-error-fingerprint:<16hex> -->` and
     `<!-- homebar-error-stats:{...} -->` markers for dedupe and avoids PII/tokens. Markers are
     only trusted on the first two lines of a monitor-created issue body; untrusted error
-    name/route/message text is rendered as literal code (backticks, HTML comments, and
-    `@` mentions neutralized).
+    name/route/message/release text is rendered as neutralized code (non-printable control
+    characters removed, markdown/HTML/mention syntax broken, backticks handled with dynamic
+    code spans, and marker fields constrained to hex/timestamp-safe characters).
 - Manual: `gh workflow run error-monitor.yml -R sooflee/homebar -f threshold=1 -f window_hours=24`.
 
 ## Release drift detection
@@ -52,3 +55,5 @@ fails live smoke and triggers the deduped `source:live-smoke` issue. Deploy pass
 - Migrations `202612211600_issue-43_client_errors.sql` and
   `202612211700_issue-53_server_errors.sql` include the `release` column + release index
   (they were not yet applied to production D1 when #75 shipped; fresh/local D1 gets them).
+- Migration `202612211900_issue-79_client_error_rate_limits.sql` adds the idempotent
+  `client_error_rate_limits` table + expiry index for the hashed-IP client-error throttle.

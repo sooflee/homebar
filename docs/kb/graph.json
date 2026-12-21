@@ -1114,13 +1114,17 @@
     {
       "id": "cap:error-monitor",
       "type": "capability",
-      "label": "Error monitor: digest endpoint + scheduled deduped issue filing with release/retention",
+      "label": "Error monitor: digest endpoint + scheduled deduped issue filing with release/retention, validated + throttled client-error ingress, and neutralized issue rendering",
       "status": "done",
       "paths": [
         ".github/workflows/error-monitor.yml",
         ".github/scripts/error_monitor.py",
         "src/routes_internal.py",
-        "src/error_store.py"
+        "src/error_store.py",
+        "src/routes_public.py",
+        "migrations/202612211900_issue-79_client_error_rate_limits.sql",
+        "tests/test_client_errors.py",
+        "tests/test_error_monitor.py"
       ]
     },
     {

@@ -4,10 +4,12 @@ import asyncio
 import json
 import logging
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
+import error_store
 from local_db import LocalDatabase
 
 NOW = "2026-12-21T00:00:00Z"
@@ -210,3 +212,138 @@ def test_report_client_error_stores_explicit_release_and_prunes_old_rows(
     logged = json.loads(_client_error_logs(caplog)[0].split(" ", 1)[1])
     assert logged["release"] == "abc1234"
     assert set(logged) == RECORD_KEYS
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"route": "javascript:[x](https://evil.example)"},
+        {"route": "no-leading-slash"},
+        {"route": "/b/x`[y]"},
+        {"route": "/b/x@victim"},
+        {"route": "/b/x\nnext"},
+        {"error_name": "E`[x](https://evil)"},
+        {"error_name": "TypeError @sooflee"},
+        {"error_name": "<img src=x>"},
+        {"release": "anything"},
+        {"release": "abc"},
+        {"release": "v1.2.3"},
+        {"release": "@evil"},
+    ],
+)
+def test_report_client_error_rejects_malicious_route_name_and_release(
+    client: TestClient,
+    db: LocalDatabase,
+    caplog: pytest.LogCaptureFixture,
+    overrides: dict[str, str],
+) -> None:
+    caplog.set_level(logging.WARNING)
+    body = {
+        "route": "/b/demo-bar",
+        "error_name": "TypeError",
+        "error_message": "boom",
+        **overrides,
+    }
+
+    response = client.post("/api/bars/client-errors", json=body)
+
+    assert response.status_code == 422
+    assert "detail" in response.json()
+    count = asyncio.run(db.fetch_one("SELECT COUNT(*) AS count FROM client_errors"))
+    assert count is not None
+    assert count["count"] == 0
+    assert _client_error_logs(caplog) == []
+
+
+def test_report_client_error_strips_control_chars_and_normalizes_release(
+    client: TestClient, db: LocalDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    full_sha = "abcdef0123456789abcdef0123456789abcdef01"
+
+    response = client.post(
+        "/api/bars/client-errors",
+        json={
+            "route": "/b/demo-bar?guest_token=route-secret#frag",
+            "error_name": "TypeError",
+            "error_message": "a\x00b\nc\td\x7fe guest_token=secret123&next=1",
+            "release": full_sha,
+        },
+    )
+
+    assert response.status_code == 202
+    row = asyncio.run(
+        db.fetch_one("SELECT * FROM client_errors WHERE id = ?", (response.json()["id"],))
+    )
+    assert row is not None
+    assert row["route"] == "/b/demo-bar"
+    assert row["error_message"] == "a b c d e guest_token=[redacted]&next=1"
+    assert all(ch.isprintable() for ch in row["error_message"])
+    assert "\n" not in row["error_message"]
+    assert "secret123" not in row["error_message"]
+    assert row["release"] == full_sha[:7]
+
+    logged = json.loads(_client_error_logs(caplog)[0].split(" ", 1)[1])
+    assert logged["release"] == full_sha[:7]
+    assert logged["error_message"] == row["error_message"]
+
+
+def test_report_client_error_rate_limits_flood_and_preserves_rows(
+    client: TestClient,
+    db: LocalDatabase,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    caplog.set_level(logging.WARNING)
+    clock = {"now": datetime.now(UTC).replace(microsecond=0)}
+    monkeypatch.setattr(error_store, "_utcnow", lambda: clock["now"])
+    genuine_created = clock["now"].strftime("%Y-%m-%dT%H:%M:%SZ")
+    asyncio.run(
+        db.execute(
+            "INSERT INTO client_errors (id, bar_id, route, error_name, error_message, "
+            "release, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("genuine", None, "/b/demo-bar", "GenuineError", "real", "dev", genuine_created),
+        )
+    )
+    body = {
+        "route": "/b/demo-bar",
+        "error_name": "TypeError",
+        "error_message": "boom",
+    }
+    headers = {"CF-Connecting-IP": "203.0.113.5"}
+
+    for _ in range(error_store.CLIENT_ERROR_RATE_LIMIT):
+        response = client.post("/api/bars/client-errors", json=body, headers=headers)
+        assert response.status_code == 202
+
+    rate_limited = client.post("/api/bars/client-errors", json=body, headers=headers)
+    assert rate_limited.status_code == 429
+    assert rate_limited.json() == {"detail": "Too many error reports"}
+    assert rate_limited.headers["Retry-After"] == "60"
+
+    rows = asyncio.run(db.fetch_all("SELECT id FROM client_errors"))
+    assert len(rows) == error_store.CLIENT_ERROR_RATE_LIMIT + 1
+    assert any(row["id"] == "genuine" for row in rows)
+    assert len(_client_error_logs(caplog)) == error_store.CLIENT_ERROR_RATE_LIMIT
+
+    keys = [
+        row["key"]
+        for row in asyncio.run(db.fetch_all("SELECT key FROM client_error_rate_limits"))
+    ]
+    assert len(keys) == 1
+    assert re.fullmatch(r"[0-9a-f]{64}", keys[0])
+    assert keys[0] != "203.0.113.5"
+    assert "203.0.113.5" not in keys[0]
+
+    other_ip = client.post(
+        "/api/bars/client-errors",
+        json=body,
+        headers={"CF-Connecting-IP": "198.51.100.7"},
+    )
+    assert other_ip.status_code == 202
+    assert len(_client_error_logs(caplog)) == error_store.CLIENT_ERROR_RATE_LIMIT + 1
+
+    clock["now"] += timedelta(seconds=error_store.CLIENT_ERROR_RATE_WINDOW_SECONDS + 1)
+    after_window = client.post("/api/bars/client-errors", json=body, headers=headers)
+    assert after_window.status_code == 202
+    assert len(_client_error_logs(caplog)) == error_store.CLIENT_ERROR_RATE_LIMIT + 2
