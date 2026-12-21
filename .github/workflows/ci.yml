@@ -44,6 +44,8 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Bundle size budget
+        run: npm run budget
 
   e2e:
     runs-on: ubuntu-latest
@@ -73,3 +75,6 @@ jobs:
       - name: Run Playwright e2e (seeded demo bar)
         working-directory: frontend
         run: npm run test:e2e
+      - name: Performance budgets (LCP)
+        working-directory: frontend
+        run: npm run test:perf
