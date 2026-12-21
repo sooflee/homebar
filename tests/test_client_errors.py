@@ -14,7 +14,7 @@ NOW = "2026-12-21T00:00:00Z"
 TIMESTAMP_Z = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 UUID4_HEX = re.compile(r"^[0-9a-f]{32}$")
 
-RECORD_KEYS = {"id", "bar_id", "route", "error_name", "error_message", "created_at"}
+RECORD_KEYS = {"id", "bar_id", "route", "error_name", "error_message", "release", "created_at"}
 
 
 def _insert_bar(db: LocalDatabase, bar_id: str, slug: str, name: str = "My Bar") -> None:
@@ -66,6 +66,7 @@ def test_report_client_error_stores_and_logs(
     assert row["route"] == "/b/demo-bar"
     assert row["error_name"] == "TypeError"
     assert row["error_message"] == "boom"
+    assert row["release"] == "dev"
     assert TIMESTAMP_Z.match(row["created_at"])
 
     logs = _client_error_logs(caplog)
@@ -78,6 +79,7 @@ def test_report_client_error_stores_and_logs(
         "route": row["route"],
         "error_name": row["error_name"],
         "error_message": row["error_message"],
+        "release": "dev",
         "created_at": row["created_at"],
     }
 
@@ -177,3 +179,34 @@ def test_report_client_error_rejects_invalid_payloads(
     assert count is not None
     assert count["count"] == 0
     assert _client_error_logs(caplog) == []
+
+
+def test_report_client_error_stores_explicit_release_and_prunes_old_rows(
+    client: TestClient, db: LocalDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    asyncio.run(
+        db.execute(
+            "INSERT INTO client_errors (id, bar_id, route, error_name, error_message, "
+            "release, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("old-row", None, "/old", "OldError", "old", "", "2000-01-01T00:00:00Z"),
+        )
+    )
+
+    response = client.post(
+        "/api/bars/client-errors",
+        json={
+            "route": "/b/demo-bar",
+            "error_name": "Error",
+            "error_message": "boom",
+            "release": "abc1234",
+        },
+    )
+
+    assert response.status_code == 202
+    rows = asyncio.run(db.fetch_all("SELECT id, release FROM client_errors"))
+    assert [row["id"] for row in rows] == [response.json()["id"]]
+    assert rows[0]["release"] == "abc1234"
+    logged = json.loads(_client_error_logs(caplog)[0].split(" ", 1)[1])
+    assert logged["release"] == "abc1234"
+    assert set(logged) == RECORD_KEYS

@@ -37,6 +37,7 @@ RECORD_KEYS = {
     "status_code",
     "error_type",
     "error_message",
+    "release",
     "created_at",
 }
 
@@ -132,6 +133,7 @@ def test_unhandled_api_error_returns_generic_500_and_records_single_row_and_log(
     assert row["status_code"] == 500
     assert row["error_type"] == "RuntimeError"
     assert row["error_message"] == "kaboom"
+    assert row["release"] == "dev"
     assert TIMESTAMP_Z.match(row["created_at"])
 
     logs = _server_error_logs(caplog)
@@ -569,6 +571,7 @@ def test_server_errors_migration_is_idempotent_and_has_expected_columns(
         "status_code",
         "error_type",
         "error_message",
+        "release",
         "created_at",
     ]
 
@@ -580,6 +583,7 @@ def test_server_errors_migration_is_idempotent_and_has_expected_columns(
     index_names = {row["name"] for row in indexes}
     assert "idx_server_errors_created" in index_names
     assert "idx_server_errors_bar" in index_names
+    assert "idx_server_errors_release_created" in index_names
 
 
 def test_install_server_error_logging_registers_middleware_once() -> None:
@@ -588,3 +592,42 @@ def test_install_server_error_logging_registers_middleware_once() -> None:
     assert ServerErrorLoggingMiddleware in {
         middleware.cls for middleware in app.user_middleware
     }
+
+
+def test_server_error_records_release_and_prunes_old_rows(
+    db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("RELEASE", "abc1234")
+    asyncio.run(
+        db.execute(
+            "INSERT INTO server_errors (id, request_id, bar_id, method, path, status_code, "
+            "error_type, error_message, release, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, "
+            "?, ?, ?)",
+            (
+                "old-server",
+                "req-old",
+                None,
+                "GET",
+                "/api/old",
+                500,
+                "OldError",
+                "old",
+                "",
+                "2000-01-01T00:00:00Z",
+            ),
+        )
+    )
+    app = _app_with_db(db)
+
+    @app.post("/api/boom")
+    async def boom() -> dict[str, str]:
+        raise RuntimeError("release boom")
+
+    with TestClient(app) as client:
+        response = client.post("/api/boom")
+
+    assert response.status_code == 500
+    rows = _server_error_rows(db)
+    assert len(rows) == 1
+    assert rows[0]["error_type"] == "RuntimeError"
+    assert rows[0]["release"] == "abc1234"

@@ -722,8 +722,8 @@
     {
       "id": "cap:error-monitoring",
       "type": "capability",
-      "label": "Frontend error recovery screen + client error capture (#43); Worker/API logging (#53) done; error→issue pipeline (#54) pending",
-      "status": "in_progress",
+      "label": "Frontend error recovery + Worker/API logging + deduped error→issue pipeline (#43, #53, #54)",
+      "status": "done",
       "paths": [
         "src/routes_public.py",
         "migrations/202612211600_issue-43_client_errors.sql",
@@ -912,7 +912,7 @@
       "id": "issue:54",
       "type": "issue",
       "label": "Auto-file deduped bug issues from captured client and Worker errors",
-      "status": "in_progress",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/54"
     },
     {
@@ -947,9 +947,11 @@
       "label": "Deduped error→issue pipeline (frontend + Worker errors)",
       "status": "current",
       "paths": [
-        "scripts/error_digest.py",
         ".github/workflows/error-monitor.yml",
-        "tests/test_error_digest.py"
+        ".github/scripts/error_monitor.py",
+        "src/routes_internal.py",
+        "tests/test_error_monitor.py",
+        "tests/test_routes_internal.py"
       ]
     },
     {
@@ -1028,6 +1030,49 @@
       "label": "Auto conflict repair: agent merges main into conflicting PR branches and resolves conflicts (bounded)",
       "status": "accepted",
       "doc": "docs/kb/decisions/0019-auto-conflict-repair.md"
+    },
+    {
+      "id": "decision:0020-error-monitor-security-audit-release",
+      "type": "decision",
+      "label": "Error monitor + retention, release stamping/stale-deploy detection, security audit agent",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0020-error-monitor-security-audit-release.md"
+    },
+    {
+      "id": "cap:error-monitor",
+      "type": "capability",
+      "label": "Error monitor: digest endpoint + scheduled deduped issue filing with release/retention",
+      "status": "done",
+      "paths": [
+        ".github/workflows/error-monitor.yml",
+        ".github/scripts/error_monitor.py",
+        "src/routes_internal.py",
+        "src/error_store.py"
+      ]
+    },
+    {
+      "id": "cap:security-audit",
+      "type": "capability",
+      "label": "Security audit agent (weekly read-only security review → source:security-audit issues)",
+      "status": "done",
+      "paths": [
+        ".github/workflows/security-audit.yml",
+        ".github/scripts/security-agent.sh",
+        ".github/agent/security-prompt.md"
+      ]
+    },
+    {
+      "id": "cap:release-stamping",
+      "type": "capability",
+      "label": "Release SHA stamping in frontend/Worker + stale-deploy live-smoke detection",
+      "status": "done",
+      "paths": [
+        "src/release.py",
+        "frontend/vite.config.ts",
+        "frontend/src/errorReporting.ts",
+        "frontend/live/smoke.spec.ts",
+        ".github/workflows/live-smoke.yml"
+      ]
     }
   ],
   "edges": [
@@ -2239,6 +2284,86 @@
     {
       "from": "cap:fixer-agent",
       "to": "cap:conflict-repair",
+      "rel": "supports"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:error-monitor",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:security-audit",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:release-stamping",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:error-monitor",
+      "to": "cap:error-issue-pipeline",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:error-monitor",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:error-monitor",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:error-monitor",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:security-audit",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:security-audit",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:release-stamping",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:release-stamping",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "decision:0020-error-monitor-security-audit-release",
+      "to": "cap:error-monitor",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0020-error-monitor-security-audit-release",
+      "to": "cap:security-audit",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0020-error-monitor-security-audit-release",
+      "to": "cap:release-stamping",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0020-error-monitor-security-audit-release",
+      "to": "goal:party-proof-reliability",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0020-error-monitor-security-audit-release",
+      "to": "goal:quality-operability",
       "rel": "supports"
     }
   ]

@@ -14,12 +14,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from deps import DbSession
+from error_store import prune_error_table
 from menu import fetch_bar_by_slug, fetch_public_menu
+from release import release_id
 
 router = APIRouter(prefix="/api/bars", tags=["public"])
 
@@ -38,6 +40,7 @@ TrimmedErrorName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
 ]
 TrimmedErrorMessage = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+TrimmedRelease = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
 OptionalBarSlug = Annotated[
     str | None, StringConstraints(strip_whitespace=True, max_length=100)
 ]
@@ -51,6 +54,7 @@ class ClientErrorReport(BaseModel):
     error_name: TrimmedErrorName
     error_message: TrimmedErrorMessage = ""
     bar_slug: OptionalBarSlug = None
+    release: TrimmedRelease = ""
 
 
 class FunnelEventIn(BaseModel):
@@ -90,7 +94,9 @@ def _redact_guest_token(message: str) -> str:
 
 
 @router.post("/client-errors", status_code=202)
-async def report_client_error(payload: ClientErrorReport, db: DbSession) -> JSONResponse:
+async def report_client_error(
+    payload: ClientErrorReport, request: Request, db: DbSession
+) -> JSONResponse:
     bar_id: str | None = None
     if payload.bar_slug:
         bar = await fetch_bar_by_slug(db, payload.bar_slug)
@@ -101,11 +107,13 @@ async def report_client_error(payload: ClientErrorReport, db: DbSession) -> JSON
     error_id = uuid4().hex
     route = _sanitize_route(payload.route)
     error_message = _redact_guest_token(payload.error_message)
+    release = payload.release or release_id(request)
     await db.execute(
         "INSERT INTO client_errors (id, bar_id, route, error_name, error_message, "
-        "created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (error_id, bar_id, route, payload.error_name, error_message, now),
+        "release, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (error_id, bar_id, route, payload.error_name, error_message, release, now),
     )
+    await prune_error_table(db, "client_errors")
 
     record = {
         "id": error_id,
@@ -113,6 +121,7 @@ async def report_client_error(payload: ClientErrorReport, db: DbSession) -> JSON
         "route": route,
         "error_name": payload.error_name,
         "error_message": error_message,
+        "release": release,
         "created_at": now,
     }
     CLIENT_ERROR_LOGGER.warning(

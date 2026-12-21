@@ -41,13 +41,14 @@ Workflows in `.github/workflows/`:
 | `ux-sim.yml` | daily 15:00 UTC cron or manual `max_findings` (default 4) | 9 persona Playwright journeys (Chromium + WebKit) → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
 | `fix.yml` | `workflow_run` failure of CI or Review (pull_request) or manual `pr_number` (+`force`) | bounded Fixer agent (max 2 attempts/PR): fixes red CI / review must-fix findings, verifies `make check` + e2e, pushes with `AGENT_PUSH_TOKEN`; else comments + labels PR `agent:needs-human`; never auto-fixes Goal alignment |
 | `conflict-repair.yml` | push to main, 4-hourly cron, manual `pr_number` (+`force`) | detects open PRs conflicting with main (`CONFLICTING`/`DIRTY`), merges main into the branch, write-mode agent resolves conflict markers (keeping both sides), verifies `make check` + Playwright e2e, pushes merge commit with PAT; max 2 attempts/PR then comments + `agent:needs-human`; cheap detection short-circuits before checkout when no conflicts |
-| `live-smoke.yml` | every 2h cron, Deploy success, manual | read-only Playwright smoke against https://homebar-8d5.pages.dev (landing, /b/demo-bar from production D1, /staff, 404s, /api/health); opens/comments a deduped bug issue labeled `source:live-smoke` on failure |
-| `error-monitor.yml` | every 6h cron, manual `window_hours` (1-168, default 24) | read-only `wrangler d1 execute --remote --json` digest of `client_errors` from production D1 grouped by error fingerprint; opens/comments one deduped bug issue per active group labeled `bug`, `lane:bug`, `source:error-monitor` |
+| `error-monitor.yml` | every 6h cron, manual `window_hours`/`threshold` | fetches `GET /api/internal/error-digest` with `ERROR_MONITOR_TOKEN`; opens/updates/reopens deduped `bug` + `lane:bug` + `source:error-monitor` issues per error fingerprint (assigned to `sooflee`, `priority:p1` for server errors/count ≥5), with fingerprint/stats markers |
+| `security-audit.yml` | weekly Mon 05:00 UTC cron, manual `max_findings` | read-only Security audit agent reviews code, auth, isolation, headers, secrets and CI for concrete security gaps → up to N `idea` issues labeled `lane:*`, `security`, `source:security-audit` assigned to `sooflee`; dedupes; never probes production |
+| `live-smoke.yml` | every 2h cron, Deploy success, manual | read-only Playwright smoke against https://homebar-8d5.pages.dev (landing, /b/demo-bar from production D1, /staff, 404s, /api/health); asserts `/api/health.release` + SPA `<meta name="homebar-release">` match expected `main` short SHA (stale-deploy detection); opens/comments a deduped bug issue labeled `source:live-smoke` on failure |
 | `merge-gate.yml` | CI/Review/Goal-alignment completion, PR label/sync events, manual `pr_number` | low-risk auto-merge: `risk:low` + `goal:aligned` + `agent:reviewed`, no blocking labels, all checks (api, web, e2e, review, alignment) green → squash-merge with PAT; med/high stay human |
 | `flake-check.yml` | daily cron 07:00 UTC, manual | runs e2e suite twice with `--retries=0`; opens/comments a deduped bug issue labeled `source:flake-check` on failure |
 | `security.yml` | push/PR main, weekly cron, manual | free security scans: Bandit (high severity) on `src/` + `npm audit` (high+, production deps); failures outside PRs open/comment a deduped bug issue labeled `source:security`. CodeQL/Code scanning is unavailable on private Free repos |
 | `auto-assign.yml` | `issues: [opened, reopened]` | assigns every new/reopened issue to `sooflee` (`ISSUE_ASSIGNEE` repo variable fallback); workflow-created issues also pass `--assignee` because `GITHUB_TOKEN` issue events do not trigger workflows. Issue forms also default `assignees: ["sooflee"]` |
-| `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
+| `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build frontend with `VITE_RELEASE` → Worker deployed with `--var RELEASE:<short-sha>` → Pages;  |
 
 Repo secrets / variables:
 
@@ -55,8 +56,9 @@ Repo secrets / variables:
 |---|---|---|---|
 | `DEEPSEEK_API_KEY` | secret | set | agent runner (`AGENT=deepseek`) |
 | `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | secret | optional | switch to `AGENT=claude` |
-| `CLOUDFLARE_API_TOKEN` | secret | needed for CI deploy | `deploy.yml` (Workers Scripts + Pages + D1 edit); `error-monitor.yml` (read-only D1) |
-| `CLOUDFLARE_ACCOUNT_ID` | secret | needed for CI deploy | `deploy.yml`; `error-monitor.yml` (read-only D1) |
+| `CLOUDFLARE_API_TOKEN` | secret | needed for CI deploy | `deploy.yml` (Workers Scripts + Pages + D1 edit) |
+| `CLOUDFLARE_ACCOUNT_ID` | secret | needed for CI deploy | `deploy.yml` |
+| `ERROR_MONITOR_TOKEN` | secret | set on Worker + GitHub Actions | bearer auth for `GET /api/internal/error-digest`; used by `error-monitor.yml` (Worker returns 503 if unset, 401 for wrong token) |
 | `AGENT_PUSH_TOKEN` | secret | optional, recommended | fine-grained PAT (Contents / Pull requests / Issues / **Workflows** R/W) used by `open-pr.sh` and `fix-checks.sh` to push/open PRs as a writer so pull_request workflows run without approval; Workflows R/W is required when a branch touches `.github/workflows/*`. Without it GITHUB_TOKEN-created PRs' runs sit in `action_required` |
 
 ### "Workflows will not run until approved by a user with write permissions"
@@ -71,10 +73,8 @@ as that token's identity and the runs start automatically.
 | `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
 | `AGENT` | variable | set: `deepseek` | default agent harness (`deepseek` \| `claude` \| `opencode` \| `codex`) |
 | `AGENT_MODEL` | variable | unset | default model override |
-| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`) |
+| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX`, `AGENT_SECURITY` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; `AGENT_SECURITY` falls back to `AGENT_IDEAS` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`) |
 | `DEPLOY_ENABLED` | variable | unset | enables `deploy.yml` on push |
-
-`error-monitor.yml` reuses `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` for read-only D1 reads (no extra secret); it files/comments deduped issues labeled `source:error-monitor`.
 
 ## GitHub repository settings
 
@@ -94,7 +94,8 @@ as that token's identity and the runs start automatically.
 - Issue/branch naming: build branch `agent/issue-<N>`, PR title `Implement #<N>: <issue title>`.
 - Issue ownership: every issue (past, present, and future) is assigned to `sooflee`
   via the auto-assign workflow + `--assignee` in every workflow issue creator
-  (`source:scout`, `source:ux-sim`, `source:live-smoke`, `source:flake-check`, `source:security`).
+  (`source:scout`, `source:ux-sim`, `source:live-smoke`, `source:flake-check`, `source:security`,
+  `source:error-monitor`).
 - Goal alignment labels: `goal:aligned`, `needs-goal-confirmation`. Goal questions are
   answered by a human on the PR, then the alignment workflow is re-run.
 - Review labels: `agent:reviewed` (fresh reviewer verdict clean), `needs-revision` (must_fix
@@ -102,10 +103,12 @@ as that token's identity and the runs start automatically.
   revision agent → re-review); the standalone `Review` workflow runs review only.
 - Idea Scout labels: `source:scout` (on Scout-opened ideas); `docs/inbox/` holds notes for
   the Scout; `scripts/idea_signals.py` appends deterministic signals to the prompt.
+- Error monitor labels: `source:error-monitor` (deduped error groups; hidden fingerprint/stats markers).
+- Security audit labels: `security`, `source:security-audit` (Security audit agent findings;
+  distinct from `source:security` CI scan failures).
 - G8 gap / telemetry labels: `source:goal-gap` (goal/capability gap issues, e.g. #52–#56),
-  `source:security` (deduped security-scan failure issues), `source:error-monitor`
-  (deduped error-digest bug issues); `docs/debriefs/TEMPLATE.md` captures post-party
-  feedback.
+  `source:security` (deduped security-scan failure issues); `docs/debriefs/TEMPLATE.md`
+  captures post-party feedback.
 - UX simulation labels: `source:ux-sim`; artifacts uploaded as `ux-sim-artifacts`.
 - Backlog decision labels: `idea:declined` (declined via Agent Ops → comment + closed as not
   planned); `blocked:dependency` (scheduler waits for `depends_on` issues to close).

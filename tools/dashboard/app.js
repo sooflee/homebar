@@ -45,6 +45,8 @@ function sourceFromLabels(labels) {
   if (labels.includes('source:ux-sim')) return 'ux-sim'
   if (labels.includes('source:goal-gap')) return 'goal-gap'
   if (labels.includes('source:security')) return 'security'
+  if (labels.includes('source:security-audit')) return 'security'
+  if (labels.includes('source:error-monitor')) return 'error-monitor'
   return 'human'
 }
 
@@ -53,6 +55,7 @@ const SOURCE_LABELS = {
   'ux-sim': '👤 UX simulation',
   'goal-gap': '🎯 Goal gap',
   security: '🛡 Security',
+  'error-monitor': '⚠ Error monitor',
   human: 'Idea',
 }
 
@@ -61,6 +64,7 @@ function sourceChip(source) {
   if (source === 'ux-sim') return '<span class="chip blue">ux sim</span>'
   if (source === 'goal-gap') return '<span class="chip amber">goal gap</span>'
   if (source === 'security') return '<span class="chip red">security</span>'
+  if (source === 'error-monitor') return '<span class="chip red">error monitor</span>'
   return ''
 }
 

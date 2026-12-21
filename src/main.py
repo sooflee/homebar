@@ -28,8 +28,10 @@ from fastapi.responses import JSONResponse, Response
 
 from deps import DbSession
 from error_logging import install_server_error_logging
+from release import release_id
 from routes_admin import router as admin_router
 from routes_auth import router as auth_router
+from routes_internal import router as internal_router
 from routes_public import router as public_router
 from routes_staff import router as staff_router
 
@@ -64,11 +66,16 @@ def create_app() -> FastAPI:
     app.include_router(public_router)
     app.include_router(staff_router)
     app.include_router(admin_router)
+    app.include_router(internal_router)
 
     @app.get("/api/health")
-    async def health(db: DbSession) -> dict[str, Any]:
+    async def health(request: Request, db: DbSession) -> dict[str, Any]:
         row = await db.fetch_one("SELECT 1 AS ok")
-        return {"status": "ok", "database": bool(row and row["ok"] == 1)}
+        return {
+            "status": "ok",
+            "database": bool(row and row["ok"] == 1),
+            "release": release_id(request),
+        }
 
     # On Workers, unmatched paths (including SPA routes like /b/my-bar) are served
     # from the static-assets binding. Locally Vite serves the SPA instead.

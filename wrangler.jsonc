@@ -4,6 +4,9 @@
   "main": "src/worker.py",
   "compatibility_date": "2026-12-21",
   "compatibility_flags": ["python_workers"],
+  "vars": {
+    "RELEASE": "dev"
+  },
   "assets": {
     "directory": "./frontend/dist",
     "binding": "ASSETS",
