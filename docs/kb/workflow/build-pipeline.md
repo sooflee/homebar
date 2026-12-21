@@ -74,11 +74,14 @@ flagged by the agent".
 
 ## Known limitations / what the harness does not do yet
 
-- **Agent PRs do not get separate CI check runs:** pushes/PRs created with the default
-  `GITHUB_TOKEN` do not trigger `push`/`pull_request` workflows (GitHub's recursion guard).
-  The build workflow itself gates on `make check`, the repro gate, and Playwright e2e before
-  opening the PR. When auto-merge is enabled, either dispatch CI explicitly or push/open PRs
-  with a GitHub App/PAT token so required checks attach to the PR.
+- **Agent PRs opened with `GITHUB_TOKEN` get held pull-request runs:** CI / Review /
+  Goal alignment runs for bot-authored PRs sit in `action_required` ("Workflows will not run
+  until approved by a user with write permissions") until a writer approves them. The build
+  workflow itself already gates on `make check`, repro gate, Playwright e2e, review loop,
+  and alignment before opening the PR. Fix: approve the runs (UI or `POST
+  /actions/runs/<id>/approve`) or set the `AGENT_PUSH_TOKEN` secret so `open-pr.sh` pushes and
+  opens PRs as a writer identity — then those workflows run automatically and checks attach
+  to the PR.
 - **No auto-merge** yet and no branch-protection/required-check enforcement; every agent PR
   waits for human review (see `decisions/0004`).
 - **No issue comment with the PR link** — the PR's `Closes #N` links them on the issue page.

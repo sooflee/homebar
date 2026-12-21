@@ -49,6 +49,17 @@ Repo secrets / variables:
 | `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | secret | optional | switch to `AGENT=claude` |
 | `CLOUDFLARE_API_TOKEN` | secret | needed for CI deploy | `deploy.yml` (Workers Scripts + Pages + D1 edit) |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | needed for CI deploy | `deploy.yml` |
+| `AGENT_PUSH_TOKEN` | secret | optional, recommended | fine-grained PAT (Contents/Pull requests/Issues R/W) used by `open-pr.sh` to push/open PRs as a writer so pull_request workflows run without approval; without it GITHUB_TOKEN-created PRs' runs sit in `action_required` |
+
+### "Workflows will not run until approved by a user with write permissions"
+
+PRs opened by `github-actions[bot]` (GITHUB_TOKEN) have their `pull_request` runs (CI, Review,
+Goal alignment) held with conclusion `action_required` until a writer approves them (PR
+Checks tab → **Approve and run workflows**, or
+`gh api --method POST repos/sooflee/homebar/actions/runs/<id>/approve`). The build workflow's
+own gates (make check, repro gate, e2e, review loop, alignment) still ran before the PR was
+opened. Permanent fix: set the `AGENT_PUSH_TOKEN` secret; `open-pr.sh` then pushes/opens PRs
+as that token's identity and the runs start automatically.
 | `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
 | `AGENT` | variable | set: `deepseek` | agent runner selection |
 | `AGENT_MODEL` | variable | unset (default `deepseek-chat`) | model override |

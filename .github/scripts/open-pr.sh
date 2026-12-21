@@ -16,6 +16,19 @@ set -euo pipefail
 # by default, so wire gh's helper (it uses GH_TOKEN from the environment).
 gh auth setup-git >/dev/null 2>&1 || true
 
+# Optional PUSH_TOKEN (secret AGENT_PUSH_TOKEN: a fine-grained PAT or GitHub App token with
+# Contents + Pull requests + Issues write). When set, pushes and PR creation happen as that
+# identity instead of github-actions[bot]. GITHUB_TOKEN-created PRs get their pull_request
+# workflows held in "action_required" ("Workflows will not run until approved by a user with
+# write permissions"); a user/app token with write access lets CI/Review/Alignment run
+# automatically. Without it everything still works, but those standalone runs need approval.
+if [ -n "${PUSH_TOKEN:-}" ]; then
+  export GH_TOKEN="$PUSH_TOKEN"
+  git config --unset-all "http.https://github.com/.extraheader" >/dev/null 2>&1 || true
+  git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+  gh auth setup-git >/dev/null 2>&1 || true
+fi
+
 REPRO_LOG="${REPRO_LOG:-}"
 SHOT_DIR="${SHOT_DIR:-}"
 BASE_BRANCH="${BASE_BRANCH:-main}"

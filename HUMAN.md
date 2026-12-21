@@ -161,6 +161,17 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 - **Stuck/cancel**: `gh run list -R sooflee/homebar --status in_progress` then
   `gh run cancel <id> -R sooflee/homebar`; clear stale `agent:running`/`agent:queued` labels
   (`gh issue edit N -R sooflee/homebar --remove-label agent:running --remove-label agent:queued`).
+- **"Workflows will not run until approved by a user with write permissions"** — PRs opened
+  by `github-actions[bot]` (GITHUB_TOKEN) have their pull-request runs held as
+  `action_required`. Click **Approve and run workflows** on the PR's Checks tab, or approve
+  via API:
+  ```sh
+  gh run list -R sooflee/homebar --event pull_request --branch agent/issue-N --json databaseId,workflowName,conclusion \
+    -q '.[] | select(.conclusion=="action_required") | .databaseId' \
+    | xargs -I{} gh api --method POST repos/sooflee/homebar/actions/runs/{}/approve
+  ```
+  Permanent fix: add an `AGENT_PUSH_TOKEN` secret (see §4G) so agent PRs are authored with
+  write access and those runs start automatically.
 - **Runaway or budget alarm**: disable the offending workflow in the Actions tab (or cancel
   runs), lower `wip_limit`/`groom_wip_limit` in `docs/kb/concurrency.json`.
 
@@ -187,6 +198,12 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 - **Secrets/variables** (`gh secret set … -R sooflee/homebar`, `gh variable set …`):
   - `DEEPSEEK_API_KEY` (current runner), optional `ANTHROPIC_API_KEY` /
     `CLAUDE_CODE_OAUTH_TOKEN`; vars `AGENT=deepseek|claude|opencode`, `AGENT_MODEL`.
+  - `AGENT_PUSH_TOKEN` (optional recommended): a fine-grained PAT with **Contents R/W,
+    Pull requests R/W, Issues R/W, Metadata read**. When set, agent branches/PRs are pushed
+    and opened as that identity (not `github-actions[bot]`), so pull-request workflows (CI,
+    Review, Goal alignment) run automatically instead of waiting for approval.
+    Create at https://github.com/settings/personal-access-tokens/new → set with
+    `gh secret set AGENT_PUSH_TOKEN -R sooflee/homebar`.
   - `CLOUDFLARE_API_TOKEN` (Workers Scripts + Pages + D1 edit), `CLOUDFLARE_ACCOUNT_ID`;
     var `DEPLOY_ENABLED=true` turns on CI deploy.
   - Worker secret `SESSION_SECRET`: `npx wrangler secret put SESSION_SECRET`.

@@ -28,6 +28,9 @@ jobs:
     env:
       ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
       GH_TOKEN: ${{ github.token }}
+      # Optional: fine-grained PAT / GitHub App token used to push & open the PR as a writer,
+      # so pull_request workflows (CI, Review, Goal alignment) run without approval.
+      PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
       AGENT: ${{ vars.AGENT || 'deepseek' }}
       AGENT_MODEL: ${{ vars.AGENT_MODEL }}
       AGENT_MODE: write
