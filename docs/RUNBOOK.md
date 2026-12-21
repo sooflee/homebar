@@ -186,6 +186,75 @@ Steps: build frontend (`npm ci && npm run build`), `uv sync --frozen`, apply D1 
 (`wrangler d1 migrations apply homebar-db --remote`), `uv run pywrangler deploy`, then
 `wrangler pages deploy frontend/dist --project-name homebar --branch main`.
 
+## Backup and restore (D1)
+
+### Automated backups
+
+`.github/workflows/d1-backup.yml` runs **daily at 03:30 UTC** and on manual
+`workflow_dispatch`. It exports production `homebar-db` with `wrangler d1 export`, runs the
+dry-run restore check, and uploads the SQL dump as a **private** artifact named
+`d1-backup-<run_id>` with **14-day retention**. Artifacts belong to this private repo and are
+never committed to git; never paste backup contents into issues or PRs. Failures open or
+comment on a deduped bug issue labeled `source:d1-backup` with the run URL, commit SHA, and
+the tail of the backup log only.
+
+Manual trigger:
+
+```sh
+gh workflow run d1-backup.yml --repo sooflee/homebar
+```
+
+(or Actions → **D1 backup** → Run workflow).
+
+### Manual export
+
+Writes to `/tmp` (delete after use):
+
+```sh
+npx --yes wrangler d1 export homebar-db --remote --output "/tmp/d1-backup-$(date -u +%Y%m%dT%H%M%SZ).sql"
+```
+
+### Dry-run restore check
+
+```sh
+python3 scripts/verify_d1_backup.py /tmp/d1-backup-<stamp>.sql
+```
+
+Restores the dump into a throwaway in-memory SQLite database, runs `PRAGMA integrity_check`,
+and verifies the core tables (`bars`, `users`, `shift_codes`, `categories`, `drinks`,
+`orders`, `order_items`, `order_events`) exist. No network or Cloudflare writes.
+
+### Restore into a fresh/restored D1 (human-operated)
+
+> **Warning:** never import a backup over production without a human decision, and never
+> paste backup contents into issues or PRs.
+
+1. Create or select the target `homebar-db` database and make sure the Worker's `database_id`
+   in `wrangler.jsonc` points at it (a human-owned change; agents must not edit it).
+2. Import the verified dump:
+
+   ```sh
+   npx --yes wrangler d1 execute homebar-db --remote --file /tmp/d1-backup-<stamp>.sql
+   ```
+
+3. Apply any pending migrations:
+
+   ```sh
+   make db-migrate-remote
+   ```
+
+4. Verify health — expect HTTP 200 and `"status":"ok"`:
+
+   ```sh
+   curl -fsS https://homebar-8d5.pages.dev/api/health
+   ```
+
+5. Check the demo bar at `/b/demo-bar` and trigger the live smoke:
+
+   ```sh
+   gh workflow run live-smoke.yml --repo sooflee/homebar
+   ```
+
 ## Troubleshooting
 
 ### Pyodide / Workers constraints

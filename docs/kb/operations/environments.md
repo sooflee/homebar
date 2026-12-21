@@ -49,6 +49,7 @@ Workflows in `.github/workflows/`:
 | `security.yml` | push/PR main, weekly cron, manual | free security scans: Bandit (high severity) on `src/` + `npm audit` (high+, production deps); failures outside PRs open/comment a deduped bug issue labeled `source:security`. CodeQL/Code scanning is unavailable on private Free repos |
 | `auto-assign.yml` | `issues: [opened, reopened]` | assigns every new/reopened issue to `sooflee` (`ISSUE_ASSIGNEE` repo variable fallback); workflow-created issues also pass `--assignee` because `GITHUB_TOKEN` issue events do not trigger workflows. Issue forms also default `assignees: ["sooflee"]` |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build frontend with `VITE_RELEASE` → Worker deployed with `--var RELEASE:<short-sha>` → Pages;  |
+| `d1-backup.yml` | daily 03:30 UTC cron, manual | exports production `homebar-db` via `wrangler d1 export --remote` → dry-run restore check with `scripts/verify_d1_backup.py` → private artifact `d1-backup-<run_id>` with 14-day retention; opens/comments a deduped bug issue labeled `source:d1-backup` on failure; never commits or prints the dump |
 
 Repo secrets / variables:
 
@@ -56,8 +57,8 @@ Repo secrets / variables:
 |---|---|---|---|
 | `DEEPSEEK_API_KEY` | secret | set | agent runner (`AGENT=deepseek`) |
 | `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` | secret | optional | switch to `AGENT=claude` |
-| `CLOUDFLARE_API_TOKEN` | secret | needed for CI deploy | `deploy.yml` (Workers Scripts + Pages + D1 edit) |
-| `CLOUDFLARE_ACCOUNT_ID` | secret | needed for CI deploy | `deploy.yml` |
+| `CLOUDFLARE_API_TOKEN` | secret | needed for CI deploy and backups | `deploy.yml` (Workers Scripts + Pages + D1 edit); `d1-backup.yml` (D1 export read) |
+| `CLOUDFLARE_ACCOUNT_ID` | secret | needed for CI deploy and backups | `deploy.yml`; `d1-backup.yml` |
 | `ERROR_MONITOR_TOKEN` | secret | set on Worker + GitHub Actions | bearer auth for `GET /api/internal/error-digest`; used by `error-monitor.yml` (Worker returns 503 if unset, 401 for wrong token) |
 | `AGENT_PUSH_TOKEN` | secret | optional, recommended | fine-grained PAT (Contents / Pull requests / Issues / **Workflows** R/W) used by `open-pr.sh` and `fix-checks.sh` to push/open PRs as a writer so pull_request workflows run without approval; Workflows R/W is required when a branch touches `.github/workflows/*`. Without it GITHUB_TOKEN-created PRs' runs sit in `action_required` |
 
@@ -103,6 +104,7 @@ as that token's identity and the runs start automatically.
 - Idea Scout labels: `source:scout` (on Scout-opened ideas); `docs/inbox/` holds notes for
   the Scout; `scripts/idea_signals.py` appends deterministic signals to the prompt.
 - Error monitor labels: `source:error-monitor` (deduped error groups; hidden fingerprint/stats markers).
+- D1 backup labels: `source:d1-backup` (deduped scheduled/manual backup failures; created with `bug` + `lane:bug`).
 - Security audit labels: `security`, `source:security-audit` (Security audit agent findings;
   distinct from `source:security` CI scan failures).
 - G8 gap / telemetry labels: `source:goal-gap` (goal/capability gap issues, e.g. #52–#56),
