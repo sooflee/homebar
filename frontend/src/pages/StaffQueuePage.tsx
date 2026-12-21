@@ -417,20 +417,28 @@ export default function StaffQueuePage() {
 
     async function load() {
       try {
-        const [meRes, ordersRes] = await Promise.all([
-          fetch('/api/staff/me'),
-          fetch('/api/staff/orders'),
-        ])
+        const meRes = await fetch('/api/staff/me')
         if (cancelled) return
-        if (meRes.status === 401 || ordersRes.status === 401) {
+        if (meRes.status === 401) {
           setState({ kind: 'signed-out' })
           return
         }
-        if (!meRes.ok || !ordersRes.ok) {
+        if (!meRes.ok) {
           setState({ kind: 'error' })
           return
         }
         const me = (await meRes.json()) as { bar: Bar }
+        if (cancelled) return
+        const ordersRes = await fetch('/api/staff/orders')
+        if (cancelled) return
+        if (ordersRes.status === 401) {
+          setState({ kind: 'signed-out' })
+          return
+        }
+        if (!ordersRes.ok) {
+          setState({ kind: 'error' })
+          return
+        }
         const data = (await ordersRes.json()) as OrdersResponse
         if (cancelled) return
         setState({
@@ -533,6 +541,11 @@ export default function StaffQueuePage() {
   if (state.kind === 'loading') {
     return (
       <main className="staff-queue">
+        <header className="queue-header">
+          <div className="queue-header-text">
+            <h1>Order queue</h1>
+          </div>
+        </header>
         <p className="queue-status-text">Loading queue…</p>
       </main>
     )
@@ -540,6 +553,11 @@ export default function StaffQueuePage() {
   if (state.kind === 'signed-out') {
     return (
       <main className="staff-queue">
+        <header className="queue-header">
+          <div className="queue-header-text">
+            <h1>Staff sign in required</h1>
+          </div>
+        </header>
         <p className="queue-alert" role="alert">
           Not signed in
         </p>
@@ -550,6 +568,11 @@ export default function StaffQueuePage() {
   if (state.kind === 'error') {
     return (
       <main className="staff-queue">
+        <header className="queue-header">
+          <div className="queue-header-text">
+            <h1>Order queue</h1>
+          </div>
+        </header>
         <p className="queue-alert" role="alert">
           Could not load queue
         </p>

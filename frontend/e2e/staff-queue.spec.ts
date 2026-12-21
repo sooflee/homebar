@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
 import { screenshot } from './helpers'
@@ -89,12 +90,33 @@ test('staff works the order queue end to end and sees new orders via polling', a
 })
 
 test('signed-out visitor sees a sign-in prompt on the queue page', async ({ page }) => {
+  const staffRequests: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/api/staff/')) {
+      staffRequests.push(`${request.method()} ${url.pathname}`)
+    }
+  })
+
   await page.goto('/staff/queue')
 
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
+  ).toBeVisible()
   await expect(page.getByRole('alert')).toHaveText('Not signed in')
   const link = page.getByRole('link', { name: 'Staff sign in' })
   await expect(link).toBeVisible()
   await expect(link).toHaveAttribute('href', '/staff')
+  expect(staffRequests.length).toBeGreaterThan(0)
+  expect(staffRequests.every((request) => request === 'GET /api/staff/me')).toBe(true)
+  expect(staffRequests.some((request) => request.includes('/api/staff/orders'))).toBe(false)
+
+  const results = await new AxeBuilder({ page }).analyze()
+  const headingViolations = results.violations.filter(
+    (violation) => violation.id === 'page-has-heading-one',
+  )
+  expect(headingViolations).toEqual([])
+
   await screenshot(page, 'staff-queue-signed-out.png')
 })
 
