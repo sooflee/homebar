@@ -28,6 +28,7 @@ it points to stay where they are.
 | Workflow | [decisions/0013-multi-harness-per-role-agents.md](decisions/0013-multi-harness-per-role-agents.md) | Agent harnesses (Claude Code/DeepSeek, Claude, OpenCode, Codex) + per-role repo variables (`AGENT_BUILD`, `AGENT_REVIEW`, …) |
 | Workflow | [decisions/0014-observability-and-quality-automation.md](decisions/0014-observability-and-quality-automation.md) | Live smoke on production + demo bar in D1, 6 personas × Chromium/WebKit + axe, Dependabot/CodeQL/coverage/flake, G8 goals |
 | Workflow | [decisions/0015-merge-gate-pm-metrics.md](decisions/0015-merge-gate-pm-metrics.md) | Merge gate low-risk auto-merge (Free-plan workaround), golden-path e2e, PM plan + metrics panels |
+| Workflow | [decisions/0016-throughput-levers.md](decisions/0016-throughput-levers.md) | Throughput: WIP 5 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, lighter review/alignment models, daily Scout/UX |
 | Operations | [`HUMAN.md`](../../HUMAN.md) | The human ops manager role: gates you own, daily playbooks, cadence, commands, do/don't |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/agent-dashboard.md](operations/agent-dashboard.md) | Local ops dashboard (`make dashboard`, http://127.0.0.1:4310): agents now, pipeline, PRs, gates, tests, goals |
@@ -79,13 +80,13 @@ Canonical documents (not duplicated here):
 - Review loop: fresh reviewer posts inline PR review + verdict; up to 2 revision rounds in
   the build workflow; `agent:reviewed` or `needs-revision`. Reuse-first ladder (ponytail) in
   `AGENTS.md`. See [workflow/review-loop.md](workflow/review-loop.md).
-- Idea Scout: scheduled read-only agent (Mon/Wed/Fri + manual) proposes up to 3
+- Idea Scout: scheduled read-only agent (daily 13:00 UTC + manual) proposes up to 4
   evidence-backed, goal-linked ideas as `idea`+`source:scout` issues; reads `docs/inbox/`;
   never writes code. See [workflow/idea-scout.md](workflow/idea-scout.md).
 - Auto-groom: `spec:approved` without a spec auto-dispatches Groom spec (2 at a time,
   `agent:grooming`) and **clears the inherited approval** so the finished spec returns as
   `spec:ready-for-review` for human confirmation; raw `idea` issues are pre-groomed to
-  `spec:ready-for-review` while fewer than 3 await review. Dependency gate via
+  `spec:ready-for-review` while fewer than 5 await review. Dependency gate via
   `depends_on` edges in the graph (`blocked:dependency`). No build ever runs without a spec
   and a human `spec:approved`. See [workflow/auto-groom.md](workflow/auto-groom.md).
 - UX simulation: personas run in Chromium (`frontend/personas/`), a read-only critic files up

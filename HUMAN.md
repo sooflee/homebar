@@ -30,10 +30,10 @@ something breaks.
 
 ## 2. What agents own (hands-off)
 
-- **Auto-groom**: raw ideas become `spec:ready-for-review` while fewer than 3 specs await
+- **Auto-groom**: raw ideas become `spec:ready-for-review` while fewer than 5 specs await
   review (`groom_wip_limit` 2). Approved-but-un-specced issues are auto-groomed **and the
   inherited `spec:approved` is cleared** — specs always come back for your confirmation.
-- **Scheduler**: dispatches builds within WIP 3, file-conflict locks, hot-path exclusivity,
+- **Scheduler**: dispatches builds within WIP 5, file-conflict locks, per-hot-path/group exclusivity,
   `depends_on` order (`blocked:dependency`), priorities (`priority:p0` > `p1` > default).
 - **Build spec**: implements the approved spec, runs `make check`, the **repro gate** (new
   tests fail on `main`, pass on the branch), **Playwright user validation + screenshots**
@@ -44,9 +44,9 @@ something breaks.
   e2e pass locally; then checks re-run). If it can't, the PR gets `agent:needs-human` +
   `Auto-fix attempt` / `Auto-fix stopped` comments. Goal-alignment failures are never
   auto-fixed.
-- **Idea Scout** (Mon/Wed/Fri 13:00 UTC): read-only → `idea` + `source:scout` issues from
+- **Idea Scout** (daily 13:00 UTC): read-only → `idea` + `source:scout` issues from
   goals/graph/backlog/`docs/inbox/`/code.
-- **UX simulation** (Tue/Thu/Sat 15:00 UTC): personas act as users in Chromium →
+- **UX simulation** (daily 15:00 UTC): personas act as users in Chromium + WebKit →
   transcripts/screenshots → read-only critic → `idea` + `source:ux-sim` findings.
 - **CI / Deploy / KB**: checks on PRs, deploy workflow when `DEPLOY_ENABLED=true`, KB/graph
   updates inside PRs and by the KB rule (see rule 12 in `AGENTS.md`).
@@ -196,7 +196,7 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 
 ### F. Keep the queue & goals healthy
 
-- **Rolling window**: aim for 1–3 specs in `spec:ready-for-review` and ≤ 2–4 approved specs
+- **Rolling window**: aim for 2–5 specs in `spec:ready-for-review` and ≤ 4–5 approved specs
   waiting. Approve as you merge; don't bulk-approve the backlog.
 - **Dependencies / order**: if work should wait for another issue, add
   `{"from":"issue:A","to":"issue:B","rel":"depends_on"}` to `docs/kb/graph.json` (acyclic,
@@ -213,9 +213,12 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
   the `Nudge scheduler` step at the end of every build/groom run). `docs/kb/` edits never
   block each other; only hot paths / real source overlaps do. To force a re-plan immediately:
   `gh workflow run scheduler.yml -R sooflee/homebar`.
-- **Config** (`docs/kb/concurrency.json`): `wip_limit` (3 builds), `groom_wip_limit` (2),
-  `auto_groom_ideas` (true), `spec_review_buffer` (3), `serialize_paths` (hot files),
-  `shared_overlap_paths`.
+- **Config** (`docs/kb/concurrency.json`): `wip_limit` (5 builds), `groom_wip_limit` (3),
+  `auto_groom_ideas` (true), `spec_review_buffer` (5), `serialize_paths` (hot files),
+  `hot_path_groups` (coupled hot files e.g. package.json↔lock, App/main/routes↔App.css,
+  pyproject↔uv.lock), `shared_overlap_paths` (docs/kb/). Hot paths conflict only with builds/
+  open PRs touching the same hot path or group; Playwright browsers are cached in workflows;
+  review/alignment default to OpenCode + `deepseek/deepseek-flash` (repo variables).
 
 ### G. Ops: secrets, agents, deploys, budgets
 

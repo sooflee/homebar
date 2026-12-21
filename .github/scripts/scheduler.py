@@ -170,19 +170,38 @@ def is_shared_path(path: str, shared_ok: set[str]) -> bool:
     return any(paths_overlap(path, shared) for shared in shared_ok)
 
 
+def same_hot_group(a: str, b: str, hot_groups: list[set[str]]) -> bool:
+    """True when two paths belong to the same coupled hot-path group (e.g. package files)."""
+    na, nb = normalize_path(a), normalize_path(b)
+    for group in hot_groups:
+        if (na in group or any(paths_overlap(na, g) for g in group)) and (
+            nb in group or any(paths_overlap(nb, g) for g in group)
+        ):
+            return True
+    return False
+
+
 def conflict_overlap(
-    paths: set[str], others: set[str], shared_ok: set[str], serialize_paths: set[str]
+    paths: set[str],
+    others: set[str],
+    shared_ok: set[str],
+    serialize_paths: set[str],
+    hot_groups: list[set[str]],
 ) -> str | None:
     """First real overlap between two path sets.
 
-    Paths under ``shared_overlap_paths`` (e.g. docs/kb/) may be touched concurrently and are
-    ignored — unless either side is a hot/serialized path, which is never exempt.
+    Two paths conflict when they overlap directly OR belong to the same coupled hot-path
+    group. Paths under ``shared_overlap_paths`` (e.g. docs/kb/) may be touched concurrently
+    and are ignored — unless either side is a hot/serialized path or in a hot group, which is
+    never exempt.
     """
     for p in sorted(paths):
         for o in sorted(others):
-            if not paths_overlap(p, o):
+            direct = paths_overlap(p, o)
+            grouped = same_hot_group(p, o, hot_groups)
+            if not direct and not grouped:
                 continue
-            touches_hot = any(
+            touches_hot = grouped or any(
                 paths_overlap(p, hot) or paths_overlap(o, hot) for hot in serialize_paths
             )
             if not touches_hot and (is_shared_path(p, shared_ok) or is_shared_path(o, shared_ok)):
@@ -235,6 +254,10 @@ def main() -> int:
     spec_review_buffer = int(config.get("spec_review_buffer", 3))
     serialize_paths = {normalize_path(p) for p in config.get("serialize_paths", [])}
     shared_ok = {normalize_path(p) for p in config.get("shared_overlap_paths", [])}
+    hot_groups = [
+        {normalize_path(entry) for entry in group}
+        for group in config.get("hot_path_groups", [])
+    ]
 
     # Current state from GitHub.
     all_open = gh_json("issue", "list", "--state", "open", "--limit", "100", "--json",
@@ -360,27 +383,16 @@ def main() -> int:
         # 1. Conflicts with files changed in open PRs (shared-overlap paths are exempt;
         #    hot paths never are).
         for pr_num, files in sorted(pr_files.items()):
-            overlap = conflict_overlap(paths, files, shared_ok, serialize_paths)
+            overlap = conflict_overlap(paths, files, shared_ok, serialize_paths, hot_groups)
             if overlap:
                 hard_reasons.append(f"PR #{pr_num} touches {overlap}")
 
         # 2. Conflicts with paths of builds already running/queued or planned this run
         #    (same shared-overlap exemption — concurrent docs/kb edits are fine).
         for other_num, other_paths in list(inflight_paths.items()) + planned_paths:
-            overlap = conflict_overlap(paths, other_paths, shared_ok, serialize_paths)
+            overlap = conflict_overlap(paths, other_paths, shared_ok, serialize_paths, hot_groups)
             if overlap:
                 hard_reasons.append(f"overlaps #{other_num} on {overlap}")
-
-        # 3. Serialize (hot) paths: exclusive across the whole repo.
-        hot_hits = sorted(
-            p for p in paths if any(paths_overlap(p, hot) for hot in serialize_paths)
-        )
-        if hot_hits and wip > 0:
-            hard_reasons.append(f"hot path {hot_hits[0]} needs exclusive access ({wip} active)")
-        for pr_num, files in sorted(pr_files.items()):
-            for f in sorted(files):
-                if f in serialize_paths and any(paths_overlap(p, f) for p in hot_hits):
-                    hard_reasons.append(f"PR #{pr_num} is editing hot path {f}")
 
         if hard_reasons:
             hard_reasons = list(dict.fromkeys(hard_reasons))
@@ -409,9 +421,6 @@ def main() -> int:
                 print(f"  #{number}: dispatch failed: {exc}", file=sys.stderr)
                 remove_label(number, "agent:queued", dry)
                 dispatched.remove(number)
-        if hot_hits:
-            print("  (hot path dispatched: no further dispatches this run)")
-            break
 
     # Conservatively pre-groom raw `idea` issues into specs for human review, only while the
     # review buffer (spec:ready-for-review not yet approved) is below spec_review_buffer.

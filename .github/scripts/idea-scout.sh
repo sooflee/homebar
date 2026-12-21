@@ -13,7 +13,7 @@ DRY_RUN="${DRY_RUN:-0}"
 
 : "${GH_TOKEN:?GH_TOKEN must be set}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
-MAX_IDEAS="${MAX_IDEAS_PER_RUN:-3}"
+MAX_IDEAS="${MAX_IDEAS_PER_RUN:-4}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROMPT_SRC="$SCRIPT_DIR/../agent/idea-prompt.md"

@@ -2,16 +2,16 @@ name: Idea scout
 
 # Read-only agent that scans goals, graph, backlog, inbox notes, and the shipped app for a
 # few evidence-backed ideas, then opens `idea` issues labeled `source:scout` for human triage.
-# It never writes code or opens PRs. Cadence is conservative (Mon/Wed/Fri + manual).
+# It never writes code or opens PRs. Runs daily at 13:00 UTC + manual.
 on:
   schedule:
-    - cron: "0 13 * * 1,3,5"
+    - cron: "0 13 * * *"
   workflow_dispatch:
     inputs:
       max_ideas:
         description: Maximum ideas to open this run (1-5)
         required: false
-        default: "3"
+        default: "4"
         type: string
 
 permissions:
@@ -31,7 +31,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       AGENT: ${{ vars.AGENT_IDEAS || vars.AGENT || 'deepseek' }}
       AGENT_MODEL: ${{ vars.AGENT_MODEL_IDEAS || vars.AGENT_MODEL }}
-      MAX_IDEAS_PER_RUN: ${{ inputs.max_ideas || '3' }}
+      MAX_IDEAS_PER_RUN: ${{ inputs.max_ideas || '4' }}
     steps:
       - uses: actions/checkout@v7
 

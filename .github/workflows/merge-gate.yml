@@ -32,9 +32,12 @@ concurrency:
 jobs:
   merge:
     if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.conclusion == 'success')
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.conclusion == 'success')) &&
+      (github.event_name != 'pull_request' ||
+       (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+       contains(fromJSON('["risk:low","goal:aligned","agent:reviewed","needs-revision","needs-goal-confirmation","agent:needs-human","automerge"]'), github.event.label.name))
     runs-on: ubuntu-latest
     env:
       # Reads use the workflow token (has checks: read); only the merge call uses the writer

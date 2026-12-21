@@ -14,7 +14,7 @@ and turn the evidence into a few backlog items for human triage — feeding the 
 | Persona journeys | `frontend/personas/journeys.spec.ts`, `frontend/personas/helpers.ts` | Three personas act as users, recording steps/observations/DOM digests/console errors and screenshots into `UX_ARTIFACT_DIR` (`persona-<name>.json` + PNGs). Journeys never fail on findings. |
 | UX critic prompt | `.github/agent/ux-critic-prompt.md` | Read-only LLM reads the persona transcripts + `GOALS.md` + graph + existing issues; must cite artifact evidence, avoid already-tracked feature wishes, and return strict JSON (`summary`, `personas[].impression`, `findings[]`) |
 | Simulation script | `.github/scripts/ux-sim.sh` | Runs `npm run personas` with `UX_ARTIFACT_DIR`, runs the critic (one repair retry), validates/dedupes findings, opens issues labeled `idea`, `lane:<bug|feature|test>`, **`source:ux-sim`**; `DRY_RUN=1`/`--dry-run` prints without creating |
-| Workflow | `.github/workflows/ux-sim.yml` | Tue/Thu/Sat 15:00 UTC cron + manual `max_findings` (default 3); uploads the persona artifacts (`ux-sim-artifacts`) for inspection |
+| Workflow | `.github/workflows/ux-sim.yml` | daily 15:00 UTC cron + manual `max_findings` (default 4); uploads the persona artifacts (`ux-sim-artifacts`) for inspection |
 
 ## Personas (6 × Chromium + WebKit)
 
@@ -47,7 +47,7 @@ feedback link, etc.) — journeys live in `frontend/personas/journeys.spec.ts`.
 - Every finding: `title` with lane prefix, `lane`, `severity`, `persona`, `goal_ids`,
   `problem`, `evidence` (artifact file + step/observation), `recommendation`,
   `dedupe_checked`.
-- Max `MAX_FINDINGS` (default 3); **zero is fine**. Script drops findings without goal ids or
+- Max `MAX_FINDINGS` (default 4); **zero is fine**. Script drops findings without goal ids or
   evidence and dedupes against open/closed issues (title-token Jaccard ≥ 0.68) and within the
   run.
 

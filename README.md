@@ -97,7 +97,7 @@ merging), playbooks, and command cheat sheet.
    swaps the label to `spec:ready-for-review`. You edit/skim, then add `spec:approved`.
 4. `spec:approved` queues the spec. The **Scheduler** workflow
    (`.github/scripts/scheduler.py`, config `docs/kb/concurrency.json`) dispatches
-   `.github/workflows/build.yml` within a WIP limit (3), locking predicted files
+   `.github/workflows/build.yml` within a WIP limit (5, configurable in `docs/kb/concurrency.json`), locking predicted files
    (`Touches:` + `In scope` + graph paths) against open PRs and other builds, serializing hot
    paths, and honoring `priority:p0`/`priority:p1`; blocked specs get `blocked:conflict`.
    The agent implements the spec, the harness runs `make check`, the **repro gate** (the new
@@ -108,10 +108,10 @@ merging), playbooks, and command cheat sheet.
    `docs/kb/decisions/0004`). Parallel-safe structure: backend endpoints go in domain routers
    (`src/routes_*.py`), frontend pages are new files in `frontend/src/pages/` (auto-routed),
    and new migrations use timestamped names.
-   The **Idea Scout** (`.github/workflows/idea-scout.yml`, Mon/Wed/Fri + manual) is a
+   The **Idea Scout** (`.github/workflows/idea-scout.yml`, daily 13:00 UTC + manual) is a
    read-only agent that reads goals/graph/backlog/`docs/inbox/`/code and opens a few
    evidence-backed `idea` issues labeled `source:scout` for human triage. New raw ideas are
-   **auto-groomed** into specs while fewer than 3 await review. If you add `spec:approved` to
+   **auto-groomed** into specs while fewer than 5 await review. If you add `spec:approved` to
    an issue that has no spec yet, the Scheduler auto-dispatches Groom spec first (2 at a
    time, `agent:grooming`) and then builds it once the spec exists — no build ever runs
    without a spec. To review a spec before any build, add `groom` first and only then

@@ -77,7 +77,7 @@ unblocked capacity slot is picked up immediately.
 ## Guardrails
 
 - No build ever runs without a spec comment (scheduler check + `build.yml` guard).
-- Max 2 concurrent grooms; max 3 specs awaiting human review from background idea grooming.
+- Max 3 concurrent grooms (`groom_wip_limit`); max 5 specs awaiting human review (`spec_review_buffer`).
 - Groom failures surface as `agent:needs-human` instead of silent retry loops.
 - Auto-groom never touches `docs/GOALS.md` / goal nodes; specs still go through alignment
   review at PR time.

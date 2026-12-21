@@ -6,13 +6,13 @@ name: UX simulation
 # triage (they appear in the ops dashboard Backlog). Never writes code or opens PRs.
 on:
   schedule:
-    - cron: "0 15 * * 2,4,6"
+    - cron: "0 15 * * *"
   workflow_dispatch:
     inputs:
       max_findings:
         description: Maximum findings to open this run (1-5)
         required: false
-        default: "3"
+        default: "4"
         type: string
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       AGENT: ${{ vars.AGENT_UX || vars.AGENT || 'deepseek' }}
       AGENT_MODEL: ${{ vars.AGENT_MODEL_UX || vars.AGENT_MODEL }}
-      MAX_FINDINGS: ${{ inputs.max_findings || '3' }}
+      MAX_FINDINGS: ${{ inputs.max_findings || '4' }}
       UX_ARTIFACT_DIR: /tmp/ux-artifacts
     steps:
       - uses: actions/checkout@v7
@@ -47,6 +47,13 @@ jobs:
 
       - name: Install Python dependencies
         run: uv sync --frozen
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-
 
       - name: Install frontend dependencies and Chromium
         working-directory: frontend

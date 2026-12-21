@@ -13,7 +13,7 @@ DRY_RUN="${DRY_RUN:-0}"
 
 : "${GH_TOKEN:?GH_TOKEN must be set}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
-MAX_FINDINGS="${MAX_FINDINGS:-3}"
+MAX_FINDINGS="${MAX_FINDINGS:-4}"
 UX_ARTIFACT_DIR="${UX_ARTIFACT_DIR:-/tmp/ux-artifacts}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

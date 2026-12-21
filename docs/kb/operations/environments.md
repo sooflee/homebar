@@ -37,8 +37,8 @@ Workflows in `.github/workflows/`:
 | `build.yml` | `workflow_dispatch` by scheduler (or manual `issue_number`) | implements spec, repro gate, Playwright validation, PR with screenshots, goal alignment check |
 | `alignment.yml` | every PR (opened/synchronize/reopened/ready_for_review/edited) or manual `pr_number` | checks PR against `docs/GOALS.md` + `docs/kb/graph.json`; labels `goal:aligned` or `needs-goal-confirmation` with a human question |
 | `review.yml` | every non-draft PR (opened/synchronize/reopened/ready_for_review) or manual `pr_number` | fresh reviewer → inline PR review + `agent:reviewed` (clean) or `needs-revision` (must-fix findings, check fails); harness copied from main |
-| `idea-scout.yml` | Mon/Wed/Fri 13:00 UTC cron or manual `max_ideas` | read-only Idea Scout reads goals/graph/backlog/inbox/code → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
-| `ux-sim.yml` | Tue/Thu/Sat 15:00 UTC cron or manual `max_findings` | persona Playwright journeys → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
+| `idea-scout.yml` | daily 13:00 UTC cron or manual `max_ideas` (default 4) | read-only Idea Scout reads goals/graph/backlog/inbox/code → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
+| `ux-sim.yml` | daily 15:00 UTC cron or manual `max_findings` (default 4) | persona Playwright journeys → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
 | `fix.yml` | `workflow_run` failure of CI or Review (pull_request) or manual `pr_number` (+`force`) | bounded Fixer agent (max 2 attempts/PR): fixes red CI / review must-fix findings, verifies `make check` + e2e, pushes with `AGENT_PUSH_TOKEN`; else comments + labels PR `agent:needs-human`; never auto-fixes Goal alignment |
 | `live-smoke.yml` | every 2h cron, Deploy success, manual | read-only Playwright smoke against https://homebar-8d5.pages.dev (landing, /b/demo-bar from production D1, /staff, 404s, /api/health); opens/comments a deduped bug issue labeled `source:live-smoke` on failure |
 | `merge-gate.yml` | CI/Review/Goal-alignment completion, PR label/sync events, manual `pr_number` | low-risk auto-merge: `risk:low` + `goal:aligned` + `agent:reviewed`, no blocking labels, all checks (api, web, e2e, review, alignment) green → squash-merge with PAT; med/high stay human |
@@ -68,7 +68,7 @@ as that token's identity and the runs start automatically.
 | `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
 | `AGENT` | variable | set: `deepseek` | default agent harness (`deepseek` \| `claude` \| `opencode` \| `codex`) |
 | `AGENT_MODEL` | variable | unset | default model override |
-| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX` | variables | optional | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. E.g. `AGENT_REVIEW=opencode`, `AGENT_MODEL_REVIEW=deepseek/deepseek-v4-pro`; `AGENT_BUILD=codex` (default model `deepseek-chat`) |
+| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. E.g. `AGENT_REVIEW=opencode`, `AGENT_MODEL_REVIEW=deepseek/deepseek-v4-pro`; `AGENT_BUILD=codex` (default model `deepseek-chat`) |
 | `DEPLOY_ENABLED` | variable | unset | enables `deploy.yml` on push |
 
 ## GitHub repository settings
@@ -102,7 +102,8 @@ as that token's identity and the runs start automatically.
   groom slot). Config: `groom_wip_limit: 2`, `auto_groom_ideas: true`,
   `spec_review_buffer: 3` in `docs/kb/concurrency.json`.
 - Scheduler labels: `priority:p0`, `priority:p1` (optional), `agent:queued`, `blocked:conflict`
-  (scheduler-managed); config `docs/kb/concurrency.json` (`wip_limit` 3, `serialize_paths`,
+  (scheduler-managed); config `docs/kb/concurrency.json` (`wip_limit` 5, `groom_wip_limit` 3,
+  `spec_review_buffer` 5, `serialize_paths`, `hot_path_groups`, 
   `shared_overlap_paths`). Dry-run: `GITHUB_REPOSITORY=sooflee/homebar python3
   .github/scripts/scheduler.py --dry-run`.
 

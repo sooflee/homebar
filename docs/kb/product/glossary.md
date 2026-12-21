@@ -32,7 +32,7 @@
 | **`needs-goal-confirmation`** | Label + failing check meaning a human must answer the goal question before merge. |
 | **Human question** | The single precise question written by the alignment agent asking a human to confirm/define the goal. |
 | **Scheduler** | `.github/scripts/scheduler.py` + `Scheduler` workflow — the only dispatcher of builds; enforces WIP limit, conflict locks, hot paths, priority. |
-| **WIP limit** | Max concurrent builds (`agent:running` + `agent:queued`), currently 3 (`docs/kb/concurrency.json`). |
+| **WIP limit** | Max concurrent builds (`agent:running` + `agent:queued`), currently 5 (`docs/kb/concurrency.json`; raised from 3 for throughput). |
 | **Hot / serialized path** | File in `serialize_paths` (`src/main.py`, `App.tsx`, `pyproject.toml`, `.github/`, …) — builds touching it run exclusively and are blocked while an open PR edits it. |
 | **`blocked:conflict`** | Scheduler label: this spec is waiting because its predicted paths overlap an open PR or another build. |
 | **`agent:queued`** | Scheduler dispatched the build; runner has not started it yet. |

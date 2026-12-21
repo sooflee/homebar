@@ -9,8 +9,8 @@ never opens PRs, and never approves anything — it feeds the top of the funnel.
 ## How it runs
 
 - Workflow: `.github/workflows/idea-scout.yml`
-  - Scheduled **Mon/Wed/Fri 13:00 UTC** (conservative cadence) + manual `workflow_dispatch`
-    with optional `max_ideas` (default 3).
+  - Scheduled **daily 13:00 UTC** + manual `workflow_dispatch` with optional `max_ideas`
+    (default 4).
   - Copies the agent runtime (Claude Code CLI; `AGENT=deepseek` now, swap with repo variables
     like the other agents) and runs `.github/scripts/idea-scout.sh`.
 - Prompt: `.github/agent/idea-prompt.md` — tells the Scout what to read and the bar an idea
@@ -73,7 +73,7 @@ Close or leave the rest. The Scout dedupes future runs against all open/closed i
 ## Tuning
 
 - Cadence: edit the cron in `idea-scout.yml`.
-- Volume cap: `max_ideas` dispatch input / `MAX_IDEAS_PER_RUN` env (default 3).
+- Volume cap: `max_ideas` dispatch input / `MAX_IDEAS_PER_RUN` env (default 4).
 - Focus: add a note in `docs/inbox/` (e.g. "this week: focus on host onboarding friction") —
   the Scout reads every file there.
 - Dedupe threshold: token-Jaccard `>= 0.68` in `idea-scout.sh` (plus exact normalized match).

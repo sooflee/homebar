@@ -33,13 +33,19 @@ scheduler runs.
 ### Config: `docs/kb/concurrency.json`
 
 - `wip_limit` — max concurrent builds (issues labeled `agent:running` or `agent:queued`).
-  Currently **3**; override with env `SCHEDULER_WIP_LIMIT` for experiments.
-- `serialize_paths` — exclusive "hot" paths: `src/main.py`, `src/deps.py`, `src/worker.py`,
+  Currently **5**; override with env `SCHEDULER_WIP_LIMIT` for experiments.
+- `groom_wip_limit` — max concurrent auto-grooms (`agent:grooming`), currently **3**.
+- `auto_groom_ideas` — pre-groom raw `idea` issues while fewer than `spec_review_buffer`
+  (**5**) specs await human review.
+- `serialize_paths` — hot/exclusive paths: `src/main.py`, `src/deps.py`, `src/worker.py`,
   `frontend/src/App.tsx`, `App.css`, `routes.tsx`, `main.tsx`, `pyproject.toml`, `uv.lock`,
   `frontend/package.json`, `frontend/package-lock.json`, `tests/conftest.py`, `wrangler.jsonc`,
-  `docs/GOALS.md`, `.github/`. A spec touching a hot path only starts when **no** other build
-  is running/queued and no open PR is editing that hot path; after dispatching it, no further
-  dispatches happen in that scheduler run.
+  `docs/GOALS.md`, `.github/`. A candidate conflicts only with an open PR or in-flight/planned
+  build that touches the **same** hot path (or a coupled file in `hot_path_groups`) — not
+  with unrelated builds.
+- `hot_path_groups` — coupled hot files treated as one lock: `pyproject.toml` ↔ `uv.lock`,
+  `frontend/package.json` ↔ `frontend/package-lock.json`,
+  `App.tsx`/`App.css`/`routes.tsx`/`main.tsx`, `src/main.py`/`deps.py`/`worker.py`.
 - `shared_overlap_paths` — paths that may be edited concurrently by open PRs and
   running/queued builds alike (currently `docs/kb/`, since nearly every spec updates the KB
   and graph); merge conflicts there are resolved on rebase. Hot/serialized paths are **never**
@@ -60,18 +66,20 @@ instructed to do this.
 
 0. **Spec required, auto-groomed if missing:** a candidate needs a groomed spec comment
    (`<!-- homebar-agent:spec -->`). If `spec:approved` is present without one, the scheduler
-   auto-dispatches **Groom spec** (up to `groom_wip_limit` = 2 concurrent, issue labeled
+   auto-dispatches **Groom spec** (up to `groom_wip_limit` = 3 concurrent, issue labeled
    `agent:grooming`; others wait with `needs-spec`) and never sends it to the builder until
    the spec exists. Raw `idea` issues are also pre-groomed to `spec:ready-for-review` while
-   fewer than `spec_review_buffer` (3) await review. See [auto-groom.md](auto-groom.md).
+   fewer than `spec_review_buffer` (5) await review. See [auto-groom.md](auto-groom.md).
 1. Sort by `priority:p0` > `priority:p1` > default, then issue number.
 2. Block the issue (`blocked:conflict` label) if:
    - any predicted path overlaps files changed in an open PR (except `shared_overlap_paths`,
      and never for hot paths), or
    - any predicted path overlaps paths of builds already `agent:running` / `agent:queued` or
      dispatched earlier in this run, or
-   - a predicted hot path is requested while any build is active, or an open PR edits that hot
-     path.
+   - a hot path or coupled hot-path group file overlaps an active build or open PR (e.g.
+     `package.json` vs `package-lock.json`; `App.tsx` vs `App.css`). Unrelated hot paths do
+     **not** block each other (older rule blocked any hot path whenever any build was active —
+     removed as too conservative).
 3. Otherwise dispatch if a WIP slot is free; slots are FIFO by priority (no label for plain
    capacity waits — they just stay `spec:approved`).
 4. On dispatch: add `agent:queued` (removed, then `agent:running` added when the build starts),
