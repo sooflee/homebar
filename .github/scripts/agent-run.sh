@@ -89,9 +89,16 @@ case "$agent" in
       exit 1
     fi
     model="${AGENT_MODEL:-deepseek/deepseek-v4-pro}"
-    # --auto approves tool permissions not explicitly denied (ephemeral CI runner; prompts
-    # still constrain tools). Verified against opencode v2.2.5 installed by opencode.ai/install.
-    opencode run --auto --model "$model" "$prompt" "$@"
+    # --standalone runs a private server (required in CI; the curl installer provides the
+    # current v2 CLI which supports it). --auto approves tool permissions not explicitly
+    # denied. A timeout guard prevents silent hangs; stdin is closed so it never waits on input.
+    timeout_secs="${AGENT_TIMEOUT:-900}"
+    run_cmd=(opencode run --standalone --auto --model "$model" "$prompt" "$@")
+    if command -v timeout >/dev/null 2>&1; then
+      timeout "$timeout_secs" "${run_cmd[@]}" < /dev/null
+    else
+      "${run_cmd[@]}" < /dev/null
+    fi
     ;;
   codex)
     if ! command -v codex >/dev/null 2>&1; then
