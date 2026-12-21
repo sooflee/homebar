@@ -112,6 +112,10 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - Guards for downstream staff endpoints: `require_staff_session` (401 `Not authenticated`) and
   `require_staff_roles(*roles)` (403 `Insufficient role`; role `admin` bypasses the role
   restriction).
+- The staff queue (`frontend/src/pages/StaffQueuePage.tsx`) renders a `Sign out` button in its
+  header when signed in; it calls `DELETE /api/staff/session` and navigates to `/staff`
+  regardless of the response/network outcome. If an admin cookie is also present, only the
+  staff cookie is cleared and the admin stays signed in.
 - `SESSION_SECRET` is a Worker secret (`npx wrangler secret put SESSION_SECRET`) and an env
   value locally/tests. Never commit it. In production the SPA and API share the `pages.dev`
   origin through the Pages `/api` proxy, so cookies are first-party with no CORS/SameSite
