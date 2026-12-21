@@ -148,7 +148,9 @@ function WalkUpOrderForm({
 }) {
   const [menuState, setMenuState] = useState<MenuState>({ kind: 'loading' })
   const [quantities, setQuantities] = useState<Record<string, string>>({})
+  const [itemNotes, setItemNotes] = useState<Record<string, string>>({})
   const [guestName, setGuestName] = useState('')
+  const [orderNote, setOrderNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const submittingRef = useRef(false)
@@ -234,9 +236,11 @@ function WalkUpOrderForm({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           guest_name: guestName.trim(),
+          note: orderNote.trim(),
           items: items.map((item) => ({
             drink_id: item.drink.id,
             quantity: item.quantity,
+            note: (itemNotes[item.drink.id] ?? '').trim(),
           })),
         }),
       })
@@ -283,6 +287,8 @@ function WalkUpOrderForm({
             <ul className="walkup-drinks">
               {section.drinks.map((drink) => {
                 const inputId = `walkup-qty-${drink.id}`
+                const noteId = `walkup-note-${drink.id}`
+                const quantity = parseQuantity(quantities[drink.id] ?? '')
                 return (
                   <li key={drink.id} className="walkup-drink">
                     <div className="walkup-drink-row">
@@ -309,6 +315,24 @@ function WalkUpOrderForm({
                         }
                       />
                     </div>
+                    {quantity >= 1 && (
+                      <div className="walkup-qty-field">
+                        <label htmlFor={noteId}>Note for {drink.name} (optional)</label>
+                        <input
+                          id={noteId}
+                          type="text"
+                          maxLength={200}
+                          placeholder="e.g. no ice"
+                          value={itemNotes[drink.id] ?? ''}
+                          onChange={(event) =>
+                            setItemNotes((current) => ({
+                              ...current,
+                              [drink.id]: event.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
                   </li>
                 )
               })}
@@ -323,6 +347,16 @@ function WalkUpOrderForm({
             maxLength={100}
             value={guestName}
             onChange={(event) => setGuestName(event.target.value)}
+          />
+        </div>
+        <div className="walkup-field">
+          <label htmlFor="walkup-order-note">Order note (optional)</label>
+          <textarea
+            id="walkup-order-note"
+            rows={2}
+            maxLength={500}
+            value={orderNote}
+            onChange={(event) => setOrderNote(event.target.value)}
           />
         </div>
         <p className="walkup-total" aria-live="polite">

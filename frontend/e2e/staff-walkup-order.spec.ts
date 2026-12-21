@@ -31,6 +31,8 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
   await form.getByLabel('Guest name (optional)').fill(guestName)
   await form.getByLabel('Quantity for Margarita').fill('2')
   await form.getByLabel('Quantity for Sparkling Water').fill('1')
+  await form.getByLabel('Order note (optional)').fill('Table 3 — no ice')
+  await form.getByLabel('Note for Margarita (optional)').fill('No ice, extra lime')
   await expect(form).toContainText('$22.00')
   await screenshot(page, 'staff-walkup-form.png')
 
@@ -41,9 +43,28 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
   await expect(card).toBeVisible()
   await expect(card).toContainText('2 × Margarita')
   await expect(card).toContainText('1 × Sparkling Water')
+  await expect(card.locator('.queue-note')).toHaveText('Table 3 — no ice')
+  await expect(card.locator('.queue-item-note')).toHaveText('No ice, extra lime')
   await expect(card.locator('.queue-status')).toHaveText('pending')
   await expect(card.getByRole('button', { name: 'Accept' })).toBeVisible()
   await screenshot(page, 'staff-walkup-queued.png')
+
+  const ordersRes = await page.request.get('/api/staff/orders')
+  expect(ordersRes.status()).toBe(200)
+  const { orders } = (await ordersRes.json()) as {
+    orders: Array<{
+      guest_name: string
+      note: string
+      items: Array<{ drink_name: string; note: string }>
+    }>
+  }
+  const createdOrder = orders.find((order) => order.guest_name === guestName)
+  expect(createdOrder).toBeTruthy()
+  expect(createdOrder?.note).toBe('Table 3 — no ice')
+  const margarita = createdOrder?.items.find((item) => item.drink_name === 'Margarita')
+  const sparkling = createdOrder?.items.find((item) => item.drink_name === 'Sparkling Water')
+  expect(margarita?.note).toBe('No ice, extra lime')
+  expect(sparkling?.note).toBe('')
 
   await card.getByRole('button', { name: 'Accept' }).click()
   await expect(card.locator('.queue-status')).toHaveText('accepted')
