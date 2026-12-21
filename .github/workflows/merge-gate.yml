@@ -19,9 +19,11 @@ on:
         type: string
 
 permissions:
+  checks: read
   contents: write
   issues: write
   pull-requests: write
+  statuses: read
 
 concurrency:
   group: merge-gate-${{ github.event.workflow_run.head_branch || github.event.pull_request.number || inputs.pr_number }}
@@ -35,7 +37,10 @@ jobs:
        github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
+      # Reads use the workflow token (has checks: read); only the merge call uses the writer
+      # PAT so push workflows on main run after merge.
+      GH_TOKEN: ${{ github.token }}
+      MERGE_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GH_REPO: ${{ github.repository }}
     steps:

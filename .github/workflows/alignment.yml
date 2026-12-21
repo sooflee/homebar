@@ -24,7 +24,9 @@ concurrency:
 
 jobs:
   alignment:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft != true
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.draft != true && !startsWith(github.head_ref, 'dependabot/'))
     runs-on: ubuntu-latest
     env:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}

@@ -16,6 +16,9 @@ set -euo pipefail
 REQUIRED_CHECKS="${REQUIRED_CHECKS:-api web e2e review alignment}"
 REQUIRED_LABELS="risk:low goal:aligned agent:reviewed"
 BLOCKING_LABELS="needs-goal-confirmation needs-revision agent:needs-human blocked:conflict blocked:dependency"
+# Reads use GH_TOKEN (the workflow GITHUB_TOKEN, which has checks: read). Only the merge
+# itself uses MERGE_TOKEN (AGENT_PUSH_TOKEN) so post-merge push workflows run.
+MERGE_TOKEN="${MERGE_TOKEN:-$GH_TOKEN}"
 PR_NUMBER="${PR_NUMBER:-}"
 
 if [ -z "$PR_NUMBER" ]; then
@@ -43,7 +46,19 @@ if [ "$state" != "OPEN" ] || [ "$draft" = "true" ]; then
   exit 0
 fi
 
-echo "merge-gate: PR #$PR_NUMBER branch=$branch mergeable=$mergeable labels=$labels"
+is_dependabot=0
+case "$branch" in
+  dependabot/*) is_dependabot=1 ;;
+esac
+if [ "$is_dependabot" -eq 1 ]; then
+  # Dependabot PR workflows get no repository secrets, so AI review/alignment cannot run.
+  # For grouped dependency bumps, CI checks + risk:low + no blocking labels are enough.
+  echo "merge-gate: dependabot PR — requiring CI checks (api web e2e) + risk:low only"
+  REQUIRED_LABELS="risk:low"
+  REQUIRED_CHECKS="api web e2e"
+fi
+
+echo "merge-gate: PR #$PR_NUMBER branch=$branch mergeable=$mergeable labels=$labels dependabot=$is_dependabot"
 
 skip() {
   echo "merge-gate: not merging yet — $1"
@@ -78,9 +93,11 @@ for check in $REQUIRED_CHECKS; do
   status="$(printf '%s' "$info" | jq -r --arg name "$check" '
     (.statusCheckRollup // [])
     | map(select((.name // .context // "") == $name))
-    | (if length == 0 then "missing"
-       else (last | if .conclusion then (.conclusion | ascii_downcase) else ((.state // "pending") | ascii_downcase) end)
-       end)
+    | map(if .conclusion then (.conclusion | ascii_downcase) else ((.state // "pending") | ascii_downcase) end)
+    | if length == 0 then "missing"
+      elif all(. == "success") then "success"
+      else (map(select(. != "success")) | join(","))
+      end
   ')"
   if [ "$status" != "success" ]; then
     missing="$missing $check=$status"
@@ -92,5 +109,5 @@ fi
 
 echo "merge-gate: all gates green on PR #$PR_NUMBER — squash merging"
 gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label automerge >/dev/null 2>&1 || true
-gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+GH_TOKEN="$MERGE_TOKEN" gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
 echo "merge-gate: merged PR #$PR_NUMBER"

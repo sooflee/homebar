@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  python:
+  bandit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +29,7 @@ jobs:
       - name: Bandit (high severity gate)
         run: uvx bandit -r src -lll -f txt
 
-  web:
+  npm-audit:
     runs-on: ubuntu-latest
     defaults:
       run:
