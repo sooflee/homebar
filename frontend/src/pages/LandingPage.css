@@ -32,6 +32,59 @@
   color: var(--ink-soft);
 }
 
+.landing .guest-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 2rem;
+}
+
+.landing .guest-entry-copy {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.landing .guest-entry label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.landing .guest-entry input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--ink-soft);
+  border-radius: 0.5rem;
+  background: #fffdf9;
+  color: var(--ink);
+}
+
+.landing .guest-entry button {
+  min-height: 44px;
+  margin-top: 0.25rem;
+  padding: 0.65rem 1rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fffdf9;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.landing .guest-entry button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.landing .guest-entry input:focus-visible,
+.landing .guest-entry button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .landing .status {
   margin-top: 2.25rem;
   font-size: 0.85rem;
