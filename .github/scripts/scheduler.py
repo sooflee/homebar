@@ -281,6 +281,14 @@ def main() -> int:
 
     active_statuses = {"queued", "in_progress", "waiting", "requested", "pending"}
     runs_active = [r for r in open_runs if r.get("status") in active_statuses]
+    # Build runs carry `Build #<issue>` in displayTitle (run-name). Treat them as in flight
+    # even during the label handoff (agent:queued removed before agent:running added) so the
+    # same issue is never dispatched twice.
+    active_build_issues: set[int] = set()
+    for run in runs_active:
+        match = re.match(r"^Build\s+#(\d+)\b", str(run.get("displayTitle") or ""))
+        if match:
+            active_build_issues.add(int(match.group(1)))
 
     pr_by_issue: dict[int, int] = {}
     pr_files: dict[int, set[str]] = {}
@@ -294,6 +302,12 @@ def main() -> int:
         return {label["name"] for label in issue.get("labels", [])}
 
     inflight = [i for i in all_open if labels_of(i) & {"agent:running", "agent:queued"}]
+    inflight_by_number = {int(i["number"]): i for i in inflight}
+    for issue in all_open:
+        number = int(issue["number"])
+        if number in active_build_issues and number not in inflight_by_number:
+            inflight_by_number[number] = issue
+    inflight = list(inflight_by_number.values())
     wip = len(inflight)
     free_slots = max(0, wip_limit - wip)
     active_grooms = [i for i in all_open if "agent:grooming" in labels_of(i)]
@@ -309,6 +323,8 @@ def main() -> int:
         number = int(issue["number"])
         if number in pr_by_issue:
             continue  # PR already open; waiting on review/merge
+        if number in active_build_issues:
+            continue  # an active/queued Build spec run already exists for this issue
         candidates.append(issue)
     candidates.sort(key=lambda i: issue_priority(labels_of(i), int(i["number"])))
 
@@ -319,7 +335,8 @@ def main() -> int:
 
     candidate_numbers = [int(i["number"]) for i in candidates]
     print(
-        f"scheduler: WIP {wip}/{wip_limit} (active workflow runs: {len(runs_active)}), "
+        f"scheduler: WIP {wip}/{wip_limit} (active workflow runs: {len(runs_active)}, "
+        f"active build issues: {sorted(active_build_issues)}), "
         f"open PRs: {sorted(pr_by_issue.items())}, candidates: {candidate_numbers}"
     )
 

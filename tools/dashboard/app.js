@@ -5,9 +5,51 @@ const app = document.getElementById('app')
 let state = null
 let lastError = null
 let actionError = null
-let actionBusy = null
+let actionNotice = null
+let actionBusyKey = null
 let loading = false
 let timer = null
+let refreshDeadline = Date.now() + REFRESH_MS
+let lastInteraction = 0
+let lastNeedsCount = null
+const SNAPSHOT_KEY = 'homebar-agent-ops-snapshot-v1'
+
+function captureUi() {
+  const openDetails = [...document.querySelectorAll('details[data-key]')]
+    .filter((details) => details.open)
+    .map((details) => details.dataset.key)
+  const active = document.activeElement
+  const activeId = active && typeof active.id === 'string' && active.id ? active.id : null
+  return { openDetails, activeId, scrollY: window.scrollY }
+}
+
+function restoreUi(ui) {
+  for (const key of ui.openDetails ?? []) {
+    const details = document.querySelector(`details[data-key="${key}"]`)
+    if (details) details.open = true
+  }
+  if (ui.activeId) {
+    const target = document.getElementById(ui.activeId)
+    if (target && typeof target.focus === 'function') target.focus({ preventScroll: true })
+  }
+  if (Math.abs(window.scrollY - (ui.scrollY ?? 0)) > 2) window.scrollTo(0, ui.scrollY)
+}
+
+function opsButton(label, action, pr = null, extra = '') {
+  const key = `${action}:${pr ?? ''}`
+  const busy = actionBusyKey === key
+  const disabled = actionBusyKey ? 'disabled' : ''
+  return `<button type="button" class="btn small ops-btn ${extra}" data-ops-action="${esc(action)}" ${pr ? `data-pr="${pr}"` : ''} ${disabled}>${esc(busy ? 'Working…' : label)}</button>`
+}
+
+function notifyIfNeeded(count) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+  if (lastNeedsCount !== null && count > lastNeedsCount) {
+    new Notification('Agent Ops — needs you', {
+      body: `${count} item${count === 1 ? '' : 's'} waiting for a human decision`,
+    })
+  }
+}
 
 const esc = (value) =>
   String(value ?? '')
@@ -99,21 +141,23 @@ function statCard({ label, value, unit, foot, attention = false, meter = '' }) {
 function renderAgents(s) {
   const agents = s.agentsWorking
   const infra = s.infraActive ?? []
+  const duplicates = s.concurrency?.duplicateBuilds ?? []
   const body = agents.length
     ? agents
         .map((a) => {
           const pct = a.stepsTotal ? Math.round((a.stepsCompleted / a.stepsTotal) * 100) : 0
           return `
-          <div class="agent">
+          <div class="agent ${a.duplicate ? 'duplicate' : ''}">
             <span class="spinner" aria-hidden="true"></span>
             <div class="main">
-              <div class="who">${esc(a.agent)} <span class="wf" style="font-weight:500;color:var(--ink-faint)">· ${esc(a.workflow)}</span></div>
+              <div class="who">${esc(a.agent)} <span class="wf" style="font-weight:500;color:var(--ink-faint)">· ${esc(a.workflow)}</span> ${a.duplicate ? '<span class="chip red" title="More than one active Build spec run targets this issue">duplicate run</span>' : ''}</div>
               <div class="title"><a href="${esc(a.url)}" target="_blank" rel="noreferrer">${esc(shortTitle(a.title))}</a></div>
               <div class="step">
                 ${a.currentStep ? `<code>${esc(a.currentStep)}</code>` : '<span>starting up…</span>'}
                 <span>${a.stepsCompleted}/${a.stepsTotal} steps</span>
                 <span>${elapsed(a.createdAt)}</span>
                 ${a.branch && a.branch !== 'main' ? `<span>${esc(a.branch)}</span>` : ''}
+                <span title="workflow run id">run ${esc(a.id)}</span>
               </div>
               <div class="bar"><i style="width:${pct}%"></i></div>
             </div>
@@ -131,9 +175,13 @@ function renderAgents(s) {
           .join(' · ')}
       </div>`
     : ''
+  const dupHint = duplicates.length
+    ? `<span class="chip red">${duplicates.length} duplicate build${duplicates.length === 1 ? '' : 's'}</span>`
+    : ''
   return `
     <section class="card">
-      <header><h2>Agents working now</h2><span class="count">${agents.length}</span><span class="hint">${infra.length ? `+${infra.length} infra run${infra.length === 1 ? '' : 's'}` : 'live workflow runs'}</span></header>
+      <header><h2>Agents working now</h2><span class="count">${agents.length}</span><span class="hint">${dupHint}${infra.length ? `+${infra.length} infra run${infra.length === 1 ? '' : 's'}` : 'live workflow runs'}</span></header>
+      ${duplicates.length ? `<div class="ops-callout">Duplicate Build runs detected: ${duplicates.map((d) => `#${d.issue} ×${d.count}`).join(', ')} — scheduler now dedupes by active run; consider cancelling extras.</div>` : ''}
       ${body}
       ${infraNote}
     </section>`
@@ -202,24 +250,65 @@ function gateChip(kind, value) {
   return ''
 }
 
+function checkChip(check) {
+  const symbol = { passed: '✓', failed: '✗', pending: '•', skipped: '–' }[check.state] ?? '·'
+  const tone = check.state === 'failed' ? 'red' : check.state === 'pending' ? 'amber' : check.state === 'passed' ? 'green' : ''
+  const chip = `<span class="chip ${tone} check-chip">${symbol} ${esc(check.name)}</span>`
+  return check.url
+    ? `<a class="check-link" href="${esc(check.url)}" target="_blank" rel="noreferrer" title="Open check job">${chip}</a>`
+    : chip
+}
+
+function automationChips(pr) {
+  const chips = []
+  if (pr.activeFixer) chips.push('<span class="chip amber">fixer running</span>')
+  if (pr.activeConflictRepair) chips.push('<span class="chip amber">conflict repair running</span>')
+  if (pr.fixAttempts) {
+    chips.push(`<span class="chip ${pr.fixExhausted ? 'red' : ''}">fix attempts ${pr.fixAttempts}/2${pr.fixExhausted ? ' exhausted' : ''}</span>`)
+  }
+  if (pr.conflictFailedAttempts) {
+    chips.push(`<span class="chip red">conflict repair failed ${pr.conflictFailedAttempts}/2</span>`)
+  }
+  if (pr.conflictExhausted) chips.push('<span class="chip red">conflict repair exhausted</span>')
+  if (pr.lastAutomation) {
+    chips.push(`<span class="chip ${pr.lastAutomation.ok ? 'green' : 'red'}" title="${esc(pr.lastAutomation.summary || '')}">${esc(pr.lastAutomation.kind)} ${pr.lastAutomation.ok ? 'ok' : 'failed'} · ${timeAgo(pr.lastAutomation.at)}</span>`)
+  }
+  return chips.join('')
+}
+
 function renderPRs(s) {
   const prs = s.openPrs
   const body = prs.length
     ? prs
         .map((pr) => {
           const conflict = pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY'
-          const checks = pr.checks ?? { total: 0, passed: 0, failed: 0, pending: 0 }
+          const checks = pr.checks ?? { total: 0, passed: 0, failed: 0, pending: 0, items: [] }
+          const checkItems = (checks.items ?? []).filter(
+            (check) => check.state !== 'skipped' || ['review', 'alignment', 'api', 'web', 'e2e'].includes(check.name),
+          )
           const checksChip = checks.total
             ? `<span class="chip ${checks.failed ? 'red' : checks.pending ? 'amber' : 'green'}" title="GitHub checks (${checks.passed} passed, ${checks.failed} failed, ${checks.pending} pending)">${checks.failed ? `${checks.failed} failing` : checks.pending ? `${checks.pending} pending` : 'checks green'} · ${checks.passed}/${checks.total}</span>`
             : ''
-          const readyChip =
-            pr.review === 'clean' && pr.alignment === 'aligned' && !conflict
-              ? pr.risk === 'low'
-                ? '<span class="chip green">auto-merge ready</span>'
-                : '<span class="chip amber">needs your merge</span>'
+          const readyChip = pr.readyForHumanMerge
+            ? '<span class="chip amber">needs your merge</span>'
+            : pr.readyForAutoMerge
+              ? '<span class="chip green">auto-merge ready</span>'
               : ''
+          const automation = automationChips(pr)
+          const actions = [
+            `<a class="btn small" href="${esc(pr.url)}" target="_blank" rel="noreferrer">Open PR ↗</a>`,
+            opsButton('Re-run review', 'rerun_review', pr.number),
+            opsButton('Re-run alignment', 'rerun_alignment', pr.number),
+            checks.failed > 0 ? opsButton('Retry fix', 'retry_fix', pr.number) : '',
+            conflict ? opsButton('Repair conflicts', 'repair_conflict_pr', pr.number) : '',
+          ]
+            .filter(Boolean)
+            .join('')
+          const lastAuto = pr.lastAutomation?.summary
+            ? `<div class="pr-auto" title="${esc(pr.lastAutomation.summary)}">Last ${esc(pr.lastAutomation.kind)}: ${esc(pr.lastAutomation.summary)}</div>`
+            : ''
           return `
-        <div class="pr ${conflict ? 'conflict' : ''}">
+        <div class="pr ${conflict ? 'conflict' : ''} ${checks.failed ? 'failing' : ''} ${pr.readyForHumanMerge ? 'ready-merge' : ''}">
           <div>
             <div class="t"><span class="num">#${pr.number}</span><a href="${esc(pr.url)}" target="_blank" rel="noreferrer">${esc(pr.title)}</a></div>
             <div class="sub">
@@ -235,7 +324,11 @@ function renderPRs(s) {
               ${checksChip}
               ${readyChip}
               ${pr.labels.includes('automerge') ? '<span class="chip green">automerge</span>' : ''}
+              ${automation}
             </div>
+            ${checkItems.length ? `<div class="check-chips">${checkItems.map(checkChip).join('')}</div>` : ''}
+            ${lastAuto}
+            <div class="pr-actions">${actions}</div>
           </div>
           <div class="side">
             <span class="diffstat"><span style="color:var(--green)">+${pr.additions}</span> <span style="color:var(--red)">−${pr.deletions}</span></span>
@@ -247,7 +340,7 @@ function renderPRs(s) {
     : '<div class="empty">No open pull requests.</div>'
   return `
     <section class="card" id="pull-requests">
-      <header><h2>Open pull requests</h2><span class="count">${prs.length}</span><span class="hint">gates: review · goals · CI · merge</span></header>
+      <header><h2>Open pull requests</h2><span class="count">${prs.length}</span><span class="hint">gates · per-check status · automation</span></header>
       ${body}
     </section>`
 }
@@ -266,23 +359,34 @@ function renderPM(s) {
   ]
     .filter(Boolean)
     .join('')
+  const pmRow = (item) => `
+    <div class="pm-row ${item.order === 0 ? 'needs-row' : ''}">
+      <span class="pm-num">#${item.number}</span>
+      <div class="pm-body">
+        <div class="pm-title"><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(shortTitle(item.title))}</a></div>
+        <div class="pm-action">${esc(item.status)} · ${esc(item.action)}</div>
+        ${item.blocker && !item.action.includes(item.blocker) ? `<div class="pm-blocker">⛔ ${esc(item.blocker)}</div>` : ''}
+      </div>
+    </div>`
+  const groups = [
+    { key: 'needs', title: 'Needs you', items: items.filter((item) => item.order === 0), open: true },
+    { key: 'active', title: 'Active / ready', items: items.filter((item) => item.order >= 1 && item.order <= 3), open: true },
+    { key: 'waiting', title: 'Waiting / backlog', items: items.filter((item) => item.order >= 4), open: true },
+  ].filter((group) => group.items.length)
   const rows = items.length
-    ? items
+    ? groups
         .map(
-          (item) => `
-        <div class="pm-row">
-          <span class="pm-num">#${item.number}</span>
-          <div class="pm-body">
-            <div class="pm-title"><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(shortTitle(item.title))}</a></div>
-            <div class="pm-action">${esc(item.status)} · ${esc(item.action)}</div>
-          </div>
-        </div>`,
+          (group) => `
+      <details class="pm-group" data-key="pm-${group.key}" ${group.open ? 'open' : ''}>
+        <summary>${esc(group.title)} <b>${group.items.length}</b></summary>
+        ${group.items.map(pmRow).join('')}
+      </details>`,
         )
         .join('')
     : '<div class="empty">No open issues.</div>'
   return `
     <section class="card" id="pm-plan">
-      <header><h2>PM plan — what's next</h2><span class="count">${s.pmPlan?.total ?? items.length}</span><span class="hint">ordered by approvals · deps · conflicts</span></header>
+      <header><h2>PM plan — what's next</h2><span class="count">${s.pmPlan?.total ?? items.length}</span><span class="hint">grouped · blockers from Scheduler dry-run</span></header>
       ${summary ? `<div class="pm-summary">${summary}</div>` : ''}
       ${rows}
     </section>`
@@ -300,6 +404,17 @@ function renderMetrics(s) {
       </div>`,
     )
     .join('')
+  const month = m.actionsMonth
+  const monthPct = month ? Math.min(100, Math.round((month.minutes / Math.max(1, month.cap)) * 100)) : 0
+  const daily = m.daily ?? []
+  const maxDaily = Math.max(1, ...daily.map((day) => day.minutes))
+  const spark = daily
+    .map(
+      (day) =>
+        `<span class="spark-bar" title="${day.date}: ${day.runs} runs, ${day.ok} ok, ${day.minutes}m" style="height:${Math.max(3, Math.round((day.minutes / maxDaily) * 100))}%"></span>`,
+    )
+    .join('')
+  const sparkLabels = daily.map((day) => `<span>${esc(day.date.slice(3))}</span>`).join('')
   return `
     <section class="card" id="metrics">
       <header><h2>Throughput &amp; run time</h2><span class="hint">last ${m.windowDays} days</span></header>
@@ -309,6 +424,15 @@ function renderMetrics(s) {
         <span><b>${m.totalMinutes}m</b> Actions time</span>
         <span><b>${m.mergedLast7Days}</b> merged PRs</span>
         <span><b>${m.avgMergeHours}h</b> avg PR→merge</span>
+      </div>
+      ${month ? `<div class="metric-budget">
+        <div class="metric-line"><span class="metric-name">Actions minutes · ${esc(month.month)}</span><span class="metric-meta">${month.minutes}m / ${month.cap}m (${monthPct}%)</span></div>
+        <div class="metric-bar ${monthPct > 85 ? 'danger' : monthPct > 60 ? 'warn' : ''}"><i style="width:${monthPct}%"></i></div>
+      </div>` : ''}
+      ${daily.length ? `<div class="spark-wrap"><div class="spark">${spark}</div><div class="spark-labels">${sparkLabels}</div></div>` : ''}
+      <div class="metric-summary metric-extra">
+        <span><b>${m.automergeMerged}</b> auto-merged · <b>${m.humanMerged}</b> human (${m.humanMergePct}%)</span>
+        <span><b>${m.fixAttemptRuns}</b> fix runs · <b>${m.conflictRepairRuns}</b> conflict repairs</span>
       </div>
       ${rows}
       <div class="gmeta" style="margin-top:8px;color:var(--ink-faint);font-size:11.5px">${esc(m.note)}</div>
@@ -321,7 +445,7 @@ function renderBacklog(s) {
   const body = items.length
     ? items
         .map((item) => {
-          const busy = actionBusy === item.number
+          const busy = actionBusyKey === `issue-${item.number}:${item.actions[0]}` || Boolean(actionBusyKey && actionBusyKey.startsWith(`issue-${item.number}:`))
           const buttons = []
           if (item.actions.includes('approve')) {
             buttons.push(
@@ -363,7 +487,6 @@ function renderBacklog(s) {
   return `
     <section class="card" id="backlog">
       <header><h2>Backlog — do we need it?</h2><span class="count">${items.length}</span><span class="hint">your yes / no decides</span></header>
-      ${actionError ? `<div class="error-banner"><b>Action failed:</b> ${esc(actionError)}</div>` : ''}
       ${body}
     </section>`
 }
@@ -372,20 +495,51 @@ function renderNeeds(s) {
   const items = s.needsAttention
   const body = items.length
     ? items
-        .map(
-          (item) => `
-        <div class="need ${/conflict/i.test(item.reason) ? 'conflict' : ''}">
-          <div class="top">⚠ ${esc(item.reason)}</div>
-          <div class="t"><a href="${esc(item.url)}" target="_blank" rel="noreferrer">${item.type === 'pr' ? `PR #${item.number}` : `Issue #${item.number}`} — ${esc(shortTitle(item.title))}</a></div>
+        .map((item) => {
+          const target =
+            item.type === 'pr' && item.number
+              ? `PR #${item.number}`
+              : item.type === 'issue' && item.number
+                ? `Issue #${item.number}`
+                : ''
+          const name = `${target ? `${target} — ` : ''}${shortTitle(item.title)}`
+          const link = item.url
+            ? item.url.startsWith('#')
+              ? `<a href="${esc(item.url)}">${esc(name)}</a>`
+              : `<a href="${esc(item.url)}" target="_blank" rel="noreferrer">${esc(name)}</a>`
+            : esc(name)
+          let actions = ''
+          if (item.type === 'pr' && item.number) {
+            if (item.derived === 'checks' || /failing check/i.test(item.reason)) {
+              actions = [
+                opsButton('Retry fix', 'retry_fix', item.number),
+                opsButton('Re-run review', 'rerun_review', item.number),
+                opsButton('Re-run alignment', 'rerun_alignment', item.number),
+              ].join('')
+            } else if (item.derived === 'merge') {
+              actions = `<a class="btn small" href="${esc(item.url)}" target="_blank" rel="noreferrer">Open PR ↗</a>${opsButton('Re-run alignment', 'rerun_alignment', item.number)}`
+            } else if (item.derived === 'blocker') {
+              actions = `<a class="btn small" href="${esc(item.url)}" target="_blank" rel="noreferrer">Open PR ↗</a>`
+            }
+          } else if (item.type === 'deploy') {
+            actions = `${opsButton('Run Live smoke', 'run_live_smoke')}<a class="btn small" href="${esc(item.url)}" target="_blank" rel="noreferrer">Deploy workflow ↗</a>`
+          } else if (item.type === 'backlog') {
+            actions = '<a class="btn small" href="#backlog">Open Backlog</a>'
+          }
+          return `
+        <div class="need ${/conflict/i.test(item.reason) ? 'conflict' : ''} ${item.derived === 'deploy' ? 'deploy' : ''}">
+          <div class="top">⚠ ${esc(item.reason)}${item.derived ? ` <span class="derived">${esc(item.derived)}</span>` : ''}</div>
+          <div class="t">${link}</div>
           ${item.question ? `<p class="q">${esc(item.question)}</p>` : ''}
           <div class="d">${esc(item.detail)}</div>
-        </div>`,
-        )
+          ${actions ? `<div class="need-actions">${actions}</div>` : ''}
+        </div>`
+        })
         .join('')
-    : '<div class="empty">Nothing needs you right now — humans spot-check clean PRs before merge.</div>'
+    : '<div class="empty">Nothing needs you right now — plain conflicts are handled by the Conflict repair agent; only failed repairs or policy decisions land here.</div>'
   return `
     <section class="card" id="needs-you">
-      <header><h2>Needs you</h2><span class="count">${items.length}</span><span class="hint">human decisions</span></header>
+      <header><h2>Needs you</h2><span class="count">${items.length}</span><span class="hint">human decisions${items.some((item) => item.derived === 'merge') ? ' · ready merges' : ''}</span></header>
       ${body}
     </section>`
 }
@@ -492,19 +646,122 @@ function renderGoals(s) {
     ? `<div class="dod">
         <div class="dod-head"><b>Phase 2 definition of done</b><span>${dod.done}/${dod.total} complete</span></div>
         <div class="metric-bar"><i style="width:${dodPct}%"></i></div>
-        <details>
+        <details data-key="phase2-dod">
           <summary>Show exit checklist</summary>
           <ul>${dod.items.map((item) => `<li class="${item.checked ? 'done' : ''}"><span>${item.checked ? '✓' : '○'}</span>${esc(item.text)}</li>`).join('')}</ul>
         </details>
       </div>`
     : ''
+  const gm = s.goalsMeta
+  const stale = gm?.stale
+    ? `<div class="ops-callout stale-warning">⚠ <code>docs/GOALS.md</code> last changed ${gm.commitsSince} commits ago (${timeAgo(gm.lastChanged)}) — goals/DoD may be stale. <a href="${esc(s.repoUrl)}/blob/main/docs/GOALS.md" target="_blank" rel="noreferrer">Review GOALS.md ↗</a></div>`
+    : gm?.lastChanged
+      ? `<div class="ops-muted">GOALS.md last changed ${gm.commitsSince} commit${gm.commitsSince === 1 ? '' : 's'} ago (${timeAgo(gm.lastChanged)}).</div>`
+      : ''
   return `
     <section class="card" id="goals">
       <header><h2>Goals</h2><span class="hint">${esc(s.phase ?? '')}</span></header>
+      ${stale}
       ${rows}
       ${dodHtml}
       <div class="gmeta" style="margin-top:8px;color:var(--ink-faint);font-size:11.5px">Source: docs/GOALS.md + docs/kb/graph.json · only humans change goals</div>
     </section>`
+}
+
+function runTone(run) {
+  if (!run) return ''
+  if (run.status !== 'completed') return 'amber'
+  if (run.conclusion === 'success') return 'green'
+  if (run.conclusion === 'skipped') return ''
+  return 'red'
+}
+
+function runStatusText(run) {
+  if (!run) return ''
+  return run.status !== 'completed' ? run.status : run.conclusion || 'completed'
+}
+
+function runLine(label, run, empty = 'no recent run') {
+  if (!run) {
+    return `<div class="run-line"><span>${esc(label)}</span><span class="muted">${esc(empty)}</span></div>`
+  }
+  return `<div class="run-line">
+    <span>${esc(label)}</span>
+    <a href="${esc(run.url)}" target="_blank" rel="noreferrer"><span class="chip ${runTone(run)}">${esc(runStatusText(run))}</span> ${timeAgo(run.updatedAt || run.createdAt)}</a>
+  </div>`
+}
+
+function renderProdCard(s) {
+  const d = s.deploy ?? {}
+  const prod = d.production
+  const healthy = Boolean(prod?.ok)
+  const matches = Boolean(d.releaseMatches)
+  const statusTone = !healthy ? 'red' : matches ? 'green' : 'red'
+  const statusText = !healthy ? 'health check failed' : matches ? 'in sync' : 'stale deploy'
+  const d1 = d.d1
+  const d1Text =
+    !d1 || d1.pending == null ? 'unknown' : d1.pending === 0 ? 'up to date' : `${d1.pending} pending`
+  const liveUrl = d.liveUrl || 'https://homebar-8d5.pages.dev'
+  return `<section class="card ops-card" id="prod-deploy">
+    <header><h2>Production &amp; deploy</h2><span class="chip ${statusTone}">${statusText}</span><span class="hint"><a href="${esc(liveUrl)}" target="_blank" rel="noreferrer">live site ↗</a></span></header>
+    <div class="ops-kv">
+      <div><span>Production release</span><b>${esc(prod?.release ?? '—')}</b></div>
+      <div><span>main HEAD</span><b>${esc(d.mainSha ?? '—')}</b></div>
+      <div><span>API health</span><b>${healthy ? `ok · ${prod.latencyMs}ms` : `failed${prod?.status ? ` · HTTP ${prod.status}` : ''}`}</b></div>
+      <div><span>D1 migrations</span><b>${esc(d1Text)}${d1?.localCount != null ? ` <small>(local ${d1.localCount})</small>` : ''}</b></div>
+    </div>
+    ${!healthy ? `<div class="ops-callout danger">Health check failed: ${esc(prod?.error ?? `HTTP ${prod?.status ?? '?'}`)}</div>` : !matches ? `<div class="ops-callout danger">Stale deploy: production is <code>${esc(prod?.release ?? '?')}</code>, main is <code>${esc(d.mainSha ?? '?')}</code>. Run <code>make db-migrate-remote &amp;&amp; make deploy</code> or enable CI deploy.</div>` : ''}
+    ${d1 && d1.pending > 0 ? `<div class="ops-callout">Pending migrations: ${(d1.pendingNames ?? []).map((name) => `<code>${esc(name)}</code>`).join(' ')}</div>` : ''}
+    ${d1 && !d1.ok ? `<div class="ops-muted">${esc(d1.note ?? 'D1 migration status unavailable')}</div>` : ''}
+    <div class="ops-runs">
+      ${runLine('Last deploy workflow', d.lastDeploy, 'none recorded (manual wrangler deploy?)')}
+      ${runLine('Last live smoke', d.lastLiveSmoke)}
+    </div>
+    <div class="ops-actions">
+      ${opsButton('Run Live smoke', 'run_live_smoke')}
+      ${opsButton('Run Scheduler', 'run_scheduler')}
+      <a class="btn small" href="${esc(s.repoUrl)}/actions/workflows/deploy.yml" target="_blank" rel="noreferrer">Deploy workflow ↗</a>
+    </div>
+  </section>`
+}
+
+function renderSecurityCard(s) {
+  const sec = s.security ?? {}
+  const findings = sec.findings ?? []
+  const errIssues = sec.errorMonitorIssues ?? []
+  const sevTone = { high: 'red', med: 'amber', low: '' }
+  return `<section class="card ops-card" id="sec-ops">
+    <header><h2>Security &amp; errors</h2><span class="count">${findings.length}</span><span class="hint">open findings</span></header>
+    <div class="ops-runs">
+      ${runLine('Security scan', sec.lastSecurityScan)}
+      ${runLine('Security audit', sec.lastSecurityAudit)}
+      ${runLine('Error monitor', sec.lastErrorMonitor)}
+    </div>
+    <div class="ops-actions">
+      ${opsButton('Run Security audit', 'run_security_audit')}
+      ${opsButton('Run Error monitor', 'run_error_monitor')}
+    </div>
+    ${findings.length
+      ? `<div class="ops-subhead">Open security findings</div><ul class="ops-list">${findings
+          .map(
+            (finding) =>
+              `<li><span class="chip ${sevTone[finding.severity] ?? ''}">${esc(finding.severity)}</span> <a href="${esc(finding.url)}" target="_blank" rel="noreferrer">#${finding.number} ${esc(shortTitle(finding.title))}</a> <span class="muted">${finding.ageDays}d</span></li>`,
+          )
+          .join('')}</ul>`
+      : '<div class="empty">No open security findings.</div>'}
+    ${errIssues.length
+      ? `<div class="ops-subhead">Open error-monitor issues</div><ul class="ops-list">${errIssues
+          .map(
+            (issue) =>
+              `<li><a href="${esc(issue.url)}" target="_blank" rel="noreferrer">#${issue.number} ${esc(shortTitle(issue.title))}</a> <span class="muted">${issue.ageDays}d</span></li>`,
+          )
+          .join('')}</ul>`
+      : ''}
+  </section>`
+}
+
+function renderOps(s) {
+  return `<section class="ops-grid" id="ops">${renderProdCard(s)}${renderSecurityCard(s)}</section>`
 }
 
 function render() {
@@ -512,9 +769,10 @@ function render() {
   if (!s) {
     app.innerHTML = lastError
       ? `<div class="boot">Could not load state.<br /><small>${esc(lastError)}</small></div>`
-      : '<div class="boot">Loading mission control…</div>'
+      : `<div class="boot"><span class="spinner" aria-hidden="true"></span> Loading mission control…<br /><small>Fetching GitHub state, production health, scheduler plan…</small></div>`
     return
   }
+  const ui = captureUi()
   const wip = s.concurrency
   const meterCells = Array.from({ length: wip.wipLimit }, (_, i) => {
     const cls = i < wip.wipActive ? 'on' : i < wip.wipActive + wip.wipQueued ? 'on queued' : ''
@@ -523,6 +781,21 @@ function render() {
   const conflictCount = s.openPrs.filter(
     (pr) => pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY',
   ).length
+  const readyMergeCount = s.openPrs.filter((pr) => pr.readyForHumanMerge).length
+  const failingCount = s.openPrs.filter((pr) => (pr.checks?.failed ?? 0) > 0).length
+  const duplicates = wip.duplicateBuilds ?? []
+  const needs = s.needsAttention ?? []
+  const needBreakdown = needs.reduce((acc, item) => {
+    const key = item.derived || item.type
+    acc[key] = (acc[key] ?? 0) + 1
+    return acc
+  }, {})
+  const needLabels = { merge: 'ready merge', checks: 'failing check', deploy: 'deploy', blocker: 'blocked', backlog: 'specs' }
+  const needsFoot = needs.length
+    ? Object.entries(needBreakdown)
+        .map(([key, count]) => `${count} ${needLabels[key] ?? key}`)
+        .join(' · ')
+    : 'no human blockers'
   const stats = [
     statCard({
       label: 'Agents working',
@@ -535,27 +808,28 @@ function render() {
       value: `${wip.wipActive}/${wip.wipLimit}`,
       unit: 'running',
       meter: `<div class="meter">${meterCells}</div>`,
-      foot: `${wip.wipQueued} approved waiting · WIP limit ${wip.wipLimit}`,
+      attention: duplicates.length > 0,
+      foot: `${wip.wipQueued} approved waiting · ${wip.activeBuildRuns ?? wip.wipActive} build run${(wip.activeBuildRuns ?? 1) === 1 ? '' : 's'}${duplicates.length ? ` · ${duplicates.length} duplicate!` : ''}`,
     }),
     statCard({
       label: 'Open PRs',
       value: s.counts.openPrs,
       unit: 'awaiting merge',
-      attention: conflictCount > 0,
+      attention: conflictCount > 0 || failingCount > 0 || readyMergeCount > 0,
       foot: conflictCount > 0
-        ? `${conflictCount} branch conflict${conflictCount === 1 ? '' : 's'} — auto-repair pending`
-        : s.openPrs.length
-          ? `${s.openPrs.filter((pr) => pr.review === 'clean' && pr.alignment === 'aligned').length} clean + aligned`
-          : 'none yet',
+        ? `${conflictCount} conflict${conflictCount === 1 ? '' : 's'} repairing · ${readyMergeCount} ready for you`
+        : failingCount > 0
+          ? `${failingCount} failing check${failingCount === 1 ? '' : 's'} · ${readyMergeCount} ready for you`
+          : s.openPrs.length
+            ? `${readyMergeCount} ready for you · ${s.openPrs.filter((pr) => pr.review === 'clean' && pr.alignment === 'aligned').length} clean + aligned`
+            : 'none yet',
     }),
     statCard({
       label: 'Needs you',
       value: s.counts.needsAttention,
       unit: 'decisions',
       attention: s.counts.needsAttention > 0,
-      foot: s.counts.needsAttention
-        ? 'goal questions, revisions, failures'
-        : 'no human blockers',
+      foot: needsFoot,
     }),
     statCard({
       label: 'Backlog calls',
@@ -564,6 +838,11 @@ function render() {
       foot: `${s.pipeline.ideas.length} raw ideas · ${s.pipeline.spec_review.length} specs waiting`,
     }),
   ].join('')
+  const alertButton =
+    typeof Notification !== 'undefined' && Notification.permission === 'default'
+      ? '<button class="btn" id="enable-alerts" title="Browser notifications for new Needs you items">🔔 Alerts</button>'
+      : ''
+  const countdown = Math.max(0, Math.ceil((refreshDeadline - Date.now()) / 1000))
 
   app.innerHTML = `
     <header class="topbar">
@@ -572,18 +851,23 @@ function render() {
         <span class="sub">agent mission control · <a href="${esc(s.repoUrl)}" target="_blank" rel="noreferrer">${esc(s.repo)}</a></span>
       </div>
       <span class="spacer"></span>
-      <span class="live ${lastError ? 'error' : ''}" aria-live="polite"><span class="dot"></span>${lastError ? 'stale — refresh failed' : `live · updated ${timeAgo(s.generatedAt)}`}</span>
+      <span class="live ${lastError ? 'error' : ''}" aria-live="polite"><span class="dot"></span>${lastError ? 'stale — refresh failed' : `live · updated ${timeAgo(s.generatedAt)} · <span id="refresh-countdown">next ${countdown}s</span>`}</span>
       <nav class="topnav" aria-label="Sections">
         <a class="btn" href="#needs-you">Needs you${s.counts.needsAttention ? ` (${s.counts.needsAttention})` : ''}</a>
-        <a class="btn" href="#backlog">Backlog${s.counts.backlog ? ` (${s.counts.backlog})` : ''}</a>
+        <a class="btn" href="#ops">Ops</a>
         <a class="btn" href="#pull-requests">PRs${s.counts.openPrs ? ` (${s.counts.openPrs})` : ''}</a>
+        <a class="btn" href="#backlog">Backlog${s.counts.backlog ? ` (${s.counts.backlog})` : ''}</a>
         <a class="btn" href="#pipeline">Pipeline</a>
         <a class="btn" href="#goals">Goals</a>
       </nav>
+      ${alertButton}
       <button class="btn" id="refresh" aria-label="Refresh dashboard" ${loading ? 'disabled' : ''}>${loading ? 'Refreshing…' : '↻ Refresh'}</button>
     </header>
     ${lastError ? `<div class="error-banner"><b>Refresh failed:</b> ${esc(lastError)} — showing the last good snapshot.</div>` : ''}
+    ${actionError ? `<div class="error-banner"><b>Action failed:</b> ${esc(actionError)} <button class="btn small" id="dismiss-action-error">Dismiss</button></div>` : ''}
+    ${actionNotice ? `<div class="notice-banner">✓ ${esc(actionNotice)} <button class="btn small" id="dismiss-action-notice">Dismiss</button></div>` : ''}
     <section class="stats">${stats}</section>
+    ${renderOps(s)}
     ${renderPipeline(s)}
     <div class="grid">
       <div class="col">
@@ -600,34 +884,58 @@ function render() {
         ${renderActivity(s)}
       </div>
     </div>
-    <footer class="foot">Local only (${esc(location.host)}) · reads GitHub via your <code>gh</code> login · refreshes every ${REFRESH_MS / 1000}s · <code>make dashboard</code></footer>
+    <footer class="foot">Local only (${esc(location.host)}) · reads GitHub via your <code>gh</code> login · refreshes every ${REFRESH_MS / 1000}s (pauses while interacting) · <code>make dashboard</code></footer>
   `
+  restoreUi(ui)
   document.getElementById('refresh')?.addEventListener('click', () => load(true))
+  document.getElementById('dismiss-action-error')?.addEventListener('click', () => {
+    actionError = null
+    render()
+  })
+  document.getElementById('dismiss-action-notice')?.addEventListener('click', () => {
+    actionNotice = null
+    render()
+  })
+  document.getElementById('enable-alerts')?.addEventListener('click', () => {
+    if (typeof Notification === 'undefined') return
+    void Notification.requestPermission().then(() => render())
+  })
   document.querySelectorAll('.decision-btn').forEach((button) => {
     button.addEventListener('click', () => {
-      runAction(Number(button.dataset.issue), String(button.dataset.action))
+      const issue = Number(button.dataset.issue)
+      const action = String(button.dataset.action)
+      runAction({ issue, action }, `issue-${issue}:${action}`)
+    })
+  })
+  document.querySelectorAll('.ops-btn').forEach((button) => {
+    button.addEventListener('click', () => {
+      const action = String(button.dataset.opsAction)
+      const pr = button.dataset.pr ? Number(button.dataset.pr) : null
+      runAction(pr ? { action, pr } : { action }, `${action}:${pr ?? ''}`)
     })
   })
 }
 
-async function runAction(issue, action) {
-  if (actionBusy) return
-  actionBusy = issue
+async function runAction(payload, key) {
+  if (actionBusyKey) return
+  actionBusyKey = key
   actionError = null
+  actionNotice = null
   render()
   try {
     const res = await fetch('/api/action', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ issue, action }),
+      body: JSON.stringify(payload),
     })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
-    actionBusy = null
+    actionNotice = body.message ?? `Triggered ${payload.action}`
+    actionBusyKey = null
     await load(true)
   } catch (error) {
     actionError = String(error?.message ?? error)
-    actionBusy = null
+    actionBusyKey = null
     render()
   }
 }
@@ -644,6 +952,14 @@ async function load(force = false) {
     }
     state = await res.json()
     lastError = null
+    refreshDeadline = Date.now() + REFRESH_MS
+    notifyIfNeeded(state.counts?.needsAttention ?? 0)
+    lastNeedsCount = state.counts?.needsAttention ?? 0
+    try {
+      localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(state))
+    } catch {
+      // Storage may be unavailable/full; rendering still works.
+    }
   } catch (error) {
     lastError = String(error?.message ?? error)
   } finally {
@@ -652,10 +968,40 @@ async function load(force = false) {
   }
 }
 
+try {
+  const cached = localStorage.getItem(SNAPSHOT_KEY)
+  if (cached) {
+    const parsed = JSON.parse(cached)
+    if (parsed && parsed.generatedAt) {
+      state = parsed
+      lastNeedsCount = parsed.counts?.needsAttention ?? null
+      render()
+    }
+  }
+} catch {
+  // Ignore corrupt/missing snapshot.
+}
+
+for (const eventName of ['pointerdown', 'keydown', 'input']) {
+  document.addEventListener(
+    eventName,
+    () => {
+      lastInteraction = Date.now()
+    },
+    { capture: true, passive: true },
+  )
+}
+
 load()
 timer = setInterval(() => {
-  if (!document.hidden) load()
+  if (document.hidden) return
+  if (Date.now() - lastInteraction < 5000 || actionBusyKey) return
+  load()
 }, REFRESH_MS)
+setInterval(() => {
+  const el = document.getElementById('refresh-countdown')
+  if (el) el.textContent = `next ${Math.max(0, Math.ceil((refreshDeadline - Date.now()) / 1000))}s`
+}, 1000)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) load()
 })

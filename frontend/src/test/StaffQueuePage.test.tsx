@@ -190,6 +190,9 @@ describe('StaffQueuePage walk-up order form', () => {
     expect(screen.getByLabelText('Quantity for Margarita')).toBeTruthy()
     expect(screen.getByLabelText('Quantity for Sparkling Water')).toBeTruthy()
     expect(screen.getByLabelText('Guest name (optional)')).toBeTruthy()
+    expect(screen.getByLabelText('Order note (optional)')).toBeTruthy()
+    expect(screen.queryByLabelText('Note for Negroni (optional)')).toBeNull()
+    expect(screen.queryByLabelText('Note for House Lager (optional)')).toBeNull()
 
     const submit = screen.getByRole('button', { name: 'Submit order' }) as HTMLButtonElement
     expect(submit.disabled).toBe(true)
@@ -198,6 +201,9 @@ describe('StaffQueuePage walk-up order form', () => {
     fireEvent.change(screen.getByLabelText('Quantity for Negroni'), { target: { value: '2' } })
     expect(submit.disabled).toBe(false)
     expect(screen.getByText(/\$24\.00/)).toBeTruthy()
+    expect(screen.getByLabelText('Note for Negroni (optional)')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Quantity for Negroni'), { target: { value: '0' } })
+    expect(screen.queryByLabelText('Note for Negroni (optional)')).toBeNull()
 
     expect(calls).toContainEqual({ url: '/api/staff/me', method: 'GET', body: undefined })
     expect(calls).toContainEqual({ url: '/api/staff/orders', method: 'GET', body: undefined })
@@ -236,7 +242,8 @@ describe('StaffQueuePage walk-up order form', () => {
       expect(post?.url).toBe('/api/staff/orders')
       expect(JSON.parse(post?.body ?? '{}')).toEqual({
         guest_name: 'Walk-up Guest',
-        items: [{ drink_id: 'drink-margarita', quantity: 2 }],
+        note: '',
+        items: [{ drink_id: 'drink-margarita', quantity: 2, note: '' }],
       })
     })
 
@@ -247,6 +254,68 @@ describe('StaffQueuePage walk-up order form', () => {
     expect(card?.textContent).toContain('2 × Margarita')
     expect(card?.textContent).toContain('$22.00')
     expect(card?.textContent).toContain('pending')
+  })
+
+  it('sends order and item notes and renders notes on the queue card', async () => {
+    const created = createOrder({
+      guest_name: 'Note Guest',
+      note: 'Table 3',
+      items: [
+        {
+          id: 'item-margarita',
+          drink_id: 'drink-margarita',
+          drink_name: 'Margarita',
+          unit_price_cents: 1100,
+          quantity: 2,
+          note: 'No ice, extra lime',
+        },
+      ],
+    })
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        const postCount = calls.filter((call) => call.method === 'POST').length
+        return jsonResponse({ orders: postCount > 0 ? [created] : [] })
+      }
+      if (url === '/api/staff/orders' && method === 'POST') return jsonResponse(created, 201)
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+
+    fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+      target: { value: '  Note Guest  ' },
+    })
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '2' },
+    })
+    fireEvent.change(screen.getByLabelText('Order note (optional)'), {
+      target: { value: '  Table 3  ' },
+    })
+    fireEvent.change(screen.getByLabelText('Note for Margarita (optional)'), {
+      target: { value: '  No ice, extra lime  ' },
+    })
+    expect(screen.getByLabelText('Order note (optional)')).toHaveProperty('maxLength', 500)
+    expect(screen.getByLabelText('Note for Margarita (optional)')).toHaveProperty('maxLength', 200)
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+
+    await waitFor(() => {
+      const post = calls.find((call) => call.method === 'POST')
+      expect(post).toBeTruthy()
+      expect(JSON.parse(post?.body ?? '{}')).toEqual({
+        guest_name: 'Note Guest',
+        note: 'Table 3',
+        items: [{ drink_id: 'drink-margarita', quantity: 2, note: 'No ice, extra lime' }],
+      })
+    })
+
+    const card = (await screen.findByText('Note Guest')).closest('li')
+    expect(card?.querySelector('.queue-note')?.textContent).toBe('Table 3')
+    expect(card?.querySelector('.queue-item-note')?.textContent).toBe('No ice, extra lime')
   })
 
   it('shows the server detail inline when order creation fails', async () => {

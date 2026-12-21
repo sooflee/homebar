@@ -39,6 +39,7 @@ Workflows in `.github/workflows/`:
 | `review.yml` | every non-draft PR (opened/synchronize/reopened/ready_for_review) or manual `pr_number` | fresh reviewer → inline PR review + `agent:reviewed` (clean) or `needs-revision` (must-fix findings, check fails); harness copied from main |
 | `idea-scout.yml` | daily 13:00 UTC cron or manual `max_ideas` (default 4) | read-only Idea Scout reads goals/graph/backlog/inbox/code + `scripts/idea_signals.py` signals (capability gaps, out-of-scope harvest, TODO ledger, failed runs) → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
 | `ux-sim.yml` | daily 15:00 UTC cron or manual `max_findings` (default 4) | 9 persona Playwright journeys (Chromium + WebKit) → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
+| `prod-audit.yml` | weekly Mon 16:00 UTC cron, successful Deploy `workflow_run`, or manual `max_findings` (default 4) | read-only production persona audit (`frontend/playwright.production.config.ts`, Chromium + WebKit, no local servers; route guard blocks mutations and stubs analytics/error beacons) → production critic → up to N deduped `idea` issues labeled `lane:*` + `source:prod-audit`; uploads `prod-audit-artifacts`; never writes to production |
 | `fix.yml` | `workflow_run` failure of CI or Review (pull_request) or manual `pr_number` (+`force`) | bounded Fixer agent (max 2 attempts/PR): fixes red CI / review must-fix findings, verifies `make check` + e2e, pushes with `AGENT_PUSH_TOKEN`; else comments + labels PR `agent:needs-human`; never auto-fixes Goal alignment |
 | `conflict-repair.yml` | push to main, 4-hourly cron, manual `pr_number` (+`force`) | detects open PRs conflicting with main (`CONFLICTING`/`DIRTY`), merges main into the branch, write-mode agent resolves conflict markers (keeping both sides), verifies `make check` + Playwright e2e, pushes merge commit with PAT; max 2 attempts/PR then comments + `agent:needs-human`; cheap detection short-circuits before checkout when no conflicts |
 | `error-monitor.yml` | every 6h cron, manual `window_hours`/`threshold` | fetches `GET /api/internal/error-digest` with `ERROR_MONITOR_TOKEN`; opens/updates/reopens deduped `bug` + `lane:bug` + `source:error-monitor` issues per error fingerprint (assigned to `sooflee`, `priority:p1` for server errors/count ≥5), with fingerprint/stats markers |
@@ -73,7 +74,7 @@ as that token's identity and the runs start automatically.
 | `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
 | `AGENT` | variable | set: `deepseek` | default agent harness (`deepseek` \| `claude` \| `opencode` \| `codex`) |
 | `AGENT_MODEL` | variable | unset | default model override |
-| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX`, `AGENT_SECURITY` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; `AGENT_SECURITY` falls back to `AGENT_IDEAS` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`) |
+| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX`, `AGENT_PROD`, `AGENT_SECURITY` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; `AGENT_PROD` falls back to `AGENT_UX` → `AGENT`; `AGENT_SECURITY` falls back to `AGENT_IDEAS` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`) |
 | `DEPLOY_ENABLED` | variable | unset | enables `deploy.yml` on push |
 
 ## GitHub repository settings
@@ -110,6 +111,8 @@ as that token's identity and the runs start automatically.
   `source:security` (deduped security-scan failure issues); `docs/debriefs/TEMPLATE.md`
   captures post-party feedback.
 - UX simulation labels: `source:ux-sim`; artifacts uploaded as `ux-sim-artifacts`.
+- Production audit labels: `source:prod-audit`; artifacts uploaded as `prod-audit-artifacts`;
+  read-only (no production writes; mutation attempts fail the journey).
 - Backlog decision labels: `idea:declined` (declined via Agent Ops → comment + closed as not
   planned); `blocked:dependency` (scheduler waits for `depends_on` issues to close).
 - Auto-groom labels: `agent:grooming` (scheduler dispatched Groom spec; removed when the spec

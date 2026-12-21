@@ -300,6 +300,18 @@
       ]
     },
     {
+      "id": "cap:prod-audit",
+      "type": "capability",
+      "label": "Read-only production persona audit (Chromium + WebKit + critic → backlog ideas)",
+      "status": "current",
+      "paths": [
+        "frontend/production/",
+        "frontend/playwright.production.config.ts",
+        ".github/agent/prod-critic-prompt.md",
+        ".github/workflows/prod-audit.yml"
+      ]
+    },
+    {
       "id": "cap:fixer-agent",
       "type": "capability",
       "label": "Bounded Fixer agent for failing build-phase and PR checks (CI/Review)",
@@ -958,11 +970,25 @@
       "url": "https://github.com/sooflee/homebar/issues/65"
     },
     {
+      "id": "issue:80",
+      "type": "issue",
+      "label": "Bound and rate-limit unauthenticated funnel_events and feedback writes",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/80"
+    },
+    {
       "id": "issue:69",
       "type": "issue",
       "label": "API latency budgets for core endpoints in CI",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/69"
+    },
+    {
+      "id": "issue:67",
+      "type": "issue",
+      "label": "Order and item notes on staff walk-up orders",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/67"
     },
     {
       "id": "cap:worker-error-logging",
@@ -1258,6 +1284,11 @@
     {
       "from": "goal:agent-workflow",
       "to": "cap:ux-sim",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:prod-audit",
       "rel": "requires"
     },
     {
@@ -1611,6 +1642,16 @@
       "rel": "implemented_in"
     },
     {
+      "from": "cap:prod-audit",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:prod-audit",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
       "from": "cap:fixer-agent",
       "to": "comp:agent-workflow",
       "rel": "implemented_in"
@@ -1861,6 +1902,11 @@
       "rel": "requires"
     },
     {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:prod-audit",
+      "rel": "requires"
+    },
+    {
       "from": "cap:live-smoke",
       "to": "comp:agent-workflow",
       "rel": "implemented_in"
@@ -2006,6 +2052,11 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:feedback-channel",
+      "to": "issue:80",
+      "rel": "tracked_by"
+    },
+    {
       "from": "cap:performance-budgets",
       "to": "issue:42",
       "rel": "tracked_by"
@@ -2023,6 +2074,11 @@
     {
       "from": "cap:analytics-funnel",
       "to": "issue:52",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:analytics-funnel",
+      "to": "issue:80",
       "rel": "tracked_by"
     },
     {
@@ -2137,6 +2193,16 @@
     },
     {
       "from": "issue:65",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:80",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:80",
       "to": "goal:quality-operability",
       "rel": "serves"
     },
@@ -2513,6 +2579,16 @@
     {
       "from": "cap:security-headers",
       "to": "issue:82",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:67",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:67",
       "rel": "tracked_by"
     }
   ]

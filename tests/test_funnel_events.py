@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -120,3 +121,65 @@ def test_funnel_events_table_has_only_privacy_safe_columns(db: LocalDatabase) ->
         "event",
         "created_at",
     ]
+
+
+def test_record_funnel_event_rate_limits_per_bar_and_event(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+    _insert_bar(db, "bar-other", "other-bar")
+    body = {"event": "menu_viewed", "bar_slug": "demo-bar"}
+
+    for _ in range(60):
+        assert client.post("/api/bars/funnel-events", json=body).status_code == 202
+
+    limited = client.post("/api/bars/funnel-events", json=body)
+    assert limited.status_code == 429
+    assert limited.json() == {"detail": "Too many requests"}
+    count = asyncio.run(
+        db.fetch_one(
+            "SELECT COUNT(*) AS count FROM funnel_events WHERE bar_id = ? AND event = ?",
+            ("bar-demo", "menu_viewed"),
+        )
+    )
+    assert count is not None
+    assert count["count"] == 60
+
+    other_event = client.post(
+        "/api/bars/funnel-events",
+        json={"event": "cart_opened", "bar_slug": "demo-bar"},
+    )
+    assert other_event.status_code == 202
+    other_bar = client.post(
+        "/api/bars/funnel-events",
+        json={"event": "menu_viewed", "bar_slug": "other-bar"},
+    )
+    assert other_bar.status_code == 202
+    unknown_bar = client.post(
+        "/api/bars/funnel-events",
+        json={"event": "menu_viewed", "bar_slug": "no-such-bar"},
+    )
+    assert unknown_bar.status_code == 202
+
+
+def test_record_funnel_event_prunes_old_rows(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+
+    old = (datetime.now(UTC) - timedelta(days=200)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    asyncio.run(
+        db.execute(
+            "INSERT INTO funnel_events (id, bar_id, event, created_at) VALUES (?, ?, ?, ?)",
+            ("old-event", "bar-demo", "menu_viewed", old),
+        )
+    )
+
+    response = client.post(
+        "/api/bars/funnel-events",
+        json={"event": "menu_viewed", "bar_slug": "demo-bar"},
+    )
+
+    assert response.status_code == 202
+    rows = asyncio.run(db.fetch_all("SELECT id FROM funnel_events"))
+    assert [row["id"] for row in rows] == [response.json()["id"]]

@@ -40,8 +40,10 @@ monitoring. Recommended next slices (not yet implemented):
   aggregation (no per-report issue spam).
 - **Rate limiting / abuse protection** on public write and auth endpoints
   (`/api/auth/login|signup`, `/api/staff/session`, `/api/bars/*/orders`,
-  `/api/bars/client-errors`, `/api/bars/*/feedback`) via Cloudflare rules or a lightweight
-  Worker limiter.
+  `/api/bars/client-errors`) via Cloudflare rules or a lightweight Worker limiter.
+  **Bounded since #80:** `funnel_events` and `feedback` now have retention pruning (90 days;
+  newest 20,000 / 2,000 rows) and lightweight D1-backed write limits (`60` funnel events per
+  `(bar, event)` per 60 s; `5` guest feedback per bar per 10 min, `429` on overflow).
 - **Security events**: structured logs/D1 aggregates for failed auth/shift-code attempts,
   401/403/429 bursts and 5xx spikes (redacted, no raw IP/email/code); a scheduled
   `security-monitor` workflow opens deduped `source:security-monitor` issues only above

@@ -254,7 +254,8 @@
 
 .walkup-toggle:focus-visible,
 .walkup-form button:focus-visible,
-.walkup-form input:focus-visible {
+.walkup-form input:focus-visible,
+.walkup-form textarea:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
@@ -354,7 +355,8 @@
   color: var(--ink-soft);
 }
 
-.walkup-form input {
+.walkup-form input,
+.walkup-form textarea {
   box-sizing: border-box;
   width: 100%;
   min-height: 2.75rem;
