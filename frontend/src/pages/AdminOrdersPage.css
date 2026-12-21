@@ -1,0 +1,254 @@
+.admin-orders {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+  color: var(--ink);
+}
+
+.admin-orders .back-link {
+  margin: 0 0 1rem;
+}
+
+.admin-orders .back-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.admin-orders h1 {
+  margin: 0 0 0.35rem;
+  font-size: clamp(2rem, 8vw, 3rem);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.admin-orders .bar-name {
+  margin: 0 0 1.25rem;
+  color: var(--ink-soft);
+}
+
+.admin-orders .loading,
+.admin-orders .empty {
+  color: var(--ink-soft);
+}
+
+.admin-orders .count {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.admin-orders .filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 1.25rem;
+}
+
+.admin-orders .filter-field label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.admin-orders .filter-field select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #c9bda9;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.admin-orders .load-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.admin-orders p[role='alert'],
+.admin-orders .error {
+  margin: 0 0 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #f7e2dc;
+  color: #8c3527;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-orders button {
+  min-height: 44px;
+  padding: 0.65rem 1rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-orders button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.admin-orders button:focus-visible,
+.admin-orders select:focus-visible,
+.admin-orders a:focus-visible,
+.admin-orders summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-row {
+  border: 1px solid #d9cdbb;
+  border-radius: 0.75rem;
+  background: #fffdf8;
+  overflow-wrap: anywhere;
+}
+
+.order-details summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.9rem;
+  cursor: pointer;
+}
+
+.order-details summary .guest-name {
+  font-weight: 600;
+}
+
+.order-details summary time {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.status-badge {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: #e8e0d2;
+  color: #5b4a2f;
+}
+
+.status-badge.status-pending {
+  background: #f3e6c8;
+  color: #7a5a12;
+}
+
+.status-badge.status-preparing,
+.status-badge.status-accepted {
+  background: #dce6f2;
+  color: #274a73;
+}
+
+.status-badge.status-ready {
+  background: #dcecd8;
+  color: #2f5c27;
+}
+
+.status-badge.status-served {
+  background: #dcecd8;
+  color: #2f5c27;
+}
+
+.status-badge.status-cancelled {
+  background: #eadfe4;
+  color: #655a6b;
+}
+
+.order-details .payment-status {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.order-body {
+  padding: 0 0.9rem 0.9rem;
+  border-top: 1px solid #e6dccb;
+}
+
+.order-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  align-items: baseline;
+  font-size: 0.95rem;
+}
+
+.order-item .item-qty {
+  color: var(--ink-soft);
+}
+
+.order-item .item-total {
+  margin-left: auto;
+  font-weight: 600;
+}
+
+.order-item .item-note {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.order-body .order-note {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.5rem;
+  background: #f4ecdf;
+  font-size: 0.9rem;
+}
+
+.order-times {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.order-times div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.order-times dt {
+  color: var(--ink-soft);
+}
+
+.order-times dd {
+  margin: 0;
+}
+
+.load-more {
+  margin-top: 1rem;
+}

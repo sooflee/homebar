@@ -21,6 +21,11 @@ what the user sees.
     Margarita, total $23.00) and `order-served` (Alex, served, 2× Sparkling Water, Free).
     `order-other-guest` (Sam, pending, Red Wine) belongs to `other-guest-token` and must
     never appear for the demo guest.
+- **Local-only e2e fixtures** (`scripts/seed_demo.py --with-e2e-fixtures`, passed only by
+  `scripts/e2e-backend.sh`; never emitted by `--emit-sql`): an isolated bar `history-bar`
+  ("History Bar") with admin `history-host@example.com` / `history-password-123` and 24
+  deterministic orders (1 pending, 1 preparing, 22 served) so admin order-history tests are
+  not affected by parallel tests that mutate `demo-bar`.
 
 ## Screenshots
 

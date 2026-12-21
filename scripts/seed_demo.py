@@ -15,7 +15,7 @@ import argparse
 import asyncio
 from pathlib import Path
 
-from auth import hash_shift_code
+from auth import hash_password, hash_shift_code
 from local_db import LocalDatabase
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
@@ -26,6 +26,12 @@ DEMO_BAR_ID = "demo-bar"
 DEMO_SHIFT_CODE = "DEMO-2345-6789"
 DEMO_REVOKED_CODE = "REVOKED-2345"
 DEMO_GUEST_TOKEN = "demo-guest-token"
+
+HISTORY_SLUG = "history-bar"
+HISTORY_BAR_ID = "history-bar"
+HISTORY_GUEST_TOKEN = "history-guest-token"
+HISTORY_ADMIN_EMAIL = "history-host@example.com"
+HISTORY_ADMIN_PASSWORD = "history-password-123"
 
 # (id, guest_token, guest_name, status, payment_status, total_cents, note, created_at, updated_at)
 ORDERS = [
@@ -259,10 +265,154 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
     return statements
 
 
-async def seed(db: LocalDatabase) -> None:
-    # Idempotent: remove any previous demo bar (cascades to categories/drinks/orders/codes).
+def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
+    """Local-only e2e fixtures: an isolated bar with a deterministic admin and order history."""
+    statements: list[tuple[str, tuple[object, ...]]] = [
+        (
+            "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (HISTORY_BAR_ID, HISTORY_SLUG, "History Bar", "", "USD", 0, NOW, NOW),
+        ),
+        (
+            "INSERT INTO users (id, bar_id, email, password_hash, role, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                "user-history-admin",
+                HISTORY_BAR_ID,
+                HISTORY_ADMIN_EMAIL,
+                hash_password(HISTORY_ADMIN_PASSWORD),
+                "admin",
+                NOW,
+            ),
+        ),
+    ]
+    orders = [
+        (
+            "history-order-pending",
+            "Sam",
+            "pending",
+            900,
+            "",
+            "2026-12-21T00:15:00Z",
+            "2026-12-21T00:15:00Z",
+        ),
+        (
+            "history-order-preparing",
+            "Alex",
+            "preparing",
+            2300,
+            "No ice please",
+            "2026-12-21T00:10:00Z",
+            "2026-12-21T00:14:00Z",
+        ),
+        (
+            "history-order-served",
+            "Alex",
+            "served",
+            0,
+            "",
+            "2026-12-20T23:40:00Z",
+            "2026-12-21T00:05:00Z",
+        ),
+    ]
+    for (
+        order_id,
+        guest_name,
+        status,
+        total_cents,
+        note,
+        created_at,
+        updated_at,
+    ) in orders:
+        statements.append(
+            (
+                "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
+                "payment_status, total_cents, note, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    order_id,
+                    HISTORY_BAR_ID,
+                    HISTORY_GUEST_TOKEN,
+                    guest_name,
+                    status,
+                    "not_required",
+                    total_cents,
+                    note,
+                    created_at,
+                    updated_at,
+                ),
+            )
+        )
+    items = [
+        ("history-item-pending-wine", "history-order-pending", "Red Wine", 900, 1, ""),
+        (
+            "history-item-preparing-negroni",
+            "history-order-preparing",
+            "Negroni",
+            1200,
+            1,
+            "extra orange",
+        ),
+        (
+            "history-item-preparing-margarita",
+            "history-order-preparing",
+            "Margarita",
+            1100,
+            1,
+            "",
+        ),
+        ("history-item-served-water", "history-order-served", "Sparkling Water", 0, 2, ""),
+    ]
+    for item_id, order_id, drink_name, unit_price_cents, quantity, note in items:
+        statements.append(
+            (
+                "INSERT INTO order_items (id, order_id, drink_id, drink_name, "
+                "unit_price_cents, quantity, note) VALUES (?, ?, NULL, ?, ?, ?, ?)",
+                (item_id, order_id, drink_name, unit_price_cents, quantity, note),
+            )
+        )
+    for index in range(21):
+        order_id = f"history-order-old-{index:02d}"
+        minute = index
+        timestamp = f"2026-12-01T00:{minute:02d}:00Z"
+        statements.append(
+            (
+                "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
+                "payment_status, total_cents, note, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    order_id,
+                    HISTORY_BAR_ID,
+                    HISTORY_GUEST_TOKEN,
+                    f"History Guest {index + 1:02d}",
+                    "served",
+                    "not_required",
+                    1200,
+                    "",
+                    timestamp,
+                    timestamp,
+                ),
+            )
+        )
+        statements.append(
+            (
+                "INSERT INTO order_items (id, order_id, drink_id, drink_name, "
+                "unit_price_cents, quantity, note) VALUES (?, ?, NULL, ?, ?, ?, ?)",
+                (f"history-item-old-{index:02d}", order_id, "Negroni", 1200, 1, ""),
+            )
+        )
+    return statements
+
+
+async def seed(db: LocalDatabase, *, with_e2e_fixtures: bool = False) -> None:
+    # Idempotent: remove any previous bars (cascades to categories/drinks/orders/codes).
     await db.execute("DELETE FROM bars WHERE slug = ?", (DEMO_SLUG,))
-    await db.execute_many(build_statements())
+    if with_e2e_fixtures:
+        await db.execute("DELETE FROM bars WHERE slug = ?", (HISTORY_SLUG,))
+    statements = build_statements()
+    if with_e2e_fixtures:
+        statements.extend(build_fixture_statements())
+    await db.execute_many(statements)
 
 
 def _sql_literal(value: object) -> str:
@@ -292,6 +442,11 @@ def main() -> None:
     parser.add_argument(
         "--emit-sql", action="store_true", help="Print idempotent SQL for D1 instead of seeding"
     )
+    parser.add_argument(
+        "--with-e2e-fixtures",
+        action="store_true",
+        help="Also seed the local-only history-bar e2e fixture bar",
+    )
     args = parser.parse_args()
 
     if args.emit_sql:
@@ -300,7 +455,7 @@ def main() -> None:
 
     db = LocalDatabase(args.db, MIGRATIONS_DIR)
     try:
-        asyncio.run(seed(db))
+        asyncio.run(seed(db, with_e2e_fixtures=args.with_e2e_fixtures))
     finally:
         db.close()
     print(
