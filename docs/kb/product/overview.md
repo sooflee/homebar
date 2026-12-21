@@ -26,6 +26,9 @@ deployment — bars are isolated by slug and staff sessions.
    served). Each transition is recorded in `order_events`.
 4. Guests track their own orders on the same device.
 
+Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
+status and an optional UTC `From`/`To` date range (`start`/`end`, inclusive UTC days).
+
 ## Payments
 
 Free today: `bars.payments_enabled = 0`, orders are created with `payment_status =

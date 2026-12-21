@@ -1,6 +1,14 @@
-import { expect, test, type BrowserContext } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 
 import { screenshot } from './helpers'
+
+async function loginHistoryHost(page: Page): Promise<void> {
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('history-host@example.com')
+  await page.getByLabel('Password').fill('history-password-123')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page).toHaveURL(/\/admin$/)
+}
 
 async function signupAdmin(context: BrowserContext): Promise<void> {
   const id = crypto.randomUUID().slice(0, 8)
@@ -48,11 +56,7 @@ test('admin dashboard links to order history and shift codes; new bar shows empt
 test('host reviews history: newest first, expand items, filter status, load more', async ({
   page,
 }) => {
-  await page.goto('/login')
-  await page.getByLabel('Email').fill('history-host@example.com')
-  await page.getByLabel('Password').fill('history-password-123')
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page).toHaveURL(/\/admin$/)
+  await loginHistoryHost(page)
 
   await page.getByRole('link', { name: 'Order history' }).click()
   await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
@@ -105,4 +109,52 @@ test('host reviews history: newest first, expand items, filter status, load more
   await expect(list).toContainText('History Guest 01')
   await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0)
   await screenshot(page, 'admin-orders-load-more.png')
+})
+
+test('host filters order history by date range, combines status, handles invalid range and clears', async ({
+  page,
+}) => {
+  await loginHistoryHost(page)
+  await page.getByRole('link', { name: 'Order history' }).click()
+  await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
+  await expect(page.getByText('Showing 20 of 24 orders')).toBeVisible()
+
+  const list = page.getByRole('list', { name: 'Orders' })
+  const rows = list.locator(':scope > li')
+  const from = page.getByLabel('From', { exact: true })
+  const to = page.getByLabel('To', { exact: true })
+  await expect(page.getByText('Dates use UTC days.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Clear dates' })).toHaveCount(0)
+
+  await from.fill('2026-12-01')
+  await to.fill('2026-12-01')
+  await expect(page.getByText('Showing 20 of 21 orders')).toBeVisible()
+  await expect(rows).toHaveCount(20)
+  await expect(rows.nth(0)).toContainText('History Guest 21')
+  await expect(list).not.toContainText('Sam')
+  await screenshot(page, 'admin-orders-date-filtered.png')
+
+  await page.getByLabel('Status').selectOption('pending')
+  await expect(page.getByText('No orders with this status.')).toBeVisible()
+  await expect(page.getByText('Showing 0 of 0 orders')).toBeVisible()
+  await page.getByLabel('Status').selectOption('')
+  await expect(page.getByText('Showing 20 of 21 orders')).toBeVisible()
+
+  await from.fill('2026-12-02')
+  await to.fill('2026-12-02')
+  await expect(page.getByText('No orders in this date range.')).toBeVisible()
+  await expect(page.getByText('Showing 0 of 0 orders')).toBeVisible()
+
+  await from.fill('2026-12-21')
+  await to.fill('2026-12-01')
+  await expect(page.getByRole('alert')).toHaveText('Start date must be on or before end date.')
+  await expect(list).toHaveCount(0)
+  await screenshot(page, 'admin-orders-date-invalid.png')
+
+  await page.getByRole('button', { name: 'Clear dates' }).click()
+  await expect(from).toHaveValue('')
+  await expect(to).toHaveValue('')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByText('Showing 20 of 24 orders')).toBeVisible()
+  await screenshot(page, 'admin-orders-date-cleared.png')
 })
