@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:webkit": "playwright test --config playwright.webkit.config.ts",
     "test:perf": "playwright test --config playwright.perf.config.ts",
     "personas": "playwright test --config playwright.personas.config.ts",
     "test:live": "playwright test --config playwright.live.config.ts",
