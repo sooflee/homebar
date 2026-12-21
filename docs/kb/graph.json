@@ -707,7 +707,7 @@
     {
       "id": "cap:live-smoke",
       "type": "capability",
-      "label": "Live smoke against production (read-only, deduped bug issue on failure) + seeded demo bar in D1",
+      "label": "Live smoke against production (read-only, deduped bug issue on failure; includes signed-out staff queue/menu and guest orders empty state) + seeded demo bar in D1",
       "status": "current",
       "paths": [
         "frontend/live/smoke.spec.ts",

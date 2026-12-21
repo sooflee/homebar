@@ -236,3 +236,15 @@ test('admin manages the menu on an isolated bar', async ({ context, page }) => {
   const staffMe = await page.request.get('/api/staff/me')
   expect(staffMe.status()).toBe(401)
 })
+
+test('signed-out visitor sees a sign-in prompt on the menu manager', async ({ page }) => {
+  await page.goto('/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Sign in as staff or admin to manage the menu.',
+  )
+  const link = page.getByRole('link', { name: 'Staff sign in' })
+  await expect(link).toBeVisible()
+  await expect(link).toHaveAttribute('href', '/staff')
+  await screenshot(page, 'menu-manager-signed-out.png')
+})
