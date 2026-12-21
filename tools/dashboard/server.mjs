@@ -646,21 +646,13 @@ async function fetchState() {
       labels.includes('needs-revision') ||
       labels.includes('agent:needs-human')
     const conflict = pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY'
-    if (!hasBlocker && !conflict) continue
-    let info
-    if (hasBlocker) {
-      info = await fetchPRAttention(pr)
-      if (conflict) {
-        info.reason = `${info.reason} · conflicts with main`
-        info.detail = `${info.detail} The branch also conflicts with main — rebase it or re-run the build.`
-      }
-    } else {
-      info = {
-        reason: 'Branch has conflicts with main',
-        question: '',
-        detail:
-          'Rebase the branch on latest main (or re-run the build) so checks and the Merge gate can run.',
-      }
+    // Plain conflicts are handled by the Conflict repair agent; only flag PRs already
+    // needing a human (including when conflict repair gives up and adds agent:needs-human).
+    if (!hasBlocker) continue
+    let info = await fetchPRAttention(pr)
+    if (conflict) {
+      info.reason = `${info.reason} · conflicts with main`
+      info.detail = `${info.detail} Conflict repair will keep trying automatically unless the cap is exhausted.`
     }
     needsAttention.push({
       type: 'pr',
@@ -735,8 +727,8 @@ async function fetchState() {
         const pr = prForIssueObj.get(prNumber)
         if (pr?.mergeable === 'CONFLICTING') {
           status = `PR #${prNumber} conflicts with main`
-          action = 'rebase the branch on main (or re-run the build), then re-check'
-          order = 1
+          action = 'Conflict repair agent auto-merges main + resolves; checks re-run'
+          order = 2
         } else if (pr?.review === 'needs_revision') {
           status = `PR #${prNumber} needs revision`
           action = 'fixer or human resolves review findings'

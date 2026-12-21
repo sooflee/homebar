@@ -229,7 +229,7 @@ function renderPRs(s) {
               ${laneChip(pr.lane)}
             </div>
             <div class="gates">
-              ${conflict ? '<span class="chip red">⚠ conflicts with main — rebase needed</span>' : ''}
+              ${conflict ? `<span class="chip ${pr.labels.includes('agent:needs-human') ? 'red' : 'amber'}">${pr.labels.includes('agent:needs-human') ? '⚠ conflicts — repair needs human' : '⚠ conflicts with main — agent repair pending'}</span>` : ''}
               ${gateChip('review', pr.review)}
               ${gateChip('alignment', pr.alignment)}
               ${checksChip}
@@ -543,7 +543,7 @@ function render() {
       unit: 'awaiting merge',
       attention: conflictCount > 0,
       foot: conflictCount > 0
-        ? `${conflictCount} branch conflict${conflictCount === 1 ? '' : 's'} — rebase needed`
+        ? `${conflictCount} branch conflict${conflictCount === 1 ? '' : 's'} — auto-repair pending`
         : s.openPrs.length
           ? `${s.openPrs.filter((pr) => pr.review === 'clean' && pr.alignment === 'aligned').length} clean + aligned`
           : 'none yet',

@@ -9,6 +9,8 @@ name: Conflict repair
 on:
   push:
     branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "0 */4 * * *"
   workflow_dispatch:
@@ -50,22 +52,47 @@ jobs:
         id: detect
         env:
           INPUT_PR: ${{ inputs.pr_number }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ -n "$INPUT_PR" ]; then
-            nums="$(gh pr view "$INPUT_PR" --repo "$GITHUB_REPOSITORY" --json number,state \
-              --jq 'if .state == "OPEN" then (.number|tostring) else "" end')"
+          target_pr="${INPUT_PR:-$EVENT_PR}"
+
+          is_conflicting() {
+            n="$1"
+            for attempt in 1 2 3 4; do
+              info="$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" \
+                --json state,isDraft,isCrossRepository,mergeable,mergeStateStatus)"
+              state="$(printf '%s' "$info" | jq -r '.state')"
+              draft="$(printf '%s' "$info" | jq -r '.isDraft')"
+              cross="$(printf '%s' "$info" | jq -r '.isCrossRepository')"
+              m="$(printf '%s' "$info" | jq -r '.mergeable')"
+              s="$(printf '%s' "$info" | jq -r '.mergeStateStatus')"
+              if [ "$state" != "OPEN" ] || [ "$draft" = "true" ] || [ "$cross" = "true" ]; then
+                return 1
+              fi
+              if [ "$m" = "CONFLICTING" ] || [ "$s" = "DIRTY" ]; then
+                return 0
+              fi
+              if [ "$m" != "UNKNOWN" ] && [ "$s" != "UNKNOWN" ]; then
+                return 1
+              fi
+              sleep 4
+            done
+            return 1
+          }
+
+          if [ -n "$target_pr" ]; then
+            candidates="$target_pr"
           else
-            nums="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 50 \
+            candidates="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 50 \
               --json number,isDraft,isCrossRepository \
-              --jq '.[] | select((.isDraft|not) and (.isCrossRepository|not)) | .number' |
-              while read -r n; do
-                [ -n "$n" ] || continue
-                info="$(gh pr view "$n" --repo "$GITHUB_REPOSITORY" --json mergeable,mergeStateStatus)"
-                m="$(printf '%s' "$info" | jq -r '.mergeable')"
-                s="$(printf '%s' "$info" | jq -r '.mergeStateStatus')"
-                if [ "$m" = "CONFLICTING" ] || [ "$s" = "DIRTY" ]; then echo "$n"; fi
-              done | xargs)"
+              --jq '.[] | select((.isDraft|not) and (.isCrossRepository|not)) | .number')"
           fi
+          nums=""
+          for n in $candidates; do
+            [ -n "$n" ] || continue
+            if is_conflicting "$n"; then nums="$nums $n"; fi
+          done
+          nums="$(printf '%s' "$nums" | xargs)"
           if [ -n "$nums" ]; then
             echo "has_conflicts=true" >> "$GITHUB_OUTPUT"
             echo "prs=$nums" >> "$GITHUB_OUTPUT"
