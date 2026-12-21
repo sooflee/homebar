@@ -90,8 +90,13 @@ if repro_log and os.path.exists(repro_log):
     lines = open(repro_log, encoding="utf-8", errors="replace").read().strip().splitlines()
     repro_text = "\n".join(lines[-40:])
 
+goal_conflicts = result.get("goal_conflicts") or []
+
 out = [f"Closes #{issue}", ""]
 out.append(summary or "_No summary provided by the agent._")
+if goal_conflicts:
+    out += ["", "## ⚠️ Goal conflicts flagged by the agent", ""]
+    out += [f"- {conflict}" for conflict in goal_conflicts]
 out += ["", "## Verification", "", "- **`make check`** — passed in the build workflow"]
 if repro_text:
     out += [

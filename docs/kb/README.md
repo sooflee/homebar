@@ -8,6 +8,8 @@ it points to stay where they are.
 
 | Area | Entry | What it covers |
 |---|---|---|
+| Goals | [`docs/GOALS.md`](../GOALS.md) + [goals-and-graph.md](goals-and-graph.md) | Human-owned goals (G1–G7), phases, non-goals; how the knowledge graph connects them |
+| Goals | [graph.json](graph.json) | Machine-readable knowledge graph (nodes/edges) validated by `scripts/check_graph.py` |
 | Product | [product/overview.md](product/overview.md) | What Homebar is, roles, core flows, payments-later status |
 | Product | [product/glossary.md](product/glossary.md) | Shared terms (bar, slug, guest token, shift code, spec, lane, repro gate, …) |
 | Architecture | [architecture/system-overview.md](architecture/system-overview.md) | Pages → Functions → Worker → D1 topology, repo layout |
@@ -16,11 +18,15 @@ it points to stay where they are.
 | Workflow | [workflow/spec-pipeline.md](workflow/spec-pipeline.md) | Idea → groom → spec review → `spec:approved` |
 | Workflow | [workflow/build-pipeline.md](workflow/build-pipeline.md) | Build workflow: agent → checks → repro gate → PR |
 | Workflow | [workflow/ui-validation.md](workflow/ui-validation.md) | Playwright user validation, demo seed, screenshot publishing |
+| Workflow | [workflow/goal-alignment.md](workflow/goal-alignment.md) | Goal alignment gate: every PR vs goals + graph; human confirmation when off-goal |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Decisions | [decisions/](decisions/) | Short decision records (ADR-style) |
 
 Canonical documents (not duplicated here):
 
+- [`docs/GOALS.md`](../GOALS.md) — human-owned goals, phases, non-goals, goal-change process
+- [`docs/kb/graph.json`](graph.json) — knowledge graph tying goals ↔ capabilities ↔ issues ↔
+  components ↔ decisions ↔ constraints (`make graph-check`)
 - [`docs/PRD.md`](../PRD.md) — product requirements, roles, data model, API sketch, backlog
 - [`ARCHITECTURE.md`](../../ARCHITECTURE.md) — system design and conventions
 - [`AGENTS.md`](../../AGENTS.md) — hard rules for coding agents
@@ -42,7 +48,11 @@ Canonical documents (not duplicated here):
 ## Current status snapshot
 
 - Product: walking skeleton live; feature backlog seeded as issues #1–#13; no auth yet.
-- Spec pipeline: working with DeepSeek (groom workflow verified on issue #2).
+- Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
+  a `Goals:` header from `docs/GOALS.md`).
 - Build pipeline: implemented (agent → `make check` → repro gate → Playwright validation →
-  PR with screenshots). Auto-merge is not enabled yet.
+  PR with screenshots → goal alignment check). Auto-merge is not enabled yet.
 - UI validation: Playwright e2e + seeded demo bar + `pr-assets` screenshot branch.
+- Goal alignment: every PR checked against `docs/GOALS.md` + `docs/kb/graph.json`;
+  `goal:aligned` or `needs-goal-confirmation` (+ human question). See
+  [workflow/goal-alignment.md](workflow/goal-alignment.md).

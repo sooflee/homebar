@@ -1,4 +1,4 @@
-.PHONY: help install api-dev worker-dev web-dev test lint web-build web-lint e2e check db-migrate-local db-migrate-remote deploy deploy-worker deploy-pages
+.PHONY: help install api-dev worker-dev web-dev test lint graph-check web-build web-lint e2e check db-migrate-local db-migrate-remote deploy deploy-worker deploy-pages
 
 help:
 	@echo "make install            install Python + frontend dependencies"
@@ -9,7 +9,8 @@ help:
 	@echo "make lint               ruff check"
 	@echo "make web-build          type-check + build the React SPA"
 	@echo "make web-lint           oxlint the frontend"
-	@echo "make check              lint + test + web-build + web-lint (what CI runs)"
+	@echo "make graph-check        validate docs/kb/graph.json against docs/GOALS.md"
+	@echo "make check              lint + test + graph-check + web-build + web-lint (what CI runs)"
 	@echo "make e2e                Playwright e2e against the seeded demo bar (starts servers)"
 	@echo "make db-migrate-local   apply migrations to the local D1 (pywrangler dev)"
 	@echo "make db-migrate-remote  apply migrations to the remote D1 database"
@@ -42,10 +43,13 @@ web-build:
 web-lint:
 	cd frontend && npm run lint
 
+graph-check:
+	uv run python scripts/check_graph.py
+
 e2e:
 	cd frontend && npm run test:e2e
 
-check: lint test web-build web-lint
+check: lint test graph-check web-build web-lint
 
 db-migrate-local:
 	npx wrangler d1 migrations apply homebar-db --local

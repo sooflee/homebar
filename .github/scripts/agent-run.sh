@@ -44,7 +44,7 @@ fi
 mode="${AGENT_MODE:-read}"
 
 # Read-only tools allowed without interactive approval.
-ALLOWED_TOOLS="Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh label list:*)"
+ALLOWED_TOOLS="Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh label list:*)"
 
 case "$agent" in
   deepseek | claude)

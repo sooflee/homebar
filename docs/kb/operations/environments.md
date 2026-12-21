@@ -33,7 +33,8 @@ Workflows in `.github/workflows/`:
 |---|---|---|
 | `ci.yml` | PR + push to main | `api` (ruff + pytest), `web` (oxlint + build), `e2e` (Playwright vs seeded demo) |
 | `groom.yml` | issue labeled `groom` or manual `issue_number` | drafts/updates the spec comment |
-| `build.yml` | issue labeled `spec:approved` or manual `issue_number` | implements spec, repro gate, Playwright validation, PR with screenshots |
+| `build.yml` | issue labeled `spec:approved` or manual `issue_number` | implements spec, repro gate, Playwright validation, PR with screenshots, goal alignment check |
+| `alignment.yml` | every PR (opened/synchronize/reopened/ready_for_review/edited) or manual `pr_number` | checks PR against `docs/GOALS.md` + `docs/kb/graph.json`; labels `goal:aligned` or `needs-goal-confirmation` with a human question |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
 Repo secrets / variables:
@@ -55,6 +56,8 @@ Repo secrets / variables:
   pull requests" is **enabled** (required by `build.yml` → `open-pr.sh` to open the PR).
 - `pr-assets` branch holds PR screenshots under `issue-<N>/`; never merge it into main.
 - Issue/branch naming: build branch `agent/issue-<N>`, PR title `Implement #<N>: <issue title>`.
+- Goal alignment labels: `goal:aligned`, `needs-goal-confirmation`. Goal questions are
+  answered by a human on the PR, then the alignment workflow is re-run.
 
 ## Local environment
 

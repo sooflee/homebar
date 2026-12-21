@@ -7,8 +7,9 @@ issue #${ISSUE_NUMBER} in a throwaway checkout on an ephemeral CI runner.
    `gh issue view ${ISSUE_NUMBER} --json number,title,body,labels,comments`
    The `<!-- homebar-agent:spec -->` comment is your contract. If it is missing, stop and note
    that in the result file with an empty summary.
-2. `AGENTS.md` (hard rules), `ARCHITECTURE.md`, `docs/PRD.md`, `docs/kb/README.md` and the KB
-   entries relevant to the spec.
+2. `AGENTS.md` (hard rules), `ARCHITECTURE.md`, `docs/PRD.md`, `docs/GOALS.md` (the goals),
+   `docs/kb/graph.json` (knowledge graph), `docs/kb/README.md`, and the KB entries relevant to
+   the spec.
 3. Existing code, tests, migrations, scripts, and `frontend/e2e/`.
 
 ## Do the work
@@ -22,6 +23,10 @@ issue #${ISSUE_NUMBER} in a throwaway checkout on an ephemeral CI runner.
 - Write the failing test(s) from the spec's test plan first, then make them pass.
 - Run `make check` and ensure it passes.
 - Keep the change inside the spec's In scope; do not implement Out of scope items.
+- Stay on goal: every change must serve a goal in `docs/GOALS.md` and respect its non-goals
+  and the constraints in `docs/kb/graph.json`. If the spec conflicts with a goal/non-goal or
+  implies a new goal, do NOT silently expand scope — implement only the aligned part and list
+  the conflict in the result JSON `goal_conflicts` array for the human.
 
 ## Frontend user validation (required when the spec touches `frontend/`)
 
@@ -52,7 +57,8 @@ Write valid JSON to the path in `$AGENT_RESULT_FILE` (do not commit it):
   "e2e_command": "<command for Playwright e2e, default: cd frontend && npm run test:e2e; empty if no frontend changes>",
   "ui_validation": "<markdown paragraph describing the user-level validation you performed; empty if none>",
   "screenshots": [{"file": "<filename that exists in $SHOT_DIR>", "caption": "<what it shows>"}],
-  "risk": "low|med|high"
+  "risk": "low|med|high",
+  "goal_conflicts": ["<spec asks for something that conflicts with GOALS.md/non-goals; empty if none>"]
 }
 ```
 

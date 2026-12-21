@@ -119,6 +119,18 @@ jobs:
         shell: bash -euo pipefail {0}
         run: .github/scripts/open-pr.sh | tee /tmp/pr-url.txt
 
+      # GITHUB_TOKEN-created PRs do not trigger pull_request workflows, so run the goal
+      # alignment gate here too. A human must confirm the goal if the PR is off-goal/unclear.
+      - name: Goal alignment check (goals + knowledge graph)
+        env:
+          AGENT_MODE: read
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          pr_number="$(gh pr view "agent/issue-${ISSUE_NUMBER}" --json number -q .number)"
+          .github/scripts/alignment-check.sh "$pr_number"
+
       - name: Mark issue done
         run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:running" >/dev/null 2>&1 || true
 

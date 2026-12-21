@@ -51,7 +51,15 @@ server. Project docs: `docs/PRD.md`, `ARCHITECTURE.md`, and the knowledge base a
     commit PNG files; the build workflow sets `SHOT_DIR` and publishes them to the PR. Seeded
     demo data lives in `scripts/seed_demo.py` (`/b/demo-bar`).
 12. **Keep the knowledge base current.** When behavior, architecture, workflow, or operations
-    change, update the matching file in `docs/kb/` (or add a decision record).
+    change, update the matching file in `docs/kb/` and `docs/kb/graph.json` (or add a decision
+    record). Run `uv run python scripts/check_graph.py` to validate the graph.
+13. **Stay on goal.** Before planning or implementing, read `docs/GOALS.md` (human-owned
+    goals + non-goals) and `docs/kb/graph.json` (knowledge graph). Every PR is checked against
+    both by the **Goal alignment** workflow; aligned PRs get `goal:aligned`, anything unclear,
+    new, or off-goal gets `needs-goal-confirmation` and must wait for a human. Never invent or
+    silently rewrite goals or expand scope: implement only the aligned part and flag the
+    conflict. Goal changes happen only through human-approved edits to `docs/GOALS.md` and
+    goal nodes in `docs/kb/graph.json`.
 
 ## PR description
 

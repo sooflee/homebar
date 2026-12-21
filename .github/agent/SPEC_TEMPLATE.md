@@ -1,6 +1,7 @@
 # Spec: <short title>
 
 - Issue: #<number>
+- Goals: <goal ids from docs/GOALS.md this spec serves, e.g. G1, G6>
 - Lane: bug | test | docs | deps | feature | refactor
 - Risk: low | med | high
 - Size budget: S (<150 LOC) | M (<300 LOC) | L (must be split before building)
@@ -52,3 +53,5 @@ Out of scope:
 ## Open questions / assumptions
 
 - <Defaults chosen where the idea was ambiguous.>
+- <If the idea serves no goal in docs/GOALS.md, conflicts with a non-goal, or needs a new
+  goal: say so here and recommend human confirmation. Never invent a goal.>

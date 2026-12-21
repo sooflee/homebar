@@ -8,8 +8,9 @@ coding agent can execute in a single small PR.
 1. The issue:
    `gh issue view ${ISSUE_NUMBER} --json number,title,body,labels,comments`
 2. `AGENTS.md` (hard rules for agents), `ARCHITECTURE.md` (how the system works),
-   `docs/PRD.md` (product requirements), and any code, tests, or migrations relevant to the
-   issue.
+   `docs/PRD.md` (product requirements), `docs/GOALS.md` (human-owned goals — the source of
+   truth for direction), `docs/kb/graph.json` (knowledge graph), and any code, tests, or
+   migrations relevant to the issue.
 3. `.github/agent/SPEC_TEMPLATE.md` — the exact structure of your output.
 
 ## Rules
@@ -27,6 +28,11 @@ coding agent can execute in a single small PR.
   append-only idempotent migrations, integer cents for money, UUID4 hex IDs, UTC ISO-8601
   timestamps ending in `Z`, every bar-scoped query filtered by `bar_id`, no new dependencies
   unless clearly necessary, never leak secrets or charge real money.
+- Fill the spec header's `Goals:` line with the ids from `docs/GOALS.md` that this spec
+  serves, and name related `docs/kb/graph.json` nodes (capabilities/issues/constraints) where
+  useful. If the idea does not clearly serve any goal, conflicts with a non-goal, or would
+  require a new goal, do not invent one: write the spec conservatively and state the goal
+  question explicitly under "Open questions / assumptions" so a human can confirm.
 - Name concrete files to create or change, concrete functions/endpoints, and concrete test
   files and test names.
 - If the spec touches `frontend/`, fill in the "UI validation" section: name the Playwright

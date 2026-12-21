@@ -1,0 +1,62 @@
+name: Goal alignment
+
+# Every PR is checked against docs/GOALS.md and docs/kb/graph.json. Aligned PRs get
+# `goal:aligned`; anything unclear or off-goal fails the check, gets `needs-goal-confirmation`,
+# and posts one precise question for a human to answer.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to check
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: alignment-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  alignment:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+      GH_TOKEN: ${{ github.token }}
+      AGENT: ${{ vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+      AGENT_MODE: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check out PR head
+        run: |
+          sha="$(gh pr view "$PR_NUMBER" --json headRefOid -q .headRefOid)"
+          git fetch -q origin "$sha" || true
+          git checkout -q "$sha"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install agent CLI
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          if [ "$AGENT" = "opencode" ]; then
+            npm install -g opencode-ai
+          fi
+
+      - name: Check PR against goals and knowledge graph
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: .github/scripts/alignment-check.sh "$PR_NUMBER"

@@ -93,6 +93,10 @@ an agent into a PR with verification and UI screenshots. The organized knowledge
    seeded demo bar). It then opens a PR (`Closes #N`) with the repro log, validation notes,
    and screenshots published to the `pr-assets` branch and embedded in the PR body. PRs wait
    for human review — auto-merge is not enabled yet (see `docs/kb/decisions/0004`).
+   Every PR is also checked against [`docs/GOALS.md`](docs/GOALS.md) and the knowledge graph
+   [`docs/kb/graph.json`](docs/kb/graph.json): aligned PRs get `goal:aligned`; unclear or
+   off-goal PRs get `needs-goal-confirmation`, a comment with one question for a human, and a
+   failing check until the goal is confirmed.
 5. Frontend changes must add/update a Playwright test under `frontend/e2e/` and capture
    screenshots via the `screenshot()` helper (`SHOT_DIR`). Run them locally with
    `npm --prefix frontend run test:e2e`.

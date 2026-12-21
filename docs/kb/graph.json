@@ -1,0 +1,503 @@
+{
+  "version": 1,
+  "updated": "2026-12-21",
+  "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
+  "nodes": [
+    {
+      "id": "goal:party-ready-ordering",
+      "type": "goal",
+      "goal_id": "G1",
+      "label": "Party-ready guest ordering",
+      "status": "in_progress",
+      "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "goal:staff-operations",
+      "type": "goal",
+      "goal_id": "G2",
+      "label": "Staff operations",
+      "status": "in_progress",
+      "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "goal:host-control",
+      "type": "goal",
+      "goal_id": "G3",
+      "label": "Host control",
+      "status": "in_progress",
+      "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "goal:multi-bar-isolation",
+      "type": "goal",
+      "goal_id": "G4",
+      "label": "Multi-bar isolation",
+      "status": "ongoing",
+      "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "goal:payments-ready",
+      "type": "goal",
+      "goal_id": "G5",
+      "label": "Payments-ready, free today",
+      "status": "in_progress",
+      "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "goal:agent-workflow",
+      "type": "goal",
+      "goal_id": "G6",
+      "label": "Trustworthy agent workflow",
+      "status": "current",
+      "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "goal:quality-operability",
+      "type": "goal",
+      "goal_id": "G7",
+      "label": "Quality, docs, operability",
+      "status": "in_progress",
+      "doc": "docs/GOALS.md"
+    },
+
+    {
+      "id": "cap:admin-auth",
+      "type": "capability",
+      "label": "Host signup, login, admin sessions",
+      "status": "backlog",
+      "paths": ["src/", "migrations/0001_initial.sql"]
+    },
+    {
+      "id": "cap:public-menu",
+      "type": "capability",
+      "label": "Public bar menu API + guest menu page",
+      "status": "in_review",
+      "paths": ["src/menu.py", "frontend/src/GuestMenu.tsx", "tests/test_menu.py", "frontend/e2e/guest-menu.spec.ts"]
+    },
+    {
+      "id": "cap:guest-cart",
+      "type": "capability",
+      "label": "Guest cart and order submission",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:guest-order-status",
+      "type": "capability",
+      "label": "Guest order status tracking",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:qr-share",
+      "type": "capability",
+      "label": "QR code and guest share link",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:shift-auth",
+      "type": "capability",
+      "label": "Staff shift-code auth and role guards",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:order-queue",
+      "type": "capability",
+      "label": "Staff order queue and status transitions",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:menu-management",
+      "type": "capability",
+      "label": "Menu management (categories, drinks, availability)",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:shift-code-admin",
+      "type": "capability",
+      "label": "Admin shift-code management UI",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:order-history",
+      "type": "capability",
+      "label": "Admin order history",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:payment-display",
+      "type": "capability",
+      "label": "Payment-ready price and payment-status display",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:stripe-payments",
+      "type": "capability",
+      "label": "Guest payments via Stripe / tap-to-pay",
+      "status": "later_phase",
+      "phase": "Phase 3"
+    },
+    {
+      "id": "cap:spec-pipeline",
+      "type": "capability",
+      "label": "Spec intake and grooming workflow",
+      "status": "current",
+      "paths": [".github/workflows/groom.yml", ".github/agent/groom-prompt.md", ".github/agent/SPEC_TEMPLATE.md"]
+    },
+    {
+      "id": "cap:build-pipeline",
+      "type": "capability",
+      "label": "Build workflow: agent PR, repro gate, verification",
+      "status": "current",
+      "paths": [".github/workflows/build.yml", ".github/agent/build-prompt.md", ".github/scripts/repro-gate.sh", ".github/scripts/open-pr.sh"]
+    },
+    {
+      "id": "cap:ui-validation",
+      "type": "capability",
+      "label": "Playwright user validation and PR screenshots",
+      "status": "current",
+      "paths": ["frontend/e2e/", "frontend/playwright.config.ts", "scripts/seed_demo.py", ".github/scripts/open-pr.sh"]
+    },
+    {
+      "id": "cap:goal-alignment",
+      "type": "capability",
+      "label": "Goal alignment gate (PR vs goals + graph)",
+      "status": "in_progress",
+      "paths": [".github/workflows/alignment.yml", ".github/agent/alignment-prompt.md", ".github/scripts/alignment-check.sh", "scripts/check_graph.py"]
+    },
+    {
+      "id": "cap:ci-cd",
+      "type": "capability",
+      "label": "CI (api, web, e2e) and Cloudflare deploy",
+      "status": "current",
+      "paths": [".github/workflows/ci.yml", ".github/workflows/deploy.yml", "wrangler.jsonc", "functions/"]
+    },
+    {
+      "id": "cap:kb-docs",
+      "type": "capability",
+      "label": "Knowledge base, goals, graph, and decision records",
+      "status": "current",
+      "paths": ["docs/kb/", "docs/GOALS.md", "ARCHITECTURE.md", "AGENTS.md"]
+    },
+    {
+      "id": "cap:frontend-tests",
+      "type": "capability",
+      "label": "Frontend unit test setup (Vitest + Testing Library)",
+      "status": "backlog"
+    },
+    {
+      "id": "cap:runbook",
+      "type": "capability",
+      "label": "Local dev and deployment runbook",
+      "status": "backlog"
+    },
+
+    {
+      "id": "issue:1",
+      "type": "issue",
+      "label": "Host signup, login, and admin sessions",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/1"
+    },
+    {
+      "id": "issue:2",
+      "type": "issue",
+      "label": "Public bar menu API and guest menu page",
+      "status": "in_review",
+      "url": "https://github.com/sooflee/homebar/issues/2",
+      "pr": "https://github.com/sooflee/homebar/pull/14"
+    },
+    {
+      "id": "issue:3",
+      "type": "issue",
+      "label": "Guest cart and order submission",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/3"
+    },
+    {
+      "id": "issue:4",
+      "type": "issue",
+      "label": "Guest order status tracking",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/4"
+    },
+    {
+      "id": "issue:5",
+      "type": "issue",
+      "label": "Staff shift-code auth and role guards",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/5"
+    },
+    {
+      "id": "issue:6",
+      "type": "issue",
+      "label": "Staff order queue with status transitions",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/6"
+    },
+    {
+      "id": "issue:7",
+      "type": "issue",
+      "label": "Menu management API and UI (categories, drinks, availability)",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/7"
+    },
+    {
+      "id": "issue:8",
+      "type": "issue",
+      "label": "QR code and share link for the guest menu",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/8"
+    },
+    {
+      "id": "issue:9",
+      "type": "issue",
+      "label": "Admin shift-code management UI",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/9"
+    },
+    {
+      "id": "issue:10",
+      "type": "issue",
+      "label": "Admin order history",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/10"
+    },
+    {
+      "id": "issue:11",
+      "type": "issue",
+      "label": "Frontend test setup (Vitest + Testing Library)",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/11"
+    },
+    {
+      "id": "issue:12",
+      "type": "issue",
+      "label": "Payment-ready price and payment-status display",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/12"
+    },
+    {
+      "id": "issue:13",
+      "type": "issue",
+      "label": "Local dev and deployment runbook",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/13"
+    },
+
+    {
+      "id": "comp:backend",
+      "type": "component",
+      "label": "FastAPI backend (Workers entrypoint)",
+      "status": "current",
+      "paths": ["src/", "tests/"]
+    },
+    {
+      "id": "comp:database",
+      "type": "component",
+      "label": "Database adapters (D1 + SQLite) and migrations",
+      "status": "current",
+      "paths": ["src/db.py", "src/local_db.py", "migrations/"]
+    },
+    {
+      "id": "comp:frontend",
+      "type": "component",
+      "label": "React/Vite SPA",
+      "status": "current",
+      "paths": ["frontend/src/", "frontend/index.html"]
+    },
+    {
+      "id": "comp:e2e",
+      "type": "component",
+      "label": "Playwright e2e + seeded demo bar",
+      "status": "current",
+      "paths": ["frontend/e2e/", "frontend/playwright.config.ts", "scripts/"]
+    },
+    {
+      "id": "comp:pages-functions",
+      "type": "component",
+      "label": "Cloudflare Pages Functions (/api proxy + SPA fallback)",
+      "status": "current",
+      "paths": ["functions/"]
+    },
+    {
+      "id": "comp:agent-workflow",
+      "type": "component",
+      "label": "GitHub agent workflows, prompts, and scripts",
+      "status": "current",
+      "paths": [".github/workflows/", ".github/scripts/", ".github/agent/"]
+    },
+    {
+      "id": "comp:docs",
+      "type": "component",
+      "label": "Canonical docs and knowledge base",
+      "status": "current",
+      "paths": ["docs/", "docs/kb/", "README.md", "ARCHITECTURE.md", "AGENTS.md"]
+    },
+    {
+      "id": "comp:infra",
+      "type": "component",
+      "label": "Cloudflare config and build tooling",
+      "status": "current",
+      "paths": ["wrangler.jsonc", "Makefile", "pyproject.toml", "frontend/package.json"]
+    },
+
+    {
+      "id": "decision:0001-cloudflare-topology",
+      "type": "decision",
+      "label": "Cloudflare topology: Pages SPA + Functions proxy + Python Worker + D1",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0001-cloudflare-topology.md"
+    },
+    {
+      "id": "decision:0002-interchangeable-agent-runner",
+      "type": "decision",
+      "label": "Interchangeable agent runner (DeepSeek now, Claude later)",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0002-interchangeable-agent-runner.md"
+    },
+    {
+      "id": "decision:0003-ui-validation-screenshots",
+      "type": "decision",
+      "label": "Playwright user validation + PR screenshots via pr-assets",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0003-ui-validation-screenshots.md"
+    },
+    {
+      "id": "decision:0004-no-auto-merge-yet",
+      "type": "decision",
+      "label": "Build workflow opens PRs only; auto-merge deferred",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0004-no-auto-merge-yet.md"
+    },
+    {
+      "id": "decision:0005-goal-alignment-gate",
+      "type": "decision",
+      "label": "Goal alignment gate checks every PR against goals + knowledge graph; humans confirm drift",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0005-goal-alignment-gate.md"
+    },
+
+    {
+      "id": "constraint:no-live-payments",
+      "type": "constraint",
+      "label": "No real payments in the MVP (payments_enabled stays 0; no provider calls)",
+      "status": "active",
+      "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "constraint:bar-isolation",
+      "type": "constraint",
+      "label": "Every bar-scoped query filters by bar_id; guests only see their own orders",
+      "status": "active",
+      "doc": "ARCHITECTURE.md"
+    },
+    {
+      "id": "constraint:worker-safety",
+      "type": "constraint",
+      "label": "Flat src modules, no top-level sqlite3/local_db on Worker path, Pyodide-safe deps",
+      "status": "active",
+      "doc": "ARCHITECTURE.md"
+    },
+    {
+      "id": "constraint:small-prs",
+      "type": "constraint",
+      "label": "One spec per PR, small diffs (< ~300 lines)",
+      "status": "active",
+      "doc": "AGENTS.md"
+    },
+    {
+      "id": "constraint:human-owned-goals",
+      "type": "constraint",
+      "label": "Only humans change GOALS.md goals and goal graph nodes; agents flag drift",
+      "status": "active",
+      "doc": "docs/GOALS.md"
+    }
+  ],
+  "edges": [
+    {"from": "goal:party-ready-ordering", "to": "cap:public-menu", "rel": "requires"},
+    {"from": "goal:party-ready-ordering", "to": "cap:guest-cart", "rel": "requires"},
+    {"from": "goal:party-ready-ordering", "to": "cap:guest-order-status", "rel": "requires"},
+    {"from": "goal:party-ready-ordering", "to": "cap:qr-share", "rel": "requires"},
+
+    {"from": "goal:staff-operations", "to": "cap:shift-auth", "rel": "requires"},
+    {"from": "goal:staff-operations", "to": "cap:order-queue", "rel": "requires"},
+    {"from": "goal:staff-operations", "to": "cap:menu-management", "rel": "requires"},
+
+    {"from": "goal:host-control", "to": "cap:admin-auth", "rel": "requires"},
+    {"from": "goal:host-control", "to": "cap:shift-code-admin", "rel": "requires"},
+    {"from": "goal:host-control", "to": "cap:order-history", "rel": "requires"},
+
+    {"from": "goal:multi-bar-isolation", "to": "constraint:bar-isolation", "rel": "requires"},
+    {"from": "goal:multi-bar-isolation", "to": "cap:admin-auth", "rel": "constrains"},
+
+    {"from": "goal:payments-ready", "to": "cap:payment-display", "rel": "requires"},
+    {"from": "goal:payments-ready", "to": "cap:stripe-payments", "rel": "requires"},
+    {"from": "constraint:no-live-payments", "to": "goal:payments-ready", "rel": "constrains"},
+
+    {"from": "goal:agent-workflow", "to": "cap:spec-pipeline", "rel": "requires"},
+    {"from": "goal:agent-workflow", "to": "cap:build-pipeline", "rel": "requires"},
+    {"from": "goal:agent-workflow", "to": "cap:ui-validation", "rel": "requires"},
+    {"from": "goal:agent-workflow", "to": "cap:goal-alignment", "rel": "requires"},
+    {"from": "goal:agent-workflow", "to": "constraint:human-owned-goals", "rel": "requires"},
+
+    {"from": "goal:quality-operability", "to": "cap:ci-cd", "rel": "requires"},
+    {"from": "goal:quality-operability", "to": "cap:kb-docs", "rel": "requires"},
+    {"from": "goal:quality-operability", "to": "cap:frontend-tests", "rel": "requires"},
+    {"from": "goal:quality-operability", "to": "cap:runbook", "rel": "requires"},
+
+    {"from": "cap:admin-auth", "to": "issue:1", "rel": "tracked_by"},
+    {"from": "cap:public-menu", "to": "issue:2", "rel": "tracked_by"},
+    {"from": "cap:guest-cart", "to": "issue:3", "rel": "tracked_by"},
+    {"from": "cap:guest-order-status", "to": "issue:4", "rel": "tracked_by"},
+    {"from": "cap:shift-auth", "to": "issue:5", "rel": "tracked_by"},
+    {"from": "cap:order-queue", "to": "issue:6", "rel": "tracked_by"},
+    {"from": "cap:menu-management", "to": "issue:7", "rel": "tracked_by"},
+    {"from": "cap:qr-share", "to": "issue:8", "rel": "tracked_by"},
+    {"from": "cap:shift-code-admin", "to": "issue:9", "rel": "tracked_by"},
+    {"from": "cap:order-history", "to": "issue:10", "rel": "tracked_by"},
+    {"from": "cap:frontend-tests", "to": "issue:11", "rel": "tracked_by"},
+    {"from": "cap:payment-display", "to": "issue:12", "rel": "tracked_by"},
+    {"from": "cap:runbook", "to": "issue:13", "rel": "tracked_by"},
+
+    {"from": "issue:1", "to": "goal:host-control", "rel": "serves"},
+    {"from": "issue:2", "to": "goal:party-ready-ordering", "rel": "serves"},
+    {"from": "issue:3", "to": "goal:party-ready-ordering", "rel": "serves"},
+    {"from": "issue:4", "to": "goal:party-ready-ordering", "rel": "serves"},
+    {"from": "issue:5", "to": "goal:staff-operations", "rel": "serves"},
+    {"from": "issue:6", "to": "goal:staff-operations", "rel": "serves"},
+    {"from": "issue:7", "to": "goal:staff-operations", "rel": "serves"},
+    {"from": "issue:8", "to": "goal:party-ready-ordering", "rel": "serves"},
+    {"from": "issue:9", "to": "goal:host-control", "rel": "serves"},
+    {"from": "issue:10", "to": "goal:host-control", "rel": "serves"},
+    {"from": "issue:11", "to": "goal:quality-operability", "rel": "serves"},
+    {"from": "issue:12", "to": "goal:payments-ready", "rel": "serves"},
+    {"from": "issue:13", "to": "goal:quality-operability", "rel": "serves"},
+
+    {"from": "cap:public-menu", "to": "comp:backend", "rel": "implemented_in"},
+    {"from": "cap:public-menu", "to": "comp:frontend", "rel": "implemented_in"},
+    {"from": "cap:admin-auth", "to": "comp:backend", "rel": "implemented_in"},
+    {"from": "cap:admin-auth", "to": "comp:database", "rel": "implemented_in"},
+    {"from": "cap:ui-validation", "to": "comp:e2e", "rel": "implemented_in"},
+    {"from": "cap:ui-validation", "to": "comp:agent-workflow", "rel": "implemented_in"},
+    {"from": "cap:spec-pipeline", "to": "comp:agent-workflow", "rel": "implemented_in"},
+    {"from": "cap:build-pipeline", "to": "comp:agent-workflow", "rel": "implemented_in"},
+    {"from": "cap:goal-alignment", "to": "comp:agent-workflow", "rel": "implemented_in"},
+    {"from": "cap:kb-docs", "to": "comp:docs", "rel": "implemented_in"},
+    {"from": "cap:ci-cd", "to": "comp:agent-workflow", "rel": "implemented_in"},
+    {"from": "cap:ci-cd", "to": "comp:infra", "rel": "implemented_in"},
+    {"from": "cap:ci-cd", "to": "comp:pages-functions", "rel": "implemented_in"},
+
+    {"from": "decision:0001-cloudflare-topology", "to": "comp:pages-functions", "rel": "affects"},
+    {"from": "decision:0001-cloudflare-topology", "to": "comp:backend", "rel": "affects"},
+    {"from": "decision:0002-interchangeable-agent-runner", "to": "comp:agent-workflow", "rel": "affects"},
+    {"from": "decision:0003-ui-validation-screenshots", "to": "comp:e2e", "rel": "affects"},
+    {"from": "decision:0004-no-auto-merge-yet", "to": "cap:build-pipeline", "rel": "affects"},
+    {"from": "decision:0005-goal-alignment-gate", "to": "cap:goal-alignment", "rel": "affects"},
+    {"from": "decision:0005-goal-alignment-gate", "to": "goal:agent-workflow", "rel": "supports"},
+
+    {"from": "constraint:worker-safety", "to": "comp:backend", "rel": "constrains"},
+    {"from": "constraint:small-prs", "to": "cap:build-pipeline", "rel": "constrains"},
+    {"from": "constraint:bar-isolation", "to": "comp:backend", "rel": "constrains"},
+    {"from": "constraint:bar-isolation", "to": "comp:database", "rel": "constrains"},
+    {"from": "constraint:no-live-payments", "to": "cap:payment-display", "rel": "constrains"}
+  ]
+}

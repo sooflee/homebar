@@ -34,8 +34,17 @@ dispatched manually with `issue_number`). Concurrent builds per issue are serial
      Playwright e2e), UI validation paragraph + screenshots
    - creates or updates the PR, copies `lane:*` labels from the issue, adds `risk:<level>`
    - removes `agent:running`.
-8. On failure: `agent:needs-human` is added to the issue (stdout/stderr tails are in the
-   failed step log).
+8. **Goal alignment check:** `.github/scripts/alignment-check.sh` reviews the new PR against
+   `docs/GOALS.md` and `docs/kb/graph.json` (see [goal-alignment.md](goal-alignment.md)).
+   Aligned → label `goal:aligned`; not aligned/unclear → label `needs-goal-confirmation`, a
+   PR comment with one human question, and the build job fails (so the issue also gets
+   `agent:needs-human`) until a human resolves the goal.
+9. On failure (agent, checks, repro gate, e2e, PR creation, or alignment):
+   `agent:needs-human` is added to the issue (stdout/stderr tails are in the failed step log).
+
+Agents must read `docs/GOALS.md` + `docs/kb/graph.json` before building and list any
+`goal_conflicts` in the result JSON; the PR body surfaces them under "⚠️ Goal conflicts
+flagged by the agent".
 
 ## Re-running
 

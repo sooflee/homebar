@@ -25,8 +25,12 @@ Work enters as GitHub Issues; an agent turns rough ideas into implementable spec
 `Problem`, `Current behavior & reproduction` (exact failing command or `n/a — why`),
 `Desired behavior`, `Acceptance criteria` (each observable), `Test plan (fail-before /
 pass-after)`, `UI validation (frontend changes only)` (Playwright spec, flow, screenshot
-names), `Scope` (In/Out), `Open questions / assumptions`, plus header: Lane, Risk, Size budget,
-Touches.
+names), `Scope` (In/Out), `Open questions / assumptions`, plus header: Goals (ids from
+`docs/GOALS.md`), Lane, Risk, Size budget, Touches.
+
+Grooming reads `docs/GOALS.md` and `docs/kb/graph.json`; a spec must name the goals it
+serves. If an idea serves no goal, conflicts with a non-goal, or needs a new goal, the spec
+says so under assumptions and recommends human confirmation instead of inventing a goal.
 
 ## Ground rules baked into the groom prompt
 
