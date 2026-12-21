@@ -1,0 +1,123 @@
+import { expect, test, type BrowserContext } from '@playwright/test'
+
+import { screenshot } from './helpers'
+
+async function signupAdmin(context: BrowserContext): Promise<void> {
+  const id = crypto.randomUUID().slice(0, 8)
+  const response = await context.request.post('/api/auth/signup', {
+    data: {
+      email: `admin-${id}@example.com`,
+      password: 'password123',
+      bar_name: `Bar ${id}`,
+      slug: `bar-${id}`,
+    },
+  })
+  expect(response.status()).toBe(201)
+}
+
+test('admin creates a shift code, sees the plaintext once, and copies it', async ({
+  context,
+  page,
+}) => {
+  await signupAdmin(context)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: 'http://127.0.0.1:4173',
+  })
+
+  await page.goto('/admin/shift-codes')
+  await expect(page.getByRole('heading', { name: 'Shift codes' })).toBeVisible()
+  await expect(page.getByText('No shift codes yet.')).toBeVisible()
+  await screenshot(page, 'admin-shift-codes-empty.png')
+
+  await page.getByLabel('Label').fill('Friday night')
+  await page.getByLabel('Role').selectOption('bartender')
+  await page.getByRole('button', { name: 'Create code' }).click()
+
+  const panel = page.getByRole('region', { name: 'New shift code' })
+  await expect(panel).toBeVisible()
+  const codeText = (await panel.locator('code').textContent())?.trim() ?? ''
+  expect(codeText).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+  await expect(panel.getByText('This code will not be shown again.')).toBeVisible()
+
+  const row = page.getByRole('listitem').filter({ hasText: 'Friday night' })
+  await expect(row).toContainText('bartender')
+  await expect(row).toContainText('Active')
+  await expect(page.getByLabel('Label')).toHaveValue('')
+  await screenshot(page, 'admin-shift-codes-created.png')
+
+  await panel.getByRole('button', { name: 'Copy code' }).click()
+  await expect(panel.getByRole('button', { name: 'Copied' })).toBeVisible()
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText())
+  expect(clipboard).toBe(codeText)
+  await screenshot(page, 'admin-shift-codes-copied.png')
+
+  await page.reload()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Friday night' })).toContainText(
+    'Active',
+  )
+  await expect(page.locator('body')).not.toContainText(codeText)
+  await expect(page.getByRole('region', { name: 'New shift code' })).toHaveCount(0)
+  await screenshot(page, 'admin-shift-codes-list.png')
+})
+
+test('admin revokes a shift code only after confirming', async ({ context, page }) => {
+  await signupAdmin(context)
+  const created = await context.request.post('/api/admin/shift-codes', {
+    data: { label: 'Revoke me', role: 'server' },
+  })
+  expect(created.status()).toBe(201)
+
+  await page.goto('/admin/shift-codes')
+  const row = page.getByRole('listitem').filter({ hasText: 'Revoke me' })
+  await expect(row).toContainText('Active')
+
+  let dismissedMessage = ''
+  page.once('dialog', async (dialog) => {
+    dismissedMessage = dialog.message()
+    await dialog.dismiss()
+  })
+  await row.getByRole('button', { name: 'Revoke' }).click()
+  await expect.poll(() => dismissedMessage).toBe('Revoke this shift code?')
+  await expect(row).toContainText('Active')
+  await expect(row.getByRole('button', { name: 'Revoke' })).toBeVisible()
+
+  let acceptedMessage = ''
+  page.once('dialog', async (dialog) => {
+    acceptedMessage = dialog.message()
+    await dialog.accept()
+  })
+  await row.getByRole('button', { name: 'Revoke' }).click()
+  await expect.poll(() => acceptedMessage).toBe('Revoke this shift code?')
+  await expect(row).toContainText('Revoked')
+  await expect(row.getByRole('button', { name: 'Revoke' })).toHaveCount(0)
+  await screenshot(page, 'admin-shift-codes-revoked.png')
+})
+
+test('admin sees expired codes and create validation errors', async ({ context, page }) => {
+  await signupAdmin(context)
+  const expiresAt = new Date(Date.now() + 2000).toISOString().slice(0, 19) + 'Z'
+  const created = await context.request.post('/api/admin/shift-codes', {
+    data: { label: 'Old code', role: 'bartender', expires_at: expiresAt },
+  })
+  expect(created.status()).toBe(201)
+  await page.waitForTimeout(2500)
+
+  await page.goto('/admin/shift-codes')
+  const row = page.getByRole('listitem').filter({ hasText: 'Old code' })
+  await expect(row).toContainText('Expired')
+  await screenshot(page, 'admin-shift-codes-expired.png')
+
+  await page.getByLabel('Label').fill('Past code')
+  await page.getByLabel('Expires at (optional)').fill('2020-01-01T12:00')
+  await page.getByRole('button', { name: 'Create code' }).click()
+  await expect(page.getByRole('alert')).toContainText(
+    'Expires at must be a future UTC timestamp',
+  )
+  await expect(page.getByRole('region', { name: 'New shift code' })).toHaveCount(0)
+  await screenshot(page, 'admin-shift-codes-error.png')
+})
+
+test('signed-out visitor is redirected to login', async ({ page }) => {
+  await page.goto('/admin/shift-codes')
+  await expect(page).toHaveURL(/\/login$/)
+})

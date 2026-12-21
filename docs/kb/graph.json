@@ -116,7 +116,8 @@
       "id": "cap:shift-code-admin",
       "type": "capability",
       "label": "Admin shift-code management UI",
-      "status": "backlog"
+      "status": "done",
+      "paths": ["frontend/src/pages/AdminShiftCodesPage.tsx", "frontend/src/pages/AdminShiftCodesPage.css", "frontend/e2e/admin-shift-codes.spec.ts"]
     },
     {
       "id": "cap:order-history",
@@ -599,6 +600,8 @@
     {"from": "cap:shift-auth", "to": "comp:backend", "rel": "implemented_in"},
     {"from": "cap:shift-auth", "to": "comp:frontend", "rel": "implemented_in"},
     {"from": "cap:shift-auth", "to": "comp:e2e", "rel": "implemented_in"},
+    {"from": "cap:shift-code-admin", "to": "comp:frontend", "rel": "implemented_in"},
+    {"from": "cap:shift-code-admin", "to": "comp:e2e", "rel": "implemented_in"},
     {"from": "cap:admin-auth", "to": "comp:backend", "rel": "implemented_in"},
     {"from": "cap:admin-auth", "to": "comp:database", "rel": "implemented_in"},
     {"from": "cap:guest-cart", "to": "comp:backend", "rel": "implemented_in"},
