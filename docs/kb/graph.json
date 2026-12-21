@@ -958,6 +958,13 @@
       "url": "https://github.com/sooflee/homebar/issues/65"
     },
     {
+      "id": "issue:80",
+      "type": "issue",
+      "label": "Bound and rate-limit unauthenticated funnel_events and feedback writes",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/80"
+    },
+    {
       "id": "issue:69",
       "type": "issue",
       "label": "API latency budgets for core endpoints in CI",
@@ -1984,6 +1991,11 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:feedback-channel",
+      "to": "issue:80",
+      "rel": "tracked_by"
+    },
+    {
       "from": "cap:performance-budgets",
       "to": "issue:42",
       "rel": "tracked_by"
@@ -2001,6 +2013,11 @@
     {
       "from": "cap:analytics-funnel",
       "to": "issue:52",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:analytics-funnel",
+      "to": "issue:80",
       "rel": "tracked_by"
     },
     {
@@ -2115,6 +2132,16 @@
     },
     {
       "from": "issue:65",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:80",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:80",
       "to": "goal:quality-operability",
       "rel": "serves"
     },
