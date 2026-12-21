@@ -10,7 +10,7 @@
 | API Worker (upstream behind `/api` proxy) | https://homebar.priceguess.workers.dev |
 | API health check | https://homebar-8d5.pages.dev/api/health |
 | API docs (FastAPI Swagger) | local dev only: `/api/docs` + `/api/openapi.json` | enabled only when `HOMEBAR_LOCAL_DB` is set; 404 in production |
-| Repo | https://github.com/sooflee/homebar (private) |
+| Repo | https://github.com/sooflee/homebar (public) |
 
 ## Cloudflare resources
 
@@ -48,7 +48,7 @@ Workflows in `.github/workflows/`:
 | `merge-gate.yml` | CI/Review/Goal-alignment completion, PR label/sync events, manual `pr_number` | low-risk auto-merge: `risk:low` + `goal:aligned` + `agent:reviewed`, no blocking labels, all checks (api, web, e2e, review, alignment) green → squash-merge with PAT; med/high stay human |
 | `flake-check.yml` | daily cron 07:00 UTC, manual | runs e2e suite twice with `--retries=0`; opens/comments a deduped bug issue labeled `source:flake-check` on failure |
 | `security.yml` | push/PR main, weekly cron, manual | free security scans: Bandit (high severity) on `src/` + `npm audit` (high+, production deps); failures outside PRs open/comment a deduped bug issue labeled `source:security`. CodeQL/Code scanning is unavailable on private Free repos |
-| `auto-assign.yml` | `issues: [opened, reopened]` | assigns every new/reopened issue to `sooflee` (`ISSUE_ASSIGNEE` repo variable fallback); workflow-created issues also pass `--assignee` because `GITHUB_TOKEN` issue events do not trigger workflows. Issue forms also default `assignees: ["sooflee"]` |
+| `auto-assign.yml` | trusted-author `issues: [opened, reopened]` | assigns each new/reopened trusted-author issue to `sooflee` (`ISSUE_ASSIGNEE` repo variable fallback); workflow-created issues also pass `--assignee` because `GITHUB_TOKEN` issue events do not trigger workflows. Issue forms also default `assignees: ["sooflee"]`; external issues are not assigned |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build frontend with `VITE_RELEASE` → Worker deployed with `--var RELEASE:<short-sha>` → Pages;  |
 
 Repo secrets / variables:
@@ -79,13 +79,22 @@ as that token's identity and the runs start automatically.
 
 ## GitHub repository settings
 
-- **Plan limitation:** repo is private on GitHub Free → branch protection, required status
-  checks, and merge queue are **not available** (API 403). `allow_auto_merge` and
-  `allow_update_branch` are enabled; gating is done by the custom **Merge gate** workflow.
-  Upgrade to Pro or make the repo public to use native protection/merge queue.
+- **Public repo on GitHub Free:** standard GitHub-hosted Actions minutes are free for this
+  repo; branch protection, required status checks, merge queue, CodeQL code scanning and
+  secret scanning are available on public repos. The custom **Merge gate** workflow remains
+  until native protection is configured. `allow_auto_merge` and `allow_update_branch` are
+  enabled. `security.yml` still runs Bandit + npm audit alongside any future CodeQL setup.
+- **Trusted-author guard (public repo):** PR/issue-triggered agent and write-token workflows
+  (`alignment`, `review`, `fix`, `merge-gate`, `conflict-repair`, `scheduler`, `groom`,
+  `auto-assign`, `live-smoke`, `prod-audit`) only run for repo owner/member/collaborator
+  authors or `github-actions[bot]`, and only for same-repository PR heads / `workflow_run`
+  heads. External fork PRs and external issues never run agents or receive secrets.
+  `scheduler.py` also fetches open issues via REST and ignores issues whose
+  `author_association` is not OWNER/MEMBER/COLLABORATOR unless authored by
+  `github-actions[bot]`; external PRs are excluded from conflict locks. Manual
+  `workflow_dispatch` remains maintainer-only (GitHub requires write access).
 - Dependabot (`dependabot.yml`, weekly grouped actions/pip/npm, labels lane:deps + risk:low),
-  vulnerability alerts + automated security fixes enabled; CodeQL SARIF upload requires GitHub
-  Code Security (unavailable on private Free), so `security.yml` runs Bandit + npm audit instead.
+  vulnerability alerts + automated security fixes enabled.
 - Cloudflare Worker secret `SESSION_SECRET` is set (required by auth/staff APIs).
 - Production D1 has the seeded demo bar (`demo-bar`, shift code `DEMO-2345-6789`) via
   `bash scripts/seed_demo_d1.sh`; live smoke reads it read-only.

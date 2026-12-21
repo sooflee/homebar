@@ -38,6 +38,11 @@ concurrency:
 
 jobs:
   repair:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) ||
+        github.event.pull_request.user.login == 'github-actions[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
