@@ -49,17 +49,20 @@ jobs:
       AGENT: ${{ vars.AGENT_FIX || vars.AGENT || 'deepseek' }}
       AGENT_MODEL: ${{ vars.AGENT_MODEL_FIX || vars.AGENT_MODEL }}
     steps:
-      - uses: actions/checkout@v4
+      # fix-checks.sh switches git auth to PUSH_TOKEN; checkout v7 persists its token in a
+      # separate includeIf file that local `git config --unset` cannot clear.
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Save fixer harness from main
         run: cp -r .github /tmp/harness
 
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
