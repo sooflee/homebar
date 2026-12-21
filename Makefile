@@ -64,10 +64,10 @@ dashboard:
 check: lint test graph-check web-build web-test web-lint
 
 db-migrate-local:
-	npx wrangler d1 migrations apply homebar-db --local
+	frontend/node_modules/.bin/wrangler d1 migrations apply homebar-db --local
 
 db-migrate-remote:
-	npx wrangler d1 migrations apply homebar-db --remote
+	frontend/node_modules/.bin/wrangler d1 migrations apply homebar-db --remote
 
 deploy: deploy-worker deploy-pages
 
@@ -76,4 +76,4 @@ deploy-worker: web-build
 	uv run pywrangler deploy --var "RELEASE:$$(git rev-parse --short=7 HEAD)"
 
 deploy-pages: web-build
-	npx wrangler pages deploy frontend/dist --project-name homebar --branch main
+	frontend/node_modules/.bin/wrangler pages deploy frontend/dist --project-name homebar --branch main

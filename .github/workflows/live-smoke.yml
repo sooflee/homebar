@@ -27,21 +27,20 @@ jobs:
       github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ github.token }}
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
       LIVE_BASE_URL: ${{ vars.LIVE_BASE_URL || 'https://homebar-8d5.pages.dev' }}
       SHOT_DIR: /tmp/live-smoke-shots
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
@@ -55,6 +54,8 @@ jobs:
 
       - name: Resolve expected main release
         id: expected_release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           expected="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq '.sha[0:7]')"
           echo "release=${expected}" >> "$GITHUB_OUTPUT"
@@ -71,6 +72,7 @@ jobs:
       - name: Open or update a deduped bug issue on failure
         if: failure()
         env:
+          GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

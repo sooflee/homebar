@@ -42,8 +42,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      GH_TOKEN: ${{ github.token }}
-      PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GH_REPO: ${{ github.repository }}
       AGENT: ${{ vars.AGENT_FIX || vars.AGENT || 'deepseek' }}
@@ -51,7 +49,7 @@ jobs:
     steps:
       # fix-checks.sh switches git auth to PUSH_TOKEN; checkout v7 persists its token in a
       # separate includeIf file that local `git config --unset` cannot clear.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
@@ -60,16 +58,16 @@ jobs:
       - name: Save fixer harness from main
         run: cp -r .github /tmp/harness
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
@@ -81,16 +79,12 @@ jobs:
           (cd frontend && npm ci && npx playwright install --with-deps chromium)
 
       - name: Install agent CLI
-        run: |
-          case "${AGENT:-deepseek}" in
-            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
-            codex) npm install -g @openai/codex ;;
-            opencode) curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH" ;;
-            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
-          esac
+        run: bash /tmp/harness/scripts/install-agent-cli.sh
 
       - name: Repair failing checks (bounded attempts)
         env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           FAILED_RUN_ID: ${{ github.event.workflow_run.id }}
