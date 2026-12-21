@@ -35,12 +35,12 @@ jobs:
     steps:
       # Always run from main: docs/GOALS.md and docs/kb/graph.json on main are the human-owned
       # source of truth. The agent reads the PR itself via `gh pr view` / `gh pr diff`.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
