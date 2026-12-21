@@ -10,18 +10,20 @@ instead of leaving the PR blocked until a human rebases it.
 
 | Piece | Path | Role |
 |---|---|---|
-| Workflow | `.github/workflows/conflict-repair.yml` | Triggers on `push` to `main`, 4-hourly cron safety net, manual `workflow_dispatch` (`pr_number`, `force`); cheap conflict detection first; setup + agent only when conflicts exist; concurrency group `conflict-repair` |
+| Workflow | `.github/workflows/conflict-repair.yml` | Triggers on `push` to `main`, `pull_request` `[opened, synchronize, reopened, ready_for_review]`, 4-hourly cron safety net, manual `workflow_dispatch` (`pr_number`, `force`); detection polls `mergeable` up to 4× while GitHub reports `UNKNOWN`; setup + agent only when conflicts exist; concurrency group `conflict-repair` |
 | Script | `.github/scripts/conflict-repair.sh` | For each conflicting PR: merge `origin/main` into the PR branch, run the conflict agent on conflicted files, check no markers remain, complete merge commit, run `make check` + Playwright e2e, push with `AGENT_PUSH_TOKEN`; on failure abort/reset, comment, add `agent:needs-human`; enforces attempt cap |
 | Prompt | `.github/agent/conflict-prompt.md` | Read-only intent + write-mode edit of conflicted files only: preserve both main's and PR's changes, merge `docs/kb/graph.json` nodes/edges without duplicates, no scope creep, no commits/pushes |
 | Decision | `docs/kb/decisions/0019-auto-conflict-repair.md` | Why + guardrails |
 
 ## Flow
 
-1. **Detect:** open non-draft, non-fork PRs with `CONFLICTING`/`DIRTY` (via
-   `gh pr view --json mergeable,mergeStateStatus`); if none, the job stops before checkout.
+1. **Detect:** on PR events it checks that PR; otherwise all open non-draft, non-fork PRs,
+   polling `gh pr view --json mergeable,mergeStateStatus` up to 4× when GitHub reports
+   `UNKNOWN` right after a push; if none conflict, the job stops before checkout.
 2. **Skip / cap:** forks, dependabot branches, closed/draft PRs, PRs already labeled
-   `agent:needs-human` (unless `force=true`), and PRs with 2 prior
-   `<!-- homebar-agent:conflict-repair -->` comments are skipped. Exhausted PRs get one
+   `agent:needs-human` (unless `force=true`), and PRs with 2 prior **failed** attempts
+   (`<!-- homebar-agent:conflict-repair-failed -->`) are skipped — successful repairs do
+   not consume the cap as `main` keeps moving. Exhausted PRs get one
    `<!-- homebar-agent:conflict-exhausted -->` comment + `agent:needs-human`.
 3. **Merge + resolve:** `git merge --no-edit origin/main` on the PR branch (merge commit, no
    force-push), agent resolves conflict markers, harness verifies every conflicted file is

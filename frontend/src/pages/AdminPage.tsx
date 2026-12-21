@@ -116,6 +116,7 @@ export default function AdminPage() {
       </p>
       <nav aria-label="Admin sections" className="admin-sections">
         <Link to="/admin/settings">Bar settings</Link>
+        <Link to="/staff/menu">Menu management</Link>
         <Link to="/admin/orders">Order history</Link>
         <Link to="/admin/shift-codes">Shift codes</Link>
       </nav>
@@ -128,12 +129,15 @@ export default function AdminPage() {
           {copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Copy failed' : 'Copy link'}
         </button>
         <div className="admin-qr-code" role="img" aria-label={`QR code for ${guestUrl}`}>
-          <QRCodeSVG value={guestUrl} size={200} level="M" marginSize={4} />
+          <QRCodeSVG
+            value={guestUrl}
+            size={200}
+            level="M"
+            marginSize={4}
+            aria-hidden="true"
+            focusable="false"
+          />
         </div>
-      </section>
-      <section className="admin-coming-soon">
-        <h2>Coming soon</h2>
-        <p>Menu management is coming soon.</p>
       </section>
       <button
         type="button"

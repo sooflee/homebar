@@ -168,6 +168,7 @@
         "tests/test_menu_management.py",
         "frontend/src/MenuManager.tsx",
         "frontend/src/pages/MenuManagerPage.tsx",
+        "frontend/src/pages/AdminPage.tsx",
         "frontend/e2e/menu-manager.spec.ts"
       ]
     },
@@ -703,10 +704,11 @@
     {
       "id": "cap:golden-path-e2e",
       "type": "capability",
-      "label": "Full single-bar party-rehearsal golden-path e2e (host signup → shift code → staff menu → guest order → staff serves → guest status → admin history)",
+      "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup → shift code → staff menu → guest order → staff serves → guest status → admin history)",
       "status": "current",
       "paths": [
-        "frontend/e2e/golden-path.spec.ts"
+        "frontend/e2e/golden-path.spec.ts",
+        "frontend/playwright.webkit.config.ts"
       ]
     },
     {
@@ -919,7 +921,7 @@
       "id": "issue:55",
       "type": "issue",
       "label": "Accessibility closure: axe serious/critical gate on shipped pages",
-      "status": "backlog",
+      "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/55"
     },
     {
@@ -928,6 +930,13 @@
       "label": "Post-party debrief template and feedback-to-backlog loop",
       "status": "backlog",
       "url": "https://github.com/sooflee/homebar/issues/56"
+    },
+    {
+      "id": "issue:65",
+      "type": "issue",
+      "label": "Golden-path party rehearsal on WebKit in CI",
+      "status": "backlog",
+      "url": "https://github.com/sooflee/homebar/issues/65"
     },
     {
       "id": "cap:worker-error-logging",
@@ -961,6 +970,18 @@
         "frontend/e2e/",
         "frontend/personas/",
         "frontend/src/pages/AdminPage.tsx"
+      ]
+    },
+    {
+      "id": "cap:accessibility-gate",
+      "type": "capability",
+      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages",
+      "status": "current",
+      "doc": "docs/kb/operations/accessibility.md",
+      "paths": [
+        "frontend/e2e/accessibility.spec.ts",
+        "frontend/src/pages/AdminPage.tsx",
+        "docs/kb/operations/accessibility.md"
       ]
     },
     {
@@ -2030,6 +2051,16 @@
       "rel": "serves"
     },
     {
+      "from": "issue:65",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:65",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
       "from": "goal:party-proof-reliability",
       "to": "cap:worker-error-logging",
       "rel": "requires"
@@ -2042,6 +2073,11 @@
     {
       "from": "goal:party-proof-reliability",
       "to": "cap:accessibility-closure",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:accessibility-gate",
       "rel": "requires"
     },
     {
@@ -2078,6 +2114,21 @@
       "from": "cap:accessibility-closure",
       "to": "comp:frontend",
       "rel": "implemented_in"
+    },
+    {
+      "from": "cap:accessibility-gate",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:accessibility-gate",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:accessibility-gate",
+      "to": "issue:55",
+      "rel": "tracked_by"
     },
     {
       "from": "cap:post-party-feedback",
