@@ -4,6 +4,9 @@ Used by Playwright e2e/persona tests and screenshot runs (scripts/e2e-backend.sh
 always has predictable content, and by scripts/seed_demo_d1.sh to seed the production D1
 database with a safe demo bar for live smoke tests.
 
+The demo bar also has an admin host account for local/e2e sign-in:
+``demo@example.com`` / ``demo-password``.
+
 Usage:
     PYTHONPATH=src uv run python scripts/seed_demo.py --db /tmp/homebar-e2e.db
     PYTHONPATH=src uv run python scripts/seed_demo.py --emit-sql > /tmp/seed.sql
@@ -23,6 +26,9 @@ NOW = "2026-12-21T00:00:00Z"
 
 DEMO_SLUG = "demo-bar"
 DEMO_BAR_ID = "demo-bar"
+DEMO_ADMIN_ID = "user-demo-admin"
+DEMO_ADMIN_EMAIL = "demo@example.com"
+DEMO_ADMIN_PASSWORD = "demo-password"
 DEMO_SHIFT_CODE = "DEMO-2345-6789"
 DEMO_REVOKED_CODE = "REVOKED-2345"
 DEMO_GUEST_TOKEN = "demo-guest-token"
@@ -154,7 +160,19 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
                 NOW,
                 NOW,
             ),
-        )
+        ),
+        (
+            "INSERT INTO users (id, bar_id, email, password_hash, role, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                DEMO_ADMIN_ID,
+                DEMO_BAR_ID,
+                DEMO_ADMIN_EMAIL,
+                hash_password(DEMO_ADMIN_PASSWORD),
+                "admin",
+                NOW,
+            ),
+        ),
     ]
     for category_id, name, sort_order in CATEGORIES:
         statements.append(
