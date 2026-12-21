@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import './StaffQueuePage.css'
 
 type Bar = {
@@ -343,10 +343,12 @@ function WalkUpOrderForm({
 export const path = '/staff/queue'
 
 export default function StaffQueuePage() {
+  const navigate = useNavigate()
   const [state, setState] = useState<QueueState>({ kind: 'loading' })
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const refreshRef = useRef<() => Promise<boolean>>(async () => false)
   const busyRef = useRef<Set<string>>(new Set())
   const aliveRef = useRef(true)
@@ -426,6 +428,17 @@ export default function StaffQueuePage() {
   async function handleOrderCreated() {
     await refreshRef.current()
     setFormOpen(false)
+  }
+
+  async function handleSignOut() {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await fetch('/api/staff/session', { method: 'DELETE' })
+    } catch {
+      // Return to sign-in even if the request could not complete.
+    }
+    navigate('/staff', { replace: true })
   }
 
   function setBusy(orderId: string, busy: boolean) {
@@ -512,11 +525,11 @@ export default function StaffQueuePage() {
   return (
     <main className="staff-queue">
       <header className="queue-header">
-        <div className="queue-header-top">
-          <div>
-            <h1>Order queue</h1>
-            {state.barName && <p className="queue-bar-name">{state.barName}</p>}
-          </div>
+        <div className="queue-header-text">
+          <h1>Order queue</h1>
+          {state.barName && <p className="queue-bar-name">{state.barName}</p>}
+        </div>
+        <div className="queue-header-actions">
           <button
             type="button"
             className="walkup-toggle"
@@ -525,6 +538,14 @@ export default function StaffQueuePage() {
             onClick={() => setFormOpen((open) => !open)}
           >
             New walk-up order
+          </button>
+          <button
+            type="button"
+            className="sign-out-button"
+            disabled={signingOut}
+            onClick={() => void handleSignOut()}
+          >
+            Sign out
           </button>
         </div>
       </header>

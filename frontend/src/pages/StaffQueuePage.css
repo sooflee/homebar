@@ -13,8 +13,24 @@
 }
 
 .queue-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   padding: 0.5rem 0.25rem 1rem;
   border-bottom: 1px solid #e4d6c3;
+}
+
+.queue-header-text {
+  min-width: 0;
+}
+
+.queue-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .queue-header h1 {
@@ -177,14 +193,6 @@
   outline-offset: 2px;
 }
 
-.queue-header-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-}
-
 .walkup-toggle {
   flex: none;
   min-height: 2.75rem;
@@ -196,6 +204,30 @@
   font-size: 0.95rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+.sign-out-button {
+  flex: none;
+  min-width: 44px;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid #d8c8b2;
+  border-radius: 0.5rem;
+  background: #fffaf1;
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sign-out-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.sign-out-button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .walkup-toggle:focus-visible,

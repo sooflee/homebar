@@ -97,3 +97,28 @@ test('signed-out visitor sees a sign-in prompt on the queue page', async ({ page
   await expect(link).toHaveAttribute('href', '/staff')
   await screenshot(page, 'staff-queue-signed-out.png')
 })
+
+test('staff signs out from the queue and returns to the sign-in page', async ({ page }) => {
+  await page.goto('/staff')
+  await page.getByLabel('Shift code').fill('DEMO-2345-6789')
+  await page.getByRole('button', { name: 'Start shift' }).click()
+  await page.waitForURL('**/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+  const signOut = page.getByRole('button', { name: 'Sign out' })
+  await expect(signOut).toBeVisible()
+  const box = await signOut.boundingBox()
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await expect(page.locator('.queue-header').getByRole('button', { name: 'Sign out' })).toBeVisible()
+
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await screenshot(page, 'staff-queue-sign-out.png')
+
+  await signOut.click()
+  await page.waitForURL('**/staff')
+  await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible()
+  await expect(page.getByLabel('Shift code')).toBeVisible()
+
+  const me = await page.request.get('/api/staff/me')
+  expect(me.status()).toBe(401)
+})
