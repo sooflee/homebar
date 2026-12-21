@@ -24,12 +24,15 @@ it points to stay where they are.
 | Workflow | [workflow/idea-scout.md](workflow/idea-scout.md) | Idea Scout agent: scheduled read-only idea generation → `idea` + `source:scout` issues for triage (`docs/inbox/`) |
 | Workflow | [workflow/auto-groom.md](workflow/auto-groom.md) | Auto-groom: `spec:approved` without spec → Groom spec auto-dispatched; approval cleared so spec returns for human review; `depends_on` dependency gate |
 | Workflow | [workflow/ux-sim.md](workflow/ux-sim.md) | UX persona simulation: personas act as users in Chromium → read-only critic → `idea`+`source:ux-sim` findings → Agent Ops Backlog yes/no |
+| Operations | [`HUMAN.md`](../../HUMAN.md) | The human ops manager role: gates you own, daily playbooks, cadence, commands, do/don't |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/agent-dashboard.md](operations/agent-dashboard.md) | Local ops dashboard (`make dashboard`, http://127.0.0.1:4310): agents now, pipeline, PRs, gates, tests, goals |
 | Decisions | [decisions/](decisions/) | Short decision records (ADR-style) |
 
 Canonical documents (not duplicated here):
 
+- [`HUMAN.md`](../../HUMAN.md) — **the human ops manager role**: human-only gates, daily
+  playbooks, goal questions, merges, secrets/budget, cheat sheet, do/don't
 - [`docs/GOALS.md`](../GOALS.md) — human-owned goals, phases, non-goals, goal-change process
 - [`docs/kb/graph.json`](graph.json) — knowledge graph tying goals ↔ capabilities ↔ issues ↔
   components ↔ decisions ↔ constraints (`make graph-check`)

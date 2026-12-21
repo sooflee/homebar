@@ -1,0 +1,252 @@
+# HUMAN.md — the Human Ops Manager role
+
+You are the **human ops manager** for Homebar's agent pipeline. Agents draft specs, write
+code, run checks, review each other, and keep documentation current. You own **direction,
+approval gates, and the final calls** — and nothing else. The job is ~10–15 minutes a day:
+keep the queue healthy, confirm what is worth building, answer goal questions, and merge
+clean PRs.
+
+- Local mission control: `make dashboard` → **http://127.0.0.1:4310** (Agent Ops)
+- Repo: https://github.com/sooflee/homebar · Live app: https://homebar-8d5.pages.dev
+- Goals: [`docs/GOALS.md`](docs/GOALS.md) · System map: [`docs/kb/README.md`](docs/kb/README.md)
+
+## 1. What only you can do (human-only gates)
+
+| Responsibility | Where / how | Why human-only |
+|---|---|---|
+| **Set goals, phases, non-goals** | Edit `docs/GOALS.md` + `goal:*` nodes/edges in `docs/kb/graph.json`; run `make graph-check` | Agents must never invent or rewrite goals |
+| **Approve specs** | Add **`spec:approved`** (Agent Ops **Backlog → ✓ Approve spec & build**, or `gh issue edit N --add-label spec:approved`) **after reading the spec** | This is where scope/value judgment lives |
+| **Backlog decisions** | Agent Ops **Backlog — do we need it?** → `✓ Yes — draft spec` / `✓ Approve spec & build` / `↻ Regenerate` / `✕ Not now`, or labels/comments | Yes/no on Scout + UX-sim + template ideas |
+| **Answer goal questions** | Reply on the PR, then re-run **Goal alignment** (`gh workflow run alignment.yml -f pr_number=N`) | `needs-goal-confirmation` needs a human decision |
+| **Merge PRs** | GitHub UI or `gh pr merge N -R sooflee/homebar --squash --delete-branch` | Auto-merge is off until branch protection + required checks exist |
+| **Resolve failures** | `agent:needs-human` issues / `needs-revision` PRs, then clear the label | Human decides retry, fix, or close |
+| **Prioritize / order** | `priority:p0` / `priority:p1` labels, `depends_on` edges in `graph.json` | Ordering is a product call |
+| **Secrets, keys, budgets, settings** | GitHub secrets/variables, Cloudflare secrets, Actions minutes, API spend | Security / money |
+| **Change pipeline config** | `docs/kb/concurrency.json` via PR (`wip_limit`, `groom_wip_limit`, `spec_review_buffer`, …) | Capacity/policy call |
+
+Everything else — drafting specs, scheduling, coding, tests, screenshots, review, alignment,
+idea generation, UX simulation, KB updates, deploys — is automated. Stay out of it unless
+something breaks.
+
+## 2. What agents own (hands-off)
+
+- **Auto-groom**: raw ideas become `spec:ready-for-review` while fewer than 3 specs await
+  review (`groom_wip_limit` 2). Approved-but-un-specced issues are auto-groomed **and the
+  inherited `spec:approved` is cleared** — specs always come back for your confirmation.
+- **Scheduler**: dispatches builds within WIP 3, file-conflict locks, hot-path exclusivity,
+  `depends_on` order (`blocked:dependency`), priorities (`priority:p0` > `p1` > default).
+- **Build spec**: implements the approved spec, runs `make check`, the **repro gate** (new
+  tests fail on `main`, pass on the branch), **Playwright user validation + screenshots**,
+  opens the PR, runs the **review loop** (fresh reviewer, inline comments, up to 2 revision
+  rounds), then **Goal alignment**.
+- **Idea Scout** (Mon/Wed/Fri 13:00 UTC): read-only → `idea` + `source:scout` issues from
+  goals/graph/backlog/`docs/inbox/`/code.
+- **UX simulation** (Tue/Thu/Sat 15:00 UTC): personas act as users in Chromium →
+  transcripts/screenshots → read-only critic → `idea` + `source:ux-sim` findings.
+- **CI / Deploy / KB**: checks on PRs, deploy workflow when `DEPLOY_ENABLED=true`, KB/graph
+  updates inside PRs and by the KB rule (see rule 12 in `AGENTS.md`).
+
+## 3. The pipeline at a glance
+
+```
+idea ──auto-groom──► spec:ready-for-review ──HUMAN spec:approved──► agent:queued
+     ──► agent:running ──► PR (agent:reviewed + goal:aligned) ──HUMAN merge──► done
+                                             │
+                      needs-goal-confirmation / needs-revision / agent:needs-human
+                                    └── HUMAN resolves ──► continues
+```
+
+Labels you will see: `idea`, `source:scout`, `source:ux-sim`, `idea:declined`,
+`agent:grooming`, `spec:ready-for-review`, `spec:approved`, `needs-spec`,
+`blocked:conflict`, `blocked:dependency`, `agent:queued`, `agent:running`,
+`agent:reviewed`, `needs-revision`, `goal:aligned`, `needs-goal-confirmation`,
+`agent:needs-human`, `priority:p0`/`p1`, `lane:*`, `risk:*` (`automerge` is not used yet).
+
+## 4. Daily playbooks
+
+### A. Open Agent Ops (http://127.0.0.1:4310)
+
+1. **Backlog — do we need it?** — the queue asking you questions. For each card:
+   - Raw idea → **"Do we need this feature?"** → `✓ Yes — draft spec` (adds `groom`) or
+     `✕ Not now` (adds `idea:declined`, comments, closes as not planned).
+   - Spec ready → **"Do we need this feature? Approve its spec to start the build."** →
+     `✓ Approve spec & build` (`spec:approved`), `↻ Regenerate` (re-groom), `✕ Not now`.
+2. **Needs you** — PRs with `needs-goal-confirmation` (read the quoted question), and
+   PR/issue `agent:needs-human`. Resolve per §4D/§4E.
+3. **Open pull requests** — check gates and merge (§4C).
+4. **Agents working now / WIP slots** — is anything stuck or is the queue empty?
+   Keep 1–3 approved specs waiting; don't approve the whole backlog.
+5. **Backlog calls** stat — aim for zero items older than a few days.
+
+> Agent Ops is local and reads GitHub through your `gh` login. Its buttons only perform the
+> validated backlog actions (approve / groom / decline). Everything else is still `gh`/UI.
+
+### B. Review and approve a spec (2–4 minutes)
+
+Read the spec comment (`### Drafted spec (agent)` on the issue; `gh issue view N --comments`).
+Check the five gates:
+
+1. **Goals & phase** — `Goals:` line names the right G-id for the current phase; no MVP
+   non-goals (real payments/Stripe, tips, inventory, guest accounts, docs busywork).
+2. **Scope** — one small PR (< ~300 lines), In scope / Out of scope explicit, `Touches:` lists
+   exact files (drives conflict locks and parallel safety).
+3. **Acceptance criteria** — each observable by a command or test.
+4. **Test plan** — fail-before/pass-after test; frontend specs include Playwright UI
+   validation with screenshot names.
+5. **Assumptions** — reasonable defaults; reuse-first ladder (no new dependency/abstraction
+   unless needed).
+
+Then:
+- **Good** → add `spec:approved` (**Approve spec & build**). That's it — Scheduler takes over.
+- **Fixable** → edit the spec comment directly (pencil) or re-add `groom` to regenerate; only
+  approve afterwards.
+- **Wrong / too big / out of order** → comment why; don't approve; optionally close, or add
+  `priority:*` to defer. Never approve a spec you haven't read.
+
+**Ordering & rolling window:** approve **2–4 at most** in flight, in dependency order
+(`docs/kb/graph.json` `depends_on` edges: `#5→#1`, `#7→#5`, `#4→#3`, `#6→#3+#5`, `#9→#5`,
+`#10→#1+#3`, `#8→#1`, `#12→#3+#6`). The Scheduler holds unmet dependencies as
+`blocked:dependency`; keep `priority:p0`/`priority:p1` for urgent reordering.
+
+Approving an issue that has **no spec yet** is allowed but auto-groom runs first and clears
+the approval, so the spec always waits for your review anyway — prefer approving after review.
+
+### C. Review and merge a PR
+
+Each agent PR (`Implement #N: …`, branch `agent/issue-N`) includes: summary, verification
+(`make check`, repro-gate log, Playwright e2e), UI validation notes + screenshots, reviewer
+verdict, alignment verdict.
+
+Before merging:
+- **Gates green:** `agent:reviewed` (no `must_fix` findings), `goal:aligned`, no
+  `needs-revision`, no `needs-goal-confirmation`, CI green if checks ran (agent PRs built by
+  `GITHUB_TOKEN` often show no separate CI checks — the build workflow already ran the same
+  gates; run `make check` + `npm --prefix frontend run test:e2e` locally if unsure).
+- **Risk tier:** `risk:low` → skim diff + screenshots; `risk:med` → read the diff; `risk:high`
+  → check out and test locally (`gh pr checkout N -R sooflee/homebar`).
+- **Screenshots:** compare before/after expectations on the PR body.
+- **Merge:** `gh pr merge N -R sooflee/homebar --squash --delete-branch` (or GitHub UI).
+  `Closes #N` closes the issue; Scheduler picks up next work when a PR closes.
+
+Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or anything red.
+
+### D. Answer a goal question (`needs-goal-confirmation`)
+
+1. Open the PR's **Goal alignment check (agent)** comment → read the **🖐 Human intervention
+   needed** question.
+2. Answer it on the PR as a comment (confirm the goal, reject, or decide the goal is changing).
+3. Then:
+   - **Existing goal stands / PR is on goal** → re-run:
+     `gh workflow run alignment.yml -R sooflee/homebar -f pr_number=<N>`; it re-reviews and
+     flips to `goal:aligned` (label removed automatically) if satisfied.
+   - **Goal is changing** → edit `docs/GOALS.md` and the `goal:*` nodes/edges in
+     `docs/kb/graph.json` (human-approved PR, `make graph-check`), then re-run alignment.
+   - **Declined** → close the PR (and issue if needed; remove `agent:running` etc.).
+4. A PR stays blocked until a human resolves this. Never "just remove the label".
+
+### E. Unblock failures (`agent:needs-human`, `needs-revision`)
+
+- **`agent:needs-human` on an issue** → a workflow step failed. Open the latest run for that
+  issue (Actions tab or issue timeline), read the failed step log:
+  - missing spec → spec guard worked; add `groom`, review spec, then `spec:approved`;
+  - agent/checks/repro/e2e failed → fix the cause (comment, regenerate spec with `groom`,
+    adjust scope) then **remove the `agent:needs-human` label** — removing it triggers the
+    Scheduler again;
+  - `groom.yml` failed → removes `agent:grooming` + adds `agent:needs-human`; re-add `groom`
+    after removing `agent:needs-human`.
+- **`needs-revision` on a PR** → reviewer found `must_fix` issues after up to 2 rounds. Read the
+  inline review comments; either fix locally/push (a human push triggers `Review` again), or
+  ask the builder to retry (`gh workflow run build.yml -R sooflee/homebar -f issue_number=N`),
+  or close it. Clear `needs-revision` (re-review sets `agent:reviewed`) once resolved.
+- **Stuck/cancel**: `gh run list -R sooflee/homebar --status in_progress` then
+  `gh run cancel <id> -R sooflee/homebar`; clear stale `agent:running`/`agent:queued` labels
+  (`gh issue edit N -R sooflee/homebar --remove-label agent:running --remove-label agent:queued`).
+- **Runaway or budget alarm**: disable the offending workflow in the Actions tab (or cancel
+  runs), lower `wip_limit`/`groom_wip_limit` in `docs/kb/concurrency.json`.
+
+### F. Keep the queue & goals healthy
+
+- **Rolling window**: aim for 1–3 specs in `spec:ready-for-review` and ≤ 2–4 approved specs
+  waiting. Approve as you merge; don't bulk-approve the backlog.
+- **Dependencies / order**: if work should wait for another issue, add
+  `{"from":"issue:A","to":"issue:B","rel":"depends_on"}` to `docs/kb/graph.json` (acyclic,
+  validated by `make graph-check`). The Scheduler then holds A until B is closed.
+- **Priorities**: `gh issue edit N -R sooflee/homebar --add-label priority:p0` (or `p1`).
+  Scheduler order: p0 → p1 → default, by issue number, conflict/dependency gates first.
+- **Plans change**: edit `docs/GOALS.md` (north star, phase, goals, non-goals) + matching
+  `goal:*` nodes/edges in `graph.json`; run `make graph-check`; if direction shifts
+  meaningfully add a decision record in `docs/kb/decisions/`.
+- **Dry-run the planner** anytime:
+  `GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run`
+- **Config** (`docs/kb/concurrency.json`): `wip_limit` (3 builds), `groom_wip_limit` (2),
+  `auto_groom_ideas` (true), `spec_review_buffer` (3), `serialize_paths` (hot files),
+  `shared_overlap_paths`.
+
+### G. Ops: secrets, agents, deploys, budgets
+
+- **Secrets/variables** (`gh secret set … -R sooflee/homebar`, `gh variable set …`):
+  - `DEEPSEEK_API_KEY` (current runner), optional `ANTHROPIC_API_KEY` /
+    `CLAUDE_CODE_OAUTH_TOKEN`; vars `AGENT=deepseek|claude|opencode`, `AGENT_MODEL`.
+  - `CLOUDFLARE_API_TOKEN` (Workers Scripts + Pages + D1 edit), `CLOUDFLARE_ACCOUNT_ID`;
+    var `DEPLOY_ENABLED=true` turns on CI deploy.
+  - Worker secret `SESSION_SECRET`: `npx wrangler secret put SESSION_SECRET`.
+- **Rotate any key that was ever pasted in chat/logs** at the provider, then update the GitHub
+  secret: `gh secret set DEEPSEEK_API_KEY -R sooflee/homebar`.
+- **Switch agent**: set repo variable `AGENT=claude` (+ secret); no workflow edits needed.
+- **Deploy**: `make deploy` (Worker + Pages) or CI deploy; D1 migrations via
+  `make db-migrate-remote`. Live URL https://homebar-8d5.pages.dev.
+- **Budgets**: watch GitHub Actions minutes (private repo ~2,000/mo free) and DeepSeek spend.
+  Levers: `wip_limit`, `groom_wip_limit`, scout/UX cron cadence, workflow disable.
+- **Repo settings**: Actions allowed to create PRs must stay enabled; later enable branch
+  protection with required checks + merge queue + auto-merge for `risk:low`.
+- **Do not** hand-edit migrations already applied to D1, commit `.env`/`.dev.vars`, or paste
+  secrets in issues/PRs/chat.
+
+## 5. Cadence
+
+| When | What (time) |
+|---|---|
+| **Daily** (10–15 min) | Agent Ops: clear **Backlog** calls; skim specs and approve 1–3; resolve **Needs you** (goal questions / failures); review & merge clean PRs; confirm agents are running or the queue is intentionally idle |
+| **Weekly** (20–30 min) | Review Goals/graph statuses + open issues; check Actions minutes & API spend; skim Scout/UX findings for quality; prune stale ideas (`idea:declined`); adjust priorities/dependencies; confirm KB matches reality |
+| **As needed** | Goal-change PRs (`GOALS.md` + graph), secret rotation, incident handling (§4E), capacity changes (`concurrency.json`), enabling auto-merge after branch protection |
+
+## 6. Command cheat sheet
+
+```sh
+make dashboard                                   # Agent Ops at http://127.0.0.1:4310
+gh issue view N -R sooflee/homebar --comments    # read drafted spec / discussion
+gh issue edit N -R sooflee/homebar --add-label groom         # draft/regenerate spec
+gh issue edit N -R sooflee/homebar --add-label spec:approved # approve spec (after reading!)
+gh issue edit N -R sooflee/homebar --add-label priority:p0   # prioritize
+gh issue edit N -R sooflee/homebar --remove-label agent:needs-human  # retry an issue
+gh workflow run alignment.yml -R sooflee/homebar -f pr_number=N      # re-check goals
+gh workflow run review.yml -R sooflee/homebar -f pr_number=N         # fresh review
+gh workflow run build.yml -R sooflee/homebar -f issue_number=N       # manual rebuild
+gh workflow run idea-scout.yml -R sooflee/homebar -f max_ideas=2     # run the Scout now
+gh workflow run ux-sim.yml -R sooflee/homebar -f max_findings=2      # run UX personas now
+gh pr merge N -R sooflee/homebar --squash --delete-branch            # merge a clean PR
+GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
+make check && make graph-check && npm --prefix frontend run test:e2e # local verification
+make deploy                                      # deploy Worker + Pages
+```
+
+## 7. Do / Don't
+
+**Do:** read the spec before approving · approve a rolling window (2–4) in dependency order ·
+answer goal questions on the PR and re-run alignment · keep `GOALS.md` + graph goal nodes
+human-owned · rotate exposed keys · clear `agent:needs-human` only after fixing the cause ·
+respect red checks and review/alignment labels.
+
+**Don't:** bulk-approve un-groomed ideas and walk away · edit `GOALS.md` without updating
+`graph.json` (and `make graph-check`) · merge `needs-goal-confirmation` / `needs-revision` /
+red PRs · let agents invent goals · paste secrets in chat or issues · change
+migrations already applied to D1 · tune WIP above what you can review/merge.
+
+## 8. "Done for today" checklist
+
+- [ ] Agent Ops Backlog: no item awaiting my yes/no that I meant to decide today
+- [ ] `Needs you`: empty (or each item intentionally waiting on someone/something)
+- [ ] Every merged PR was clean (`agent:reviewed` + `goal:aligned`)
+- [ ] 1–3 specs approved and building, or builds running/queue intentionally healthy
+- [ ] No unexplained red runs, stale `agent:running`/`agent:grooming` labels, or runaway spend
+- [ ] Goals/graph/KB still match what I actually want next

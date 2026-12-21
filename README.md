@@ -83,6 +83,10 @@ Work enters through GitHub Issues, gets groomed into a spec, and an approved spe
 an agent into a PR with verification and UI screenshots. The organized knowledge base is at
 [`docs/kb/README.md`](docs/kb/README.md).
 
+**Your role as the human ops manager is documented in [`HUMAN.md`](HUMAN.md)** — the daily
+10–15 minute routine, human-only gates (goals, spec approval, backlog yes/no, goal questions,
+merging), playbooks, and command cheat sheet.
+
 1. Open a **Rough idea** or **Bug report** issue (templates in `.github/ISSUE_TEMPLATE/`).
    New ideas start with the `idea` label.
 2. Add the `groom` label (or run the **Groom spec** workflow manually with an issue number).

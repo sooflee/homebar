@@ -13,8 +13,9 @@ npm --prefix frontend run test:e2e   # Playwright e2e vs seeded demo bar (starts
 ```
 
 Local dev uses ports **8100** (FastAPI) and **5173** (Vite), plus 4173 for Playwright's Vite
-server. Project docs: `docs/PRD.md`, `ARCHITECTURE.md`, and the knowledge base at
-`docs/kb/README.md`.
+server. Project docs: `docs/PRD.md`, `ARCHITECTURE.md`, the knowledge base at
+`docs/kb/README.md`, and `HUMAN.md` for the human ops manager role / gates you must never
+bypass (goal edits, `spec:approved`, merges).
 
 ## Before writing code: the reuse-first ladder (ponytail)
 
