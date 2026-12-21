@@ -1,6 +1,17 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { screenshot } from './helpers'
+
+async function signInAsDemoAdmin(page: Page) {
+  await page.goto('/admin')
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await page.getByLabel('Email').fill('demo@example.com')
+  await page.getByLabel('Password').fill('demo-password')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('heading', { name: 'Guest menu link' })).toBeVisible()
+}
 
 test('admin signs in and sees guest link, copy button, and QR code', async ({
   context,
@@ -45,6 +56,23 @@ test('admin signs in and sees guest link, copy button, and QR code', async ({
   const clipboardText = await page.evaluate(() => navigator.clipboard.readText())
   expect(clipboardText).toBe(guestUrl)
   await screenshot(page, 'admin-qr-copied.png')
+})
+
+test('copy link reports Copy failed when the clipboard rejects', async ({ page }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error('clipboard blocked')) },
+    })
+  })
+
+  await signInAsDemoAdmin(page)
+  await page.getByRole('button', { name: 'Copy link' }).click()
+  await expect(page.getByRole('button', { name: 'Copy failed' })).toBeVisible()
+  expect(pageErrors).toEqual([])
+  await screenshot(page, 'admin-qr-copy-failed.png')
 })
 
 test('admin sign-in rejects a wrong password', async ({ page }) => {

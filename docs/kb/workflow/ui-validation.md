@@ -23,7 +23,8 @@ what the user sees.
     `order-other-guest` (Sam, pending, Red Wine) belongs to `other-guest-token` and must
     never appear for the demo guest.
   - Admin host login: `demo@example.com` / `demo-password` (a fixed local demo/test
-    fixture seeded by `scripts/seed_demo.py`, not a production secret).
+    fixture seeded locally by `scripts/seed_demo.py`; local-only and never emitted by
+    `--emit-sql`, not a production secret).
 - **Local-only e2e fixtures** (`scripts/seed_demo.py --with-e2e-fixtures`, passed only by
   `scripts/e2e-backend.sh`; never emitted by `--emit-sql`): an isolated bar `history-bar`
   ("History Bar") with admin `history-host@example.com` / `history-password-123` and 24
