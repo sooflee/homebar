@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { formatPrice } from './money'
 import './MenuManager.css'
 
@@ -31,8 +31,11 @@ type LoadStatus = 'loading' | 'unauthenticated' | 'error' | 'ready'
 type MutationResult = { kind: 'ok' } | { kind: 'unauth' } | { kind: 'error'; message: string }
 
 export default function MenuManager() {
+  const navigate = useNavigate()
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [bar, setBar] = useState<Bar | null>(null)
+  const [role, setRole] = useState('bartender')
+  const [signingOut, setSigningOut] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
   const [drinks, setDrinks] = useState<Drink[]>([])
 
@@ -69,7 +72,7 @@ export default function MenuManager() {
           setStatus('error')
           return
         }
-        const me = (await meRes.json()) as { bar: Bar }
+        const me = (await meRes.json()) as { bar: Bar; role?: string }
         const [categoriesRes, drinksRes] = await Promise.all([
           fetch('/api/staff/menu/categories'),
           fetch('/api/staff/menu/drinks'),
@@ -87,6 +90,7 @@ export default function MenuManager() {
         const drinksBody = (await drinksRes.json()) as { drinks: Drink[] }
         if (cancelled) return
         setBar(me.bar)
+        setRole(me.role ?? 'bartender')
         setCategories(categoriesBody.categories)
         setDrinks(drinksBody.drinks)
         setStatus('ready')
@@ -339,13 +343,44 @@ export default function MenuManager() {
     }
   }
 
+  async function handleSignOut() {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      if (role === 'admin') {
+        await fetch('/api/auth/logout', { method: 'POST' })
+      } else {
+        await fetch('/api/staff/session', { method: 'DELETE' })
+      }
+    } catch {
+      // Navigate to sign-in even if the request could not complete.
+    }
+    navigate(role === 'admin' ? '/login' : '/staff', { replace: true })
+  }
+
   const currency = bar?.currency ?? 'USD'
 
   return (
     <main className="menu-manager">
       <header className="menu-manager-header">
-        <h1>Menu manager</h1>
-        {status === 'ready' && bar !== null && <p className="bar-name">{bar.name}</p>}
+        <div>
+          <h1>Menu manager</h1>
+          {status === 'ready' && bar !== null && <p className="bar-name">{bar.name}</p>}
+        </div>
+        {status === 'ready' && (
+          <nav className="menu-manager-nav" aria-label="Staff navigation">
+            <Link to="/staff/queue" className="menu-nav-link">
+              Order queue
+            </Link>
+            <button
+              type="button"
+              disabled={signingOut}
+              onClick={() => void handleSignOut()}
+            >
+              Sign out
+            </button>
+          </nav>
+        )}
       </header>
 
       {status === 'loading' && <p className="loading">Loading menu…</p>}
