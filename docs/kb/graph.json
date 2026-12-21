@@ -78,7 +78,8 @@
       "id": "cap:guest-cart",
       "type": "capability",
       "label": "Guest cart and order submission",
-      "status": "backlog"
+      "status": "done",
+      "paths": ["src/routes_public.py", "src/db.py", "src/local_db.py", "frontend/src/GuestMenu.tsx", "frontend/src/GuestMenu.css", "frontend/src/guestToken.ts", "tests/test_orders.py", "tests/test_db.py", "frontend/e2e/guest-order.spec.ts"]
     },
     {
       "id": "cap:guest-order-status",
@@ -238,7 +239,7 @@
       "id": "issue:3",
       "type": "issue",
       "label": "Guest cart and order submission",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/3"
     },
     {
@@ -571,6 +572,9 @@
     {"from": "cap:public-menu", "to": "comp:frontend", "rel": "implemented_in"},
     {"from": "cap:admin-auth", "to": "comp:backend", "rel": "implemented_in"},
     {"from": "cap:admin-auth", "to": "comp:database", "rel": "implemented_in"},
+    {"from": "cap:guest-cart", "to": "comp:backend", "rel": "implemented_in"},
+    {"from": "cap:guest-cart", "to": "comp:frontend", "rel": "implemented_in"},
+    {"from": "cap:guest-cart", "to": "comp:e2e", "rel": "implemented_in"},
     {"from": "cap:ui-validation", "to": "comp:e2e", "rel": "implemented_in"},
     {"from": "cap:ui-validation", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:spec-pipeline", "to": "comp:agent-workflow", "rel": "implemented_in"},

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { getGuestToken } from './guestToken'
 import './GuestMenu.css'
 
 type Bar = {
@@ -38,6 +39,12 @@ type MenuState =
   | { status: 'error' }
   | { status: 'ready'; menu: Menu }
 
+type PlacedOrder = {
+  id: string
+  status: string
+  total_cents: number
+}
+
 function formatPrice(priceCents: number, currency: string): string {
   if (priceCents === 0) {
     return 'Free'
@@ -74,6 +81,13 @@ function groupDrinks(menu: Menu): Section[] {
 
 function GuestMenu({ slug }: { slug: string }) {
   const [state, setState] = useState<MenuState>({ status: 'loading' })
+  const [cart, setCart] = useState<Record<string, number>>({})
+  const [cartOpen, setCartOpen] = useState(false)
+  const [guestName, setGuestName] = useState('')
+  const [orderNote, setOrderNote] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const [placedOrder, setPlacedOrder] = useState<PlacedOrder | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -131,6 +145,95 @@ function GuestMenu({ slug }: { slug: string }) {
 
   const { menu } = state
   const sections = groupDrinks(menu)
+  const drinksById = new Map(menu.drinks.map((drink) => [drink.id, drink]))
+  const cartLines = Object.entries(cart)
+    .map(([drinkId, quantity]) => {
+      const drink = drinksById.get(drinkId)
+      return drink ? { drink, quantity } : null
+    })
+    .filter((line): line is { drink: Drink; quantity: number } => line !== null)
+  const cartCount = cartLines.reduce((sum, line) => sum + line.quantity, 0)
+  const cartTotalCents = cartLines.reduce(
+    (sum, line) => sum + line.drink.price_cents * line.quantity,
+    0,
+  )
+
+  function addDrink(drinkId: string) {
+    setPlacedOrder(null)
+    setCart((current) => {
+      const next = Math.min((current[drinkId] ?? 0) + 1, 99)
+      return { ...current, [drinkId]: next }
+    })
+  }
+
+  function changeQuantity(drinkId: string, delta: number) {
+    setCart((current) => {
+      const next = (current[drinkId] ?? 0) + delta
+      if (next <= 0) {
+        const copy = { ...current }
+        delete copy[drinkId]
+        if (Object.keys(copy).length === 0) {
+          setCartOpen(false)
+        }
+        return copy
+      }
+      return { ...current, [drinkId]: Math.min(next, 99) }
+    })
+  }
+
+  function openCart() {
+    setError('')
+    setCartOpen(true)
+  }
+
+  function closeCart() {
+    setError('')
+    setCartOpen(false)
+  }
+
+  async function placeOrder() {
+    if (cartLines.length === 0) return
+    setSubmitting(true)
+    setError('')
+    try {
+      const res = await fetch(`/api/bars/${encodeURIComponent(slug)}/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          guest_token: getGuestToken(),
+          guest_name: guestName.trim(),
+          note: orderNote.trim(),
+          items: cartLines.map(({ drink, quantity }) => ({
+            drink_id: drink.id,
+            quantity,
+          })),
+        }),
+      })
+      if (res.status === 201) {
+        const order = (await res.json()) as PlacedOrder
+        setCart({})
+        setGuestName('')
+        setOrderNote('')
+        setCartOpen(false)
+        setPlacedOrder(order)
+        return
+      }
+      let detail = 'Could not place order'
+      try {
+        const body = (await res.json()) as { detail?: unknown }
+        if (typeof body.detail === 'string') {
+          detail = body.detail
+        }
+      } catch {
+        // Ignore non-JSON error bodies and keep the fallback message.
+      }
+      setError(detail)
+    } catch {
+      setError('Could not place order')
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
   return (
     <main className="menu">
@@ -138,6 +241,21 @@ function GuestMenu({ slug }: { slug: string }) {
         <h1>{menu.bar.name}</h1>
         {menu.bar.tagline && <p className="menu-tagline">{menu.bar.tagline}</p>}
       </header>
+
+      {placedOrder && (
+        <section className="order-success" role="status">
+          <h2>Order placed</h2>
+          <p>Status: {placedOrder.status}</p>
+          <p>Total: {formatPrice(placedOrder.total_cents, menu.bar.currency)}</p>
+          <button
+            type="button"
+            className="order-success-button"
+            onClick={() => setPlacedOrder(null)}
+          >
+            Back to menu
+          </button>
+        </section>
+      )}
 
       <div className="menu-sections">
         {sections.map((section) => (
@@ -166,6 +284,16 @@ function GuestMenu({ slug }: { slug: string }) {
                   <span className="drink-price">
                     {formatPrice(drink.price_cents, menu.bar.currency)}
                   </span>
+                  {drink.is_available && (
+                    <button
+                      type="button"
+                      className="drink-add"
+                      aria-label={`Add ${drink.name}`}
+                      onClick={() => addDrink(drink.id)}
+                    >
+                      Add
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -173,9 +301,101 @@ function GuestMenu({ slug }: { slug: string }) {
         ))}
       </div>
 
+      {cartOpen && (
+        <div className="cart-overlay">
+          <div
+            className="cart-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cart-heading"
+          >
+            <div className="cart-dialog-header">
+              <h2 id="cart-heading">Your cart</h2>
+              <button type="button" className="cart-close" onClick={closeCart}>
+                Close
+              </button>
+            </div>
+            <ul className="cart-lines">
+              {cartLines.map(({ drink, quantity }) => (
+                <li key={drink.id} className="cart-line">
+                  <div className="cart-line-info">
+                    <span className="cart-line-name">{drink.name}</span>
+                    <span className="cart-line-price">
+                      {formatPrice(drink.price_cents * quantity, menu.bar.currency)}
+                    </span>
+                  </div>
+                  <div className="cart-stepper">
+                    <button
+                      type="button"
+                      aria-label={`Decrease ${drink.name}`}
+                      onClick={() => changeQuantity(drink.id, -1)}
+                    >
+                      −
+                    </button>
+                    <span className="cart-qty">{quantity}</span>
+                    <button
+                      type="button"
+                      aria-label={`Increase ${drink.name}`}
+                      onClick={() => changeQuantity(drink.id, 1)}
+                      disabled={quantity >= 99}
+                    >
+                      +
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <div className="cart-total-row">
+              <span>Total</span>
+              <span className="cart-total">
+                {formatPrice(cartTotalCents, menu.bar.currency)}
+              </span>
+            </div>
+            <div className="cart-field">
+              <label htmlFor="cart-name">Name (optional)</label>
+              <input
+                id="cart-name"
+                type="text"
+                maxLength={100}
+                value={guestName}
+                onChange={(event) => setGuestName(event.target.value)}
+              />
+            </div>
+            <div className="cart-field">
+              <label htmlFor="cart-note">Order note (optional)</label>
+              <textarea
+                id="cart-note"
+                maxLength={500}
+                rows={2}
+                value={orderNote}
+                onChange={(event) => setOrderNote(event.target.value)}
+              />
+            </div>
+            {error && (
+              <p className="cart-error" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              type="button"
+              className="place-order-button"
+              onClick={() => void placeOrder()}
+              disabled={submitting}
+            >
+              {submitting ? 'Placing order…' : 'Place order'}
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="cart-bar">
-        <button type="button" className="cart-button" disabled>
-          Cart
+        <button
+          type="button"
+          className="cart-button"
+          disabled={cartCount === 0}
+          onClick={openCart}
+        >
+          {cartCount === 0 ? 'Cart' : `Cart (${cartCount})`}
         </button>
       </div>
     </main>

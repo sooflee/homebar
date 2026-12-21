@@ -7,7 +7,7 @@ the Pyodide runtime has no ``sqlite3`` module.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +53,10 @@ class LocalDatabase:
             self._conn.rollback()
             raise
         self._conn.commit()
+
+    async def batch(self, statements: Sequence[tuple[str, Params]]) -> None:
+        """Run several write statements atomically (D1 ``batch`` equivalent)."""
+        await self.execute_many(statements)
 
     def close(self) -> None:
         self._conn.close()

@@ -33,6 +33,10 @@ class Database(Protocol):
         """Run several write statements atomically (one transaction/batch)."""
         ...
 
+    async def batch(self, statements: Sequence[tuple[str, Params]]) -> None:
+        """Run several write statements atomically (alias of ``execute_many``)."""
+        ...
+
 
 def _to_py(value: Any) -> Any:
     """Convert a Workers JsProxy into plain Python, if needed."""
@@ -81,6 +85,9 @@ class D1Database:
         return int(changes or 0)
 
     async def execute_many(self, statements: Iterable[tuple[str, Params]]) -> None:
+        await self.batch(list(statements))
+
+    async def batch(self, statements: Sequence[tuple[str, Params]]) -> None:
         stmts = []
         for sql, params in statements:
             stmt = self._binding.prepare(sql)
