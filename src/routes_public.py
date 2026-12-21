@@ -7,6 +7,9 @@ in ``src/main.py``. Use ``db: DbSession`` from ``deps`` for database access.
 
 from __future__ import annotations
 
+import json
+import logging
+import re
 from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import uuid4
@@ -28,6 +31,26 @@ TrimmedToken = Annotated[
 TrimmedShort = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 TrimmedNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 TrimmedItemNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+TrimmedRoute = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+TrimmedErrorName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+]
+TrimmedErrorMessage = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+OptionalBarSlug = Annotated[
+    str | None, StringConstraints(strip_whitespace=True, max_length=100)
+]
+
+GUEST_TOKEN_RE = re.compile(r"guest_token=[^&\s\"']*", re.IGNORECASE)
+CLIENT_ERROR_LOGGER = logging.getLogger("homebar.client_errors")
+
+
+class ClientErrorReport(BaseModel):
+    route: TrimmedRoute
+    error_name: TrimmedErrorName
+    error_message: TrimmedErrorMessage = ""
+    bar_slug: OptionalBarSlug = None
 
 
 class OrderItemIn(BaseModel):
@@ -41,6 +64,47 @@ class OrderCreate(BaseModel):
     guest_name: TrimmedShort = ""
     note: TrimmedNote = ""
     items: list[OrderItemIn] = Field(min_length=1, max_length=100)
+
+
+def _sanitize_route(route: str) -> str:
+    path = route.split("?", 1)[0].split("#", 1)[0].strip()
+    return path or "/"
+
+
+def _redact_guest_token(message: str) -> str:
+    return GUEST_TOKEN_RE.sub("guest_token=[redacted]", message)
+
+
+@router.post("/client-errors", status_code=202)
+async def report_client_error(payload: ClientErrorReport, db: DbSession) -> JSONResponse:
+    bar_id: str | None = None
+    if payload.bar_slug:
+        bar = await fetch_bar_by_slug(db, payload.bar_slug)
+        if bar is not None:
+            bar_id = bar["id"]
+
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    error_id = uuid4().hex
+    route = _sanitize_route(payload.route)
+    error_message = _redact_guest_token(payload.error_message)
+    await db.execute(
+        "INSERT INTO client_errors (id, bar_id, route, error_name, error_message, "
+        "created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (error_id, bar_id, route, payload.error_name, error_message, now),
+    )
+
+    record = {
+        "id": error_id,
+        "bar_id": bar_id,
+        "route": route,
+        "error_name": payload.error_name,
+        "error_message": error_message,
+        "created_at": now,
+    }
+    CLIENT_ERROR_LOGGER.warning(
+        "client_error %s", json.dumps(record, sort_keys=True, separators=(",", ":"))
+    )
+    return JSONResponse({"id": error_id}, status_code=202)
 
 
 @router.get("/{slug}")

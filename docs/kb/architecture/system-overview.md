@@ -36,8 +36,10 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
 - **`src/deps.py`** — `get_db()` dependency + `DbSession` annotation.
 - **`src/routes_auth.py`, `routes_public.py`, `routes_staff.py`, `routes_admin.py`** — domain
   router slots (prefixes `/api/auth`, `/api/bars`, `/api/staff`, `/api/admin`). Features add
-  endpoints here, never in `main.py`. `routes_public.py` currently serves
-  `GET /api/bars/{slug}` (public menu, from issue #2).
+  endpoints here, never in `main.py`. `routes_public.py` serves
+  `GET /api/bars/{slug}` (public menu, from issue #2), guest order routes, and
+  `POST /api/bars/client-errors` (bounded client error reports stored in `client_errors` and
+  logged to `homebar.client_errors`, from issue #43).
 - **`src/menu.py`** — public read-only menu query (`fetch_public_menu`) returning bar,
   categories, and drinks; Worker-safe (no `sqlite3`/`local_db`).
 - **`src/db.py`** — `Database` protocol + `D1Database` (JsProxy → Python via `to_py()`).
@@ -45,7 +47,9 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   only (Pyodide on Workers has no `sqlite3`).
 - **`src/worker.py`** — Workers entrypoint: `Default = asgi.entrypoint(app)`.
 - **`frontend/`** — React 19 + Vite + TypeScript SPA with `react-router-dom`; `/api` proxy to
-  `127.0.0.1:8100` in dev. Pages are auto-discovered: each
+  `127.0.0.1:8100` in dev. Root `ErrorBoundary.tsx` renders a recovery screen for uncaught
+  render errors and `errorReporting.ts` posts bounded, token-redacted reports (plus global
+  `error`/`unhandledrejection` handlers installed in `main.tsx`). Pages are auto-discovered: each
   `frontend/src/pages/<Name>Page.tsx` exports `path` + a default component
   (`import.meta.glob` in `src/routes.tsx`); own CSS per page/component.
   `pages/GuestMenuPage.tsx` (`/b/:slug`) renders the read-only guest menu
