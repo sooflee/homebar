@@ -39,7 +39,11 @@ def fetch_digest(
     query = urllib.parse.urlencode({"window_hours": window_hours, "min_count": threshold})
     request = urllib.request.Request(
         f"{url}?{query}",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "Homebar-Error-Monitor/1.0 (+https://github.com/sooflee/homebar)",
+        },
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
