@@ -42,6 +42,12 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   logged to `homebar.client_errors`, from issue #43).
 - **`src/menu.py`** — public read-only menu query (`fetch_public_menu`) returning bar,
   categories, and drinks; Worker-safe (no `sqlite3`/`local_db`).
+- **`src/error_logging.py`** — pure ASGI middleware installed in `create_app()`. An unhandled
+  exception on `/api` or `/api/*` emits one sorted-JSON line to `homebar.server_errors`, best-
+  effort inserts a bounded, redacted row into `server_errors` (nullable `bar_id` resolved from
+  the public slug or a validated staff/admin session), and returns the stable generic
+  `{"detail": "Internal server error"}` 500 response; handled HTTP/validation/404 errors and
+  non-`/api` requests are untouched (issue #53).
 - **`src/db.py`** — `Database` protocol + `D1Database` (JsProxy → Python via `to_py()`).
 - **`src/local_db.py`** — `LocalDatabase` SQLite adapter; imported lazily for local dev/tests
   only (Pyodide on Workers has no `sqlite3`).

@@ -17,6 +17,7 @@ specs ship)
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
 | `client_errors` | Bounded frontend error reports (issue #43) | `id`, `bar_id` (SET NULL), `route` (pathname only), `error_name`, `error_message` (token-redacted), `created_at` |
+| `server_errors` | Bounded Worker/API server error records for unhandled `/api/*` exceptions (issue #53) | `id`, `request_id`, `bar_id` (SET NULL, best-effort), `method`, `path` (pathname only, redacted), `status_code` (500), `error_type`, `error_message` (redacted, bounded), `created_at` |
 
 ## Conventions
 

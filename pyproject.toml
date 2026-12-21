@@ -34,4 +34,4 @@ extend-exclude = ["python_modules", "frontend", ".venv-workers"]
 select = ["E", "F", "I", "N", "UP", "B", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["auth", "db", "deps", "local_db", "main", "menu", "routes_admin", "routes_auth", "routes_public", "routes_staff"]
+known-first-party = ["auth", "db", "deps", "error_logging", "local_db", "main", "menu", "routes_admin", "routes_auth", "routes_public", "routes_staff"]
