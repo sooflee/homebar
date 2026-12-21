@@ -1,18 +1,39 @@
 import { useEffect, useState } from 'react'
 import './App.css'
+import GuestMenu from './GuestMenu'
 
 type Health = { status: string; database: boolean }
 
+function guestSlug(pathname: string): string | null {
+  const match = /^\/b\/([^/]+)\/?$/.exec(pathname)
+  if (!match) {
+    return null
+  }
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return null
+  }
+}
+
 function App() {
+  const slug = guestSlug(window.location.pathname)
   const [health, setHealth] = useState<Health | null>(null)
   const [error, setError] = useState(false)
 
   useEffect(() => {
+    if (slug !== null) {
+      return
+    }
     fetch('/api/health')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('bad status'))))
       .then((data: Health) => setHealth(data))
       .catch(() => setError(true))
-  }, [])
+  }, [slug])
+
+  if (slug !== null) {
+    return <GuestMenu slug={slug} />
+  }
 
   const state = health ? 'ok' : error ? 'down' : 'loading'
   const message = health

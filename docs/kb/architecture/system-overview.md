@@ -31,12 +31,16 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
 
 ## Key components
 
-- **`src/main.py`** — `create_app()`, `get_db()` dependency, health route, static catch-all.
+- **`src/main.py`** — `create_app()`, `get_db()` dependency, health route, public bar menu
+  route (`GET /api/bars/{slug}`), static catch-all.
+- **`src/menu.py`** — public read-only menu query (`fetch_public_menu`) returning bar,
+  categories, and drinks; Worker-safe (no `sqlite3`/`local_db`).
 - **`src/db.py`** — `Database` protocol + `D1Database` (JsProxy → Python via `to_py()`).
 - **`src/local_db.py`** — `LocalDatabase` SQLite adapter; imported lazily for local dev/tests
   only (Pyodide on Workers has no `sqlite3`).
 - **`src/worker.py`** — Workers entrypoint: `Default = asgi.entrypoint(app)`.
 - **`frontend/`** — React 19 + Vite + TypeScript SPA; `/api` proxy to `127.0.0.1:8100` in dev.
+  `/b/:slug` renders the read-only guest menu (`GuestMenu.tsx`).
 - **`frontend/e2e/`** — Playwright tests + `screenshot()` helper; config starts seeded API + Vite.
 - **`scripts/seed_demo.py`** — deterministic demo bar ("The Home Bar", slug `demo-bar`) for
   local e2e and screenshots.

@@ -23,6 +23,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from db import D1Database, Database
+from menu import fetch_public_menu
 
 
 def get_db(request: Request) -> Database:
@@ -73,6 +74,15 @@ def create_app() -> FastAPI:
     async def health(db: Annotated[Database, Depends(get_db)]) -> dict[str, Any]:
         row = await db.fetch_one("SELECT 1 AS ok")
         return {"status": "ok", "database": bool(row and row["ok"] == 1)}
+
+    @app.get("/api/bars/{slug}")
+    async def public_menu(
+        slug: str, db: Annotated[Database, Depends(get_db)]
+    ) -> JSONResponse:
+        menu = await fetch_public_menu(db, slug)
+        if menu is None:
+            return JSONResponse({"detail": "Bar not found"}, status_code=404)
+        return JSONResponse(menu)
 
     # On Workers, unmatched paths (including SPA routes like /b/my-bar) are served
     # from the static-assets binding. Locally Vite serves the SPA instead.
