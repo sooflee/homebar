@@ -1,0 +1,94 @@
+.staff-login {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 3rem 1.5rem;
+}
+
+.staff-login .kicker {
+  margin: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.staff-login h1 {
+  margin: 0.4rem 0 0.75rem;
+  font-size: clamp(2rem, 8vw, 3rem);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.staff-login .helper {
+  margin: 0 0 1.75rem;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.staff-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.staff-login-form label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.staff-login-form input {
+  width: 100%;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid #c9bda9;
+  border-radius: 0.5rem;
+  background: #fffdf8;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.1rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.staff-login-form input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.staff-login-form .error {
+  margin: 0.25rem 0 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #f7e2dc;
+  color: #8c3527;
+  font-size: 0.9rem;
+}
+
+.staff-login-form button {
+  margin-top: 0.75rem;
+  padding: 0.9rem 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.staff-login-form button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.staff-login-form button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

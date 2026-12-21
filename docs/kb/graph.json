@@ -97,7 +97,8 @@
       "id": "cap:shift-auth",
       "type": "capability",
       "label": "Staff shift-code auth and role guards",
-      "status": "backlog"
+      "status": "done",
+      "paths": ["src/auth.py", "src/routes_staff.py", "src/routes_admin.py", "tests/test_shift_auth.py", "frontend/src/pages/StaffLoginPage.tsx", "frontend/e2e/staff-login.spec.ts"]
     },
     {
       "id": "cap:order-queue",
@@ -570,6 +571,9 @@
 
     {"from": "cap:public-menu", "to": "comp:backend", "rel": "implemented_in"},
     {"from": "cap:public-menu", "to": "comp:frontend", "rel": "implemented_in"},
+    {"from": "cap:shift-auth", "to": "comp:backend", "rel": "implemented_in"},
+    {"from": "cap:shift-auth", "to": "comp:frontend", "rel": "implemented_in"},
+    {"from": "cap:shift-auth", "to": "comp:e2e", "rel": "implemented_in"},
     {"from": "cap:admin-auth", "to": "comp:backend", "rel": "implemented_in"},
     {"from": "cap:admin-auth", "to": "comp:database", "rel": "implemented_in"},
     {"from": "cap:guest-cart", "to": "comp:backend", "rel": "implemented_in"},

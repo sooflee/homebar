@@ -8,4 +8,6 @@ PYTHONPATH=src uv run python scripts/seed_demo.py --db /tmp/homebar-e2e.db
 
 export PYTHONPATH=src
 export HOMEBAR_LOCAL_DB=/tmp/homebar-e2e.db
+# Local demo-only signing secret for the seeded e2e server; never used in production.
+export SESSION_SECRET="${SESSION_SECRET:-homebar-e2e-local-secret}"
 exec uv run uvicorn main:app --host 127.0.0.1 --port 8100
