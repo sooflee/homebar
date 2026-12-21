@@ -939,12 +939,14 @@
     {
       "id": "cap:post-party-feedback",
       "type": "capability",
-      "label": "Post-party debrief template + feedback-to-backlog loop",
-      "status": "backlog",
+      "label": "Post-party debrief template + debrief-to-inbox converter into Idea Scout loop",
+      "status": "current",
+      "doc": "docs/kb/workflow/party-debrief.md",
       "paths": [
-        "docs/debriefs/",
-        "scripts/",
-        "docs/inbox/"
+        "docs/debriefs/TEMPLATE.md",
+        "scripts/debrief_to_inbox.py",
+        "tests/test_debrief_to_inbox.py",
+        "docs/kb/workflow/party-debrief.md"
       ]
     },
     {
