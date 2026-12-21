@@ -1588,6 +1588,48 @@ export function createDashboardServer({ csrfToken, getState: loadState } = {}) {
         },
       }
 
+      if (action === 'approve_all_specs') {
+        const ready = await ghJson(
+          'issue',
+          'list',
+          '--state',
+          'open',
+          '--label',
+          'spec:ready-for-review',
+          '--limit',
+          '100',
+          '--json',
+          'number,title,labels',
+        )
+        const pending = (Array.isArray(ready) ? ready : [])
+          .filter((issue) => !labelsOf(issue).includes('spec:approved'))
+          .map((issue) => Number(issue.number))
+          .filter((number) => Number.isInteger(number) && number > 0)
+        if (!pending.length) {
+          res.writeHead(409, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ error: 'No specs are waiting for approval' }))
+          return
+        }
+        const approved = []
+        for (const issueNumber of pending) {
+          await gh('issue', 'edit', String(issueNumber), '--add-label', 'spec:approved')
+          approved.push(issueNumber)
+        }
+        cache = { at: 0, data: null }
+        auxCache = { at: 0, data: null }
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(
+          JSON.stringify({
+            ok: true,
+            action,
+            count: approved.length,
+            issues: approved,
+            message: `Approved ${approved.length} spec${approved.length === 1 ? '' : 's'} — Scheduler will build them (${approved.map((number) => `#${number}`).join(', ')})`,
+          }),
+        )
+        return
+      }
+
       if (backlogActions.has(action)) {
         const issueNumber = Number(payload?.issue)
         if (!Number.isInteger(issueNumber) || issueNumber <= 0) {
@@ -1618,7 +1660,7 @@ export function createDashboardServer({ csrfToken, getState: loadState } = {}) {
       const workflowCfg = workflowActions[action]
       if (!workflowCfg) {
         sendJson(res, 400, {
-          error: `Unknown action '${action}'. Use a backlog action or one of: ${Object.keys(workflowActions).join(', ')}`,
+          error: `Unknown action '${action}'. Use approve_all_specs, a per-issue backlog action, or one of: ${Object.keys(workflowActions).join(', ')}`,
         })
         return
       }
