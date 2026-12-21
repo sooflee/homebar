@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -26,6 +26,10 @@ from release import release_id
 router = APIRouter(prefix="/api/bars", tags=["public"])
 
 RECENT_ORDERS_LIMIT = 20
+FUNNEL_RATE_WINDOW_SECONDS = 60
+FUNNEL_RATE_MAX_PER_SCOPE_EVENT = 60
+FEEDBACK_RATE_WINDOW_SECONDS = 600
+FEEDBACK_RATE_MAX_PER_BAR = 5
 
 TrimmedToken = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
@@ -138,12 +142,32 @@ async def record_funnel_event(payload: FunnelEventIn, db: DbSession) -> JSONResp
         if bar is not None:
             bar_id = bar["id"]
 
-    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    current = datetime.now(UTC)
+    now = current.strftime("%Y-%m-%dT%H:%M:%SZ")
+    cutoff = (current - timedelta(seconds=FUNNEL_RATE_WINDOW_SECONDS)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    if bar_id is None:
+        row = await db.fetch_one(
+            "SELECT COUNT(*) AS count FROM funnel_events "
+            "WHERE bar_id IS NULL AND event = ? AND created_at >= ?",
+            (payload.event, cutoff),
+        )
+    else:
+        row = await db.fetch_one(
+            "SELECT COUNT(*) AS count FROM funnel_events "
+            "WHERE bar_id = ? AND event = ? AND created_at >= ?",
+            (bar_id, payload.event, cutoff),
+        )
+    if row is not None and row["count"] >= FUNNEL_RATE_MAX_PER_SCOPE_EVENT:
+        return JSONResponse({"detail": "Too many requests"}, status_code=429)
+
     event_id = uuid4().hex
     await db.execute(
         "INSERT INTO funnel_events (id, bar_id, event, created_at) VALUES (?, ?, ?, ?)",
         (event_id, bar_id, payload.event, now),
     )
+    await prune_error_table(db, "funnel_events", now=current)
     return JSONResponse({"id": event_id}, status_code=202)
 
 
@@ -156,15 +180,22 @@ async def public_menu(slug: str, db: DbSession) -> JSONResponse:
 
 
 async def create_feedback_record(
-    db: DbSession, bar_id: str, payload: FeedbackCreate, *, source: str
+    db: DbSession,
+    bar_id: str,
+    payload: FeedbackCreate,
+    *,
+    source: str,
+    current: datetime | None = None,
 ) -> JSONResponse:
     feedback_id = uuid4().hex
-    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    current = current or datetime.now(UTC)
+    now = current.strftime("%Y-%m-%dT%H:%M:%SZ")
     await db.execute(
         "INSERT INTO feedback (id, bar_id, source, kind, message, created_at) "
         "VALUES (?, ?, ?, ?, ?, ?)",
         (feedback_id, bar_id, source, payload.kind, payload.message, now),
     )
+    await prune_error_table(db, "feedback", now=current)
     return JSONResponse(
         {
             "id": feedback_id,
@@ -185,7 +216,20 @@ async def create_guest_feedback(
     bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
-    return await create_feedback_record(db, bar["id"], payload, source="guest")
+    current = datetime.now(UTC)
+    cutoff = (current - timedelta(seconds=FEEDBACK_RATE_WINDOW_SECONDS)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    row = await db.fetch_one(
+        "SELECT COUNT(*) AS count FROM feedback "
+        "WHERE bar_id = ? AND source = 'guest' AND created_at >= ?",
+        (bar["id"], cutoff),
+    )
+    if row is not None and row["count"] >= FEEDBACK_RATE_MAX_PER_BAR:
+        return JSONResponse({"detail": "Too many requests"}, status_code=429)
+    return await create_feedback_record(
+        db, bar["id"], payload, source="guest", current=current
+    )
 
 
 async def create_guest_order(
