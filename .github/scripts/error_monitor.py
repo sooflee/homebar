@@ -82,21 +82,48 @@ def parse_stats(body: str) -> dict[str, Any] | None:
 
 
 def _clean(value: object, limit: int) -> str:
-    return " ".join(str(value or "").split())[:limit]
+    """Drop non-printable control characters, collapse whitespace, and truncate."""
+    text = "".join(ch if ch.isprintable() else " " for ch in str(value or ""))
+    return " ".join(text.split())[:limit]
 
 
-def _literal(value: object, limit: int) -> str:
-    """Render untrusted text without HTML comment markers or markdown/mention syntax."""
+def _neutralize(text: str) -> str:
+    """Break markdown/HTML/mention syntax with zero-width spaces (invisible in code)."""
+    return (
+        text.replace("@", "@\u200b")
+        .replace("<", "<\u200b")
+        .replace("[", "[\u200b")
+    )
+
+
+def _code_value(value: object, limit: int) -> str:
+    """Render an untrusted scalar safely for plain text or an inline code span."""
+    return _neutralize(_clean(value, limit)).replace("`", "'")
+
+
+def _code_span(value: object, limit: int = 500) -> str:
+    """Render untrusted free-form text in a dynamic inline code span."""
     text = _clean(value, limit)
-    text = text.replace("<!--", "&lt;!--").replace("-->", "--&gt;")
-    text = text.replace("@", "@\u200b")
-    return text.replace("`", "'")
+    if not text:
+        return "(no message)"
+    text = _neutralize(text)
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * max(1, longest + 1)
+    if text.startswith("`") or text.endswith("`"):
+        text = f" {text} "
+    return f"{fence}{text}{fence}"
 
 
-def _fenced(value: object, limit: int) -> str:
-    """Render untrusted sample text as a literal fenced code block."""
-    text = _literal(value, limit) or "(no message)"
-    return f"```text\n{text}\n```"
+FINGERPRINT_UNSAFE_RE = re.compile(r"[^0-9a-f]")
+TIMESTAMP_UNSAFE_RE = re.compile(r"[^0-9A-Za-z:+\-. ]")
+
+
+def _sanitize_fingerprint(value: object) -> str:
+    return FINGERPRINT_UNSAFE_RE.sub("", str(value or ""))[:32]
+
+
+def _sanitize_timestamp(value: object) -> str:
+    return TIMESTAMP_UNSAFE_RE.sub("", _clean(value, 200))[:32]
 
 
 def _parse_ts(value: object) -> datetime | None:
@@ -110,9 +137,9 @@ def _parse_ts(value: object) -> datetime | None:
 
 def group_title(group: dict[str, Any]) -> str:
     source = "Server" if group.get("source") == "server_error" else "Frontend"
-    route = _literal(group.get("route"), 80)
-    name = _literal(group.get("error_name"), 50) or "Error"
-    release = _literal(group.get("release"), 12) or "unknown"
+    route = _code_value(group.get("route"), 80)
+    name = _code_value(group.get("error_name"), 50) or "Error"
+    release = _code_value(group.get("release"), 12) or "unknown"
     title = f"[bug] {source} {name} on {route} (release {release})"
     return title[:120]
 
@@ -125,23 +152,23 @@ def group_labels(group: dict[str, Any]) -> list[str]:
 
 
 def render_body(group: dict[str, Any], window_hours: int) -> str:
-    fingerprint = _clean(group.get("fingerprint"), 32)
+    fingerprint = _sanitize_fingerprint(group.get("fingerprint"))
     stats = json.dumps(
         {
             "count": int(group.get("count") or 0),
-            "last_seen": _clean(group.get("last_seen"), 32),
+            "last_seen": _sanitize_timestamp(group.get("last_seen")),
         },
         separators=(",", ":"),
         sort_keys=True,
     )
-    source = _literal(group.get("source"), 32) or "client_error"
-    route = _literal(group.get("route"), 200) or "/"
-    name = _literal(group.get("error_name"), 100) or "Error"
-    message = _fenced(group.get("error_message"), 500)
-    release = _literal(group.get("release"), 40) or "(unknown)"
+    source = _code_value(group.get("source"), 32) or "client_error"
+    route = _code_value(group.get("route"), 200) or "/"
+    name = _code_value(group.get("error_name"), 100) or "Error"
+    message = _code_span(group.get("error_message"))
+    release = _code_value(group.get("release"), 40) or "(unknown)"
     count = int(group.get("count") or 0)
-    first_seen = _clean(group.get("first_seen"), 32) or "?"
-    last_seen = _clean(group.get("last_seen"), 32) or "?"
+    first_seen = _code_value(group.get("first_seen"), 32) or "?"
+    last_seen = _code_value(group.get("last_seen"), 32) or "?"
     lines = [
         f"<!-- homebar-error-fingerprint:{fingerprint} -->",
         f"<!-- homebar-error-stats:{stats} -->",
@@ -151,15 +178,11 @@ def render_body(group: dict[str, Any], window_hours: int) -> str:
         "",
         f"- **Source:** `{source}`",
         f"- **Route:** `{route}`",
-        f"- **Error name:** `{name}`",
+        f"- **Error:** `{name}`: {message}",
         f"- **Release:** `{release}`",
         f"- **Occurrences:** {count} in the last {window_hours}h",
-        f"- **First seen:** {first_seen}",
-        f"- **Last seen:** {last_seen}",
-        "",
-        "**Sample message**",
-        "",
-        message,
+        f"- **First seen:** `{first_seen}`",
+        f"- **Last seen:** `{last_seen}`",
         "",
         "**Why this was filed**",
         "Error monitoring captures redacted frontend and Worker/API failures; recurring groups",
@@ -206,7 +229,7 @@ def plan_actions(
     """Decide create/update/skip for each digest group without mutating GitHub."""
     actions: list[dict[str, Any]] = []
     for group in groups:
-        fingerprint = _clean(group.get("fingerprint"), 32)
+        fingerprint = _sanitize_fingerprint(group.get("fingerprint"))
         if not fingerprint:
             continue
         body = render_body(group, window_hours)
