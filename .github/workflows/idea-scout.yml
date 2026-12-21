@@ -17,6 +17,8 @@ on:
 permissions:
   contents: read
   issues: write
+  pull-requests: read
+  actions: read
 
 concurrency:
   group: idea-scout

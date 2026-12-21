@@ -21,21 +21,31 @@ never write code or edit files.
 ## Important: shipped UI only, no known-feature wishlist
 
 Personas now cover the shipped surfaces: landing + bar-code entry, guest menu/cart/place
-order, My orders status page, staff shift-code sign-in (`/staff`), and an admin page opened
-without a session (`/admin/shift-codes`). Each persona runs on **chromium** and **webkit**
-(iPhone-ish Safari engine), and several steps include an **axe accessibility summary**
-(`axe: impact:rule(nodes) help`) plus DOM digests, console/page errors and screenshots.
+order (including a multi-drink group round with a note), My orders status page, staff
+shift-code sign-in (`/staff`), the live staff queue with walk-up order creation and status
+actions (`/staff/queue`), host/admin login + dashboard/QR/share link, admin shift-code
+creation (`/admin/shift-codes`), bar settings (`/admin/settings`), order history
+(`/admin/orders`), and an admin page opened without a session. Each persona runs on
+**chromium** and **webkit** (iPhone-ish Safari engine), and several steps include an **axe
+accessibility summary** (`axe: impact:rule(nodes) help`) plus DOM digests, console/page
+errors and screenshots.
 
 Only review what the personas actually saw. Do **not** report missing features that are
-already tracked (staff queue page `/staff/queue`, admin login/signup pages, menu management,
-QR, etc. — read the open issues and graph capabilities first). Focus on UX friction, browser
-differences (chromium vs webkit), accessibility (axe) and bugs in what exists, for example:
+already tracked (menu management #7, feedback link #41, order confirmation #40, perf #42,
+animations/analytics/other open issues — read the open issues and graph capabilities first).
+Focus on UX friction, browser differences (chromium vs webkit), accessibility (axe) and
+bugs in what exists, for example:
 
 - landing page bar-code entry friction, copy clarity, validation, disabled-button feedback;
 - guest menu/cart/order/My-orders flow friction: unclear buttons, totals, status wording,
   "Free"/"Sold out" context, empty states, polling confusion;
-- staff shift-code sign-in: error messaging, what happens right after a successful sign-in
-  (e.g. landing on a missing queue page), tab/keyboard order;
+- staff shift-code sign-in + **rush queue**: error messaging, clarity of walk-up order
+  form, status action buttons (Accept / Start preparing / Mark ready / Mark served),
+  waiting/empty states, tab/keyboard order, touch target sizes on tablets;
+- **host setup before a party**: finding the guest link/QR, creating and copying a shift
+  code, settings wording, order history clarity, login/logout friction;
+- **group orders**: cart quantity/notes, total clarity, order confirmation next steps,
+  My orders live status;
 - admin deep link without a session redirecting to a missing/confusing page;
 - error states (unknown bar, unknown route) with weak copy, no recovery path, or dead ends;
 - accessibility: axe critical/serious/moderate violations (contrast, labels, landmarks,

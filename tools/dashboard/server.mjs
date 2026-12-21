@@ -427,7 +427,15 @@ async function fetchState() {
     )
   })
   const sourceOf = (labels) =>
-    labels.includes('source:scout') ? 'scout' : labels.includes('source:ux-sim') ? 'ux-sim' : 'human'
+    labels.includes('source:scout')
+      ? 'scout'
+      : labels.includes('source:ux-sim')
+        ? 'ux-sim'
+        : labels.includes('source:goal-gap')
+          ? 'goal-gap'
+          : labels.includes('source:security')
+            ? 'security'
+            : 'human'
 
   for (const issue of specReviewIssues) {
     const meta = specMeta.get(issue.number) ?? { goalIds: [], problem: '' }

@@ -37,13 +37,13 @@ Workflows in `.github/workflows/`:
 | `build.yml` | `workflow_dispatch` by scheduler (or manual `issue_number`) | implements spec, repro gate, Playwright validation, PR with screenshots, goal alignment check |
 | `alignment.yml` | every PR (opened/synchronize/reopened/ready_for_review/edited) or manual `pr_number` | checks PR against `docs/GOALS.md` + `docs/kb/graph.json`; labels `goal:aligned` or `needs-goal-confirmation` with a human question |
 | `review.yml` | every non-draft PR (opened/synchronize/reopened/ready_for_review) or manual `pr_number` | fresh reviewer → inline PR review + `agent:reviewed` (clean) or `needs-revision` (must-fix findings, check fails); harness copied from main |
-| `idea-scout.yml` | daily 13:00 UTC cron or manual `max_ideas` (default 4) | read-only Idea Scout reads goals/graph/backlog/inbox/code → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
-| `ux-sim.yml` | daily 15:00 UTC cron or manual `max_findings` (default 4) | persona Playwright journeys → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
+| `idea-scout.yml` | daily 13:00 UTC cron or manual `max_ideas` (default 4) | read-only Idea Scout reads goals/graph/backlog/inbox/code + `scripts/idea_signals.py` signals (capability gaps, out-of-scope harvest, TODO ledger, failed runs) → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
+| `ux-sim.yml` | daily 15:00 UTC cron or manual `max_findings` (default 4) | 9 persona Playwright journeys (Chromium + WebKit) → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
 | `fix.yml` | `workflow_run` failure of CI or Review (pull_request) or manual `pr_number` (+`force`) | bounded Fixer agent (max 2 attempts/PR): fixes red CI / review must-fix findings, verifies `make check` + e2e, pushes with `AGENT_PUSH_TOKEN`; else comments + labels PR `agent:needs-human`; never auto-fixes Goal alignment |
 | `live-smoke.yml` | every 2h cron, Deploy success, manual | read-only Playwright smoke against https://homebar-8d5.pages.dev (landing, /b/demo-bar from production D1, /staff, 404s, /api/health); opens/comments a deduped bug issue labeled `source:live-smoke` on failure |
 | `merge-gate.yml` | CI/Review/Goal-alignment completion, PR label/sync events, manual `pr_number` | low-risk auto-merge: `risk:low` + `goal:aligned` + `agent:reviewed`, no blocking labels, all checks (api, web, e2e, review, alignment) green → squash-merge with PAT; med/high stay human |
 | `flake-check.yml` | daily cron 07:00 UTC, manual | runs e2e suite twice with `--retries=0`; opens/comments a deduped bug issue labeled `source:flake-check` on failure |
-| `security.yml` | push/PR main, weekly cron, manual | free security scans: Bandit (high severity) on `src/` + `npm audit` (high+, production deps). CodeQL/Code scanning is unavailable on private Free repos |
+| `security.yml` | push/PR main, weekly cron, manual | free security scans: Bandit (high severity) on `src/` + `npm audit` (high+, production deps); failures outside PRs open/comment a deduped bug issue labeled `source:security`. CodeQL/Code scanning is unavailable on private Free repos |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
 Repo secrets / variables:
@@ -93,7 +93,10 @@ as that token's identity and the runs start automatically.
   findings; blocks merge). Up to 2 review rounds run inside `build.yml` (fresh reviewer →
   revision agent → re-review); the standalone `Review` workflow runs review only.
 - Idea Scout labels: `source:scout` (on Scout-opened ideas); `docs/inbox/` holds notes for
-  the Scout.
+  the Scout; `scripts/idea_signals.py` appends deterministic signals to the prompt.
+- G8 gap / telemetry labels: `source:goal-gap` (goal/capability gap issues, e.g. #52–#56),
+  `source:security` (deduped security-scan failure issues); `docs/debriefs/TEMPLATE.md`
+  captures post-party feedback.
 - UX simulation labels: `source:ux-sim`; artifacts uploaded as `ux-sim-artifacts`.
 - Backlog decision labels: `idea:declined` (declined via Agent Ops → comment + closed as not
   planned); `blocked:dependency` (scheduler waits for `depends_on` issues to close).

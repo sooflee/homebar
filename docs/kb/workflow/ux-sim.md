@@ -11,12 +11,12 @@ and turn the evidence into a few backlog items for human triage — feeding the 
 | Piece | Path | Role |
 |---|---|---|
 | Persona config | `frontend/playwright.personas.config.ts` | Runs `frontend/personas/` with the usual seeded backend (`scripts/e2e-backend.sh`) + Vite on :4173; workers=1 |
-| Persona journeys | `frontend/personas/journeys.spec.ts`, `frontend/personas/helpers.ts` | Three personas act as users, recording steps/observations/DOM digests/console errors and screenshots into `UX_ARTIFACT_DIR` (`persona-<name>.json` + PNGs). Journeys never fail on findings. |
+| Persona journeys | `frontend/personas/journeys.spec.ts`, `frontend/personas/helpers.ts` | Nine personas act as users, recording steps/observations/DOM digests/console errors and screenshots into `UX_ARTIFACT_DIR` (`persona-<name>.json` + PNGs). Journeys never fail on findings. |
 | UX critic prompt | `.github/agent/ux-critic-prompt.md` | Read-only LLM reads the persona transcripts + `GOALS.md` + graph + existing issues; must cite artifact evidence, avoid already-tracked feature wishes, and return strict JSON (`summary`, `personas[].impression`, `findings[]`) |
 | Simulation script | `.github/scripts/ux-sim.sh` | Runs `npm run personas` with `UX_ARTIFACT_DIR`, runs the critic (one repair retry), validates/dedupes findings, opens issues labeled `idea`, `lane:<bug|feature|test>`, **`source:ux-sim`**; `DRY_RUN=1`/`--dry-run` prints without creating |
 | Workflow | `.github/workflows/ux-sim.yml` | daily 15:00 UTC cron + manual `max_findings` (default 4); uploads the persona artifacts (`ux-sim-artifacts`) for inspection |
 
-## Personas (6 × Chromium + WebKit)
+## Personas (9 × Chromium + WebKit)
 
 Every persona runs in both **chromium** and **webkit** (iPhone-ish Safari engine); artifacts
 are `persona-<name>-<project>.json` + `persona-<name>-<project>-*.png`. Steps include DOM
@@ -35,9 +35,16 @@ digests, console/page errors, screenshots and **axe** accessibility summaries
    demo code `DEMO-2345-6789` to see where sign-in lands.
 6. **`host-admin`** (desktop) — opens `/admin/shift-codes` without a session to see the
    redirect/guard experience.
+7. **`host-party-setup`** (desktop) — demo host logs in, checks admin dashboard/QR, creates a
+   fresh shift code, and skims bar settings + order history.
+8. **`bartender-rush`** (tablet) — signs in with the demo shift code, submits a walk-up order
+   from the queue page, and advances it pending → accepted → preparing → ready → served.
+9. **`guest-group-order`** (mobile) — orders a three-drink round with a note from the guest
+   menu, sees Order placed, and checks My orders.
 
-Add a persona whenever a new shipped surface appears (menu manager, staff queue actions,
-feedback link, etc.) — journeys live in `frontend/personas/journeys.spec.ts`.
+Add a persona whenever a new shipped surface appears (menu manager, feedback link, etc.) —
+journeys live in `frontend/personas/journeys.spec.ts`. The G8 accessibility closure issue
+(#55) turns the serious/critical axe findings from these runs into a CI gate.
 
 ## Critic rules (anti-busywork)
 

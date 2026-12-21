@@ -55,6 +55,10 @@ cd frontend && npx playwright test e2e/guest-menu.spec.ts  # single file
 ```
 
 CI runs the e2e job (`npm run test:e2e`) on every PR and push to `main`.
+`frontend/e2e/golden-path.spec.ts` is the north-star **party rehearsal**: host signup +
+admin/shift code → guest order from landing → staff serves via `/staff/queue` → guest My
+orders shows Served → admin order history shows the served order with items (it must stay
+green and be extended as new surfaces ship).
 
 ## Writing a good e2e test (for agents)
 

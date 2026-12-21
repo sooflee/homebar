@@ -117,6 +117,8 @@ function miniIssue(item) {
     laneChip(item.lane),
     item.labels.includes('source:scout') ? '<span class="chip purple">scout</span>' : '',
     item.labels.includes('source:ux-sim') ? '<span class="chip blue">ux sim</span>' : '',
+    item.labels.includes('source:goal-gap') ? '<span class="chip amber">goal gap</span>' : '',
+    item.labels.includes('source:security') ? '<span class="chip red">security</span>' : '',
     item.blocked ? '<span class="chip red">conflict</span>' : '',
     item.labels.includes('agent:grooming') ? '<span class="chip purple">grooming…</span>' : '',
     item.labels.includes('needs-spec') ? '<span class="chip amber">waiting for groom</span>' : '',

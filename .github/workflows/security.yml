@@ -4,6 +4,8 @@ name: Security scan
 # private repo under GitHub Free — "Code scanning is not enabled for this repository").
 # Python: Bandit (high-severity gate; medium/low findings like parameterized SQL built from
 # static fragments are reviewed separately). Frontend: npm audit (high+ in production deps).
+# On failure outside PRs (push to main / schedule / manual), a deduped bug issue labeled
+# source:security is opened or updated so the finding enters the triage backlog.
 on:
   push:
     branches: [main]
@@ -43,3 +45,37 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: npm audit (high+ production deps)
         run: npm audit --omit=dev --audit-level=high
+
+  report-failure:
+    needs: [bandit, npm-audit]
+    if: >-
+      failure() &&
+      github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - name: Open or update a deduped security issue on failure
+        run: |
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:security --limit 1 --json number -q '.[0].number // ""')"
+          run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          body_file="$(mktemp)"
+          {
+            printf 'Security scan failed (`bandit` or `npm audit --omit=dev --audit-level=high`).\n\n'
+            printf -- '- **Run:** %s\n- **Commit:** `%s`\n- **Trigger:** `%s`\n\n' "$run_url" "$GITHUB_SHA" "${{ github.event_name }}"
+            printf 'Open the failed run, fix the high-severity finding(s) (or regenerate the affected lockfile), and record any confirmed false positive with evidence in this issue.\n'
+          } > "$body_file"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$body_file"
+            echo "Commented on existing security issue #$existing"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "[bug] Security scan failing (Bandit or npm audit)" \
+              --body-file "$body_file" \
+              --label bug --label lane:bug --label source:security --label priority:p1
+            echo "Opened new security bug issue"
+          fi

@@ -23,13 +23,21 @@ never opens PRs, and never approves anything — it feeds the top of the funnel.
 
 ## What the Scout reads
 
-1. `docs/GOALS.md` (G1–G7, current phase, non-goals)
+1. `docs/GOALS.md` (G1–G8, current phase, Phase 2 definition of done, non-goals)
 2. `docs/kb/graph.json` + KB index
 3. `docs/PRD.md`, `ARCHITECTURE.md`
 4. `docs/inbox/` — human notes/sketches dropped for it (one Markdown file each)
 5. Open + closed issues (dedupe), recent merged PRs
-6. The shipped app and its checks: `frontend/src/`, `frontend/e2e/`, `scripts/seed_demo.py`,
-   `tests/`, `src/`, `functions/`
+6. The shipped app and its checks: `frontend/src/`, `frontend/e2e/`, `frontend/personas/`,
+   `scripts/seed_demo.py`, `tests/`, `src/`, `functions/`
+7. **Systematic signals** appended to the prompt by `scripts/idea_signals.py`:
+   - **goal/capability gap audit** — graph capabilities in `backlog`/`in_progress` with no
+     open `tracked_by` issue;
+   - **out-of-scope harvest** — deferred bullets from recently closed issue specs and
+     merged PR bodies (deduped, capped);
+   - **TODO/FIXME/HACK ledger** — `path:line` markers in source/scripts;
+   - **recent failed workflow runs** — telemetry hints from `gh run list` (the Scout still
+     dedupes against open live-smoke/flake/security/error-monitor issues).
 
 ## The bar (anti-busywork)
 
@@ -43,6 +51,10 @@ never opens PRs, and never approves anything — it feeds the top of the funnel.
   new dependencies, real payments/Stripe/tips/inventory/guest accounts (MVP non-goals).
 - **Zero ideas is a valid, good result.** The agent is told to return `ideas: []` rather than
   pad the backlog.
+- Signal collection is read-only and deterministic (`scripts/idea_signals.py`; run locally with
+  `uv run python scripts/idea_signals.py --no-github`). `idea-scout.yml` grants
+  `pull-requests: read` and `actions: read` so the out-of-scope harvest and failed-run signals
+  work with `GITHUB_TOKEN`.
 
 ## Output
 
