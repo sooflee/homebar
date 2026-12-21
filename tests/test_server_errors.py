@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from auth import SESSION_COOKIE, STAFF_SESSION_COOKIE, make_staff_token, sign_session
@@ -202,6 +202,10 @@ def test_server_error_redacts_secrets_in_message_and_strips_query(
     assert redact("status_code=500") == "status_code=500"
     assert redact("Authorization: Bearer abc.def") == "Authorization: Bearer [redacted]"
     assert redact("Bearer abc.def") == "Bearer [redacted]"
+    assert redact('token="abc"') == "token=[redacted]"
+    assert redact("password='hunter2'") == "password=[redacted]"
+    assert redact("{'guest_token': 'abc'}") == "{'guest_token': [redacted]}"
+    assert redact('{"password": "hunter2"}') == '{"password": [redacted]}'
 
 
 def test_server_error_bounds_all_fields(
@@ -474,6 +478,77 @@ def test_non_api_exception_is_not_recorded(
     caplog.set_level(logging.ERROR)
     with TestClient(app) as client, pytest.raises(RuntimeError, match="outside api"):
         client.post("/not-api/boom")
+
+    assert _server_error_logs(caplog) == []
+    assert _server_error_rows(db) == []
+
+
+def test_response_already_started_is_reraised_and_not_recorded(
+    db: LocalDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = _app_with_db(db)
+
+    async def partial_app(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"content-type", b"application/json")],
+            }
+        )
+        raise RuntimeError("mid-stream failure")
+
+    wrapped = ServerErrorLoggingMiddleware(partial_app)
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/api/boom",
+        "raw_path": b"/api/boom",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [],
+        "client": ("test", 1),
+        "server": ("test", 80),
+        "app": app,
+    }
+    messages: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        messages.append(message)
+
+    caplog.set_level(logging.ERROR)
+    with pytest.raises(RuntimeError, match="mid-stream failure"):
+        asyncio.run(wrapped(scope, receive, send))
+
+    assert [message["type"] for message in messages] == ["http.response.start"]
+    assert _server_error_logs(caplog) == []
+    assert _server_error_rows(db) == []
+
+
+def test_handled_http_errors_are_not_recorded(
+    db: LocalDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = _app_with_db(db)
+
+    @app.post("/api/handled")
+    async def handled() -> dict[str, str]:
+        raise HTTPException(status_code=503, detail="later")
+
+    @app.post("/api/validate")
+    async def validate(count: int) -> dict[str, int]:
+        return {"count": count}
+
+    caplog.set_level(logging.ERROR)
+    with TestClient(app) as client:
+        assert client.post("/api/handled").status_code == 503
+        assert client.post("/api/validate").status_code == 422
+        assert client.get("/api/no-such-route").status_code == 404
 
     assert _server_error_logs(caplog) == []
     assert _server_error_rows(db) == []
