@@ -12,7 +12,7 @@ identical, and keeps the dependency footprint Pyodide-friendly.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, Protocol
 
 Params = Sequence[Any]
@@ -27,6 +27,10 @@ class Database(Protocol):
 
     async def execute(self, sql: str, params: Params = ()) -> int:
         """Run a write statement and return the number of affected rows."""
+        ...
+
+    async def execute_many(self, statements: Iterable[tuple[str, Params]]) -> None:
+        """Run several write statements atomically (one transaction/batch)."""
         ...
 
 
@@ -75,3 +79,12 @@ class D1Database:
             return int(meta.get("changes", 0) or 0)
         changes = getattr(meta, "changes", 0)
         return int(changes or 0)
+
+    async def execute_many(self, statements: Iterable[tuple[str, Params]]) -> None:
+        stmts = []
+        for sql, params in statements:
+            stmt = self._binding.prepare(sql)
+            if params:
+                stmt = stmt.bind(*params)
+            stmts.append(stmt)
+        await self._binding.batch(stmts)
