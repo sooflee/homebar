@@ -33,6 +33,34 @@ test('guest menu shows the seeded demo bar grouped by category', async ({ page }
 test('guest menu shows not found for an unknown bar', async ({ page }) => {
   await page.goto('/b/does-not-exist')
 
-  await expect(page.getByText('Bar not found')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
+  const backLink = page.getByRole('link', { name: 'Back to Homebar' })
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/')
   await screenshot(page, 'guest-menu-not-found.png')
+
+  await backLink.click()
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+})
+
+test('guest menu accepts a mixed-case bar slug', async ({ page }) => {
+  await page.goto('/b/Demo-Bar')
+
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Classics' })).toBeVisible()
+  const negroni = page.getByRole('listitem').filter({ hasText: 'Negroni' })
+  await expect(negroni).toContainText('$12.00')
+  await screenshot(page, 'guest-menu-mixed-case.png')
+})
+
+test('guest menu error state offers a way back', async ({ page }) => {
+  await page.route('**/api/bars/demo-bar', (route) => route.abort())
+  await page.goto('/b/demo-bar')
+
+  await expect(page.getByRole('heading', { name: 'Could not load menu' })).toBeVisible()
+  const backLink = page.getByRole('link', { name: 'Back to Homebar' })
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/')
+  await screenshot(page, 'guest-menu-error.png')
 })

@@ -13,10 +13,10 @@ ORDER_BY = "ORDER BY sort_order ASC, name COLLATE NOCASE ASC, id ASC"
 
 
 async def fetch_public_menu(db: Database, slug: str) -> dict[str, Any] | None:
-    """Return the public menu for ``slug``, or ``None`` when no bar matches exactly."""
+    """Return the public menu for ``slug`` (case-insensitive), or ``None`` if no bar."""
     bar = await db.fetch_one(
         "SELECT id, slug, name, tagline, currency, payments_enabled "
-        "FROM bars WHERE slug = ?",
+        "FROM bars WHERE slug = ? COLLATE NOCASE",
         (slug,),
     )
     if bar is None:

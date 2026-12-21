@@ -11,6 +11,27 @@
   color: var(--ink-soft);
 }
 
+.menu-error {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 4rem 1.5rem;
+}
+
+.menu-error h1 {
+  margin: 0 0 0.75rem;
+  font-size: 2rem;
+  color: var(--ink);
+}
+
+.menu-error p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.menu-error a {
+  color: var(--accent);
+}
+
 .menu-header {
   padding: 0.5rem 0.25rem 1rem;
   border-bottom: 1px solid #e4d6c3;
