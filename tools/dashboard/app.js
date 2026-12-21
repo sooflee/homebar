@@ -925,7 +925,7 @@ async function runAction(payload, key) {
   try {
     const res = await fetch('/api/action', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-dashboard-token': state?.csrfToken ?? '' },
       body: JSON.stringify(payload),
     })
     const body = await res.json().catch(() => ({}))

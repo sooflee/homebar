@@ -20,12 +20,17 @@ make dashboard            # → http://127.0.0.1:4310
 # custom: DASHBOARD_PORT=5000 DASHBOARD_REPO=owner/repo node tools/dashboard/server.mjs
 ```
 
-- Binds **127.0.0.1 only** (never exposed to the network).
+- Binds **127.0.0.1 only** (never exposed to the network). Every request must carry a local
+  `Host` (`127.0.0.1:<port>` or `localhost:<port>`, else `403`), blocking DNS rebinding;
+  requests with an `Origin` header must be `http://127.0.0.1:<port>` or
+  `http://localhost:<port>` (else `403`). `GET /api/state` returns a per-run `csrfToken`.
 - Zero dependencies: Node stdlib HTTP server + one static HTML/JS/CSS page, no build step.
 - Data comes from your local **`gh` CLI login** (`gh issue list`, `gh pr list`, `gh run list`,
   `gh run view --json jobs`, `gh pr view --json comments/reviews`, `gh issue view --json comments`)
   plus local repo files (`docs/kb/concurrency.json`, `docs/kb/graph.json`, `docs/GOALS.md`).
-- Mutations via `POST /api/action` are validated and local-only:
+- Mutations via `POST /api/action` require `Content-Type: application/json` (else `415`) and an
+  `X-Dashboard-Token` header matching the per-run token from `/api/state` (else `403`), in
+  addition to the Host/Origin checks, and are validated before any `gh` call:
   - **Backlog decisions** `{issue, action}` (`approve` adds `spec:approved`; `need`/`regenerate`
     adds `groom`; `decline` adds `idea:declined`, comments, closes) — issue must be open.
   - **Workflow actions** `{action}` or `{action, pr}`: `run_scheduler`, `run_live_smoke`,
@@ -64,7 +69,7 @@ make dashboard            # → http://127.0.0.1:4310
 ## Notes / limits
 
 - Backlog buttons handle need/approve/regenerate/decline; Ops/PR buttons dispatch existing
-  workflows (safe, local-only). Merging PRs, edits to labels/specs, and enabling CI deploy
+  workflows (validated local-only requests with a per-run CSRF token). Merging PRs, edits to labels/specs, and enabling CI deploy
   are still done directly on GitHub or with `gh`.
 - It reflects GitHub state within a few seconds — a just-dispatched run appears on the next
   refresh.

@@ -1,4 +1,4 @@
-.PHONY: help install api-dev worker-dev web-dev test lint graph-check web-build web-test web-lint e2e perf-budget dashboard check db-migrate-local db-migrate-remote deploy deploy-worker deploy-pages
+.PHONY: help install api-dev worker-dev web-dev test lint graph-check web-build web-test web-lint e2e perf-budget dashboard dashboard-test check db-migrate-local db-migrate-remote deploy deploy-worker deploy-pages
 
 help:
 	@echo "make install            install Python + frontend dependencies"
@@ -15,6 +15,7 @@ help:
 	@echo "make e2e                Playwright e2e against the seeded demo bar (starts servers)"
 	@echo "make perf-budget        build + bundle-size budget + LCP perf budgets (starts servers)"
 	@echo "make dashboard          local agent ops dashboard on http://127.0.0.1:4310 (reads gh)"
+	@echo "make dashboard-test     run Agent Ops dashboard server tests (node --test)"
 	@echo "make db-migrate-local   apply migrations to the local D1 (pywrangler dev)"
 	@echo "make db-migrate-remote  apply migrations to the remote D1 database"
 	@echo "make deploy             build frontend, deploy Worker + Pages (needs Cloudflare auth)"
@@ -61,7 +62,10 @@ perf-budget:
 dashboard:
 	node tools/dashboard/server.mjs
 
-check: lint test graph-check web-build web-test web-lint
+dashboard-test:
+	node --test tools/dashboard/server.test.mjs
+
+check: lint test graph-check dashboard-test web-build web-test web-lint
 
 db-migrate-local:
 	npx wrangler d1 migrations apply homebar-db --local
