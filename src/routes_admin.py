@@ -163,7 +163,7 @@ async def list_admin_orders(
     start: str | None = None,
     end: str | None = None,
     limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
 ) -> JSONResponse:
     user, error = await _admin_user(request, db)
     if error is not None:
@@ -204,12 +204,15 @@ async def list_admin_orders(
 
     items_by_order: dict[str, list[dict[str, Any]]] = {row["id"]: [] for row in rows}
     if rows:
-        placeholders = ",".join("?" for _ in rows)
+        # Select the page inside the query so the bound-parameter count stays small
+        # (D1 caps bound parameters at 100 per statement; limit can be 100).
         item_rows = await db.fetch_all(
             "SELECT oi.id, oi.order_id, oi.drink_id, oi.drink_name, oi.unit_price_cents, "
             "oi.quantity, oi.note FROM order_items oi JOIN orders o ON o.id = oi.order_id "
-            f"WHERE o.bar_id = ? AND oi.order_id IN ({placeholders}) ORDER BY oi.rowid ASC",
-            (user["bar_id"], *(row["id"] for row in rows)),
+            f"WHERE o.bar_id = ? AND oi.order_id IN (SELECT o.id FROM orders o "
+            f"WHERE {where_sql} ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?) "
+            "ORDER BY oi.rowid ASC",
+            (user["bar_id"], *params, limit, offset),
         )
         for item in item_rows:
             items_by_order[item["order_id"]].append(

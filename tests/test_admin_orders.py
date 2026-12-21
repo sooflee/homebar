@@ -292,10 +292,40 @@ def test_list_orders_paginates_with_limit_offset_and_total(
     assert past_end["orders"] == []
     assert past_end["total"] == 5
 
-    for query in ("?limit=0", "?limit=101", "?limit=abc", "?offset=-1"):
+    for query in (
+        "?limit=0",
+        "?limit=101",
+        "?limit=abc",
+        "?offset=-1",
+        "?offset=9223372036854775808",
+        "?offset=999999999999999999999999",
+    ):
         response = client.get(f"/api/admin/orders{query}", headers=_auth(token))
         assert response.status_code == 422, query
         assert "detail" in response.json()
+
+
+def test_list_orders_full_page_stays_within_d1_parameter_limit(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bar_id, token = _signup(client)
+    for i in range(100):
+        order_id = f"order-{i:03d}"
+        _insert_order(db, order_id, bar_id, created_at=f"2026-12-21T00:00:{i % 60:02d}Z")
+        _insert_item(db, f"item-{i:03d}", order_id)
+
+    original_fetch_all = db.fetch_all
+
+    async def bounded_fetch_all(sql, params=()):
+        assert len(params) <= 100, f"statement binds {len(params)} params (D1 max 100)"
+        return await original_fetch_all(sql, params)
+
+    monkeypatch.setattr(db, "fetch_all", bounded_fetch_all)
+    response = client.get("/api/admin/orders?limit=100", headers=_auth(token))
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["orders"]) == 100
+    assert all(len(order["items"]) == 1 for order in body["orders"])
 
 
 def test_list_orders_empty_bar_returns_empty_list(
