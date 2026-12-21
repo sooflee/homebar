@@ -14,7 +14,7 @@ it points to stay where they are.
 | Product | [product/glossary.md](product/glossary.md) | Shared terms (bar, slug, guest token, shift code, spec, lane, repro gate, …) |
 | Architecture | [architecture/system-overview.md](architecture/system-overview.md) | Pages → Functions → Worker → D1 topology, repo layout |
 | Architecture | [architecture/data-model.md](architecture/data-model.md) | Tables, conventions, migrations |
-| Architecture | [architecture/auth-model.md](architecture/auth-model.md) | Planned admin/staff/guest auth model (status: planned) |
+| Architecture | [architecture/auth-model.md](architecture/auth-model.md) | Auth model: admin sessions current; staff/guest planned |
 | Workflow | [workflow/spec-pipeline.md](workflow/spec-pipeline.md) | Idea → groom → spec review → `spec:approved` |
 | Workflow | [workflow/build-pipeline.md](workflow/build-pipeline.md) | Build workflow: agent → checks → repro gate → PR |
 | Workflow | [workflow/parallel-development.md](workflow/parallel-development.md) | Parallel-safe structure, scheduler, WIP limit, conflict locks, hot paths, priorities |
@@ -53,7 +53,9 @@ Canonical documents (not duplicated here):
 
 ## Current status snapshot
 
-- Product: walking skeleton live; feature backlog seeded as issues #1–#13; no auth yet.
+- Product: walking skeleton live; feature backlog seeded as issues #1–#13; admin auth
+  (signup/login/session cookies, issue #1) implemented; staff shift-code auth and guest
+  tokens still planned.
 - Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
   a `Goals:` header from `docs/GOALS.md`).
 - Build pipeline: implemented (scheduler → agent → `make check` → repro gate → Playwright

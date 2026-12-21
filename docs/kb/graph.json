@@ -64,8 +64,8 @@
       "id": "cap:admin-auth",
       "type": "capability",
       "label": "Host signup, login, admin sessions",
-      "status": "backlog",
-      "paths": ["src/", "migrations/0001_initial.sql"]
+      "status": "done",
+      "paths": ["src/auth.py", "src/routes_auth.py", "src/db.py", "tests/test_auth.py"]
     },
     {
       "id": "cap:public-menu",
@@ -223,7 +223,7 @@
       "id": "issue:1",
       "type": "issue",
       "label": "Host signup, login, and admin sessions",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/1"
     },
     {
