@@ -44,11 +44,19 @@ dispatched manually with `issue_number`). Concurrent builds per issue are serial
 - If you edit the spec after a build, re-label `spec:approved` (remove and re-add) or dispatch
   manually.
 
-## What the harness does not do yet
+## Known limitations / what the harness does not do yet
 
-- No auto-merge, no branch-protection/required-check enforcement beyond CI's own runs, no
-  issue comment with the PR link (the PR's `Closes #N` links them). These are the next
-  workflow steps after branch protection + required checks (`api`, `web`, `e2e`) are enabled.
+- **Agent PRs do not get separate CI check runs:** pushes/PRs created with the default
+  `GITHUB_TOKEN` do not trigger `push`/`pull_request` workflows (GitHub's recursion guard).
+  The build workflow itself gates on `make check`, the repro gate, and Playwright e2e before
+  opening the PR. When auto-merge is enabled, either dispatch CI explicitly or push/open PRs
+  with a GitHub App/PAT token so required checks attach to the PR.
+- **No auto-merge** yet and no branch-protection/required-check enforcement; every agent PR
+  waits for human review (see `decisions/0004`).
+- **No issue comment with the PR link** — the PR's `Closes #N` links them on the issue page.
+- **Repo setting required:** "Allow GitHub Actions to create and approve pull requests" must
+  stay enabled in repository Actions settings, otherwise `gh pr create` fails with
+  `GitHub Actions is not permitted to create or approve pull requests`.
 
 ## Agent runner
 

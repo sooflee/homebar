@@ -49,6 +49,13 @@ Repo secrets / variables:
 | `AGENT_MODEL` | variable | unset (default `deepseek-chat`) | model override |
 | `DEPLOY_ENABLED` | variable | unset | enables `deploy.yml` on push |
 
+## GitHub repository settings
+
+- Actions workflow permissions: default `read`; "Allow GitHub Actions to create and approve
+  pull requests" is **enabled** (required by `build.yml` → `open-pr.sh` to open the PR).
+- `pr-assets` branch holds PR screenshots under `issue-<N>/`; never merge it into main.
+- Issue/branch naming: build branch `agent/issue-<N>`, PR title `Implement #<N>: <issue title>`.
+
 ## Local environment
 
 - Python via `uv` (3.13+), Node 22+ (lockfile built with npm 11), Playwright Chromium

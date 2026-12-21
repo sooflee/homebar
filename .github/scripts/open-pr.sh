@@ -122,6 +122,11 @@ if shot_dir and os.path.isdir(shot_dir):
     )
 
 captions = {item.get("file"): item.get("caption") for item in screenshots if item.get("file")}
+# Prefer the screenshots the agent explicitly described (ignores routine shots like
+# landing.png taken by older or untouched e2e specs).
+described = [name for name in published if name in captions]
+if described:
+    published = described
 if published:
     out += ["", "Captured with headless Chromium at a mobile viewport (390x844).", ""]
     for name in published:
