@@ -4,8 +4,6 @@ import './LandingPage.css'
 
 export const path = '/'
 
-type Health = { status: string; database: boolean }
-
 function normalizeSlug(value: string): string {
   return value
     .trim()
@@ -15,23 +13,14 @@ function normalizeSlug(value: string): string {
 
 export default function LandingPage() {
   const navigate = useNavigate()
-  const [health, setHealth] = useState<Health | null>(null)
   const [error, setError] = useState(false)
   const [slug, setSlug] = useState('')
 
   useEffect(() => {
     fetch('/api/health')
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error('bad status'))))
-      .then((data: Health) => setHealth(data))
       .catch(() => setError(true))
   }, [])
-
-  const state = health ? 'ok' : error ? 'down' : 'loading'
-  const message = health
-    ? 'API and database are reachable.'
-    : error
-      ? 'API is not reachable yet.'
-      : 'Checking API…'
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -72,9 +61,11 @@ export default function LandingPage() {
           Open menu
         </button>
       </form>
-      <p className="status" data-state={state}>
-        {message}
-      </p>
+      {error && (
+        <p className="status" role="status">
+          We can't reach the bar service right now. Try again in a moment.
+        </p>
+      )}
       <nav className="host-links" aria-label="Get started">
         <Link to="/signup">Sign up</Link>
         <Link to="/login">Log in</Link>

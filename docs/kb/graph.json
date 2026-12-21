@@ -698,10 +698,13 @@
     {
       "id": "cap:landing-entry",
       "type": "capability",
-      "label": "Landing bar-code entry to guest menu",
+      "label": "Landing bar-code entry to guest menu (silent when healthy; plain-language notice when service unreachable)",
       "status": "done",
       "paths": [
-        "frontend/src/pages/LandingPage.tsx"
+        "frontend/src/pages/LandingPage.tsx",
+        "frontend/src/pages/LandingPage.css",
+        "frontend/src/test/LandingPage.test.tsx",
+        "frontend/e2e/landing.spec.ts"
       ]
     },
     {

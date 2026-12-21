@@ -19,7 +19,6 @@ async function fillSignup(
 test('landing page links to signup, login, and staff entry', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
-  await expect(page.getByText('API and database are reachable.')).toBeVisible()
 
   const nav = page.getByRole('navigation', { name: 'Get started' })
   const signup = nav.getByRole('link', { name: 'Sign up' })
