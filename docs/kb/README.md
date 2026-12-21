@@ -37,6 +37,7 @@ it points to stay where they are.
 | Operations | [`HUMAN.md`](../../HUMAN.md) | The human ops manager role: gates you own, daily playbooks, cadence, commands, do/don't |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/performance-budgets.md](operations/performance-budgets.md) | Performance budgets gated in CI: gzip JS/CSS bundle size (250 KB) and LCP (≤2500ms) on landing + guest menu |
+| Operations | [operations/funnel-analytics.md](operations/funnel-analytics.md) | Privacy-friendly aggregate guest funnel: event names, `POST /api/bars/funnel-events` contract, privacy guarantees, `scripts/funnel_report.py` |
 | Operations | [operations/agent-dashboard.md](operations/agent-dashboard.md) | Local ops dashboard (`make dashboard`, http://127.0.0.1:4310): agents now, pipeline, PRs, gates, tests, goals |
 | Operations | [`docs/debriefs/TEMPLATE.md`](../debriefs/TEMPLATE.md) | Post-party debrief template → inbox note via `scripts/debrief_to_inbox.py` ([workflow/party-debrief.md](workflow/party-debrief.md), G8 feedback loop) |
 | Decisions | [decisions/](decisions/) | Short decision records (ADR-style) |

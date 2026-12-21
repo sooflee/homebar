@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from deps import DbSession
 from menu import fetch_bar_by_slug, fetch_public_menu
@@ -50,6 +50,13 @@ class ClientErrorReport(BaseModel):
     route: TrimmedRoute
     error_name: TrimmedErrorName
     error_message: TrimmedErrorMessage = ""
+    bar_slug: OptionalBarSlug = None
+
+
+class FunnelEventIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event: Literal["menu_viewed", "cart_opened", "order_placed", "orders_viewed"]
     bar_slug: OptionalBarSlug = None
 
 
@@ -112,6 +119,23 @@ async def report_client_error(payload: ClientErrorReport, db: DbSession) -> JSON
         "client_error %s", json.dumps(record, sort_keys=True, separators=(",", ":"))
     )
     return JSONResponse({"id": error_id}, status_code=202)
+
+
+@router.post("/funnel-events", status_code=202)
+async def record_funnel_event(payload: FunnelEventIn, db: DbSession) -> JSONResponse:
+    bar_id: str | None = None
+    if payload.bar_slug:
+        bar = await fetch_bar_by_slug(db, payload.bar_slug)
+        if bar is not None:
+            bar_id = bar["id"]
+
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    event_id = uuid4().hex
+    await db.execute(
+        "INSERT INTO funnel_events (id, bar_id, event, created_at) VALUES (?, ?, ?, ?)",
+        (event_id, bar_id, payload.event, now),
+    )
+    return JSONResponse({"id": event_id}, status_code=202)
 
 
 @router.get("/{slug}")

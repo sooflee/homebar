@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import FeedbackForm from './FeedbackForm'
+import { trackFunnelEvent } from './funnelAnalytics'
 import { getGuestToken } from './guestToken'
 import { formatMoney } from './money'
 import { statusLabel } from './orderStatus'
@@ -79,6 +80,7 @@ function GuestMenu({ slug }: { slug: string }) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [placedOrder, setPlacedOrder] = useState<PlacedOrder | null>(null)
+  const trackedMenuSlug = useRef<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -97,6 +99,10 @@ function GuestMenu({ slug }: { slug: string }) {
         }
         const menu = (await res.json()) as Menu
         if (!cancelled) {
+          if (trackedMenuSlug.current !== slug) {
+            trackedMenuSlug.current = slug
+            trackFunnelEvent('menu_viewed', slug)
+          }
           setState({ status: 'ready', menu })
         }
       } catch {
@@ -183,6 +189,7 @@ function GuestMenu({ slug }: { slug: string }) {
   function openCart() {
     setError('')
     setCartOpen(true)
+    trackFunnelEvent('cart_opened', slug)
   }
 
   function closeCart() {
@@ -210,6 +217,7 @@ function GuestMenu({ slug }: { slug: string }) {
       })
       if (res.status === 201) {
         const order = (await res.json()) as PlacedOrder
+        trackFunnelEvent('order_placed', slug)
         setCart({})
         setGuestName('')
         setOrderNote('')

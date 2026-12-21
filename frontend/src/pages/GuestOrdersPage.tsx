@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
 import FeedbackForm from '../FeedbackForm'
+import { trackFunnelEvent } from '../funnelAnalytics'
 import { getGuestToken } from '../guestToken'
 import { statusLabel } from '../orderStatus'
 import './GuestOrdersPage.css'
@@ -120,6 +121,7 @@ export const path = '/b/:slug/orders'
 export default function GuestOrdersPage() {
   const { slug = '' } = useParams()
   const [state, setState] = useState<OrdersState>({ status: 'loading' })
+  const trackedOrdersSlug = useRef<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -181,6 +183,10 @@ export default function GuestOrdersPage() {
         const data = (await ordersRes.json()) as OrdersResponse
         if (cancelled) return
         lastOrders = data.orders
+        if (trackedOrdersSlug.current !== slug) {
+          trackedOrdersSlug.current = slug
+          trackFunnelEvent('orders_viewed', slug)
+        }
         setState({
           status: 'ready',
           barName: menu.bar.name,

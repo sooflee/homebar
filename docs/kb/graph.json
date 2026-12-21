@@ -741,7 +741,22 @@
       "id": "cap:analytics-funnel",
       "type": "capability",
       "label": "Privacy-friendly guest funnel analytics (menu → cart → order → status)",
-      "status": "backlog"
+      "status": "done",
+      "doc": "docs/kb/operations/funnel-analytics.md",
+      "paths": [
+        "migrations/202612211800_issue-52_funnel_events.sql",
+        "src/routes_public.py",
+        "frontend/src/funnelAnalytics.ts",
+        "frontend/src/GuestMenu.tsx",
+        "frontend/src/pages/GuestOrdersPage.tsx",
+        "scripts/funnel_report.py",
+        "tests/test_funnel_events.py",
+        "tests/test_funnel_report.py",
+        "frontend/src/test/funnelAnalytics.test.ts",
+        "frontend/src/test/guestFunnel.test.tsx",
+        "frontend/e2e/guest-funnel.spec.ts",
+        "docs/kb/operations/funnel-analytics.md"
+      ]
     },
     {
       "id": "cap:feedback-channel",
@@ -883,7 +898,7 @@
       "id": "issue:52",
       "type": "issue",
       "label": "Privacy-friendly guest funnel analytics (menu → cart → order → status)",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/52"
     },
     {
