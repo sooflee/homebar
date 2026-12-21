@@ -128,7 +128,14 @@ export default function AdminPage() {
           {copyStatus === 'copied' ? 'Copied' : copyStatus === 'failed' ? 'Copy failed' : 'Copy link'}
         </button>
         <div className="admin-qr-code" role="img" aria-label={`QR code for ${guestUrl}`}>
-          <QRCodeSVG value={guestUrl} size={200} level="M" marginSize={4} />
+          <QRCodeSVG
+            value={guestUrl}
+            size={200}
+            level="M"
+            marginSize={4}
+            aria-hidden="true"
+            focusable="false"
+          />
         </div>
       </section>
       <section className="admin-coming-soon">

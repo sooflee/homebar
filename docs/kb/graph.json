@@ -919,7 +919,7 @@
       "id": "issue:55",
       "type": "issue",
       "label": "Accessibility closure: axe serious/critical gate on shipped pages",
-      "status": "backlog",
+      "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/55"
     },
     {
@@ -961,6 +961,18 @@
         "frontend/e2e/",
         "frontend/personas/",
         "frontend/src/pages/AdminPage.tsx"
+      ]
+    },
+    {
+      "id": "cap:accessibility-gate",
+      "type": "capability",
+      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages",
+      "status": "current",
+      "doc": "docs/kb/operations/accessibility.md",
+      "paths": [
+        "frontend/e2e/accessibility.spec.ts",
+        "frontend/src/pages/AdminPage.tsx",
+        "docs/kb/operations/accessibility.md"
       ]
     },
     {
@@ -2046,6 +2058,11 @@
     },
     {
       "from": "goal:party-proof-reliability",
+      "to": "cap:accessibility-gate",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
       "to": "cap:post-party-feedback",
       "rel": "requires"
     },
@@ -2078,6 +2095,21 @@
       "from": "cap:accessibility-closure",
       "to": "comp:frontend",
       "rel": "implemented_in"
+    },
+    {
+      "from": "cap:accessibility-gate",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:accessibility-gate",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:accessibility-gate",
+      "to": "issue:55",
+      "rel": "tracked_by"
     },
     {
       "from": "cap:post-party-feedback",

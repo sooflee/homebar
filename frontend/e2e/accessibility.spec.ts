@@ -1,0 +1,142 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+
+import { screenshot } from './helpers'
+
+async function expectNoSeriousAxeViolations(page: Page, surface: string): Promise<void> {
+  const results = await new AxeBuilder({ page }).analyze()
+  const blocking = results.violations.filter(
+    (violation) => violation.impact === 'critical' || violation.impact === 'serious',
+  )
+  const details = blocking
+    .map((violation) => {
+      const targets = violation.nodes.map((node) => node.target.join(' ')).join(', ')
+      return `${violation.impact}:${violation.id} — ${violation.help} (${targets})`
+    })
+    .join('\n')
+  expect(
+    blocking,
+    `${surface} has critical/serious axe violations:\n${details}`,
+  ).toEqual([])
+}
+
+async function signInAsDemoAdmin(context: BrowserContext): Promise<void> {
+  const response = await context.request.post('/api/auth/login', {
+    data: { email: 'demo@example.com', password: 'demo-password' },
+  })
+  expect(response.status()).toBe(200)
+}
+
+test('landing page has no critical/serious axe violations', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByText('API and database are reachable.')).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'landing page')
+  await screenshot(page, 'a11y-landing.png')
+})
+
+test('guest menu and cart dialog have no critical/serious axe violations', async ({
+  page,
+}) => {
+  await page.goto('/b/demo-bar')
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'guest menu')
+  await screenshot(page, 'a11y-guest-menu.png')
+
+  await page.getByRole('button', { name: 'Add Negroni' }).click()
+  await page.getByRole('button', { name: 'Cart (1)' }).click()
+  await expect(page.getByRole('dialog', { name: 'Your cart' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'guest cart dialog')
+  await screenshot(page, 'a11y-guest-cart.png')
+})
+
+test('my orders page has no critical/serious axe violations', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('homebar_guest_token', 'demo-guest-token')
+  })
+  await page.goto('/b/demo-bar/orders')
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+  await expect(page.locator('.order-card').first()).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'my orders page')
+  await screenshot(page, 'a11y-my-orders.png')
+})
+
+test('staff login page has no critical/serious axe violations', async ({ page }) => {
+  await page.goto('/staff')
+  await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'staff login page')
+  await screenshot(page, 'a11y-staff-login.png')
+})
+
+test('staff queue page has no critical/serious axe violations', async ({ context, page }) => {
+  const response = await context.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(response.status()).toBe(200)
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New walk-up order' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'staff queue page')
+  await screenshot(page, 'a11y-staff-queue.png')
+})
+
+test('admin login and signup pages have no critical/serious axe violations', async ({
+  page,
+}) => {
+  await page.goto('/login')
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'admin login page')
+  await screenshot(page, 'a11y-admin-login.png')
+
+  await page.goto('/signup')
+  await expect(page.getByRole('heading', { name: 'Create your bar' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'admin signup page')
+  await screenshot(page, 'a11y-admin-signup.png')
+})
+
+test('admin dashboard has no critical/serious axe violations', async ({ context, page }) => {
+  await signInAsDemoAdmin(context)
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Guest menu link' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'admin dashboard')
+  await screenshot(page, 'a11y-admin-dashboard.png')
+})
+
+test('bar settings page has no critical/serious axe violations', async ({ context, page }) => {
+  await signInAsDemoAdmin(context)
+  await page.goto('/admin/settings')
+  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+  await expect(page.getByLabel('Name')).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'bar settings page')
+  await screenshot(page, 'a11y-admin-settings.png')
+})
+
+test('order history page has no critical/serious axe violations', async ({ context, page }) => {
+  await signInAsDemoAdmin(context)
+  await page.goto('/admin/orders')
+  await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
+  await expect(page.getByText(/Showing \d+ of \d+ orders/)).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'order history page')
+  await screenshot(page, 'a11y-admin-orders.png')
+})
+
+test('shift codes page has no critical/serious axe violations', async ({ context, page }) => {
+  await signInAsDemoAdmin(context)
+  await page.goto('/admin/shift-codes')
+  await expect(page.getByRole('heading', { name: 'Shift codes' })).toBeVisible()
+  await expect(page.getByLabel('Label')).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'shift codes page')
+  await screenshot(page, 'a11y-admin-shift-codes.png')
+})
+
+test('not-found pages have no critical/serious axe violations', async ({ page }) => {
+  await page.goto('/this-page-does-not-exist')
+  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'page not found')
+  await screenshot(page, 'a11y-not-found.png')
+
+  await page.goto('/b/does-not-exist')
+  await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'bar not found')
+})
