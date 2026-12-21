@@ -912,7 +912,7 @@
       "id": "issue:54",
       "type": "issue",
       "label": "Auto-file deduped bug issues from captured client and Worker errors",
-      "status": "backlog",
+      "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/54"
     },
     {
@@ -945,11 +945,11 @@
       "id": "cap:error-issue-pipeline",
       "type": "capability",
       "label": "Deduped error→issue pipeline (frontend + Worker errors)",
-      "status": "backlog",
+      "status": "current",
       "paths": [
-        ".github/workflows/",
-        "scripts/",
-        "migrations/"
+        "scripts/error_digest.py",
+        ".github/workflows/error-monitor.yml",
+        "tests/test_error_digest.py"
       ]
     },
     {

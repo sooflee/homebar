@@ -1,0 +1,105 @@
+name: Error monitor
+
+# Read-only digest of captured client errors from production D1. Groups repeated errors by
+# fingerprint (error_name, route) over a trailing window and opens/comments one deduped bug
+# issue per active group, labeled source:error-monitor. Runs every 6 hours or manually.
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      window_hours:
+        description: "Trailing window in hours (1-168)"
+        required: false
+        default: "24"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: error-monitor
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WINDOW_HOURS: ${{ inputs.window_hours || '24' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check Cloudflare credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are required"
+            exit 1
+          fi
+
+      - name: Fetch recent errors from production D1
+        run: |
+          case "$WINDOW_HOURS" in
+            ''|*[!0-9]*)
+              echo "::error::window_hours must be an integer in 1..168"
+              exit 1
+              ;;
+          esac
+          if [ "$WINDOW_HOURS" -lt 1 ] || [ "$WINDOW_HOURS" -gt 168 ]; then
+            echo "::error::window_hours must be an integer in 1..168"
+            exit 1
+          fi
+          cutoff="$(date -u -d "-${WINDOW_HOURS} hours" +%Y-%m-%dT%H:%M:%SZ)"
+          npx --yes wrangler d1 execute homebar-db --remote --json --command \
+            "SELECT id, bar_id, route, error_name, error_message, created_at FROM client_errors WHERE created_at >= '${cutoff}' ORDER BY created_at ASC" \
+            > /tmp/error-rows.json
+
+      - name: List open error-monitor issues
+        run: |
+          gh issue list --state open --label source:error-monitor --limit 100 \
+            --json number,body,updatedAt > /tmp/error-issues.json
+
+      - name: Build dedupe plan
+        run: |
+          python3 scripts/error_digest.py \
+            --rows /tmp/error-rows.json \
+            --issues /tmp/error-issues.json \
+            --window-hours "$WINDOW_HOURS" \
+            --output /tmp/error-plan.json
+
+      - name: File or comment on deduped bug issues
+        run: |
+          gh label create source:error-monitor --color 5319e7 \
+            --description "Auto-filed from captured errors" --force >/dev/null 2>&1 || true
+          jq -c '.actions[]' /tmp/error-plan.json | while read -r action; do
+            kind="$(printf '%s' "$action" | jq -r '.action')"
+            body_file="$(mktemp)"
+            printf '%s' "$action" | jq -r '.body' > "$body_file"
+            case "$kind" in
+              create)
+                title="$(printf '%s' "$action" | jq -r '.title')"
+                gh issue create \
+                  --repo "$GITHUB_REPOSITORY" \
+                  --assignee "${ISSUE_ASSIGNEE:-sooflee}" \
+                  --title "$title" \
+                  --body-file "$body_file" \
+                  --label bug --label lane:bug --label source:error-monitor
+                ;;
+              comment)
+                number="$(printf '%s' "$action" | jq -r '.issue_number')"
+                gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body_file"
+                ;;
+              *)
+                echo "Ignoring unknown action: $kind"
+                ;;
+            esac
+            rm -f "$body_file"
+          done
