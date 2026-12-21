@@ -6,10 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "budget": "node scripts/check-bundle-budget.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:perf": "playwright test --config playwright.perf.config.ts",
     "personas": "playwright test --config playwright.personas.config.ts",
     "test:live": "playwright test --config playwright.live.config.ts",
     "test:e2e:flake": "playwright test --repeat-each=2 --retries=0"

@@ -274,7 +274,7 @@
     {
       "id": "cap:ux-sim",
       "type": "capability",
-      "label": "UX persona simulation agents (Chromium journeys + read-only critic \u2192 backlog ideas)",
+      "label": "UX persona simulation agents (Chromium journeys + read-only critic → backlog ideas)",
       "status": "current",
       "paths": [
         "frontend/personas/",
@@ -735,14 +735,27 @@
     {
       "id": "cap:feedback-channel",
       "type": "capability",
-      "label": "In-app feedback/suggestion link on guest & staff pages \u2192 backlog",
+      "label": "In-app feedback/suggestion link on guest & staff pages → backlog",
       "status": "backlog"
     },
     {
       "id": "cap:performance-budgets",
       "type": "capability",
       "label": "Performance budgets (LCP, bundle size) gated in CI",
-      "status": "backlog"
+      "status": "done",
+      "doc": "docs/kb/operations/performance-budgets.md",
+      "paths": [
+        "frontend/scripts/check-bundle-budget.mjs",
+        "frontend/scripts/check-bundle-budget.test.ts",
+        "frontend/perf/performance.spec.ts",
+        "frontend/playwright.perf.config.ts",
+        "frontend/vite.config.ts",
+        "frontend/vitest.config.ts",
+        "frontend/package.json",
+        ".github/workflows/ci.yml",
+        "Makefile",
+        "docs/kb/operations/performance-budgets.md"
+      ]
     },
     {
       "id": "cap:host-auth-ui",
