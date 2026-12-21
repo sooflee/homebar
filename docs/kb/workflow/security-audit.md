@@ -30,10 +30,14 @@ human triage decides `groom`/`spec:approved` or decline.
 The current error pipeline captures operational failures, not full security-event
 monitoring. Recommended next slices (not yet implemented):
 
-- **CSP + security headers** on Pages Functions / Worker (`Content-Security-Policy`
-  Report-Only → enforce, `Strict-Transport-Security`, `X-Content-Type-Options`,
-  `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`) with a bounded
-  `/api/security/csp-report` collector and aggregation (no per-report issue spam).
+- **CSP + security headers** — shipped by #82: `Content-Security-Policy` (including
+  `frame-ancestors 'none'`, `script-src 'self'`, `object-src 'none'`, no `unsafe-inline`),
+  `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and
+  `Strict-Transport-Security` are applied on every response by the FastAPI middleware
+  (`src/security_headers.py`), the Pages Functions (`functions/_lib/security-headers.js`),
+  and `frontend/public/_headers`; `/api/docs` and `/api/openapi.json` are local-dev only
+  (`HOMEBAR_LOCAL_DB`). Follow-up: bounded `/api/security/csp-report` collector and
+  aggregation (no per-report issue spam).
 - **Rate limiting / abuse protection** on public write and auth endpoints
   (`/api/auth/login|signup`, `/api/staff/session`, `/api/bars/*/orders`,
   `/api/bars/client-errors`) via Cloudflare rules or a lightweight Worker limiter.

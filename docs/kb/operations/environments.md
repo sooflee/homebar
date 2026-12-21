@@ -9,7 +9,7 @@
 | App (production, share this) | https://homebar-8d5.pages.dev |
 | API Worker (upstream behind `/api` proxy) | https://homebar.priceguess.workers.dev |
 | API health check | https://homebar-8d5.pages.dev/api/health |
-| API docs (FastAPI Swagger) | https://homebar-8d5.pages.dev/api/docs |
+| API docs (FastAPI Swagger) | local dev only: `/api/docs` + `/api/openapi.json` | enabled only when `HOMEBAR_LOCAL_DB` is set; 404 in production |
 | Repo | https://github.com/sooflee/homebar (private) |
 
 ## Cloudflare resources
