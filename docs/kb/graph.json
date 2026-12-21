@@ -187,6 +187,13 @@
       "paths": ["frontend/personas/", "frontend/playwright.personas.config.ts", ".github/agent/ux-critic-prompt.md", ".github/scripts/ux-sim.sh", ".github/workflows/ux-sim.yml"]
     },
     {
+      "id": "cap:fixer-agent",
+      "type": "capability",
+      "label": "Bounded Fixer agent for failing build-phase and PR checks (CI/Review)",
+      "status": "current",
+      "paths": [".github/agent/fix-prompt.md", ".github/scripts/verify-with-fix.sh", ".github/scripts/fix-checks.sh", ".github/workflows/fix.yml"]
+    },
+    {
       "id": "cap:ops-dashboard",
       "type": "capability",
       "label": "Local agent ops dashboard (agents now, pipeline, PRs, gates, tests, goals)",
@@ -464,6 +471,14 @@
     },
 
     {
+      "id": "decision:0012-bounded-fixer-agent",
+      "type": "decision",
+      "label": "Bounded Fixer agent for failing build-phase and PR checks (max 2 attempts, writer push only when local checks pass)",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0012-bounded-fixer-agent.md"
+    },
+
+    {
       "id": "constraint:no-live-payments",
       "type": "constraint",
       "label": "No real payments in the MVP (payments_enabled stays 0; no provider calls)",
@@ -528,6 +543,7 @@
     {"from": "goal:agent-workflow", "to": "cap:ops-dashboard", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "cap:idea-scout", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "cap:ux-sim", "rel": "requires"},
+    {"from": "goal:agent-workflow", "to": "cap:fixer-agent", "rel": "requires"},
     {"from": "goal:agent-workflow", "to": "constraint:human-owned-goals", "rel": "requires"},
 
     {"from": "goal:quality-operability", "to": "cap:ci-cd", "rel": "requires"},
@@ -597,6 +613,8 @@
     {"from": "cap:idea-scout", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:ux-sim", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:ux-sim", "to": "comp:e2e", "rel": "implemented_in"},
+    {"from": "cap:fixer-agent", "to": "comp:agent-workflow", "rel": "implemented_in"},
+    {"from": "cap:fixer-agent", "to": "cap:review-loop", "rel": "supports"},
     {"from": "cap:kb-docs", "to": "comp:docs", "rel": "implemented_in"},
     {"from": "cap:ci-cd", "to": "comp:agent-workflow", "rel": "implemented_in"},
     {"from": "cap:ci-cd", "to": "comp:infra", "rel": "implemented_in"},
@@ -624,6 +642,8 @@
     {"from": "decision:0011-ux-persona-simulation", "to": "cap:ux-sim", "rel": "affects"},
     {"from": "decision:0011-ux-persona-simulation", "to": "cap:ops-dashboard", "rel": "affects"},
     {"from": "decision:0011-ux-persona-simulation", "to": "goal:agent-workflow", "rel": "supports"},
+    {"from": "decision:0012-bounded-fixer-agent", "to": "cap:fixer-agent", "rel": "affects"},
+    {"from": "decision:0012-bounded-fixer-agent", "to": "goal:agent-workflow", "rel": "supports"},
 
     {"from": "constraint:worker-safety", "to": "comp:backend", "rel": "constrains"},
     {"from": "constraint:small-prs", "to": "cap:build-pipeline", "rel": "constrains"},

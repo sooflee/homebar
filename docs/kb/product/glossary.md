@@ -56,3 +56,5 @@
 | **`source:ux-sim`** | Label on issues opened by the UX simulation critic. |
 | **`idea:declined`** | Label added when a backlog idea is declined ("Not now") via Agent Ops; issue is closed as not planned. |
 | **Agent Ops** | The local operations dashboard at http://127.0.0.1:4310 (`make dashboard`, `tools/dashboard/`) — agents now, pipeline, PRs/gates, Backlog yes/no decisions, build steps, goals. |
+| **Fixer agent** | Write-mode agent (`fix-prompt.md`) that repairs failing checks only: build-phase (`verify-with-fix.sh`, ≤2 attempts) and open-PR CI/Review failures (`fix-checks.sh` via `fix.yml`, ≤2 attempts/PR). Never weakens tests or touches goals; labels `agent:needs-human` when it gives up. |
+| **Auto-fix attempt** | Marker comment `<!-- homebar-agent:fix -->` posted by the PR fixer with summary + result; two attempts per PR cap before the fixer stops and flags `agent:needs-human`. |

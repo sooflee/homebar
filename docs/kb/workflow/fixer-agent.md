@@ -1,0 +1,86 @@
+# Fixer agent (bounded auto-repair of failing checks)
+
+**Status:** Current
+
+When a check fails, two bounded loops let a write-mode **fixer agent** repair it before a
+human is pulled in. The fixer is deliberately narrow: fix the root cause of the failing
+check(s) / `must_fix` review findings inside the PR's scope, verify locally, and only then
+push. No features, no new dependencies, never weaken tests or skip checks, never touch goals.
+
+## 1. Build-phase fixer (inside `build.yml`, before a PR exists)
+
+`.github/scripts/verify-with-fix.sh` replaces the separate verification steps:
+
+1. Runs `make check` → repro gate (`repro-gate.sh`) → Playwright e2e (`e2e_command`).
+2. If any gate fails, a write-mode fixer agent (`.github/agent/fix-prompt.md`, phase "build
+   verification, before the PR exists") gets the failure-log tail in its prompt. It fixes the
+   root cause, updates `$AGENT_RESULT_FILE` if tests/commands/screenshots changed, and leaves
+   the working tree ready.
+3. Gates re-run. Repeat up to `FIX_MAX_ATTEMPTS` (default **2**).
+4. All green → continue to `open-pr.sh`. Still failing after 2 attempts → step fails → build
+   fails → issue gets `agent:needs-human` (human inspects the failed run log).
+
+So simple lint/type/test/e2e/repro breakages self-heal during the build without a human
+round-trip; the PR still goes through the fresh reviewer and alignment gates.
+
+## 2. PR fixer (`Fix checks` workflow → `.github/scripts/fix-checks.sh`)
+
+Triggers:
+- `workflow_run` completed with `conclusion == failure` for **CI** or **Review** on a
+  `pull_request` event; or
+- manual `workflow_dispatch` with `pr_number` (+ optional `force=true` to ignore the cap).
+
+It **skips** forks, closed PRs, and anything without an open PR; it **never** acts on Goal
+alignment failures (those need a human goal decision).
+
+Flow:
+1. Resolves the PR (by `HEAD_BRANCH` or `pr_number`), its branch, and linked issue (`Closes #N`
+   or `agent/issue-N`).
+2. **Attempt cap:** counts prior fix comments (`<!-- homebar-agent:fix -->`). If
+   `>= MAX_FIX_ATTEMPTS` (default **2** per PR), it posts a one-time
+   `<!-- homebar-agent:fix-exhausted -->` comment, adds **`agent:needs-human`** to the PR, and
+   stops (no push → no new CI run → no loop).
+3. Acts as the writer identity: `GH_TOKEN=$PUSH_TOKEN` (secret `AGENT_PUSH_TOKEN`), unsets
+   checkout's bot auth header, checks out the PR branch, refreshes deps.
+4. Builds a context file: for CI failures the tail of `gh run view <id> --log-failed`; for
+   Review (or manual) also the PR's inline review comments + latest fresh-review summary.
+5. Runs the write-mode fixer (`.github/agent/fix-prompt.md`, phase "pull request repair"),
+   then verifies locally: `make check` + `npm --prefix frontend run test:e2e`.
+6. If checks pass **and** there are changes: commits (`Auto-fix failing checks for PR #N
+   (attempt N)`) and pushes to the PR branch with the PAT → CI + Review re-run automatically.
+   Posts `### Auto-fix attempt N` with the fixer's summary + pushed SHA.
+7. If checks still fail, or the fixer changed nothing: resets the tree (nothing broken is
+   pushed), posts the attempt comment (with local check tail), adds **`agent:needs-human`**
+   to the PR, and exits 0.
+
+Manual retry / override after a human looks:
+
+```sh
+gh workflow run fix.yml -R sooflee/homebar -f pr_number=22 -f force=true
+```
+
+## Labels & signals
+
+- PR `agent:needs-human` — auto-fix gave up or attempts exhausted; human should read the
+  `Auto-fix attempt` / `Auto-fix stopped` comments and the failing run logs.
+- Issue `agent:needs-human` — build-phase fixer failed after 2 attempts (or any other build
+  step failed); see `HUMAN.md` §4E.
+- `needs-revision` — fresh reviewer's must-fix findings; the PR fixer picks the PR up from the
+  failed Review run, fixes/answers them, verifies, pushes, and Review re-runs.
+
+## Guardrails
+
+- Max **2** auto-fix attempts per PR (fix comments) and 2 per build verification; manual
+  `force=true` is the only way past it and is human-triggered.
+- Only pushes when `make check` + Playwright e2e pass locally; failed attempts discard the
+  working tree.
+- Requires `AGENT_PUSH_TOKEN` (writer PAT) so pushes re-trigger CI/Review; without it the
+  workflow fails fast.
+- Goal alignment failures are never auto-fixed.
+- Concurrency group `fix-<branch|pr>` serializes fixers per PR.
+
+## Cost / limits
+
+- Each failed check trigger costs up to 2 fixer calls + setup (~2–4 min). It's bounded, so a
+  red PR settles at one exhausted comment + `agent:needs-human` instead of looping.
+- A human can always take over: fix locally and push, or re-run with `force=true`.

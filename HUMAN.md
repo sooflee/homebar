@@ -36,9 +36,14 @@ something breaks.
 - **Scheduler**: dispatches builds within WIP 3, file-conflict locks, hot-path exclusivity,
   `depends_on` order (`blocked:dependency`), priorities (`priority:p0` > `p1` > default).
 - **Build spec**: implements the approved spec, runs `make check`, the **repro gate** (new
-  tests fail on `main`, pass on the branch), **Playwright user validation + screenshots**,
-  opens the PR, runs the **review loop** (fresh reviewer, inline comments, up to 2 revision
-  rounds), then **Goal alignment**.
+  tests fail on `main`, pass on the branch), **Playwright user validation + screenshots**
+  (with bounded auto-fix: up to 2 fixer passes on failures), opens the PR, runs the **review
+  loop** (fresh reviewer, inline comments, up to 2 revision rounds), then **Goal alignment**.
+- **Fix checks** (`.github/workflows/fix.yml`): when CI or Review fails on an open PR, a
+  write-mode fixer agent repairs it (up to 2 attempts per PR; pushes only when `make check` +
+  e2e pass locally; then checks re-run). If it can't, the PR gets `agent:needs-human` +
+  `Auto-fix attempt` / `Auto-fix stopped` comments. Goal-alignment failures are never
+  auto-fixed.
 - **Idea Scout** (Mon/Wed/Fri 13:00 UTC): read-only → `idea` + `source:scout` issues from
   goals/graph/backlog/`docs/inbox/`/code.
 - **UX simulation** (Tue/Thu/Sat 15:00 UTC): personas act as users in Chromium →
@@ -146,6 +151,13 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 
 ### E. Unblock failures (`agent:needs-human`, `needs-revision`)
 
+> **First, check whether the fixer already handled it.** Build-phase check failures are
+> auto-repaired by `verify-with-fix.sh` (up to 2 fixer passes before `agent:needs-human` on
+> the issue). Open-PR CI / `needs-revision` Review failures are auto-repaired by the **Fix
+> checks** workflow: watch for an `Auto-fix attempt N` comment with a pushed commit (checks
+> re-run automatically), or an `Auto-fix stopped` / failed-attempt comment + PR label
+> `agent:needs-human`. You only act when the fixer stops or the cap (2 attempts/PR) is reached.
+
 - **`agent:needs-human` on an issue** → a workflow step failed. Open the latest run for that
   issue (Actions tab or issue timeline), read the failed step log:
   - missing spec → spec guard worked; add `groom`, review spec, then `spec:approved`;
@@ -154,10 +166,15 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
     Scheduler again;
   - `groom.yml` failed → removes `agent:grooming` + adds `agent:needs-human`; re-add `groom`
     after removing `agent:needs-human`.
-- **`needs-revision` on a PR** → reviewer found `must_fix` issues after up to 2 rounds. Read the
-  inline review comments; either fix locally/push (a human push triggers `Review` again), or
-  ask the builder to retry (`gh workflow run build.yml -R sooflee/homebar -f issue_number=N`),
-  or close it. Clear `needs-revision` (re-review sets `agent:reviewed`) once resolved.
+- **`needs-revision` / red CI on a PR** → the Fix checks workflow normally picks it up from
+  the failed CI/Review run, attempts repair up to 2 times, and pushes a fix as you
+  (`AGENT_PUSH_TOKEN`) if `make check` + e2e pass locally. When it stops (`agent:needs-human`
+  on the PR, or you want to force another pass): read the inline review comments / attempt
+  comments and the failed run logs, then either fix locally/push, or run:
+  `gh workflow run fix.yml -R sooflee/homebar -f pr_number=<N> -f force=true`; or close the
+  PR. A human push or a fixer push makes `Review` re-run and set `agent:reviewed` when clean.
+  If you need a full rebuild instead: `gh workflow run build.yml -R sooflee/homebar -f
+  issue_number=N`.
 - **Stuck/cancel**: `gh run list -R sooflee/homebar --status in_progress` then
   `gh run cancel <id> -R sooflee/homebar`; clear stale `agent:running`/`agent:queued` labels
   (`gh issue edit N -R sooflee/homebar --remove-label agent:running --remove-label agent:queued`).

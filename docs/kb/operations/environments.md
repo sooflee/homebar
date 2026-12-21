@@ -39,6 +39,7 @@ Workflows in `.github/workflows/`:
 | `review.yml` | every non-draft PR (opened/synchronize/reopened/ready_for_review) or manual `pr_number` | fresh reviewer → inline PR review + `agent:reviewed` (clean) or `needs-revision` (must-fix findings, check fails); harness copied from main |
 | `idea-scout.yml` | Mon/Wed/Fri 13:00 UTC cron or manual `max_ideas` | read-only Idea Scout reads goals/graph/backlog/inbox/code → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
 | `ux-sim.yml` | Tue/Thu/Sat 15:00 UTC cron or manual `max_findings` | persona Playwright journeys → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
+| `fix.yml` | `workflow_run` failure of CI or Review (pull_request) or manual `pr_number` (+`force`) | bounded Fixer agent (max 2 attempts/PR): fixes red CI / review must-fix findings, verifies `make check` + e2e, pushes with `AGENT_PUSH_TOKEN`; else comments + labels PR `agent:needs-human`; never auto-fixes Goal alignment |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build → Worker → Pages |
 
 Repo secrets / variables:

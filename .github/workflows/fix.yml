@@ -1,0 +1,91 @@
+name: Fix checks
+
+# When CI or Review fails on an open pull request, a bounded fixer agent (max 2 attempts per
+# PR) reads the failed logs / review findings, repairs the root cause, verifies locally, and
+# pushes a fix (as the AGENT_PUSH_TOKEN identity) so checks re-run. If it can't fix it or the
+# attempt cap is reached, the PR is labeled `agent:needs-human` with a summary comment.
+# Goal-alignment failures are deliberately NOT auto-fixed — those need a human goal decision.
+on:
+  workflow_run:
+    workflows: ["CI", "Review"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to repair
+        required: true
+        type: string
+      force:
+        description: Ignore the attempt cap (human-triggered)
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: fix-${{ github.event.workflow_run.head_branch || inputs.pr_number }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.event == 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+      AGENT: ${{ vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Save fixer harness from main
+        run: cp -r .github /tmp/harness
+
+      - uses: astral-sh/setup-uv@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies and Playwright Chromium
+        run: |
+          uv sync --frozen
+          (cd frontend && npm ci && npx playwright install --with-deps chromium)
+
+      - name: Install agent CLI
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          if [ "$AGENT" = "opencode" ]; then
+            npm install -g opencode-ai
+          fi
+
+      - name: Repair failing checks (bounded attempts)
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          FAILED_RUN_ID: ${{ github.event.workflow_run.id }}
+          FAILED_WORKFLOW: ${{ github.event.workflow_run.name }}
+          FAILED_EVENT: ${{ github.event.workflow_run.event }}
+          MAX_FIX_ATTEMPTS: "2"
+          FORCE: ${{ inputs.force == 'true' && '1' || '0' }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: bash /tmp/harness/scripts/fix-checks.sh

@@ -24,6 +24,7 @@ it points to stay where they are.
 | Workflow | [workflow/idea-scout.md](workflow/idea-scout.md) | Idea Scout agent: scheduled read-only idea generation → `idea` + `source:scout` issues for triage (`docs/inbox/`) |
 | Workflow | [workflow/auto-groom.md](workflow/auto-groom.md) | Auto-groom: `spec:approved` without spec → Groom spec auto-dispatched; approval cleared so spec returns for human review; `depends_on` dependency gate |
 | Workflow | [workflow/ux-sim.md](workflow/ux-sim.md) | UX persona simulation: personas act as users in Chromium → read-only critic → `idea`+`source:ux-sim` findings → Agent Ops Backlog yes/no |
+| Workflow | [workflow/fixer-agent.md](workflow/fixer-agent.md) | Fixer agent: bounded auto-repair of build-phase and PR check failures (CI/Review), max 2 attempts → `agent:needs-human` |
 | Operations | [`HUMAN.md`](../../HUMAN.md) | The human ops manager role: gates you own, daily playbooks, cadence, commands, do/don't |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/agent-dashboard.md](operations/agent-dashboard.md) | Local ops dashboard (`make dashboard`, http://127.0.0.1:4310): agents now, pipeline, PRs, gates, tests, goals |
@@ -86,3 +87,7 @@ Canonical documents (not duplicated here):
   to 3 evidence-backed findings as `idea`+`source:ux-sim` issues; Agent Ops **Backlog — do
   we need it?** asks "Do we need this feature?" with Yes/Approve/Regenerate/Not now buttons
   (`POST /api/action`). See [workflow/ux-sim.md](workflow/ux-sim.md).
+- Fixer agent: build-phase verification auto-fixes `make check`/repro/e2e failures up to 2
+  times; the **Fix checks** workflow repairs red CI or `needs-revision` Review runs on open
+  PRs (max 2 attempts per PR, pushes only when local checks pass, then `agent:needs-human`).
+  Goal-alignment failures stay human. See [workflow/fixer-agent.md](workflow/fixer-agent.md).

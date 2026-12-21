@@ -108,22 +108,15 @@ jobs:
           fi
           jq . "$AGENT_RESULT_FILE" >/dev/null
 
-      - name: Verify build (make check)
-        run: make check
-
-      - name: Repro gate (fail on main, pass on branch)
-        run: .github/scripts/repro-gate.sh "$AGENT_RESULT_FILE" 2>&1 | tee "$REPRO_LOG"
-        shell: bash -euo pipefail {0}
-
-      - name: Playwright user validation (captures screenshots)
+      - name: Verify build (make check + repro gate + Playwright; auto-fix up to 2)
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          FIX_MAX_ATTEMPTS: "2"
         run: |
-          cmd="$(jq -r '.e2e_command // ""' "$AGENT_RESULT_FILE")"
-          if [ -z "$cmd" ]; then
-            echo "No e2e command in agent result — skipping Playwright validation."
-            exit 0
-          fi
-          echo "Running: $cmd"
-          bash -c "$cmd"
+          mkdir -p "$SHOT_DIR"
+          .github/scripts/verify-with-fix.sh
 
       - name: Open pull request (with screenshots)
         shell: bash -euo pipefail {0}

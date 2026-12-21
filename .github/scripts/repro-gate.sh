@@ -16,7 +16,10 @@ result="${1:?usage: repro-gate.sh <agent-result-json>}"
 base_ref="${BASE_REF:-origin/main}"
 
 test_cmd="$(jq -r '.test_command // ""' "$result")"
-mapfile -t test_files < <(jq -r '.test_files[]?' "$result")
+test_files=()
+while IFS= read -r line; do
+  [ -n "$line" ] && test_files+=("$line")
+done < <(jq -r '.test_files[]?' "$result")
 
 if [ -z "$test_cmd" ] || [ "${#test_files[@]}" -eq 0 ]; then
   echo "Repro gate: SKIPPED (no test_command/test_files in result)"
