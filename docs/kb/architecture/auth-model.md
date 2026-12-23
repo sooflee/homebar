@@ -40,7 +40,11 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   `{"detail": "SESSION_SECRET is not configured"}` — there is no default secret.
 - Known limitation: sessions are stateless signed cookies. Logout clears the browser cookie,
   but a copied token remains valid until its `exp` (no server-side revocation table in the
-  MVP; rate limiting/login lockout is also out of scope).
+  MVP; account lockout is also out of scope). Auth signup/login and staff shift-code sign-in
+  are throttled per hashed client IP using fixed windows (`429` + `Retry-After` before any
+  PBKDF2 or DB work): login and staff session `30` requests / `60` s, signup `30` requests /
+  `600` s (`AUTH_RATE_LIMITS` in `src/error_store.py`, `auth_rate_limits` table from
+  migration `202612231200_issue-131_auth_rate_limits.sql`).
 
 ## Host auth UI (implemented)
 

@@ -27,6 +27,7 @@ from auth import (
     utc_now,
 )
 from deps import DbSession
+from error_store import allow_auth_attempt, client_ip
 from menu import (
     CATEGORY_NAME_MAX,
     DESCRIPTION_MAX,
@@ -90,6 +91,13 @@ def _secret_error() -> JSONResponse:
 async def staff_login(
     payload: StaffSessionRequest, request: Request, db: DbSession
 ) -> JSONResponse:
+    allowed, retry_after = await allow_auth_attempt(db, "staff_session", client_ip(request))
+    if not allowed:
+        return JSONResponse(
+            {"detail": "Too many requests"},
+            status_code=429,
+            headers={"Retry-After": str(retry_after)},
+        )
     secret = session_secret(request)
     if secret is None:
         return _secret_error()

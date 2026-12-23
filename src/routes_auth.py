@@ -32,6 +32,7 @@ from auth import (
     verify_password,
 )
 from deps import DbSession
+from error_store import allow_auth_attempt, client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -89,6 +90,13 @@ def _secret_error() -> JSONResponse:
 
 @router.post("/signup")
 async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSONResponse:
+    allowed, retry_after = await allow_auth_attempt(db, "signup", client_ip(request))
+    if not allowed:
+        return JSONResponse(
+            {"detail": "Too many requests"},
+            status_code=429,
+            headers={"Retry-After": str(retry_after)},
+        )
     secret = session_secret(request)
     if secret is None:
         return _secret_error()
@@ -166,6 +174,13 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
 
 @router.post("/login")
 async def login(payload: LoginRequest, request: Request, db: DbSession) -> JSONResponse:
+    allowed, retry_after = await allow_auth_attempt(db, "login", client_ip(request))
+    if not allowed:
+        return JSONResponse(
+            {"detail": "Too many requests"},
+            status_code=429,
+            headers={"Retry-After": str(retry_after)},
+        )
     secret = session_secret(request)
     if secret is None:
         return _secret_error()

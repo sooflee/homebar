@@ -1273,6 +1273,27 @@
       ]
     },
     {
+      "id": "issue:131",
+      "type": "issue",
+      "label": "Rate-limit host login, signup, and staff shift-code sign-in",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/131"
+    },
+    {
+      "id": "cap:auth-rate-limits",
+      "type": "capability",
+      "label": "Hashed-key auth rate limiting",
+      "status": "in_progress",
+      "paths": [
+        "migrations/202612231200_issue-131_auth_rate_limits.sql",
+        "src/error_store.py",
+        "src/routes_auth.py",
+        "src/routes_staff.py",
+        "src/routes_public.py",
+        "tests/test_auth_rate_limits.py"
+      ]
+    },
+    {
       "id": "issue:121",
       "type": "issue",
       "label": "Export in-app guest/staff feedback into the backlog loop",
@@ -2797,6 +2818,41 @@
       "from": "cap:order-rate-limit",
       "to": "comp:database",
       "rel": "implemented_in"
+    },
+    {
+      "from": "goal:staff-operations",
+      "to": "cap:auth-rate-limits",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:auth-rate-limits",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:auth-rate-limits",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:auth-rate-limits",
+      "to": "issue:131",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:131",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:131",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:131",
+      "to": "goal:quality-operability",
+      "rel": "serves"
     },
     {
       "from": "goal:party-proof-reliability",
