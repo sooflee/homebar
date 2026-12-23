@@ -5,10 +5,20 @@ import './LandingPage.css'
 export const path = '/'
 
 function normalizeSlug(value: string): string {
-  return value
-    .trim()
+  const trimmed = value.trim()
+  let candidate = trimmed
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    try {
+      candidate = new URL(trimmed).pathname
+    } catch {
+      return ''
+    }
+  } else {
+    candidate = trimmed.split(/[?#]/, 1)[0]
+  }
+  return candidate
     .replace(/^\/+|\/+$/g, '')
-    .replace(/^b\//, '')
+    .replace(/^b\//i, '')
 }
 
 export default function LandingPage() {
@@ -41,14 +51,14 @@ export default function LandingPage() {
       </p>
       <form className="guest-entry" onSubmit={handleSubmit}>
         <p className="guest-entry-copy">
-          Have a link or QR code from your host? Enter the bar code from it to open the
-          menu.
+          Have a link or QR code from your host? Paste the bar link or enter its slug to
+          open the menu.
         </p>
-        <label htmlFor="bar-slug">Bar code</label>
+        <label htmlFor="bar-slug">Bar link or slug</label>
         <input
           id="bar-slug"
           type="text"
-          placeholder="demo-bar"
+          placeholder="demo-bar or /b/demo-bar"
           autoComplete="off"
           autoCapitalize="none"
           autoCorrect="off"
