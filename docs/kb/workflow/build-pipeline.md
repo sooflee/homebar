@@ -121,10 +121,12 @@ agent process runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (the script
 own token to post the review/comment and labels), and the prompt is piped on stdin so large
 diffs do not hit argv limits.
 
-Write-mode agents also run without GitHub tokens and read harness-prefetched context as
-untrusted data: the build agent and build-phase fixer get issue/spec context from
-`.github/scripts/issue-context.sh` (the workflow's `GH_TOKEN` is scoped to the Build prompt
-step only), and the revision agent gets `pr-context.sh` PR context plus `/tmp/issue-context.md`
-with tokens unset around the agent subprocess. Their prompts tell them to use the prefetched
+Write-mode agents in the build and revision paths also run without GitHub tokens and read
+harness-prefetched context as untrusted data: the build agent and build-phase fixer get
+issue/spec context from `.github/scripts/issue-context.sh` (in `build.yml`, `GH_TOKEN` is set
+only on the harness steps that need it — including Build prompt for prefetch — and never on
+the `Implement spec with agent` or `Verify build (...)` steps), and the revision agent gets
+`pr-context.sh` PR context plus `/tmp/issue-context.md` with tokens unset around the agent
+subprocess. Their prompts tell them to use the prefetched
 context and not rely on `gh`/GitHub network access. Other read-only roles default to Claude
 Code and its read-only `gh` commands.

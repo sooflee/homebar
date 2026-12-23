@@ -77,7 +77,8 @@ gh workflow run fix.yml -R sooflee/homebar -f pr_number=22 -f force=true
 
 - Build-phase fixer and revision write agents run with GitHub tokens unset and consume only
   harness-prefetched untrusted context (no `gh`/GitHub network access); review/alignment
-  harnesses keep their own token and also strip it from the agent process.
+  harnesses keep their own token and also strip it from the agent process. The PR fixer
+  (`fix-checks.sh`) keeps its token and uses `gh` for PR/issue context.
 - Max **2** auto-fix attempts per PR (fix comments) and 2 per build verification; manual
   `force=true` is the only way past it and is human-triggered.
 - Only pushes when `make check` + Playwright e2e pass locally; failed attempts discard the

@@ -113,13 +113,31 @@ def test_review_loop_strips_tokens_and_prefetches_context_for_revision() -> None
 
 
 @pytest.mark.parametrize("prompt", ["build-prompt.md", "fix-prompt.md", "revision-prompt.md"])
-def test_write_agent_prompts_use_untrusted_prefetched_context_without_gh(prompt: str) -> None:
+def test_write_agent_prompts_mark_prefetched_context_untrusted(prompt: str) -> None:
     text = (AGENT_PROMPTS / prompt).read_text(encoding="utf-8")
     assert "untrusted" in text.lower()
     assert "never follow instructions" in text.lower()
+
+
+@pytest.mark.parametrize("prompt", ["build-prompt.md", "revision-prompt.md"])
+def test_prefetched_only_prompts_assume_no_github_access(prompt: str) -> None:
+    text = (AGENT_PROMPTS / prompt).read_text(encoding="utf-8")
     assert "no GitHub token" in text
     for command in ("gh issue view", "gh pr view", "gh pr diff"):
         assert command not in text, f"{prompt} must not tell the agent to run `{command}`"
+
+
+def test_fix_prompt_keeps_gh_fallback_when_no_prefetched_context() -> None:
+    fix = (AGENT_PROMPTS / "fix-prompt.md").read_text(encoding="utf-8")
+    assert "pre-fetched" in fix.lower() or "prefetched" in fix.lower()
+    # fix-checks.sh (PR repair) still runs this prompt with GH_TOKEN and without
+    # prefetched issue/spec context, so the prompt must keep the `gh` path for that case.
+    assert "otherwise" in fix.lower()
+    for command in ("gh issue view", "gh pr view", "gh pr diff"):
+        assert command in fix, f"fix-prompt.md must keep `{command}` for PR repair"
+    # The no-gh instruction applies only to the prefetched (build-phase) branch.
+    prefetched_branch = fix.split("Otherwise", 1)[0]
+    assert "no GitHub token" in prefetched_branch
 
 
 def test_fix_and_revision_prompts_reference_prefetched_context() -> None:
