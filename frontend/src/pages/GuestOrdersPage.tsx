@@ -76,6 +76,18 @@ function hasActiveOrders(orders: Order[]): boolean {
   return orders.some((order) => ACTIVE_STATUSES.has(order.status))
 }
 
+function describeOrder(order: Order): string {
+  const name = order.guest_name.trim()
+  const prefix = name ? `Order for ${name}` : 'Order'
+  if (order.items.length === 0) {
+    return prefix
+  }
+  const items = order.items
+    .map((item) => `${item.drink_name} × ${item.quantity}`)
+    .join(', ')
+  return `${prefix} (${items})`
+}
+
 function OrderCard({ order, currency, slug }: { order: Order; currency: string; slug: string }) {
   return (
     <li className="order-card">
@@ -129,6 +141,7 @@ export const path = '/b/:slug/orders'
 export default function GuestOrdersPage() {
   const { slug = '' } = useParams()
   const [state, setState] = useState<OrdersState>({ status: 'loading' })
+  const [announcement, setAnnouncement] = useState('')
   const trackedOrdersSlug = useRef<string | null>(null)
 
   useEffect(() => {
@@ -165,6 +178,19 @@ export default function GuestOrdersPage() {
         }
         const data = (await res.json()) as OrdersResponse
         if (cancelled) return
+        const previousStatusById = new Map(
+          lastOrders.map((order) => [order.id, order.status]),
+        )
+        const changes = data.orders
+          .filter(
+            (order) =>
+              previousStatusById.has(order.id) &&
+              previousStatusById.get(order.id) !== order.status,
+          )
+          .map((order) => `${describeOrder(order)}: ${statusLabel(order.status)}`)
+        if (changes.length > 0) {
+          setAnnouncement(changes.join('; '))
+        }
         lastOrders = data.orders
         setState((current) =>
           current.status === 'ready' ? { ...current, orders: lastOrders } : current,
@@ -195,6 +221,7 @@ export default function GuestOrdersPage() {
           trackedOrdersSlug.current = slug
           trackFunnelEvent('orders_viewed', slug)
         }
+        setAnnouncement('')
         setState({
           status: 'ready',
           barName: menu.bar.name,
@@ -248,6 +275,15 @@ export default function GuestOrdersPage() {
 
   return (
     <main className="orders-page">
+      <p
+        className="orders-live-region"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        aria-label="Order status updates"
+      >
+        {announcement}
+      </p>
       <header className="orders-header">
         <div>
           <h1>Your orders</h1>

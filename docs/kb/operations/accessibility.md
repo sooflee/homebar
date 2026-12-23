@@ -66,6 +66,19 @@ Behaviour is covered by Vitest (`frontend/src/test/FeedbackForm.test.tsx`,
 Only `critical` and `serious` axe violations fail the test. Fix violations in place in the
 owning component/CSS; do not add rule exclusions or weaken the gate.
 
+## My orders live status announcements
+
+`frontend/src/pages/GuestOrdersPage.tsx` renders one persistent, visually hidden live region
+(`p.orders-live-region`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`,
+`aria-label="Order status updates"`) for the whole ready state, including the empty state.
+In `poll()`, fetched orders are diffed by `id` against the previous poll; only status changes
+on existing orders are announced, formatted as `Order for <guest_name> (<drink> × <qty>):
+<Status>` (or `Order ...` with a blank guest name) using `statusLabel`. Initial load and
+unchanged or newly appearing orders stay silent, and the region text is not cleared or
+rewritten on unchanged polls. Covered by `frontend/src/test/GuestOrdersLiveRegion.test.tsx`
+and the `announces polled order status changes` Playwright test in
+`frontend/e2e/guest-orders.spec.ts`.
+
 ## QR accessible-name pattern
 
 `frontend/src/pages/AdminPage.tsx` exposes the guest-menu QR code as one accessible image:

@@ -108,6 +108,53 @@ test('order status updates while polling an active order', async ({ page }) => {
   await screenshot(page, 'guest-orders-ready.png')
 })
 
+test('announces polled order status changes', async ({ page }) => {
+  let firstCallAt: number | undefined
+  await page.route(/\/api\/bars\/demo-bar\/orders\?guest_token=/, async (route) => {
+    firstCallAt ??= Date.now()
+    const status = Date.now() - firstCallAt < 1500 ? 'preparing' : 'ready'
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        orders: [
+          {
+            id: 'order-poll',
+            guest_name: 'Alex',
+            status,
+            payment_status: 'not_required',
+            total_cents: 1200,
+            note: '',
+            created_at: '2026-12-21T00:10:00Z',
+            updated_at: '2026-12-21T00:14:00Z',
+            items: [
+              {
+                id: 'item-poll',
+                drink_id: 'drink-negroni',
+                drink_name: 'Negroni',
+                unit_price_cents: 1200,
+                quantity: 1,
+                note: '',
+              },
+            ],
+            status_history: [],
+          },
+        ],
+      }),
+    })
+  })
+  await page.addInitScript(DEMO_TOKEN_SCRIPT)
+  await page.goto('/b/demo-bar/orders')
+
+  const liveRegion = page.getByRole('status', { name: 'Order status updates' })
+  await expect(page.locator('.order-status-badge')).toHaveText('Preparing')
+  await expect(liveRegion).toBeAttached()
+  await expect(liveRegion).toHaveText('')
+  await expect(page.locator('.order-status-badge')).toHaveText('Ready', { timeout: 10_000 })
+  await expect(liveRegion).toHaveText('Order for Alex (Negroni × 1): Ready')
+  await screenshot(page, 'guest-orders-status-announcement.png')
+})
+
 test('guest with no orders sees the empty state and a way back to the menu', async ({
   page,
 }) => {

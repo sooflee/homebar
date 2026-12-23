@@ -115,6 +115,7 @@
         "frontend/src/pages/GuestOrdersPage.tsx",
         "frontend/src/pages/GuestOrdersPage.css",
         "frontend/src/test/GuestReorder.test.tsx",
+        "frontend/src/test/GuestOrdersLiveRegion.test.tsx",
         "frontend/src/orderStatus.ts",
         "frontend/e2e/guest-orders.spec.ts"
       ]
