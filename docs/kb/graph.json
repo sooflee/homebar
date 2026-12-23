@@ -1150,6 +1150,7 @@
       "paths": [
         ".github/workflows/conflict-repair.yml",
         ".github/scripts/conflict-repair.sh",
+        ".github/scripts/resolve_graph_conflicts.py",
         ".github/agent/conflict-prompt.md"
       ]
     },
@@ -1320,6 +1321,13 @@
       "label": "Reject lone-surrogate strings on staff feedback and walk-up order endpoints",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/123"
+    },
+    {
+      "id": "issue:154",
+      "type": "issue",
+      "label": "Deterministic graph.json conflict resolution + serialized merge gate",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/154"
     },
     {
       "id": "issue:155",
@@ -2931,9 +2939,24 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:conflict-repair",
+      "to": "issue:154",
+      "rel": "tracked_by"
+    },
+    {
       "from": "cap:review-loop",
       "to": "issue:155",
       "rel": "tracked_by"
+    },
+    {
+      "from": "issue:154",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:154",
+      "to": "goal:quality-operability",
+      "rel": "serves"
     },
     {
       "from": "issue:155",
