@@ -27,6 +27,13 @@ async function signInAsDemoAdmin(context: BrowserContext): Promise<void> {
   expect(response.status()).toBe(200)
 }
 
+async function signInAsDemoStaff(context: BrowserContext): Promise<void> {
+  const response = await context.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(response.status()).toBe(200)
+}
+
 test('landing page has no critical/serious axe violations', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
@@ -69,10 +76,7 @@ test('staff login page has no critical/serious axe violations', async ({ page })
 })
 
 test('staff queue page has no critical/serious axe violations', async ({ context, page }) => {
-  const response = await context.request.post('/api/staff/session', {
-    data: { code: 'DEMO-2345-6789' },
-  })
-  expect(response.status()).toBe(200)
+  await signInAsDemoStaff(context)
   await page.goto('/staff/queue')
   await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'New walk-up order' })).toBeVisible()
@@ -84,10 +88,7 @@ test('staff menu manager page has no critical/serious axe violations', async ({
   context,
   page,
 }) => {
-  const response = await context.request.post('/api/staff/session', {
-    data: { code: 'DEMO-2345-6789' },
-  })
-  expect(response.status()).toBe(200)
+  await signInAsDemoStaff(context)
   await page.goto('/staff/menu')
   await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
@@ -125,10 +126,7 @@ test('open walk-up order form has no critical/serious axe violations', async ({
   context,
   page,
 }) => {
-  const response = await context.request.post('/api/staff/session', {
-    data: { code: 'DEMO-2345-6789' },
-  })
-  expect(response.status()).toBe(200)
+  await signInAsDemoStaff(context)
   await page.goto('/staff/queue')
   await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
   const toggle = page.getByRole('button', { name: 'New walk-up order' })
