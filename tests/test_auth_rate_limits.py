@@ -40,6 +40,7 @@ def test_login_rate_limit_returns_429_before_pbkdf2_and_isolates_scope_and_ip(
     client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(error_store.AUTH_RATE_LIMITS, "login", (2, 60))
+    monkeypatch.setattr(error_store, "_utcnow", lambda: CLOCK_START)
     dummy_calls = {"count": 0}
     verify_calls = {"count": 0}
 
@@ -88,6 +89,7 @@ def test_signup_rate_limit_creates_no_bar_or_user_on_overflow(
     client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(error_store.AUTH_RATE_LIMITS, "signup", (2, 600))
+    monkeypatch.setattr(error_store, "_utcnow", lambda: CLOCK_START)
     hash_calls = {"count": 0}
 
     def fake_hash(password: str) -> str:
@@ -135,6 +137,7 @@ def test_staff_session_rate_limit_returns_429_without_lookup_or_cookie(
     client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(error_store.AUTH_RATE_LIMITS, "staff_session", (2, 60))
+    monkeypatch.setattr(error_store, "_utcnow", lambda: CLOCK_START)
     hash_calls = {"count": 0}
 
     def fake_hash(code: str) -> str:
