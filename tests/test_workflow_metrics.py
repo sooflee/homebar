@@ -120,11 +120,14 @@ def test_summarize_month_uses_utc_calendar_month() -> None:
     now = datetime(2027, 1, 2, 8, 0, tzinfo=UTC)
     runs = [
         _run(datetime(2027, 1, 1, 10, 0, tzinfo=UTC), 5.0),
+        _run(datetime(2027, 1, 1, 11, 0, tzinfo=UTC), 0.0, conclusion="skipped"),
         _run(datetime(2026, 12, 31, 23, 30, tzinfo=UTC), 15.0),
         _run(None, 40.0),
     ]
     month = wm.summarize_month(runs, now)
-    assert month["completed_runs"] == 1
+    # completed_runs matches summarize_window (includes skipped); counted_runs excludes it.
+    assert month["completed_runs"] == 2
+    assert month["counted_runs"] == 1
     assert month["actions_minutes"] == 5.0
 
 

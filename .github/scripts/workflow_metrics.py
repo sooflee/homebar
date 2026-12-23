@@ -141,7 +141,13 @@ def summarize_month(runs: list[dict[str, Any]], now: datetime) -> dict[str, Any]
     in_month = _completed_between(runs, month_start, now)
     counted = [run for run in in_month if _conclusion(run) != "skipped"]
     minutes = sum(run_minutes(run) for run in in_month)
-    return {"completed_runs": len(counted), "actions_minutes": round(minutes, 1)}
+    # Same definition as summarize_window(): completed_runs counts all completed runs
+    # (including skipped); counted_runs excludes skipped/neutral for rate denominators.
+    return {
+        "completed_runs": len(in_month),
+        "counted_runs": len(counted),
+        "actions_minutes": round(minutes, 1),
+    }
 
 
 def issue_age_hours(issue: dict[str, Any], now: datetime) -> float | None:
