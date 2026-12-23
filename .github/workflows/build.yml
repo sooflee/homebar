@@ -70,11 +70,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Keep a trusted copy of the harness from main before the write agent can edit it.
-      # Token-bearing steps below run scripts from /tmp/harness, not the agent-writable tree.
-      - name: Save harness from main
-        run: cp -r .github /tmp/harness
-
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -105,6 +100,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' .github/agent/build-prompt.md > /tmp/build-prompt.md
+          rm -f /tmp/issue-context.md
           if ! bash .github/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md; then
             echo "Failed to pre-fetch issue + spec context for #$ISSUE_NUMBER" >&2
             exit 1
@@ -135,11 +131,21 @@ jobs:
             exit 1
           fi
 
-      # The write agent could have overwritten /tmp/issue-context.md; re-fetch it in the harness.
+      # The write agent had full file access (including /tmp/harness and /tmp/issue-context.md).
+      # Fetch a fresh harness tarball from GitHub main after the agent exits, never trust
+      # anything the agent could have edited, and re-fetch the issue/spec context safely.
       - name: Refresh issue context (after write agent)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash /tmp/harness/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md
+        run: |
+          rm -rf /tmp/harness /tmp/harness-src
+          mkdir -p /tmp/harness /tmp/harness-src
+          gh api "repos/$GITHUB_REPOSITORY/tarball/main" | tar -xz -C /tmp/harness-src --strip-components=1
+          cp -r /tmp/harness-src/.github/. /tmp/harness/
+          rm -rf /tmp/harness-src
+          rm -f /tmp/issue-context.md
+          bash /tmp/harness/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md
+          test -s /tmp/issue-context.md
 
       - name: Verify build (make check + repro gate + Playwright; auto-fix up to 2)
         env:
@@ -149,7 +155,7 @@ jobs:
           FIX_MAX_ATTEMPTS: "2"
         run: |
           mkdir -p "$SHOT_DIR"
-          .github/scripts/verify-with-fix.sh
+          bash /tmp/harness/scripts/verify-with-fix.sh
 
       - name: Open pull request (with screenshots)
         shell: bash -euo pipefail {0}

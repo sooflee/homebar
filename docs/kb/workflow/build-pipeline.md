@@ -29,10 +29,11 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
    `make check`, adds Playwright e2e + screenshots for frontend changes, and writes
    `$AGENT_RESULT_FILE` JSON: `summary`, `test_command`, `test_files[]`, `e2e_command`,
    `ui_validation`, `screenshots[]`, `risk`. After the agent returns, a harness-owned
-   **Refresh issue context** step re-fetches `/tmp/issue-context.md` (the agent could have
-   overwritten it). A trusted copy of `.github` from `main` is saved to `/tmp/harness` right
-   after checkout, and token-bearing steps (Refresh, Open PR, Review loop, Goal alignment)
-   run scripts from that copy rather than the agent-writable tree.
+   **Refresh issue context** step fetches a fresh `.github` harness tarball from GitHub
+   `main` into `/tmp/harness` (never trusting the agent-writable checkout or a pre-saved
+   copy) and re-fetches `/tmp/issue-context.md` after removing any agent-planted path
+   (the agent could have overwritten it or left a symlink). Verification, Open PR, Review
+   loop, and Goal alignment run scripts from that fresh harness copy.
 4. **Verify build:** harness runs `make check` (ruff, pytest, frontend lint/build/typecheck).
    If a gate fails, the bounded fixer agent (same step, no GitHub tokens) gets the refreshed
    `/tmp/issue-context.md` appended to its prompt before the failure context (untrusted data)
@@ -131,7 +132,8 @@ issue/spec context from `.github/scripts/issue-context.sh` (in `build.yml`, `GH_
 only on the harness steps that need it — including Build prompt and Refresh issue context —
 and never on the `Implement spec with agent` or `Verify build (...)` steps), and the revision
 agent gets `pr-context.sh` PR context plus freshly re-fetched issue/spec context with tokens
-unset around the agent subprocess and the post-revision check commands. Token-bearing steps
-use the trusted `.github` copy saved to `/tmp/harness` before the write agent runs. Their
+unset around the agent subprocess and the post-revision check commands. Token-bearing and
+verification steps use the `.github` harness copy fetched fresh from GitHub `main` into
+`/tmp/harness` after the write agent exits (not anything writable by the agent). Their
 prompts tell them to use the prefetched context and not rely on `gh`/GitHub network access.
 Other read-only roles default to Claude Code and its read-only `gh` commands.

@@ -62,6 +62,11 @@ echo "fixed result JSON"
 
     bin_dir = tmp_path / "bin"
     _write_executable(bin_dir / "make", "#!/usr/bin/env bash\nexit 0\n")
+    context_file = tmp_path / "issue-context.md"
+    context_file.write_text(
+        "## Pre-fetched issue + spec context (harness)\n\nSpec text.\n",
+        encoding="utf-8",
+    )
 
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}:{env['PATH']}"
@@ -69,6 +74,7 @@ echo "fixed result JSON"
         {
             "ISSUE_NUMBER": "125",
             "AGENT_RESULT_FILE": str(result_file),
+            "ISSUE_CONTEXT_FILE": str(context_file),
             "SHOT_DIR": str(tmp_path / "shots"),
             "REPRO_LOG": str(tmp_path / "repro.log"),
             "FIX_MAX_ATTEMPTS": "1",
@@ -90,7 +96,37 @@ echo "fixed result JSON"
     assert json.loads(result_file.read_text(encoding="utf-8"))["summary"] == "ok"
 
 
+def test_missing_issue_context_fails_closed_before_fixer(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    scripts = repo / ".github" / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy2(SCRIPT, scripts / "verify-with-fix.sh")
+    marker = tmp_path / "fixer-invoked"
+    _write_executable(
+        scripts / "agent-run.sh",
+        f'#!/usr/bin/env bash\ntouch "{marker}"\n',
+    )
+    env = os.environ.copy()
+    env.update(
+        {
+            "AGENT_RESULT_FILE": str(tmp_path / "agent-result.json"),
+            "ISSUE_CONTEXT_FILE": str(tmp_path / "missing-context.md"),
+            "FIX_MAX_ATTEMPTS": "1",
+        }
+    )
+    proc = subprocess.run(
+        ["bash", str(scripts / "verify-with-fix.sh")],
+        cwd=repo,
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 1
+    assert "missing prefetched issue context" in proc.stderr
+    assert not marker.exists()
+
+
 def test_build_workflow_defers_result_json_validation_to_verify_autofix() -> None:
     workflow = BUILD_WORKFLOW.read_text(encoding="utf-8")
     assert 'jq . "$AGENT_RESULT_FILE"' not in workflow
-    assert ".github/scripts/verify-with-fix.sh" in workflow
+    assert "/tmp/harness/scripts/verify-with-fix.sh" in workflow

@@ -18,11 +18,13 @@ ISSUE_NUMBER="${ISSUE_NUMBER:-n/a}"
 MAX_ATTEMPTS="${FIX_MAX_ATTEMPTS:-2}"
 
 # Read the harness-refreshed issue/spec context once, before any fixer agent runs, so a fixer
-# cannot swap /tmp/issue-context.md between attempts.
-issue_context=""
-if [ -f /tmp/issue-context.md ]; then
-  issue_context="$(cat /tmp/issue-context.md)"
+# cannot swap the context file between attempts. Fail closed if the contract is missing.
+ISSUE_CONTEXT_FILE="${ISSUE_CONTEXT_FILE:-/tmp/issue-context.md}"
+if [ ! -s "$ISSUE_CONTEXT_FILE" ]; then
+  echo "verify-with-fix: missing prefetched issue context ($ISSUE_CONTEXT_FILE)" >&2
+  exit 1
 fi
+issue_context="$(cat "$ISSUE_CONTEXT_FILE")"
 
 attempt=0
 while true; do

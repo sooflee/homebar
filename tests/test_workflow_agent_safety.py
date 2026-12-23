@@ -58,8 +58,9 @@ def test_build_prompt_step_prefetches_issue_context_with_scoped_token() -> None:
 
 def test_verify_with_fix_appends_issue_context_before_failure_context() -> None:
     text = (SCRIPTS / "verify-with-fix.sh").read_text(encoding="utf-8")
-    assert "/tmp/issue-context.md" in text
-    assert text.index("/tmp/issue-context.md") < text.index("## Failure context")
+    assert "ISSUE_CONTEXT_FILE" in text
+    assert "missing prefetched issue context" in text
+    assert text.index("issue_context") < text.index("## Failure context")
     assert re.search(
         r"env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN\s+AGENT_MODE=write\s+"
         r'"\$SCRIPT_DIR/agent-run\.sh"',
@@ -121,20 +122,28 @@ def test_build_refetches_issue_context_after_write_agent() -> None:
     implement = names.index("Implement spec with agent")
     refresh = names.index("Refresh issue context (after write agent)")
     assert implement < refresh
+    assert "Save harness from main" not in names
     block = _step_block(blocks, "Refresh issue context (after write agent)")
     assert "GH_TOKEN" in _env_keys(block)
     assert 'issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md' in block
-    # Trusted harness copy from main, not the agent-writable workspace.
+    # A fresh harness is fetched from GitHub main AFTER the write agent exits; nothing the
+    # agent could have edited in the workspace or /tmp is treated as trusted.
+    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/main"' in block
     assert "/tmp/harness/scripts/issue-context.sh" in block
-    # Token-bearing / review steps run harness scripts from the trusted copy.
+    assert "test -s /tmp/issue-context.md" in block
+    # Token-bearing / verification steps run harness scripts from the fresh trusted copy.
     workflow = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
+    verify = _step_block(blocks, WRITE_STEPS[1])
+    assert "bash /tmp/harness/scripts/verify-with-fix.sh" in verify
     for script in ("open-pr.sh", "review-loop.sh", "alignment-check.sh"):
         assert f"/tmp/harness/scripts/{script}" in workflow
 
 
 def test_review_loop_refetches_issue_context_for_each_revision() -> None:
     text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
-    assert 'bash "$SCRIPT_DIR/issue-context.sh" "$ISSUE_NUMBER" > /tmp/issue-context.md' in text
+    assert 'bash "$SCRIPT_DIR/issue-context.sh" "$ISSUE_NUMBER"' in text
+    assert ">> \"$revision_prompt\"" in text
+    assert "> /tmp/issue-context.md" not in text
 
 
 def test_review_loop_runs_post_revision_gates_without_tokens() -> None:

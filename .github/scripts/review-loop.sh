@@ -53,14 +53,14 @@ while true; do
     exit 2
   fi
   # Re-fetch the issue/spec in the harness (after the write agents ran) instead of trusting
-  # /tmp/issue-context.md, which a write agent could have overwritten.
-  if ! bash "$SCRIPT_DIR/issue-context.sh" "$ISSUE_NUMBER" > /tmp/issue-context.md; then
-    echo "revision: failed to pre-fetch issue context" >&2
-    exit 2
-  fi
+  # /tmp/issue-context.md, which a write agent could have overwritten (or replaced with a
+  # symlink). Append it directly to the prompt without touching a shared temp path.
   {
     printf '\n\n'
-    cat /tmp/issue-context.md
+    if ! bash "$SCRIPT_DIR/issue-context.sh" "$ISSUE_NUMBER"; then
+      echo "revision: failed to pre-fetch issue context" >&2
+      exit 2
+    fi
   } >> "$revision_prompt"
   {
     printf '\n\n## Reviewer findings (JSON)\n\n```json\n'

@@ -11,8 +11,9 @@ push. No features, no new dependencies, never weaken tests or skip checks, never
 
 `.github/scripts/verify-with-fix.sh` replaces the separate verification steps:
 
-1. Validates `$AGENT_RESULT_FILE` JSON, then runs `make check` → repro gate
-   (`repro-gate.sh`) → Playwright e2e (`e2e_command`).
+1. Fails closed if the harness-refreshed issue/spec context is missing, validates
+   `$AGENT_RESULT_FILE` JSON, then runs `make check` → repro gate (`repro-gate.sh`) →
+   Playwright e2e (`e2e_command`).
 2. If validation or any gate fails, a write-mode fixer agent (`.github/agent/fix-prompt.md`,
    phase "build verification, before the PR exists") gets `/tmp/issue-context.md` (the
    harness-refreshed issue/spec re-fetched after the build agent ran) appended before the
