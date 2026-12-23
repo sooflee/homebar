@@ -39,7 +39,14 @@ type QueueState =
   | { kind: 'loading' }
   | { kind: 'signed-out' }
   | { kind: 'error' }
-  | { kind: 'ready'; barSlug: string; barName: string; currency: string; orders: Order[] }
+  | {
+      kind: 'ready'
+      barSlug: string
+      barName: string
+      currency: string
+      role: string
+      orders: Order[]
+    }
 
 type MenuCategory = {
   id: string
@@ -459,7 +466,7 @@ export default function StaffQueuePage() {
           setState({ kind: 'error' })
           return
         }
-        const me = (await meRes.json()) as { bar: Bar }
+        const me = (await meRes.json()) as { bar: Bar; role?: string }
         if (cancelled || pollingStoppedRef.current) return
         const ordersRes = await fetch('/api/staff/orders')
         if (cancelled || pollingStoppedRef.current) return
@@ -478,6 +485,7 @@ export default function StaffQueuePage() {
           barSlug: me.bar.slug,
           barName: me.bar.name,
           currency: me.bar.currency,
+          role: me.role ?? 'bartender',
           orders: data.orders,
         })
         intervalRef.current = setInterval(() => {
@@ -536,12 +544,17 @@ export default function StaffQueuePage() {
   async function handleSignOut() {
     if (signingOut) return
     setSigningOut(true)
+    const isAdmin = state.kind === 'ready' && state.role === 'admin'
     try {
-      await fetch('/api/staff/session', { method: 'DELETE' })
+      if (isAdmin) {
+        await fetch('/api/auth/logout', { method: 'POST' })
+      } else {
+        await fetch('/api/staff/session', { method: 'DELETE' })
+      }
     } catch {
       // Return to sign-in even if the request could not complete.
     }
-    navigate('/staff', { replace: true })
+    navigate(isAdmin ? '/login' : '/staff', { replace: true })
   }
 
   function setBusy(orderId: string, busy: boolean) {

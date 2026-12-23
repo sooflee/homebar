@@ -253,6 +253,46 @@ test('admin manages the menu on an isolated bar', async ({ context, page }) => {
   expect(staffMe.status()).toBe(401)
 })
 
+test('admin signs out from the staff queue and returns to the login page', async ({
+  context,
+  page,
+}) => {
+  const id = crypto.randomUUID().slice(0, 8)
+  const slug = `queue-admin-${id}`
+  const signup = await context.request.post('/api/auth/signup', {
+    data: {
+      email: `queue-admin-${id}@example.com`,
+      password: 'correct horse',
+      bar_name: 'Queue Admin Bar',
+      slug,
+    },
+  })
+  expect(signup.status()).toBe(201)
+
+  await page.goto('/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+
+  await page
+    .getByRole('navigation', { name: 'Staff navigation' })
+    .getByRole('link', { name: 'Order queue' })
+    .click()
+  await page.waitForURL('**/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  const queueSignOut = page.getByRole('button', { name: 'Sign out' })
+  await expect(queueSignOut).toBeVisible()
+  await screenshot(page, 'staff-queue-admin-sign-out.png')
+
+  await queueSignOut.click()
+  await page.waitForURL('**/login')
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await screenshot(page, 'staff-queue-admin-signed-out.png')
+
+  const authMe = await page.request.get('/api/auth/me')
+  expect(authMe.status()).toBe(401)
+  const staffMe = await page.request.get('/api/staff/me')
+  expect(staffMe.status()).toBe(401)
+})
+
 test('signed-out visitor sees a sign-in prompt on the menu manager', async ({ page }) => {
   await page.goto('/staff/menu')
   await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()

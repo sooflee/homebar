@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import StaffQueuePage from '../pages/StaffQueuePage'
 
@@ -152,6 +152,77 @@ describe('StaffQueuePage header navigation', () => {
     expect(link.getAttribute('href')).toBe('/staff/menu')
     const header = document.querySelector('.queue-header')
     expect(header?.contains(link)).toBe(true)
+  })
+})
+
+function renderSignOutPage() {
+  return render(
+    <MemoryRouter initialEntries={['/staff/queue']}>
+      <Routes>
+        <Route path="/staff/queue" element={<StaffQueuePage />} />
+        <Route path="/staff" element={<h1>Staff sign in</h1>} />
+        <Route path="/login" element={<h1>Log in</h1>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('StaffQueuePage sign out', () => {
+  it('signs out an admin session via the admin logout endpoint', async () => {
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse({ ...mePayload, role: 'admin' })
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/auth/logout' && method === 'POST') return jsonResponse(null, 204)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderSignOutPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Log in' })
+
+    expect(calls).toContainEqual({ url: '/api/auth/logout', method: 'POST', body: undefined })
+    expect(calls.some((call) => call.url === '/api/staff/session')).toBe(false)
+  })
+
+  it('signs out a staff session via the staff session endpoint', async () => {
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/staff/session' && method === 'DELETE') return jsonResponse(null, 204)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderSignOutPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Staff sign in' })
+
+    expect(calls).toContainEqual({ url: '/api/staff/session', method: 'DELETE', body: undefined })
+    expect(calls.some((call) => call.url === '/api/auth/logout')).toBe(false)
+  })
+
+  it('navigates to the role-appropriate page when sign-out fails', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse({ ...mePayload, role: 'admin' })
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/auth/logout' && method === 'POST') throw new Error('network down')
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    const first = renderSignOutPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Log in' })
+    first.unmount()
+
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/staff/session' && method === 'DELETE') throw new Error('network down')
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderSignOutPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    await screen.findByRole('heading', { name: 'Staff sign in' })
   })
 })
 
