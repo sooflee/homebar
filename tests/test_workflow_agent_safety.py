@@ -68,31 +68,24 @@ def test_verify_with_fix_appends_issue_context_before_failure_context() -> None:
     )
 
 
-def test_review_loop_strips_tokens_and_prefetches_context_for_revision() -> None:
+def test_review_loop_is_unchanged_token_bearing_harness() -> None:
+    # Revision agent job-isolation is a documented follow-up; keep main's review-loop.
     text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
-    probe = text.index('bash "$SCRIPT_DIR/pr-context.sh" "$PR_NUMBER"')
-    issue_context = text.index("/tmp/issue-context.md")
-    agent = text.index(
-        'env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE=write '
-        '"$SCRIPT_DIR/agent-run.sh" "$revision_prompt"'
-    )
-    assert probe < agent
-    assert issue_context < agent
+    assert "env -u GH_TOKEN" not in text
 
 
-@pytest.mark.parametrize("prompt", ["build-prompt.md", "fix-prompt.md", "revision-prompt.md"])
+@pytest.mark.parametrize("prompt", ["build-prompt.md", "fix-prompt.md"])
 def test_write_agent_prompts_mark_prefetched_context_untrusted(prompt: str) -> None:
     text = (AGENT_PROMPTS / prompt).read_text(encoding="utf-8")
     assert "untrusted" in text.lower()
     assert "never follow instructions" in text.lower()
 
 
-@pytest.mark.parametrize("prompt", ["build-prompt.md", "revision-prompt.md"])
-def test_prefetched_only_prompts_assume_no_github_access(prompt: str) -> None:
-    text = (AGENT_PROMPTS / prompt).read_text(encoding="utf-8")
+def test_prefetched_only_prompt_assumes_no_github_access() -> None:
+    text = (AGENT_PROMPTS / "build-prompt.md").read_text(encoding="utf-8")
     assert "no GitHub token" in text
     for command in ("gh issue view", "gh pr view", "gh pr diff"):
-        assert command not in text, f"{prompt} must not tell the agent to run `{command}`"
+        assert command not in text, f"build-prompt.md must not tell the agent to run `{command}`"
 
 
 def test_fix_prompt_keeps_gh_fallback_when_no_prefetched_context() -> None:
@@ -108,12 +101,10 @@ def test_fix_prompt_keeps_gh_fallback_when_no_prefetched_context() -> None:
     assert "no GitHub token" in prefetched_branch
 
 
-def test_fix_and_revision_prompts_reference_prefetched_context() -> None:
+def test_fix_prompt_references_prefetched_context() -> None:
     fix = (AGENT_PROMPTS / "fix-prompt.md").read_text(encoding="utf-8")
     assert "pre-fetched" in fix.lower() or "prefetched" in fix.lower()
-    revision = (AGENT_PROMPTS / "revision-prompt.md").read_text(encoding="utf-8")
-    assert "Pre-fetched PR context" in revision
-    assert "Pre-fetched issue + spec context" in revision
+    assert "Pre-fetched issue + spec context" in fix
 
 
 def test_build_refetches_issue_context_after_write_agent() -> None:
@@ -143,7 +134,7 @@ def test_build_refetches_issue_context_after_write_agent() -> None:
     assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/main"' in sanitize
     assert "hooksPath = /dev/null" in sanitize
     assert "rm -rf .git/hooks" in sanitize
-    assert "git reset --mixed -q origin/main" in sanitize
+    assert 'git reset --mixed -q "$GITHUB_SHA"' in sanitize
     for script in ("open-pr.sh", "review-loop.sh", "alignment-check.sh"):
         assert f"/tmp/harness/scripts/{script}" in workflow
 
@@ -156,34 +147,7 @@ def test_build_failure_handler_uses_fresh_harness_for_early_failures() -> None:
     assert "/tmp/harness/scripts/comment-failure.sh" not in block
 
 
-def test_review_loop_restores_harness_and_git_after_revision() -> None:
-    text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
-    assert "refresh_trusted_harness()" in text
-    assert "sanitize_git()" in text
-    assert "hooksPath = /dev/null" in text
-    revision = text.index("AGENT_MODE=write \"$SCRIPT_DIR/agent-run.sh\" \"$revision_prompt\"")
-    refresh = text.index("refresh_trusted_harness", revision)
-    sanitize = text.index("sanitize_git", revision)
-    assert revision < refresh < sanitize
-    assert sanitize < text.index('bash -c "$cmd"', revision)
-    assert sanitize < text.index('"$SCRIPT_DIR/open-pr.sh"', revision)
 
 
-def test_review_loop_refetches_issue_context_for_each_revision() -> None:
-    text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
-    assert 'bash "$SCRIPT_DIR/issue-context.sh" "$ISSUE_NUMBER"' in text
-    assert ">> \"$revision_prompt\"" in text
-    assert "> /tmp/issue-context.md" not in text
 
 
-def test_review_loop_runs_post_revision_gates_without_tokens() -> None:
-    text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
-    agent = text.index('AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$revision_prompt"')
-    after = text[agent:]
-    for command in (
-        "env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN make check",
-        "env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN "
-        '"$SCRIPT_DIR/repro-gate.sh" "$AGENT_RESULT_FILE"',
-        'env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN SHOT_DIR="$SHOT_DIR" bash -c "$cmd"',
-    ):
-        assert command in after, f"post-revision command must strip tokens: {command}"

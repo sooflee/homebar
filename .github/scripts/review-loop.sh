@@ -24,38 +24,6 @@ SHOT_DIR="${SHOT_DIR:-/tmp/ui-shots}"
 REPRO_LOG="${REPRO_LOG:-/tmp/repro-gate.log}"
 PR_NUMBER="${PR_NUMBER:-$(gh pr view "agent/issue-${ISSUE_NUMBER}" --json number -q .number)}"
 
-# Re-fetch a fresh harness from GitHub main and reset git metadata after a write agent
-# runs, before any token-bearing harness script or git operation.
-refresh_trusted_harness() {
-  local tmp
-  tmp="$(mktemp -d)"
-  gh api "repos/$GITHUB_REPOSITORY/tarball/main" | tar -xz -C "$tmp" --strip-components=1
-  rm -rf /tmp/harness
-  mkdir -p /tmp/harness
-  cp -r "$tmp/.github/." /tmp/harness/
-  rm -rf "$tmp"
-}
-
-sanitize_git() {
-  rm -rf .git/hooks
-  mkdir -p .git/hooks
-  rm -f .git/info/attributes .git/info/exclude
-  cat > .git/config <<EOF
-[core]
-	repositoryformatversion = 0
-	filemode = true
-	bare = false
-	logallrefupdates = true
-	hooksPath = /dev/null
-[remote "origin"]
-	url = https://github.com/${GITHUB_REPOSITORY}.git
-	fetch = +refs/heads/*:refs/remotes/origin/*
-EOF
-  gh auth setup-git >/dev/null 2>&1 || true
-  git fetch -q origin main
-  git reset --mixed -q origin/main
-}
-
 round=1
 while true; do
   echo "=== Review round ${round}/${MAX_ROUNDS} on PR #${PR_NUMBER} ==="
@@ -80,20 +48,6 @@ while true; do
   revision_prompt="$(mktemp)"
   sed 's/${PR_NUMBER}/'"$PR_NUMBER"'/g; s/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' \
     "$SCRIPT_DIR/../agent/revision-prompt.md" > "$revision_prompt"
-  if ! bash "$SCRIPT_DIR/pr-context.sh" "$PR_NUMBER" >> "$revision_prompt"; then
-    echo "revision: failed to pre-fetch PR context" >&2
-    exit 2
-  fi
-  # Re-fetch the issue/spec in the harness (after the write agents ran) instead of trusting
-  # /tmp/issue-context.md, which a write agent could have overwritten (or replaced with a
-  # symlink). Append it directly to the prompt without touching a shared temp path.
-  {
-    printf '\n\n'
-    if ! bash "$SCRIPT_DIR/issue-context.sh" "$ISSUE_NUMBER"; then
-      echo "revision: failed to pre-fetch issue context" >&2
-      exit 2
-    fi
-  } >> "$revision_prompt"
   {
     printf '\n\n## Reviewer findings (JSON)\n\n```json\n'
     cat "$REVIEW_RESULT_FILE"
@@ -101,7 +55,7 @@ while true; do
   } >> "$revision_prompt"
 
   set +e
-  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$revision_prompt" \
+  AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$revision_prompt" \
     > /tmp/revision-stdout.log 2> /tmp/revision-stderr.log
   rev_rc=$?
   set -e
@@ -110,18 +64,14 @@ while true; do
     tail -n 30 /tmp/revision-stdout.log /tmp/revision-stderr.log >&2 || true
     exit 1
   fi
-  # The revision write agent had full file/git access; restore trusted harness + git
-  # metadata before running any later token-bearing scripts or one more review round.
-  refresh_trusted_harness
-  sanitize_git
   jq . "$AGENT_RESULT_FILE" >/dev/null
 
   echo "--- make check (after revision)"
-  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN make check
+  make check
 
   echo "--- repro gate (after revision)"
   set +e
-  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN "$SCRIPT_DIR/repro-gate.sh" "$AGENT_RESULT_FILE" 2>&1 | tee "$REPRO_LOG"
+  "$SCRIPT_DIR/repro-gate.sh" "$AGENT_RESULT_FILE" 2>&1 | tee "$REPRO_LOG"
   gate_rc=${PIPESTATUS[0]}
   set -e
   if [ "$gate_rc" -ne 0 ]; then
@@ -132,7 +82,7 @@ while true; do
   cmd="$(jq -r '.e2e_command // ""' "$AGENT_RESULT_FILE")"
   if [ -n "$cmd" ]; then
     echo "--- Playwright e2e (after revision): $cmd"
-    env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN SHOT_DIR="$SHOT_DIR" bash -c "$cmd"
+    SHOT_DIR="$SHOT_DIR" bash -c "$cmd"
   fi
 
   echo "--- updating PR"

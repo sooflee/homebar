@@ -185,7 +185,9 @@ jobs:
           EOF
           gh auth setup-git >/dev/null 2>&1 || true
           git fetch -q origin main
-          git reset --mixed -q origin/main
+          # Reset to the workflow's original base commit, not latest origin/main, so the
+          # working tree diff still represents all of this build's changes.
+          git reset --mixed -q "$GITHUB_SHA"
 
       - name: Open pull request (with screenshots)
         shell: bash -euo pipefail {0}

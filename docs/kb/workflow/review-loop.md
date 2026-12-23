@@ -63,19 +63,11 @@ Order after PR creation: **review loop → goal alignment check → mark issue d
 
 1. Review round 1 on the PR.
 2. If clean → done.
-3. If `needs_revision` and rounds remain: write-mode revision agent gets `revision-prompt.md`
-   + the findings JSON, plus harness-prefetched PR context (`pr-context.sh`: metadata, diff,
-   linked issue/spec) and freshly re-fetched issue/spec context (`issue-context.sh`), appended
-   as untrusted data; it runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (the harness
-   keeps its token for review comments, PR updates, and `open-pr.sh`) and does not rely on
-   `gh`. It fixes findings, updates e2e/screenshots and the result JSON (`### Review round
-   fixes` in `summary`), then the harness re-runs `make check`, the **repro gate**, and
-   Playwright e2e with tokens unset too, and `open-pr.sh` commits/pushes/updates the PR body
-   and screenshots. In `build.yml`, the loop runs from `/tmp/harness` fetched fresh from
-   GitHub `main` after the previous write agent exited; after each revision agent runs, the
-   loop re-fetches `/tmp/harness` from `main` and sanitizes `.git` (hooks/config,
-   `core.hooksPath=/dev/null`, mixed reset to `origin/main`) before running any token-bearing
-   script or the next review round.
+3. If `needs_revision` and rounds remain: write-mode revision agent gets
+   `revision-prompt.md` + the findings JSON; it fixes findings, updates e2e/screenshots and
+   the result JSON (`### Review round fixes` in `summary`), then the harness re-runs
+   `make check`, the **repro gate**, and Playwright e2e, and `open-pr.sh` commits/pushes/updates
+   the PR body and screenshots.
 4. Review round 2 on the updated PR. Clean → done. Still `needs_revision` → build job fails,
    issue gets `agent:needs-human`, PR keeps `needs-revision` + review comments for a human.
 5. Then the goal alignment check runs against the final PR state (main's goals + graph).

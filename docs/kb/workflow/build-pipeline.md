@@ -62,13 +62,10 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
 8. **Review loop:** `.github/scripts/review-loop.sh` runs a fresh-context reviewer
    (`review-check.sh` → `.github/agent/review-prompt.md`) on the PR. `clean` → label
    `agent:reviewed`; `needs_revision` → label `needs-revision`, then a write-mode revision
-   agent (`revision-prompt.md`) gets harness-prefetched PR context (`pr-context.sh`) and
-   freshly re-fetched issue/spec context (`issue-context.sh`) appended as untrusted data, runs
-   with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (the harness keeps its token for review
-   comments, PR updates, and `open-pr.sh`), fixes/answers the findings, the harness re-runs
-   `make check`, repro gate, and e2e with tokens unset too, `open-pr.sh` updates the PR, and a
-   second fresh review runs (max 2 rounds, `MAX_REVIEW_ROUNDS`). Still `needs_revision` after
-   the last round → build fails. See [review-loop.md](review-loop.md).
+   agent (`revision-prompt.md`) fixes/answers the findings, the harness re-runs `make check`,
+   repro gate, and e2e, `open-pr.sh` updates the PR, and a second fresh review runs (max 2
+   rounds, `MAX_REVIEW_ROUNDS`). Still `needs_revision` after the last round → build fails.
+   See [review-loop.md](review-loop.md).
 9. **Goal alignment check:** `.github/scripts/alignment-check.sh` reviews the final PR state
    against `docs/GOALS.md` and `docs/kb/graph.json` (see
    [goal-alignment.md](goal-alignment.md)). Aligned → label `goal:aligned`; not aligned/unclear
@@ -131,14 +128,15 @@ agent process runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (the script
 own token to post the review/comment and labels), and the prompt is piped on stdin so large
 diffs do not hit argv limits.
 
-Write-mode agents in the build and revision paths also run without GitHub tokens and read
-harness-prefetched context as untrusted data: the build agent and build-phase fixer get
-issue/spec context from `.github/scripts/issue-context.sh` (in `build.yml`, `GH_TOKEN` is set
-only on the harness steps that need it — including Build prompt and Refresh issue context —
-and never on the `Implement spec with agent` or `Verify build (...)` steps), and the revision
-agent gets `pr-context.sh` PR context plus freshly re-fetched issue/spec context with tokens
-unset around the agent subprocess and the post-revision check commands. Token-bearing and
-verification steps use the `.github` harness copy fetched fresh from GitHub `main` into
-`/tmp/harness` after the write agent exits (not anything writable by the agent). Their
+Build-phase write agents (implementation agent and build-phase fixer) run without GitHub
+tokens and read harness-prefetched context as untrusted data: they get issue/spec context
+from `.github/scripts/issue-context.sh` (in `build.yml`, `GH_TOKEN` is set only on harness
+steps that need it — including Build prompt and Refresh issue context — and never on the
+`Implement spec with agent` or `Verify build (...)` steps). Token-bearing and verification
+steps use the `.github` harness copy fetched fresh from GitHub `main` into `/tmp/harness`
+after each write agent exits (not anything writable by the agent), and the token-bearing git
+steps run after sanitizing `.git` hooks/config and resetting the index to `$GITHUB_SHA`. Their
 prompts tell them to use the prefetched context and not rely on `gh`/GitHub network access.
-Other read-only roles default to Claude Code and its read-only `gh` commands.
+The revision agent in the review loop is unchanged (token-bearing review-loop harness) and is
+tracked as a follow-up for job-level isolation. Other read-only roles default to Claude Code
+and its read-only `gh` commands.
