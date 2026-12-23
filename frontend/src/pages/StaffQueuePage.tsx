@@ -387,23 +387,39 @@ export default function StaffQueuePage() {
   const refreshRef = useRef<() => Promise<boolean>>(async () => false)
   const busyRef = useRef<Set<string>>(new Set())
   const aliveRef = useRef(true)
+  const intervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+  const pollingStoppedRef = useRef(false)
+
+  function stopPolling() {
+    pollingStoppedRef.current = true
+    if (intervalRef.current !== undefined) {
+      clearInterval(intervalRef.current)
+      intervalRef.current = undefined
+    }
+  }
+
+  function handleUnauthorized() {
+    stopPolling()
+    setState({ kind: 'signed-out' })
+  }
 
   useEffect(() => {
     let cancelled = false
-    let interval: ReturnType<typeof setInterval> | undefined
     aliveRef.current = true
+    pollingStoppedRef.current = false
 
     async function refresh(): Promise<boolean> {
+      if (cancelled || pollingStoppedRef.current) return false
       try {
         const res = await fetch('/api/staff/orders')
-        if (cancelled) return false
+        if (cancelled || pollingStoppedRef.current) return false
         if (res.status === 401) {
-          setState({ kind: 'signed-out' })
+          handleUnauthorized()
           return false
         }
         if (!res.ok) return false
         const data = (await res.json()) as OrdersResponse
-        if (cancelled) return false
+        if (cancelled || pollingStoppedRef.current) return false
         setState((current) =>
           current.kind === 'ready' ? { ...current, orders: data.orders } : current,
         )
@@ -418,9 +434,9 @@ export default function StaffQueuePage() {
     async function load() {
       try {
         const meRes = await fetch('/api/staff/me')
-        if (cancelled) return
+        if (cancelled || pollingStoppedRef.current) return
         if (meRes.status === 401) {
-          setState({ kind: 'signed-out' })
+          handleUnauthorized()
           return
         }
         if (!meRes.ok) {
@@ -428,11 +444,11 @@ export default function StaffQueuePage() {
           return
         }
         const me = (await meRes.json()) as { bar: Bar }
-        if (cancelled) return
+        if (cancelled || pollingStoppedRef.current) return
         const ordersRes = await fetch('/api/staff/orders')
-        if (cancelled) return
+        if (cancelled || pollingStoppedRef.current) return
         if (ordersRes.status === 401) {
-          setState({ kind: 'signed-out' })
+          handleUnauthorized()
           return
         }
         if (!ordersRes.ok) {
@@ -440,7 +456,7 @@ export default function StaffQueuePage() {
           return
         }
         const data = (await ordersRes.json()) as OrdersResponse
-        if (cancelled) return
+        if (cancelled || pollingStoppedRef.current) return
         setState({
           kind: 'ready',
           barSlug: me.bar.slug,
@@ -448,11 +464,11 @@ export default function StaffQueuePage() {
           currency: me.bar.currency,
           orders: data.orders,
         })
-        interval = setInterval(() => {
+        intervalRef.current = setInterval(() => {
           void refresh()
         }, POLL_MS)
       } catch {
-        if (!cancelled) {
+        if (!cancelled && !pollingStoppedRef.current) {
           setState({ kind: 'error' })
         }
       }
@@ -462,8 +478,9 @@ export default function StaffQueuePage() {
     return () => {
       cancelled = true
       aliveRef.current = false
-      if (interval !== undefined) {
-        clearInterval(interval)
+      if (intervalRef.current !== undefined) {
+        clearInterval(intervalRef.current)
+        intervalRef.current = undefined
       }
     }
   }, [])
@@ -505,7 +522,7 @@ export default function StaffQueuePage() {
       })
       if (!aliveRef.current) return
       if (res.status === 401) {
-        setState({ kind: 'signed-out' })
+        handleUnauthorized()
         return
       }
       if (res.status === 409) {
@@ -616,7 +633,7 @@ export default function StaffQueuePage() {
           slug={state.barSlug}
           currency={state.currency}
           onCreated={handleOrderCreated}
-          onUnauthorized={() => setState({ kind: 'signed-out' })}
+          onUnauthorized={handleUnauthorized}
         />
       )}
       {actionError && (

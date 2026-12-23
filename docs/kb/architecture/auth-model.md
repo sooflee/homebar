@@ -122,6 +122,11 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   header when signed in; it calls `DELETE /api/staff/session` and navigates to `/staff`
   regardless of the response/network outcome. If an admin cookie is also present, only the
   staff cookie is cleared and the admin stays signed in.
+- Any `401` from a staff queue API call (`GET /api/staff/orders` polling/initial load,
+  `PATCH /api/staff/orders/{id}`, `POST /api/staff/orders`, `GET /api/staff/me`) clears the
+  queue's 3-second poll interval and stops further `GET /api/staff/orders` requests until the
+  page is reloaded or the user signs in again; the page stays on the `Staff sign in required`
+  state. A revoked or expired shift code therefore stops generating 401 traffic.
 - `/staff/queue` and `/staff/menu` cross-link in their signed-in headers (`Menu` ↔ `Order
   queue`) and both expose a `Sign out` control: staff sessions call `DELETE
   /api/staff/session` and land on `/staff`; admin sessions (role `admin` from `GET
