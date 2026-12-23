@@ -1159,6 +1159,26 @@
       ]
     },
     {
+      "id": "cap:d1-backup",
+      "type": "capability",
+      "label": "Scheduled D1 backup exports + verified restore runbook",
+      "status": "current",
+      "paths": [
+        ".github/workflows/d1-backup.yml",
+        "scripts/verify_d1_backup.py",
+        "tests/test_verify_d1_backup.py",
+        "docs/RUNBOOK.md",
+        "docs/kb/operations/environments.md"
+      ]
+    },
+    {
+      "id": "issue:70",
+      "type": "issue",
+      "label": "Schedule D1 backup exports and add a restore runbook",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/70"
+    },
+    {
       "id": "issue:82",
       "type": "issue",
       "label": "Add security headers/CSP and disable public API docs in production",
@@ -2588,6 +2608,31 @@
       "from": "decision:0020-error-monitor-security-audit-release",
       "to": "goal:quality-operability",
       "rel": "supports"
+    },
+    {
+      "from": "cap:d1-backup",
+      "to": "issue:70",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:70",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:70",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:d1-backup",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:d1-backup",
+      "to": "comp:docs",
+      "rel": "implemented_in"
     },
     {
       "from": "goal:quality-operability",

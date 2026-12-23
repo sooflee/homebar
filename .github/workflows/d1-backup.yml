@@ -1,0 +1,85 @@
+name: D1 backup
+
+# Export production D1 ("homebar-db") to a private SQL artifact, verify that it restores
+# into a scratch SQLite database, and upload it with 14-day retention. Never commits,
+# prints, or pushes backup contents; failures open/update a deduped bug issue labeled
+# source:d1-backup. Runs daily at 03:30 UTC or manually via workflow_dispatch.
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: d1-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Export D1 database
+        id: export
+        run: |
+          set -euo pipefail
+          set -o pipefail
+          file="d1-backup-$(date -u +%Y%m%dT%H%M%SZ).sql"
+          echo "file=${file}" >> "$GITHUB_OUTPUT"
+          npx --yes wrangler d1 export homebar-db --remote --output "$file" 2>&1 | tee /tmp/d1-backup.log
+          test -s "$file"
+
+      - name: Verify dry-run restore
+        run: |
+          set -euo pipefail
+          set -o pipefail
+          python3 scripts/verify_d1_backup.py "${{ steps.export.outputs.file }}" 2>&1 | tee -a /tmp/d1-backup.log
+
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-backup-${{ github.run_id }}
+          path: ${{ steps.export.outputs.file }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Open or update a deduped bug issue on failure
+        if: failure()
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:d1-backup --limit 1 --json number -q '.[0].number // ""')"
+          tail_excerpt="$(tail -n 50 /tmp/d1-backup.log 2>/dev/null || true)"
+          body_file="$(mktemp)"
+          {
+            printf '%s\n\n' "Scheduled D1 backup failed for **homebar-db**."
+            printf -- '- **Run:** %s\n- **Commit:** `%s`\n\n' "$run_url" "$GITHUB_SHA"
+            printf '```text\n%s\n```\n' "$tail_excerpt"
+          } > "$body_file"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$body_file"
+            echo "Commented on existing d1-backup issue #$existing"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --assignee "${ISSUE_ASSIGNEE:-sooflee}" \
+              --title "[bug] Scheduled D1 backup failed" \
+              --body-file "$body_file" \
+              --label bug --label lane:bug --label source:d1-backup
+            echo "Opened new d1-backup bug issue"
+          fi
