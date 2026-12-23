@@ -52,6 +52,39 @@ test('admin returns to the dashboard from bar settings', async ({ context, page 
   await expect(page.getByRole('heading', { name: barName })).toBeVisible()
 })
 
+test('back link stays visible while settings load and after a load error', async ({
+  context,
+  page,
+}) => {
+  const id = uniqueId()
+  const { barName } = await signupAdmin(context, id)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/admin/bar', async (route) => {
+    await gate
+    await route.abort()
+  })
+
+  await page.goto('/admin/settings')
+  const backLink = page.getByRole('link', { name: 'Back to admin' })
+  await expect(page.getByText('Loading bar settings…')).toBeVisible()
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/admin')
+  await screenshot(page, 'admin-settings-back-link-loading.png')
+
+  release()
+  await expect(page.getByRole('alert')).toContainText('Could not load bar settings')
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  await expect(backLink).toBeVisible()
+  await screenshot(page, 'admin-settings-back-link-error.png')
+
+  await backLink.click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('heading', { name: barName })).toBeVisible()
+})
+
 test('signed-out visitor is redirected from settings to login', async ({ page }) => {
   await page.goto('/admin/settings')
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fsettings$/)

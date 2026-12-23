@@ -30,6 +30,38 @@ test('admin returns to the dashboard from shift codes', async ({ context, page }
   await expect(page.getByRole('heading', { name: barName })).toBeVisible()
 })
 
+test('back link stays visible while shift codes load and after a load error', async ({
+  context,
+  page,
+}) => {
+  const barName = await signupAdmin(context)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/admin/shift-codes', async (route) => {
+    await gate
+    await route.abort()
+  })
+
+  await page.goto('/admin/shift-codes')
+  const backLink = page.getByRole('link', { name: 'Back to admin' })
+  await expect(page.getByText('Loading shift codes…')).toBeVisible()
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/admin')
+  await screenshot(page, 'admin-shift-codes-back-link-loading.png')
+
+  release()
+  await expect(page.getByRole('alert')).toContainText('Could not load shift codes')
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  await expect(backLink).toBeVisible()
+  await screenshot(page, 'admin-shift-codes-back-link-error.png')
+
+  await backLink.click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('heading', { name: barName })).toBeVisible()
+})
+
 test('admin creates a shift code, sees the plaintext once, and copies it', async ({
   context,
   page,
