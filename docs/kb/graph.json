@@ -1323,13 +1323,6 @@
       "url": "https://github.com/sooflee/homebar/issues/123"
     },
     {
-      "id": "issue:154",
-      "type": "issue",
-      "label": "Deterministic graph.json conflict resolution + serialized merge gate",
-      "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/154"
-    },
-    {
       "id": "cap:agent-recovery",
       "type": "capability",
       "label": "Agent recovery: auto-clear stale agent:needs-human labels on green, reviewed, aligned PRs (deduped recovery comment; blocked states keep the label)",
@@ -1347,6 +1340,35 @@
       "label": "Auto-recover stale needs-human labels",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/152"
+    },
+    {
+      "id": "issue:154",
+      "type": "issue",
+      "label": "Deterministic graph.json conflict resolution + serialized merge gate",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/154"
+    },
+    {
+      "id": "cap:ops-metrics",
+      "type": "capability",
+      "label": "Daily ops metrics: workflow health digest, stale needs-human alerts, deduped issues, and Actions budget freeze guard that pauses the scheduler",
+      "status": "current",
+      "doc": "docs/kb/workflow/ops-metrics.md",
+      "paths": [
+        ".github/workflows/ops-metrics.yml",
+        ".github/scripts/workflow_metrics.py",
+        ".github/scripts/scheduler.py",
+        "tests/test_workflow_metrics.py",
+        "tests/test_scheduler_freeze.py",
+        "docs/kb/workflow/ops-metrics.md"
+      ]
+    },
+    {
+      "id": "issue:153",
+      "type": "issue",
+      "label": "Workflow health digest, stale-work alerts, and Actions budget freeze",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/153"
     },
     {
       "id": "issue:155",
@@ -2903,21 +2925,6 @@
       "rel": "serves"
     },
     {
-      "from": "issue:154",
-      "to": "goal:agent-workflow",
-      "rel": "serves"
-    },
-    {
-      "from": "issue:154",
-      "to": "goal:quality-operability",
-      "rel": "serves"
-    },
-    {
-      "from": "cap:conflict-repair",
-      "to": "issue:154",
-      "rel": "tracked_by"
-    },
-    {
       "from": "goal:party-proof-reliability",
       "to": "cap:feedback-digest",
       "rel": "requires"
@@ -2988,13 +2995,8 @@
       "rel": "tracked_by"
     },
     {
-      "from": "cap:build-pipeline",
-      "to": "issue:155",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:review-loop",
-      "to": "issue:155",
+      "from": "cap:conflict-repair",
+      "to": "issue:154",
       "rel": "tracked_by"
     },
     {
@@ -3006,6 +3008,56 @@
       "from": "goal:quality-operability",
       "to": "cap:agent-recovery",
       "rel": "requires"
+    },
+    {
+      "from": "issue:154",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:154",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:build-pipeline",
+      "to": "issue:155",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:ops-metrics",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:ops-metrics",
+      "to": "issue:153",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:review-loop",
+      "to": "issue:155",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:ops-metrics",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:ops-metrics",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:153",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:153",
+      "to": "goal:quality-operability",
+      "rel": "serves"
     },
     {
       "from": "issue:155",
