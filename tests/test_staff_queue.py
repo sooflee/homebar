@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 
 import pytest
@@ -172,6 +173,79 @@ def _counts(db: LocalDatabase) -> tuple[int, int, int]:
     events = asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM order_events"))
     assert orders is not None and items is not None and events is not None
     return orders["n"], items["n"], events["n"]
+
+
+def _count(db: LocalDatabase, table: str) -> int:
+    row = asyncio.run(db.fetch_one(f"SELECT COUNT(*) AS count FROM {table}"))
+    assert row is not None
+    return row["count"]
+
+
+def _post_json_ascii(client: TestClient, path: str, body: dict):
+    """Send JSON with ``\\uXXXX`` escapes (httpx's json= uses ensure_ascii=False)."""
+    return client.post(
+        path,
+        content=json.dumps(body).encode("ascii"),
+        headers={"Content-Type": "application/json"},
+    )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"guest_name": "Alex\ud800"},
+        {"note": "No ice\ud800"},
+        {"items": [{"drink_id": "drink\ud800", "quantity": 1, "note": "x"}]},
+        {"items": [{"drink_id": "drink-negroni", "quantity": 1, "note": "x\ud800"}]},
+        {"\ud800": "x"},
+    ],
+)
+def test_staff_create_order_rejects_non_utf8_encodable_strings(
+    db: LocalDatabase, overrides: dict
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-negroni", "bar-1", "Negroni")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0001")
+    staff = _staff_client(db, "BAR1-CODE-0001")
+    body = {
+        "guest_name": "Alex",
+        "note": "No ice",
+        "items": [{"drink_id": "drink-negroni", "quantity": 1, "note": "x"}],
+        **overrides,
+    }
+
+    response = _post_json_ascii(staff, "/api/staff/orders", body)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid UTF-8 string"}
+    assert _counts(db) == (0, 0, 0)
+    assert _count(db, "server_errors") == 0
+
+
+def test_staff_create_order_accepts_paired_surrogate_escape(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-negroni", "bar-1", "Negroni")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0001")
+    staff = _staff_client(db, "BAR1-CODE-0001")
+
+    response = _post_json_ascii(
+        staff,
+        "/api/staff/orders",
+        {
+            "guest_name": "ok \ud83d\ude00",
+            "note": "",
+            "items": [{"drink_id": "drink-negroni", "quantity": 1, "note": "\ud83d\ude00"}],
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["guest_name"] == "ok \U0001f600"
+    assert body["items"][0]["note"] == "\U0001f600"
+    order_row = asyncio.run(db.fetch_one("SELECT guest_name FROM orders"))
+    item_row = asyncio.run(db.fetch_one("SELECT note FROM order_items"))
+    assert order_row is not None and order_row["guest_name"] == "ok \U0001f600"
+    assert item_row is not None and item_row["note"] == "\U0001f600"
 
 
 def test_list_active_queue_is_oldest_first_with_items_and_bar_scoped(

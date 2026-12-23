@@ -47,6 +47,7 @@ from routes_public import (
     TrimmedShort,
     create_feedback_record,
     create_guest_order,
+    reject_non_utf8_json,
 )
 
 router = APIRouter(prefix="/api/staff", tags=["staff"])
@@ -144,7 +145,7 @@ async def staff_me(request: Request, db: DbSession) -> JSONResponse:
     )
 
 
-@router.post("/feedback", status_code=201)
+@router.post("/feedback", status_code=201, dependencies=[Depends(reject_non_utf8_json)])
 async def create_staff_feedback(
     payload: FeedbackCreate, request: Request, db: DbSession
 ) -> JSONResponse:
@@ -294,7 +295,7 @@ async def update_staff_order(
     return JSONResponse((await _orders_json(db, [updated]))[0])
 
 
-@router.post("/orders")
+@router.post("/orders", dependencies=[Depends(reject_non_utf8_json)])
 async def create_staff_order(
     payload: StaffOrderCreate, request: Request, db: DbSession
 ) -> JSONResponse:

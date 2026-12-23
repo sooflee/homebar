@@ -67,7 +67,7 @@ def _contains_non_utf8(value: Any) -> bool:
     return False
 
 
-async def _reject_non_utf8_json(request: Request) -> None:
+async def reject_non_utf8_json(request: Request) -> None:
     body = await request.body()
     if not body:
         return
@@ -179,7 +179,7 @@ def _client_ip(request: Request) -> str:
     return (client.host if client is not None and client.host else None) or "unknown"
 
 
-@router.post("/client-errors", status_code=202, dependencies=[Depends(_reject_non_utf8_json)])
+@router.post("/client-errors", status_code=202, dependencies=[Depends(reject_non_utf8_json)])
 async def report_client_error(
     payload: ClientErrorReport, request: Request, db: DbSession
 ) -> JSONResponse:
@@ -223,7 +223,7 @@ async def report_client_error(
     return JSONResponse({"id": error_id}, status_code=202)
 
 
-@router.post("/funnel-events", status_code=202, dependencies=[Depends(_reject_non_utf8_json)])
+@router.post("/funnel-events", status_code=202, dependencies=[Depends(reject_non_utf8_json)])
 async def record_funnel_event(payload: FunnelEventIn, db: DbSession) -> JSONResponse:
     bar_id: str | None = None
     if payload.bar_slug:
@@ -298,7 +298,7 @@ async def create_feedback_record(
     )
 
 
-@router.post("/{slug}/feedback", status_code=201, dependencies=[Depends(_reject_non_utf8_json)])
+@router.post("/{slug}/feedback", status_code=201, dependencies=[Depends(reject_non_utf8_json)])
 async def create_guest_feedback(
     slug: str, payload: FeedbackCreate, db: DbSession
 ) -> JSONResponse:
@@ -423,7 +423,7 @@ async def create_guest_order(
     )
 
 
-@router.post("/{slug}/orders", status_code=201, dependencies=[Depends(_reject_non_utf8_json)])
+@router.post("/{slug}/orders", status_code=201, dependencies=[Depends(reject_non_utf8_json)])
 async def create_order(
     slug: str, payload: OrderCreate, request: Request, db: DbSession
 ) -> JSONResponse:

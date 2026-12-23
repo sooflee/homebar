@@ -263,3 +263,51 @@ def test_guest_feedback_accepts_paired_surrogate_escape(
     row = asyncio.run(db.fetch_one("SELECT message FROM feedback"))
     assert row is not None
     assert row["message"] == "ok \U0001f600"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"message": "\ud800"},
+        {"kind": "\ud800", "message": "ok"},
+        {"message": "ok", "\ud800": "x"},
+        {"message": "x" * 500 + "\ud800"},
+    ],
+)
+def test_staff_feedback_rejects_non_utf8_encodable_strings(
+    db: LocalDatabase, body: dict
+) -> None:
+    _insert_bar(db, "bar-1", "bar-one")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0001")
+
+    app = create_app()
+    app.state.db = db
+    with TestClient(app) as staff_client:
+        login = staff_client.post("/api/staff/session", json={"code": "BAR1-CODE-0001"})
+        assert login.status_code == 200
+        response = _post_json_ascii(staff_client, "/api/staff/feedback", body)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid UTF-8 string"}
+    assert _feedback_count(db) == 0
+    assert _count(db, "server_errors") == 0
+
+
+def test_staff_feedback_accepts_paired_surrogate_escape(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "bar-one")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0001")
+
+    app = create_app()
+    app.state.db = db
+    with TestClient(app) as staff_client:
+        login = staff_client.post("/api/staff/session", json={"code": "BAR1-CODE-0001"})
+        assert login.status_code == 200
+        response = _post_json_ascii(
+            staff_client, "/api/staff/feedback", {"message": "ok \ud83d\ude00"}
+        )
+
+    assert response.status_code == 201
+    assert response.json()["message"] == "ok \U0001f600"
+    row = asyncio.run(db.fetch_one("SELECT message FROM feedback"))
+    assert row is not None
+    assert row["message"] == "ok \U0001f600"
