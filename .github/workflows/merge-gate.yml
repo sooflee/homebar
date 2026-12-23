@@ -26,7 +26,7 @@ permissions:
   statuses: read
 
 concurrency:
-  group: merge-gate-${{ github.event.workflow_run.head_branch || github.event.pull_request.number || inputs.pr_number }}
+  group: merge-gate
   cancel-in-progress: false
 
 jobs:

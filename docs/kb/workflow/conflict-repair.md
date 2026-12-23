@@ -11,7 +11,8 @@ instead of leaving the PR blocked until a human rebases it.
 | Piece | Path | Role |
 |---|---|---|
 | Workflow | `.github/workflows/conflict-repair.yml` | Triggers on `push` to `main`, `pull_request` `[opened, synchronize, reopened, ready_for_review]`, 4-hourly cron safety net, manual `workflow_dispatch` (`pr_number`, `force`); detection polls `mergeable` up to 4× while GitHub reports `UNKNOWN`; setup + agent only when conflicts exist; concurrency group `conflict-repair` |
-| Script | `.github/scripts/conflict-repair.sh` | For each conflicting PR: merge `origin/main` into the PR branch, run the conflict agent on conflicted files, check no markers remain, complete merge commit, run `make check` + Playwright e2e, push with `AGENT_PUSH_TOKEN`; on failure abort/reset, comment, add `agent:needs-human`; enforces attempt cap |
+| Script | `.github/scripts/conflict-repair.sh` | For each conflicting PR: merge `origin/main` into the PR branch, try deterministic `docs/kb/graph.json` resolution first, run the conflict agent on any remaining conflicted files, check no markers remain, complete merge commit, run `make check` + Playwright e2e, push with `AGENT_PUSH_TOKEN`; on failure abort/reset, comment, add `agent:needs-human`; enforces attempt cap |
+| Graph resolver | `.github/scripts/resolve_graph_conflicts.py` | Stdlib-only union of conflicted `docs/kb/graph.json` from git index stages: nodes by `id`, edges by `(from, to, rel)`, deterministic ordering; same-id differing content or malformed JSON exits 2 without touching the working file |
 | Prompt | `.github/agent/conflict-prompt.md` | Read-only intent + write-mode edit of conflicted files only: preserve both main's and PR's changes, merge `docs/kb/graph.json` nodes/edges without duplicates, no scope creep, no commits/pushes |
 | Decision | `docs/kb/decisions/0019-auto-conflict-repair.md` | Why + guardrails |
 
@@ -26,9 +27,13 @@ instead of leaving the PR blocked until a human rebases it.
    repair always retries (explicit `force=false` restores the skip/cap behavior; successful
    repairs never consume the cap as `main` keeps moving).
 3. **Merge + resolve:** `git merge --no-edit origin/main` on the PR branch (merge commit, no
-   force-push), agent resolves conflict markers, harness verifies every conflicted file is
-   marker-free, stages and commits the merge, then runs `make check` + `npm --prefix frontend
-   run test:e2e`.
+   force-push). If `docs/kb/graph.json` is conflicted, `resolve_graph_conflicts.py` runs first;
+   when it succeeds that file is staged and removed from the conflicted list. If no conflicted
+   files remain, the LLM conflict agent is skipped and the summary is
+   `Resolved docs/kb/graph.json deterministically (union of nodes/edges, no content collisions).`
+   Otherwise the agent resolves the remaining conflict markers (including any graph.json
+   resolver fallback). The harness verifies every conflicted file is marker-free, stages and
+   commits the merge, then runs `make check` + `npm --prefix frontend run test:e2e`.
 4. **Push / comment:** on success pushes the merge commit with the PAT → CI/Review/Alignment/
    Merge gate re-run, and posts `### Auto conflict repair — resolved` with the agent summary,
    resolved files and pushed SHA.
