@@ -28,6 +28,7 @@ it points to stay where they are.
 | Workflow | [workflow/fixer-agent.md](workflow/fixer-agent.md) | Fixer agent: bounded auto-repair of build-phase and PR check failures (CI/Review), max 2 attempts → `agent:needs-human` |
 | Workflow | [workflow/conflict-repair.md](workflow/conflict-repair.md) | Conflict repair: auto-merge `main` into conflicting PR branches + agent resolves conflict markers, verifies, pushes; capped, flags `agent:needs-human` |
 | Workflow | [workflow/ops-metrics.md](workflow/ops-metrics.md) | Daily control-plane telemetry: 24h/7d failure rate + month-to-date Actions minutes, deduped `[ops] Workflow health digest` issue, stale `agent:needs-human` alerts, and the `ops:freeze` budget guard that pauses the Scheduler |
+| Workflow | [workflow/agent-recovery.md](workflow/agent-recovery.md) | Agent recovery: auto-clear stale `agent:needs-human` labels when a PR is green, reviewed and aligned; deduped recovery comment; blocked states keep the label |
 | Workflow | [workflow/error-monitor.md](workflow/error-monitor.md) | Error capture → retention-pruned D1 tables → bearer-protected digest → deduped `source:error-monitor` issues; release metadata + stale-deploy live-smoke check |
 | Workflow | [workflow/security-audit.md](workflow/security-audit.md) | Security audit agent: weekly read-only code/CI/security review → deduped `security` + `source:security-audit` issues; deterministic Bandit/npm-audit scans |
 | Workflow | [decisions/0013-multi-harness-per-role-agents.md](decisions/0013-multi-harness-per-role-agents.md) | Agent harnesses (Claude Code/DeepSeek, Claude, OpenCode, Codex) + per-role repo variables (`AGENT_BUILD`, `AGENT_REVIEW`, …) |
@@ -142,3 +143,9 @@ Canonical documents (not duplicated here):
   the branch and resolves conflict markers (keeping both sides), verifies `make check` +
   e2e, and pushes the merge commit; bounded to 2 attempts/PR then `agent:needs-human`. See
   [workflow/conflict-repair.md](workflow/conflict-repair.md).
+- Agent recovery: the **Recover stale labels** workflow runs on CI/Review/Alignment/
+  Conflict-repair/Fix-checks completion, hourly, and manually; it clears a stale
+  `agent:needs-human` label from open PRs that are `MERGEABLE`, `agent:reviewed` +
+  `goal:aligned`, and green on all required checks for the current head SHA (plus the
+  linked open issue), posting one deduped recovery comment; blocked states keep the label.
+  See [workflow/agent-recovery.md](workflow/agent-recovery.md).
