@@ -767,18 +767,6 @@
       ]
     },
     {
-      "id": "cap:agent-recovery",
-      "type": "capability",
-      "label": "Agent recovery: auto-clear stale agent:needs-human labels on green, reviewed, aligned PRs (deduped recovery comment; blocked states keep the label)",
-      "status": "current",
-      "paths": [
-        ".github/scripts/recover_stale.py",
-        ".github/workflows/recover.yml",
-        "tests/test_recover_stale.py",
-        "docs/kb/workflow/agent-recovery.md"
-      ]
-    },
-    {
       "id": "cap:error-monitoring",
       "type": "capability",
       "label": "Frontend error recovery + Worker/API logging + deduped error→issue pipeline (#43, #53, #54)",
@@ -1161,6 +1149,7 @@
       "paths": [
         ".github/workflows/conflict-repair.yml",
         ".github/scripts/conflict-repair.sh",
+        ".github/scripts/resolve_graph_conflicts.py",
         ".github/agent/conflict-prompt.md"
       ]
     },
@@ -1333,11 +1322,30 @@
       "url": "https://github.com/sooflee/homebar/issues/123"
     },
     {
+      "id": "cap:agent-recovery",
+      "type": "capability",
+      "label": "Agent recovery: auto-clear stale agent:needs-human labels on green, reviewed, aligned PRs (deduped recovery comment; blocked states keep the label)",
+      "status": "current",
+      "paths": [
+        ".github/scripts/recover_stale.py",
+        ".github/workflows/recover.yml",
+        "tests/test_recover_stale.py",
+        "docs/kb/workflow/agent-recovery.md"
+      ]
+    },
+    {
       "id": "issue:152",
       "type": "issue",
       "label": "Auto-recover stale needs-human labels",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/152"
+    },
+    {
+      "id": "issue:154",
+      "type": "issue",
+      "label": "Deterministic graph.json conflict resolution + serialized merge gate",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/154"
     }
   ],
   "edges": [
@@ -2937,14 +2945,14 @@
       "rel": "implemented_in"
     },
     {
-      "from": "goal:agent-workflow",
-      "to": "cap:agent-recovery",
-      "rel": "requires"
+      "from": "cap:agent-recovery",
+      "to": "cap:conflict-repair",
+      "rel": "supports"
     },
     {
-      "from": "goal:quality-operability",
-      "to": "cap:agent-recovery",
-      "rel": "requires"
+      "from": "cap:agent-recovery",
+      "to": "cap:merge-gate",
+      "rel": "supports"
     },
     {
       "from": "cap:agent-recovery",
@@ -2957,14 +2965,29 @@
       "rel": "tracked_by"
     },
     {
-      "from": "cap:agent-recovery",
-      "to": "cap:merge-gate",
-      "rel": "supports"
+      "from": "cap:conflict-repair",
+      "to": "issue:154",
+      "rel": "tracked_by"
     },
     {
-      "from": "cap:agent-recovery",
-      "to": "cap:conflict-repair",
-      "rel": "supports"
+      "from": "goal:agent-workflow",
+      "to": "cap:agent-recovery",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:agent-recovery",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:154",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:154",
+      "to": "goal:quality-operability",
+      "rel": "serves"
     }
   ]
 }

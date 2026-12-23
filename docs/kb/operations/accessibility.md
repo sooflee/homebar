@@ -115,6 +115,28 @@ carries the role and label, and the inner `<QRCodeSVG>` is marked `aria-hidden="
 the unnamed inner `<svg>` while keeping `getByRole('img', { name: 'QR code for ...' })`
 working.
 
+## Repeated row-action accessible names (WCAG 2.5.3 / 4.1.2)
+
+When a list repeats the same action label on every row, give each button a target-specific
+`aria-label` that starts with the visible label (so Label in Name still holds) while leaving
+the visible text, styling, disabled state, and click behavior unchanged:
+
+- `frontend/src/pages/StaffQueuePage.tsx` order actions:
+  `aria-label={`${action.label} order for ${order.guest_name || 'Guest'}`}` — e.g. `Accept
+  order for Alex`, `Cancel order for Sam`, `Mark ready order for Riley`.
+- `frontend/src/pages/AdminShiftCodesPage.tsx` revoke actions:
+  `aria-label={`Revoke shift code ${code.label || 'Unlabeled'} created ${formatTime(code.created_at)}`}`
+  — the visible text stays `Revoke`.
+
+Screen-reader and voice-control users can then target the right row instead of hearing
+repeated bare `Accept` / `Cancel` / `Revoke` names. Covered by
+`frontend/src/test/StaffQueuePage.test.tsx`,
+`frontend/src/test/AdminShiftCodesPage.test.tsx`, `frontend/e2e/staff-queue.spec.ts`
+(`repeated order actions have distinct accessible names`), and
+`frontend/e2e/admin-shift-codes.spec.ts` (`repeated revoke buttons have distinct accessible
+names`). Two rows with the same guest name (or two unnamed `Guest` orders) still share a name
+by design; disambiguating those is a possible follow-up.
+
 ## Local commands
 
 ```sh

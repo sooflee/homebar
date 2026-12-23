@@ -115,3 +115,14 @@ mutations.
 - **Auto-merge** is still off (decision 0004).
 - **Agent PRs still don't get separate CI check runs** (GITHUB_TOKEN recursion guard); the
   build workflow itself runs `make check`, repro gate, e2e, and alignment.
+
+## 5. Merge gate serialization and graph resolver
+
+The **Merge gate** workflow uses a single global concurrency group `merge-gate`
+(`cancel-in-progress: false`), so only one PR is evaluated/merged at a time; two low-risk
+merges can no longer race and create avoidable conflicts for open PRs. When a PR still
+conflicts only on `docs/kb/graph.json`, conflict repair first runs
+`.github/scripts/resolve_graph_conflicts.py` — a deterministic union of `nodes` by `id` and
+`edges` by `(from, to, rel)` from the git index stages. If that clears all conflicts the LLM
+conflict agent is skipped; a same-id content collision or remaining conflicted files still go
+to the agent (see [conflict-repair.md](conflict-repair.md)).
