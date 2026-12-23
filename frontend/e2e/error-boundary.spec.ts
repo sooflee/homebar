@@ -20,6 +20,7 @@ test('render error shows recovery screen and reports error', async ({ page }) =>
   ])
 
   await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page).toHaveTitle('Something went wrong — Homebar')
   await expect(
     page.getByRole('heading', { level: 1, name: 'Something went wrong' }),
   ).toBeVisible()

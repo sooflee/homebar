@@ -25,6 +25,7 @@ describe('ErrorBoundary', () => {
     )
 
     expect(screen.getByRole('alert')).toBeTruthy()
+    expect(document.title).toBe('Something went wrong — Homebar')
     expect(
       screen.getByRole('heading', { level: 1, name: 'Something went wrong' }),
     ).toBeTruthy()

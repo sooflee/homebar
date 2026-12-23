@@ -6,6 +6,7 @@ import { getGuestToken } from './guestToken'
 import { formatMoney } from './money'
 import { statusLabel } from './orderStatus'
 import { useModalDialog } from './useModalDialog'
+import { usePageTitle } from './usePageTitle'
 import './GuestMenu.css'
 
 type Bar = {
@@ -135,6 +136,15 @@ function groupDrinks(menu: Menu): Section[] {
 
 function GuestMenu({ slug }: { slug: string }) {
   const [state, setState] = useState<MenuState>({ status: 'loading' })
+  usePageTitle(
+    state.status === 'loading'
+      ? 'Loading menu'
+      : state.status === 'not-found'
+        ? 'Bar not found'
+        : state.status === 'error'
+          ? 'Could not load menu'
+          : `${state.menu.bar.name} menu`,
+  )
   const [cart, setCart] = useState<Record<string, CartLine>>({})
   const [cartOpen, setCartOpen] = useState(false)
   const [guestName, setGuestName] = useState('')

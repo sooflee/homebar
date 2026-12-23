@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
+import { usePageTitle } from '../usePageTitle'
 import './AdminOrdersPage.css'
 
 export const path = '/admin/orders'
@@ -129,6 +130,7 @@ async function fetchFirstPage(filters: Filters, includeBar: boolean): Promise<Fi
 }
 
 export default function AdminOrdersPage() {
+  usePageTitle('Order history')
   const navigate = useNavigate()
   const location = useLocation()
   const [bar, setBar] = useState<Bar | null>(null)

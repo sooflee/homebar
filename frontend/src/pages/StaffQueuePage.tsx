@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { usePageTitle } from '../usePageTitle'
 import FeedbackForm from '../FeedbackForm'
 import './StaffQueuePage.css'
 
@@ -399,6 +400,7 @@ export const path = '/staff/queue'
 export default function StaffQueuePage() {
   const navigate = useNavigate()
   const [state, setState] = useState<QueueState>({ kind: 'loading' })
+  usePageTitle(state.kind === 'signed-out' ? 'Staff sign in required' : 'Order queue')
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)

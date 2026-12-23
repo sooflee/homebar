@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { usePageTitle } from '../usePageTitle'
 import './LandingPage.css'
 
 export const path = '/'
@@ -22,6 +23,7 @@ function normalizeSlug(value: string): string {
 }
 
 export default function LandingPage() {
+  usePageTitle('Home bar ordering')
   const navigate = useNavigate()
   const [error, setError] = useState(false)
   const [slug, setSlug] = useState('')
