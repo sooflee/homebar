@@ -1,0 +1,37 @@
+name: Recover stale labels
+
+# Clears stale `agent:needs-human` labels from open PRs that are actually green + reviewed +
+# aligned, so Merge gate and Conflict repair stop skipping healthy PRs. Blocked states keep
+# the label. Removal triggers the existing label/unlabel workflows (Merge gate, Scheduler);
+# no duplicate dispatches.
+on:
+  workflow_run:
+    workflows: ["CI", "Review", "Goal alignment", "Conflict repair", "Fix checks"]
+    types: [completed]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: read
+  checks: read
+
+concurrency:
+  group: recover-stale
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Recover stale labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/recover_stale.py
