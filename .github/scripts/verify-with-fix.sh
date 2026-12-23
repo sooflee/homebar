@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Build-phase verification with bounded auto-fix.
 #
-# Runs the verification gates for an implemented spec — `make check`, the repro gate, and
-# Playwright e2e — and, if any fail, gives a write-mode fixer agent the failure log and
-# re-runs the gates (up to FIX_MAX_ATTEMPTS, default 2). Exits 0 only when all gates pass.
+# Runs the verification gates for an implemented spec — agent result JSON validation,
+# `make check`, the repro gate, and Playwright e2e — and, if any fail, gives a write-mode
+# fixer agent the failure log and re-runs the gates (up to FIX_MAX_ATTEMPTS, default 2).
+# Exits 0 only when all gates pass.
 #
 # Env: ISSUE_NUMBER, AGENT_RESULT_FILE, SHOT_DIR, REPRO_LOG, FIX_MAX_ATTEMPTS (default 2);
 #      agent credentials via agent-run.sh env.
@@ -19,14 +20,26 @@ MAX_ATTEMPTS="${FIX_MAX_ATTEMPTS:-2}"
 attempt=0
 while true; do
   fail_log="$(mktemp)"
+  json_err="$(mktemp)"
   repro_iter="$(mktemp)"
   : > "$REPRO_LOG"
   failed=0
 
-  echo "--- make check"
-  if ! make check > "$fail_log" 2>&1; then
+  echo "--- validate agent result JSON"
+  if ! jq . "$AGENT_RESULT_FILE" >/dev/null 2> "$json_err"; then
     failed=1
-    echo "make check FAILED" >> "$fail_log"
+    {
+      echo "agent result JSON validation FAILED ($AGENT_RESULT_FILE):"
+      cat "$json_err"
+    } >> "$fail_log"
+  fi
+
+  if [ "$failed" -eq 0 ]; then
+    echo "--- make check"
+    if ! make check > "$fail_log" 2>&1; then
+      failed=1
+      echo "make check FAILED" >> "$fail_log"
+    fi
   fi
 
   if [ "$failed" -eq 0 ]; then
@@ -71,7 +84,7 @@ while true; do
   sed "s|\${PR_NUMBER}|n/a|g; s|\${ISSUE_NUMBER}|${ISSUE_NUMBER}|g; s|\${PHASE}|build verification, before the PR exists|g" \
     "$SCRIPT_DIR/../agent/fix-prompt.md" > "$prompt_file"
   {
-    printf '\n\n## Failure context\n\nThe build verification gates failed before a PR was opened.\n\n```text\n'
+    printf '\n\n## Failure context\n\nThe build verification gates (including agent result JSON validation) failed before a PR was opened.\n\n```text\n'
     tail -n 160 "$fail_log"
     printf '\n```\n'
   } >> "$prompt_file"
@@ -87,5 +100,4 @@ while true; do
   fi
   echo "--- fixer summary:"
   tail -n 12 /tmp/fix-stdout.log || true
-  jq . "$AGENT_RESULT_FILE" >/dev/null
 done

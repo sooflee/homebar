@@ -122,7 +122,6 @@ jobs:
             tail -n 40 /tmp/agent-stderr.log || true
             exit 1
           fi
-          jq . "$AGENT_RESULT_FILE" >/dev/null
 
       - name: Verify build (make check + repro gate + Playwright; auto-fix up to 2)
         env:

@@ -11,11 +11,13 @@ push. No features, no new dependencies, never weaken tests or skip checks, never
 
 `.github/scripts/verify-with-fix.sh` replaces the separate verification steps:
 
-1. Runs `make check` → repro gate (`repro-gate.sh`) → Playwright e2e (`e2e_command`).
-2. If any gate fails, a write-mode fixer agent (`.github/agent/fix-prompt.md`, phase "build
-   verification, before the PR exists") gets the failure-log tail in its prompt. It fixes the
-   root cause, updates `$AGENT_RESULT_FILE` if tests/commands/screenshots changed, and leaves
-   the working tree ready.
+1. Validates `$AGENT_RESULT_FILE` JSON, then runs `make check` → repro gate
+   (`repro-gate.sh`) → Playwright e2e (`e2e_command`).
+2. If validation or any gate fails, a write-mode fixer agent (`.github/agent/fix-prompt.md`,
+   phase "build verification, before the PR exists") gets the failure-log tail in its prompt
+   (including malformed-JSON parse errors). It fixes the root cause, updates
+   `$AGENT_RESULT_FILE` if tests/commands/screenshots changed, and leaves the working tree
+   ready.
 3. Gates re-run. Repeat up to `FIX_MAX_ATTEMPTS` (default **2**).
 4. All green → continue to `open-pr.sh`. Still failing after 2 attempts → step fails → build
    fails → issue gets `agent:needs-human` (human inspects the failed run log).

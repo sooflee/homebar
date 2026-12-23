@@ -1,0 +1,96 @@
+"""Build-phase verify-with-fix: invalid agent-result JSON must reach the fixer agent log."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / ".github" / "scripts" / "verify-with-fix.sh"
+BUILD_WORKFLOW = ROOT / ".github" / "workflows" / "build.yml"
+
+VALID_RESULT = {
+    "summary": "ok",
+    "test_command": "",
+    "test_files": [],
+    "e2e_command": "",
+    "ui_validation": "",
+    "screenshots": [],
+    "risk": "low",
+    "goal_conflicts": [],
+    "primitives": [],
+    "friction": [],
+}
+
+
+def _write_executable(path: Path, body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def test_invalid_agent_result_json_is_handed_to_fixer_agent(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    scripts = repo / ".github" / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy2(SCRIPT, scripts / "verify-with-fix.sh")
+    _write_executable(
+        scripts / "repro-gate.sh", "#!/usr/bin/env bash\nexit 0\n"
+    )
+    (repo / ".github" / "agent").mkdir(parents=True)
+    (repo / ".github" / "agent" / "fix-prompt.md").write_text(
+        "phase=${PHASE} issue=${ISSUE_NUMBER} pr=${PR_NUMBER}\n", encoding="utf-8"
+    )
+
+    result_file = tmp_path / "agent-result.json"
+    # Raw newline inside a JSON string: invalid JSON (control character).
+    result_file.write_text('{"summary": "line one\nline two"}\n', encoding="utf-8")
+    capture = tmp_path / "captured-prompt.txt"
+    _write_executable(
+        scripts / "agent-run.sh",
+        f"""#!/usr/bin/env bash
+cat "$1" > "{capture}"
+cat > "$AGENT_RESULT_FILE" <<'JSON'
+{json.dumps(VALID_RESULT)}
+JSON
+echo "fixed result JSON"
+""",
+    )
+
+    bin_dir = tmp_path / "bin"
+    _write_executable(bin_dir / "make", "#!/usr/bin/env bash\nexit 0\n")
+
+    env = os.environ.copy()
+    env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    env.update(
+        {
+            "ISSUE_NUMBER": "125",
+            "AGENT_RESULT_FILE": str(result_file),
+            "SHOT_DIR": str(tmp_path / "shots"),
+            "REPRO_LOG": str(tmp_path / "repro.log"),
+            "FIX_MAX_ATTEMPTS": "1",
+        }
+    )
+
+    proc = subprocess.run(
+        ["bash", str(scripts / "verify-with-fix.sh")],
+        cwd=repo,
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert capture.is_file(), "fixer agent was not invoked for invalid result JSON"
+    prompt = capture.read_text(encoding="utf-8")
+    assert "agent result JSON validation FAILED" in prompt
+    assert "control characters" in prompt
+    assert json.loads(result_file.read_text(encoding="utf-8"))["summary"] == "ok"
+
+
+def test_build_workflow_defers_result_json_validation_to_verify_autofix() -> None:
+    workflow = BUILD_WORKFLOW.read_text(encoding="utf-8")
+    assert 'jq . "$AGENT_RESULT_FILE"' not in workflow
+    assert ".github/scripts/verify-with-fix.sh" in workflow
