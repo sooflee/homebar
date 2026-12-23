@@ -80,6 +80,69 @@ test('staff queue page has no critical/serious axe violations', async ({ context
   await screenshot(page, 'a11y-staff-queue.png')
 })
 
+test('staff menu manager page has no critical/serious axe violations', async ({
+  context,
+  page,
+}) => {
+  const response = await context.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(response.status()).toBe(200)
+  await page.goto('/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Categories' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Drinks' })).toBeVisible()
+  await expect(page.getByText('Negroni', { exact: true })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'staff menu manager page')
+  await screenshot(page, 'a11y-staff-menu.png')
+})
+
+test('admin menu manager page has no critical/serious axe violations', async ({
+  context,
+  page,
+}) => {
+  await signInAsDemoAdmin(context)
+  await page.goto('/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  await expect(page.getByText('The Home Bar')).toBeVisible()
+  await expect(page.getByText('Negroni', { exact: true })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'admin menu manager page')
+  await screenshot(page, 'a11y-admin-menu.png')
+})
+
+test('open feedback dialog has no critical/serious axe violations', async ({ page }) => {
+  await page.goto('/b/demo-bar')
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await page.getByRole('button', { name: 'Send feedback' }).click()
+  await expect(page.getByRole('dialog', { name: 'Send feedback' })).toBeVisible()
+  await expect(page.getByLabel('Type')).toBeVisible()
+  await expect(page.getByLabel('Message')).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'open feedback dialog')
+  await screenshot(page, 'a11y-feedback-dialog.png')
+})
+
+test('open walk-up order form has no critical/serious axe violations', async ({
+  context,
+  page,
+}) => {
+  const response = await context.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(response.status()).toBe(200)
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  const toggle = page.getByRole('button', { name: 'New walk-up order' })
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  const form = page.getByRole('region', { name: 'New walk-up order' })
+  await expect(form).toBeVisible()
+  await expect(form.getByText('Margarita', { exact: true })).toBeVisible()
+  await form.getByLabel('Quantity for Margarita').fill('1')
+  await expect(form.getByLabel('Note for Margarita (optional)')).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'open walk-up order form')
+  await screenshot(page, 'a11y-walkup-form.png')
+})
+
 test('admin login and signup pages have no critical/serious axe violations', async ({
   page,
 }) => {

@@ -20,6 +20,10 @@ waiting for the page heading / key content. One test per surface:
 | My orders | `/b/demo-bar/orders` — `localStorage.homebar_guest_token = 'demo-guest-token'`, seeded orders visible |
 | Staff login | `/staff` — heading `Staff sign in` |
 | Staff queue | `/staff/queue` — staff session via `DEMO-2345-6789`, heading `Order queue` |
+| Staff menu manager | `/staff/menu` — staff session via `DEMO-2345-6789`, heading `Menu manager` + `Categories`/`Drinks` + `Negroni` |
+| Admin menu manager | `/staff/menu` — demo admin login, heading `Menu manager` + `The Home Bar` + `Negroni` |
+| Open feedback dialog | `/b/demo-bar` — click `Send feedback`, dialog named `Send feedback` with `Type`/`Message` controls (not submitted) |
+| Open walk-up order form | `/staff/queue` — staff session, click `New walk-up order`, `aria-expanded="true"`, region with `Margarita`, quantity `1` so item-note renders (not submitted) |
 | Admin login + signup | `/login`, `/signup` — headings `Log in`, `Create your bar` |
 | Admin dashboard | `/admin` — demo admin login, heading `The Home Bar` + `Guest menu link` |
 | Bar settings | `/admin/settings` — demo admin login, heading `Bar settings` |
@@ -56,12 +60,17 @@ cd frontend && npx playwright test e2e/admin-qr.spec.ts         # QR role/label 
 
 ## CI wiring
 
-No workflow edit is needed: the CI `e2e` job runs `npm run test:e2e`, and
-`frontend/playwright.config.ts` uses `testDir: './e2e'`, so the gate runs automatically in
-the `mobile-chromium` project.
+The CI `e2e` job runs `npm run test:e2e` and `npm run test:e2e:webkit`, so the gate runs in
+CI on both browsers:
+
+- **Chromium:** `frontend/playwright.config.ts` uses `testDir: './e2e'`, so the gate runs
+  automatically in the `mobile-chromium` project.
+- **WebKit:** `frontend/playwright.webkit.config.ts` matches
+  `/(golden-path|accessibility)\.spec\.ts$/`, so the `mobile-webkit` run executes both the
+  golden path and this accessibility gate.
 
 ## WebKit
 
-WebKit axe reporting stays in the persona simulation (`frontend/personas/` on Chromium +
-WebKit, surfaced as recorded observations). Adding a WebKit project to the CI gate needs
-workflow browser-install and serialized hot-path changes, so it is a follow-up.
+WebKit axe reporting also runs in the persona simulation (`frontend/personas/` on Chromium +
+WebKit, surfaced as recorded observations), and now the CI accessibility gate itself runs on
+WebKit through `frontend/playwright.webkit.config.ts` (issue #111).

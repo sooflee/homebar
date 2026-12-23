@@ -1034,11 +1034,12 @@
     {
       "id": "cap:accessibility-gate",
       "type": "capability",
-      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages",
+      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages (Chromium + WebKit)",
       "status": "current",
       "doc": "docs/kb/operations/accessibility.md",
       "paths": [
         "frontend/e2e/accessibility.spec.ts",
+        "frontend/playwright.webkit.config.ts",
         "frontend/src/pages/AdminPage.tsx",
         "docs/kb/operations/accessibility.md"
       ]
