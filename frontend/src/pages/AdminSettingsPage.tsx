@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { adminLoginPath } from '../adminLoginRedirect'
 import './AdminSettingsPage.css'
 
 export const path = '/admin/settings'
@@ -31,6 +32,7 @@ async function fetchBar(): Promise<Bar | null> {
 
 export default function AdminSettingsPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [bar, setBar] = useState<Bar | null>(null)
   const [name, setName] = useState('')
@@ -46,7 +48,7 @@ export default function AdminSettingsPage() {
       .then((loaded) => {
         if (!active) return
         if (loaded === null) {
-          navigate('/login', { replace: true })
+          navigate(adminLoginPath(location.pathname), { replace: true })
           return
         }
         applyBar(loaded)
@@ -58,7 +60,7 @@ export default function AdminSettingsPage() {
     return () => {
       active = false
     }
-  }, [navigate])
+  }, [navigate, location.pathname])
 
   function applyBar(loaded: Bar) {
     setBar(loaded)
@@ -73,7 +75,7 @@ export default function AdminSettingsPage() {
     fetchBar()
       .then((loaded) => {
         if (loaded === null) {
-          navigate('/login', { replace: true })
+          navigate(adminLoginPath(location.pathname), { replace: true })
           return
         }
         applyBar(loaded)
@@ -99,7 +101,7 @@ export default function AdminSettingsPage() {
         body: JSON.stringify({ name, tagline, slug, currency }),
       })
       if (response.status === 401) {
-        navigate('/login', { replace: true })
+        navigate(adminLoginPath(location.pathname), { replace: true })
         return
       }
       if (!response.ok) {

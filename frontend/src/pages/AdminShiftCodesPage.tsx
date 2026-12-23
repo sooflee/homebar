@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { adminLoginPath } from '../adminLoginRedirect'
 import './AdminShiftCodesPage.css'
 
 export const path = '/admin/shift-codes'
@@ -46,6 +47,7 @@ async function fetchShiftCodes(): Promise<ShiftCode[] | null> {
 
 export default function AdminShiftCodesPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [codes, setCodes] = useState<ShiftCode[]>([])
   const [label, setLabel] = useState('')
@@ -64,7 +66,7 @@ export default function AdminShiftCodesPage() {
       .then((list) => {
         if (!active) return
         if (list === null) {
-          navigate('/login', { replace: true })
+          navigate(adminLoginPath(location.pathname), { replace: true })
           return
         }
         setCodes(list)
@@ -76,14 +78,14 @@ export default function AdminShiftCodesPage() {
     return () => {
       active = false
     }
-  }, [navigate])
+  }, [navigate, location.pathname])
 
   function retryLoad() {
     setStatus('loading')
     fetchShiftCodes()
       .then((list) => {
         if (list === null) {
-          navigate('/login', { replace: true })
+          navigate(adminLoginPath(location.pathname), { replace: true })
           return
         }
         setCodes(list)
@@ -108,7 +110,7 @@ export default function AdminShiftCodesPage() {
         body: JSON.stringify(payload),
       })
       if (response.status === 401) {
-        navigate('/login', { replace: true })
+        navigate(adminLoginPath(location.pathname), { replace: true })
         return
       }
       if (!response.ok) {
@@ -157,7 +159,7 @@ export default function AdminShiftCodesPage() {
         method: 'DELETE',
       })
       if (response.status === 401) {
-        navigate('/login', { replace: true })
+        navigate(adminLoginPath(location.pathname), { replace: true })
         return
       }
       if (!response.ok) {
@@ -167,7 +169,7 @@ export default function AdminShiftCodesPage() {
       try {
         const refreshed = await fetch('/api/admin/shift-codes')
         if (refreshed.status === 401) {
-          navigate('/login', { replace: true })
+          navigate(adminLoginPath(location.pathname), { replace: true })
           return
         }
         if (!refreshed.ok) {

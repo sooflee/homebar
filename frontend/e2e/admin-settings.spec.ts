@@ -40,8 +40,9 @@ async function signupOtherBar(request: APIRequestContext, id: string): Promise<s
 
 test('signed-out visitor is redirected from settings to login', async ({ page }) => {
   await page.goto('/admin/settings')
-  await expect(page).toHaveURL(/\/login$/)
+  await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fsettings$/)
   await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await expect(page.getByText('Log in to continue')).toBeVisible()
 })
 
 test('admin edits bar settings and the guest menu moves to the new slug', async ({
