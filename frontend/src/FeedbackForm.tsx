@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import type { FormEvent } from 'react'
+import { useModalDialog } from './useModalDialog'
 import './FeedbackForm.css'
 
 type FeedbackKind = 'bug' | 'idea'
@@ -14,6 +15,7 @@ export default function FeedbackForm({ endpoint }: { endpoint: string }) {
   const headingId = useId()
   const kindId = useId()
   const messageId = useId()
+  const dialogRef = useModalDialog(open, reset)
 
   function reset() {
     setOpen(false)
@@ -58,10 +60,12 @@ export default function FeedbackForm({ endpoint }: { endpoint: string }) {
       {open && (
         <div className="feedback-overlay">
           <div
+            ref={dialogRef}
             className="feedback-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby={headingId}
+            tabIndex={-1}
           >
             <div className="feedback-dialog-header">
               <h2 id={headingId}>Send feedback</h2>

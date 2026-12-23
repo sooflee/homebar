@@ -1034,14 +1034,16 @@
     {
       "id": "cap:accessibility-gate",
       "type": "capability",
-      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages (Chromium + WebKit)",
+      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages + dialog keyboard/focus contract (Chromium + WebKit)",
       "status": "current",
       "doc": "docs/kb/operations/accessibility.md",
       "paths": [
         "frontend/e2e/accessibility.spec.ts",
         "frontend/playwright.webkit.config.ts",
         "frontend/src/pages/AdminPage.tsx",
-        "docs/kb/operations/accessibility.md"
+        "docs/kb/operations/accessibility.md",
+        "frontend/src/useModalDialog.ts",
+        "frontend/e2e/dialog-a11y.spec.ts"
       ]
     },
     {
