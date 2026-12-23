@@ -69,10 +69,15 @@ def _graph(
     }
 
 
-def _write_graph(repo: Path, graph: dict) -> None:
+def _write_graph(repo: Path, graph: dict | str | bytes) -> None:
     path = repo / "docs" / "kb" / "graph.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
+    if isinstance(graph, bytes):
+        path.write_bytes(graph)
+    elif isinstance(graph, str):
+        path.write_text(graph, encoding="utf-8")
+    else:
+        path.write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
 
 
 def _init_repo(tmp_path: Path) -> Path:
@@ -89,7 +94,10 @@ def _init_repo(tmp_path: Path) -> Path:
 
 
 def _commit_conflict(
-    repo: Path, ours_graph: dict, theirs_graph: dict, base_graph: dict | None
+    repo: Path,
+    ours_graph: dict | str | bytes,
+    theirs_graph: dict | str | bytes,
+    base_graph: dict | str | bytes | None,
 ) -> subprocess.CompletedProcess[str]:
     if base_graph is not None:
         _write_graph(repo, base_graph)
@@ -142,7 +150,7 @@ def test_resolves_distinct_nodes_and_edges_deterministically(tmp_path: Path) -> 
 
     result = _run_resolver(repo)
     assert result.returncode == 0, result.stderr
-    assert "resolved docs/kb/graph.json: 4 nodes, 4 edges" in result.stdout
+    assert "resolved docs/kb/graph.json: 4 nodes, 3 edges" in result.stdout
 
     graph_path = repo / "docs" / "kb" / "graph.json"
     text = graph_path.read_text(encoding="utf-8")
@@ -157,7 +165,6 @@ def test_resolves_distinct_nodes_and_edges_deterministically(tmp_path: Path) -> 
     ]
     edge_keys = [(e["from"], e["to"], e["rel"]) for e in merged["edges"]]
     assert edge_keys == [
-        ("goal:alpha", "goal:beta", "requires"),
         ("goal:beta", "goal:alpha", "supports"),
         ("issue:1", "goal:alpha", "serves"),
         ("issue:2", "goal:alpha", "serves"),
@@ -219,6 +226,21 @@ def test_malformed_json_fails_closed(tmp_path: Path) -> None:
     repo = _init_repo(tmp_path)
     base = _graph()
     ours = _graph(nodes=[_issue(1)])
+    bad = "{ this is not valid json\n"
+    _commit_conflict(repo, ours, bad, base)
+    graph_path = repo / "docs" / "kb" / "graph.json"
+    before = graph_path.read_text(encoding="utf-8")
+
+    result = _run_resolver(repo)
+    assert result.returncode == 2
+    assert "resolve_graph_conflicts: theirs stage is not valid JSON" in result.stderr
+    assert graph_path.read_text(encoding="utf-8") == before
+
+
+def test_unsupported_json_shape_fails_closed(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    base = _graph()
+    ours = _graph(nodes=[_issue(1)])
     bad = {"version": 1, "nodes": "not-a-list", "edges": []}
     _commit_conflict(repo, ours, bad, base)
     graph_path = repo / "docs" / "kb" / "graph.json"
@@ -226,7 +248,44 @@ def test_malformed_json_fails_closed(tmp_path: Path) -> None:
 
     result = _run_resolver(repo)
     assert result.returncode == 2
+    assert "must contain list fields 'nodes' and 'edges'" in result.stderr
     assert graph_path.read_text(encoding="utf-8") == before
+
+
+def test_non_utf8_stage_fails_closed_without_truncating(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    base = _graph()
+    ours = _graph(nodes=[_issue(1)])
+    bad = b'{"version": 1, "nodes": [], "edges": [], "x": "\xff\xfe"}\n'
+    _commit_conflict(repo, ours, bad, base)
+    graph_path = repo / "docs" / "kb" / "graph.json"
+    before = graph_path.read_bytes()
+
+    result = _run_resolver(repo)
+    assert result.returncode == 2
+    assert "resolve_graph_conflicts:" in result.stderr
+    assert graph_path.read_bytes() == before
+
+
+def test_three_way_merge_handles_deletions_and_one_sided_edits(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    base_edge = {"from": "issue:5", "to": "goal:alpha", "rel": "serves"}
+    base = _graph(nodes=[_issue(5, "Base label")], edges=[base_edge])
+    ours = _graph(nodes=[_issue(5, "Ours edited"), _issue(7)], edges=[])
+    theirs = _graph(
+        nodes=[_issue(5, "Base label"), _issue(6)],
+        edges=[base_edge],
+    )
+    _commit_conflict(repo, ours, theirs, base)
+
+    result = _run_resolver(repo)
+    assert result.returncode == 0, result.stderr
+    merged = json.loads((repo / "docs" / "kb" / "graph.json").read_text(encoding="utf-8"))
+    by_id = {node["id"]: node for node in merged["nodes"]}
+    assert by_id["issue:5"]["label"] == "Ours edited"
+    assert by_id["issue:6"]["label"] == "Issue 6"
+    assert by_id["issue:7"]["label"] == "Issue 7"
+    assert merged["edges"] == []
 
 
 def test_merge_gate_uses_single_global_concurrency_group() -> None:

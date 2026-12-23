@@ -10,9 +10,12 @@ the agent). Run from the repo root.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import subprocess
 import sys
+import tempfile
 from typing import Any
 
 GRAPH_PATH = "docs/kb/graph.json"
@@ -82,33 +85,27 @@ def _edge_entries(
     return entries
 
 
-def _combine(
+def _three_way_merge(
     kind: str,
-    maps: list[tuple[str, dict[Any, tuple[str, dict]]]],
-) -> dict[Any, tuple[str, dict]]:
-    combined: dict[Any, tuple[str, dict]] = {}
-    seen_in: dict[Any, str] = {}
-    for label, entries in maps:
-        for key, (canon, obj) in entries.items():
-            if key in combined:
-                if combined[key][0] != canon:
-                    raise ResolveError(
-                        f"{kind} {key!r} differs between {seen_in[key]} and {label}"
-                    )
-                continue
-            combined[key] = (canon, obj)
-            seen_in[key] = label
-    return combined
-
-
-def _ordered(
-    base_entries: dict[Any, tuple[str, dict]],
-    combined: dict[Any, tuple[str, dict]],
+    base: dict[Any, tuple[str, dict]],
+    ours: dict[Any, tuple[str, dict]],
+    theirs: dict[Any, tuple[str, dict]],
 ) -> list[dict]:
-    result = [combined[key][1] for key in base_entries if key in combined]
-    rest = sorted(key for key in combined if key not in base_entries)
-    result.extend(combined[key][1] for key in rest)
-    return result
+    new_keys = sorted((set(ours) | set(theirs)) - set(base))
+    merged: dict[Any, tuple[str, dict]] = {}
+    for key in (*base, *new_keys):
+        b, o, t = base.get(key), ours.get(key), theirs.get(key)
+        if o == t:
+            chosen = o
+        elif o == b:
+            chosen = t
+        elif t == b:
+            chosen = o
+        else:
+            raise ResolveError(f"{kind} {key!r} differs between ours and theirs")
+        if chosen is not None:
+            merged[key] = chosen
+    return [merged[key][1] for key in (*base, *new_keys) if key in merged]
 
 
 def _merge_top_level(
@@ -151,22 +148,19 @@ def merge_graphs(
     ours: dict[str, Any] | None,
     theirs: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    node_maps: list[tuple[str, dict[Any, tuple[str, dict]]]] = []
-    edge_maps: list[tuple[str, dict[Any, tuple[str, dict]]]] = []
-    for label, graph in (("base", base), ("ours", ours), ("theirs", theirs)):
-        if graph is None:
-            continue
-        node_maps.append((label, _node_entries(graph, label)))
-        edge_maps.append((label, _edge_entries(graph, label)))
+    def nodes(graph: dict[str, Any] | None, label: str) -> dict[Any, tuple[str, dict]]:
+        return _node_entries(graph, label) if graph is not None else {}
 
-    base_nodes = _node_entries(base, "base") if base is not None else {}
-    base_edges = _edge_entries(base, "base") if base is not None else {}
-    merged_nodes = _ordered(base_nodes, _combine("node", node_maps))
-    merged_edges = _ordered(base_edges, _combine("edge", edge_maps))
+    def edges(graph: dict[str, Any] | None, label: str) -> dict[Any, tuple[str, dict]]:
+        return _edge_entries(graph, label) if graph is not None else {}
 
     result = _merge_top_level(base, ours, theirs)
-    result["nodes"] = merged_nodes
-    result["edges"] = merged_edges
+    result["nodes"] = _three_way_merge(
+        "node", nodes(base, "base"), nodes(ours, "ours"), nodes(theirs, "theirs")
+    )
+    result["edges"] = _three_way_merge(
+        "edge", edges(base, "base"), edges(ours, "ours"), edges(theirs, "theirs")
+    )
     return result
 
 
@@ -194,6 +188,24 @@ def _read_stage(stage: int, path: str) -> str:
     return result.stdout
 
 
+def _write_atomic(path: str, text: str) -> None:
+    directory = os.path.dirname(path) or "."
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except OSError:
+        mode = 0o644
+    fd, tmp_path = tempfile.mkstemp(prefix=".graph.", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_path)
+        raise
+
+
 def main() -> int:
     try:
         inside = _git("rev-parse", "--is-inside-work-tree")
@@ -218,12 +230,11 @@ def main() -> int:
 
         merged = merge_graphs(base, ours, theirs)
         text = json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
-        with open(GRAPH_PATH, "w", encoding="utf-8") as handle:
-            handle.write(text)
+        _write_atomic(GRAPH_PATH, text)
         added = _git("add", "--", GRAPH_PATH)
         if added.returncode != 0:
             raise ResolveError(f"git add {GRAPH_PATH} failed: {added.stderr.strip()}")
-    except (ResolveError, OSError) as exc:
+    except (ResolveError, OSError, UnicodeError) as exc:
         print(f"resolve_graph_conflicts: {exc}", file=sys.stderr)
         return 2
 
