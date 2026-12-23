@@ -9,7 +9,8 @@ issue (open + labeled), and posts one deduped recovery comment. Any ``gh`` looku
 that PR without mutating anything (fail closed).
 
 Usage: python3 .github/scripts/recover_stale.py [--dry-run]
-Env: GH_TOKEN, GITHUB_REPOSITORY (required).
+Env: GH_TOKEN, GITHUB_REPOSITORY (required); RECOVER_MUTATE_TOKEN (optional writer PAT for
+label/comment mutations so unlabeled events trigger Merge gate and Scheduler).
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ import subprocess
 import sys
 from typing import Any
 
+MUTATE_TOKEN_ENV = "RECOVER_MUTATE_TOKEN"
 REQUIRED_CHECKS = ("api", "web", "e2e", "review", "alignment")
 REQUIRED_LABELS = ("agent:reviewed", "goal:aligned")
 BLOCKING_LABELS = (
@@ -40,8 +42,13 @@ class GhError(RuntimeError):
     """A gh CLI lookup or mutation failed."""
 
 
-def gh(args: list[str]) -> str:
-    proc = subprocess.run(["gh", *args], capture_output=True, text=True, check=False)
+def gh(args: list[str], token: str | None = None) -> str:
+    env = None
+    if token:
+        env = {**os.environ, "GH_TOKEN": token}
+    proc = subprocess.run(
+        ["gh", *args], capture_output=True, text=True, check=False, env=env
+    )
     if proc.returncode != 0:
         detail = proc.stderr.strip() or proc.stdout.strip() or "no output"
         raise GhError(f"gh {' '.join(args)} failed ({proc.returncode}): {detail}")
@@ -252,9 +259,12 @@ def recover(repo: str, dry_run: bool, out: Any, err: Any) -> int:
                 )
             continue
 
+        # Mutations use the writer PAT when available so GitHub fires unlabeled events
+        # (Merge gate, Scheduler); GITHUB_TOKEN-generated events never trigger workflows.
+        # Remove the PR label last: it is the loop's selector, so any earlier failure leaves
+        # the PR discoverable for a retry (comment dedupe and label removal are idempotent).
+        mutate_token = os.environ.get(MUTATE_TOKEN_ENV, "").strip() or None
         try:
-            if pr_labeled:
-                gh(["pr", "edit", str(number), "--repo", repo, "--remove-label", NEEDS_HUMAN])
             if issue_labeled and issue_number is not None:
                 gh(
                     [
@@ -265,7 +275,8 @@ def recover(repo: str, dry_run: bool, out: Any, err: Any) -> int:
                         repo,
                         "--remove-label",
                         NEEDS_HUMAN,
-                    ]
+                    ],
+                    token=mutate_token,
                 )
             if not already_commented:
                 gh(
@@ -277,7 +288,13 @@ def recover(repo: str, dry_run: bool, out: Any, err: Any) -> int:
                         repo,
                         "--body",
                         recovery_comment(number, head_sha),
-                    ]
+                    ],
+                    token=mutate_token,
+                )
+            if pr_labeled:
+                gh(
+                    ["pr", "edit", str(number), "--repo", repo, "--remove-label", NEEDS_HUMAN],
+                    token=mutate_token,
                 )
         except GhError as exc:
             print(f"recover-stale: PR #{number} mutation failed: {exc}", file=err)

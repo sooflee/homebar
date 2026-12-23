@@ -32,6 +32,10 @@ args = sys.argv[1:]
 
 with open(log_path, "a", encoding="utf-8") as fh:
     fh.write(json.dumps(args) + "\\n")
+token_log = os.environ.get("FAKE_GH_TOKEN_LOG")
+if token_log:
+    with open(token_log, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"args": args, "token": os.environ.get("GH_TOKEN", "")}) + "\\n")
 
 with open(state_path, encoding="utf-8") as fh:
     state = json.load(fh)
@@ -185,6 +189,7 @@ class Harness:
         self.tmp_path = tmp_path
         self.state_path = tmp_path / "state.json"
         self.log_path = tmp_path / "gh.log"
+        self.token_log_path = tmp_path / "gh-tokens.log"
         self.bin_dir = tmp_path / "bin"
         self.bin_dir.mkdir(parents=True)
         self.state = state
@@ -211,14 +216,26 @@ class Harness:
 
     def clear_log(self) -> None:
         self.log_path.unlink(missing_ok=True)
+        self.token_log_path.unlink(missing_ok=True)
 
-    def run(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def token_calls(self) -> list[dict[str, Any]]:
+        if not self.token_log_path.exists():
+            return []
+        return [
+            json.loads(line)
+            for line in self.token_log_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+
+    def run(self, *args: str, mutate_token: str = "") -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env["PATH"] = f"{self.bin_dir}:{env['PATH']}"
         env["GH_TOKEN"] = "test-token"
+        env["RECOVER_MUTATE_TOKEN"] = mutate_token
         env["GITHUB_REPOSITORY"] = REPO
         env["FAKE_GH_STATE"] = str(self.state_path)
         env["FAKE_GH_LOG"] = str(self.log_path)
+        env["FAKE_GH_TOKEN_LOG"] = str(self.token_log_path)
         return subprocess.run(
             [sys.executable, str(SCRIPT), *args],
             env=env,
@@ -387,3 +404,73 @@ def test_dry_run_prints_plan_without_mutating(tmp_path: Path) -> None:
         call[:2] in (["pr", "edit"], ["issue", "edit"], ["pr", "comment"])
         for call in harness.calls()
     )
+
+
+def test_mutate_token_used_for_mutations_and_pr_label_removed_last(tmp_path: Path) -> None:
+    harness = Harness(tmp_path, _state())
+    proc = harness.run(mutate_token="pat-token")
+    assert proc.returncode == 0, proc.stderr
+    calls = harness.token_calls()
+    mutation_calls = (["issue", "edit"], ["pr", "comment"], ["pr", "edit"])
+    mutations = [c for c in calls if c["args"][:2] in mutation_calls]
+    assert [c["args"][:2] for c in mutations] == [
+        ["issue", "edit"],
+        ["pr", "comment"],
+        ["pr", "edit"],
+    ]
+    assert all(c["token"] == "pat-token" for c in mutations)
+    reads = [c for c in calls if c not in mutations]
+    assert reads and all(c["token"] == "test-token" for c in reads)
+
+
+def test_mutation_failure_keeps_pr_label_for_retry(tmp_path: Path) -> None:
+    # Failure on issue edit: PR label stays, retry completes everything exactly once.
+    state = _state()
+    state["fail"] = [{"contains": ["issue", "edit"], "message": "issue boom"}]
+    harness = Harness(tmp_path / "issue", state)
+    first = harness.run()
+    assert first.returncode == 0
+    assert "issue boom" in first.stderr
+    after = harness.read_state()
+    assert "agent:needs-human" in _pr_labels(after)
+    assert "agent:needs-human" in _issue_labels(after)
+    assert after["prs"]["42"]["comments"] == []
+
+    after["fail"] = []
+    harness.state = after
+    harness.write_state()
+    second = harness.run()
+    assert second.returncode == 0, second.stderr
+    final = harness.read_state()
+    assert "agent:needs-human" not in _pr_labels(final)
+    assert "agent:needs-human" not in _issue_labels(final)
+    assert len(final["prs"]["42"]["comments"]) == 1
+
+    # Failure on comment: issue label already cleared, PR label stays for retry; retry does
+    # not duplicate the comment.
+    state = _state()
+    state["fail"] = [{"contains": ["comment", "--body"], "message": "comment boom"}]
+    harness = Harness(tmp_path / "comment", state)
+    first = harness.run()
+    assert first.returncode == 0
+    assert "comment boom" in first.stderr
+    after = harness.read_state()
+    assert "agent:needs-human" in _pr_labels(after)
+    assert "agent:needs-human" not in _issue_labels(after)
+    assert after["prs"]["42"]["comments"] == []
+
+    after["fail"] = []
+    harness.state = after
+    harness.write_state()
+    assert harness.run().returncode == 0
+    final = harness.read_state()
+    assert "agent:needs-human" not in _pr_labels(final)
+    assert len(final["prs"]["42"]["comments"]) == 1
+
+
+def test_workflow_declares_statuses_read_and_mutation_token() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "recover.yml").read_text(encoding="utf-8")
+    assert "statuses: read" in workflow
+    assert "checks: read" in workflow
+    assert "RECOVER_MUTATE_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}" in workflow
+    assert "GH_TOKEN: ${{ github.token }}" in workflow

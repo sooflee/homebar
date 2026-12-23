@@ -39,12 +39,18 @@ unless its linked PR is recoverable and open.
 2. **Evaluate:** fetch PR state, labels and head SHA; query check-runs + commit statuses for
    that exact SHA; resolve the linked issue from `Closes #N` in the PR body or branch
    `agent/issue-<N>` (PR view + issue view are reads done before any mutation).
-3. **Recover:** remove `agent:needs-human` from the PR; if the linked issue is open and
-   labeled `agent:needs-human`, remove it there too; post one comment containing
-   `<!-- homebar-agent:recovered -->` with the head SHA and green checks. If that marker
-   already exists on the PR, no comment is posted.
-4. **Hand off:** the label removal events already trigger Merge gate (`pull_request:
-   unlabeled`) and Scheduler (issue unlabeled); the workflow does not dispatch duplicates.
+3. **Recover:** if the linked issue is open and labeled `agent:needs-human`, remove the
+   label there; post one comment containing `<!-- homebar-agent:recovered -->` with the head
+   SHA and green checks (skipped if that marker already exists on the PR); finally remove
+   `agent:needs-human` from the PR. The PR label is removed last because it is the script's
+   selector: an earlier failure leaves the PR discoverable for a retry, and the comment
+   marker plus idempotent label removal keep retries safe.
+4. **Hand off:** label mutations use `RECOVER_MUTATE_TOKEN` (`secrets.AGENT_PUSH_TOKEN`, with
+   fallback to `github.token`) so GitHub fires the `pull_request: unlabeled` and `issues:
+   unlabeled` events that re-run Merge gate and Scheduler. Events produced by the built-in
+   `GITHUB_TOKEN` do not trigger workflows, so without the PAT the labels are cleared but the
+   follow-up runs are suppressed until the next cron/manual trigger; the workflow dispatches
+   no duplicate runs.
 
 ## Manual use
 
@@ -53,6 +59,7 @@ gh workflow run recover.yml -R sooflee/homebar
 python3 .github/scripts/recover_stale.py --dry-run   # local/preview with GH_TOKEN set
 ```
 
-Requires `GH_TOKEN` and `GITHUB_REPOSITORY`; the workflow uses the built-in `github.token`
-with `contents: read`, `issues: write`, `pull-requests: write`, `actions: read`,
-`checks: read`.
+Requires `GH_TOKEN` and `GITHUB_REPOSITORY`; optional `RECOVER_MUTATE_TOKEN` (writer PAT)
+for label/comment mutations. The workflow uses the built-in `github.token` for reads with
+`contents: read`, `issues: write`, `pull-requests: write`, `actions: read`, `checks: read`,
+`statuses: read` (commit-status REST lookup).

@@ -2,8 +2,9 @@ name: Recover stale labels
 
 # Clears stale `agent:needs-human` labels from open PRs that are actually green + reviewed +
 # aligned, so Merge gate and Conflict repair stop skipping healthy PRs. Blocked states keep
-# the label. Removal triggers the existing label/unlabel workflows (Merge gate, Scheduler);
-# no duplicate dispatches.
+# the label. Label mutations use AGENT_PUSH_TOKEN when available so GitHub fires the
+# unlabeled events that re-run Merge gate and Scheduler (GITHUB_TOKEN events do not trigger
+# workflows); without the secret they fall back to github.token.
 on:
   workflow_run:
     workflows: ["CI", "Review", "Goal alignment", "Conflict repair", "Fix checks"]
@@ -18,6 +19,7 @@ permissions:
   pull-requests: write
   actions: read
   checks: read
+  statuses: read  # required by the commit-status lookup in recover_stale.py
 
 concurrency:
   group: recover-stale
@@ -32,6 +34,7 @@ jobs:
       - name: Recover stale labels
         env:
           GH_TOKEN: ${{ github.token }}
+          RECOVER_MUTATE_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GH_REPO: ${{ github.repository }}
         run: python3 .github/scripts/recover_stale.py
