@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { adminLoginPath } from '../adminLoginRedirect'
 import './AdminOrdersPage.css'
 
 export const path = '/admin/orders'
@@ -129,6 +130,7 @@ async function fetchFirstPage(filters: Filters, includeBar: boolean): Promise<Fi
 
 export default function AdminOrdersPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [bar, setBar] = useState<Bar | null>(null)
   const [orders, setOrders] = useState<Order[]>([])
   const [total, setTotal] = useState(0)
@@ -152,7 +154,7 @@ export default function AdminOrdersPage() {
       const result = await fetchFirstPage(filters, includeBar)
       if (!aliveRef.current || requestId !== requestRef.current) return
       if (result.kind === 'unauthorized') {
-        navigate('/login', { replace: true })
+        navigate(adminLoginPath(location.pathname), { replace: true })
         return
       }
       if (result.kind === 'invalid') {
@@ -173,7 +175,7 @@ export default function AdminOrdersPage() {
       setOffset(result.orders.length)
       setLoading(false)
     },
-    [navigate],
+    [navigate, location.pathname],
   )
 
   useEffect(() => {
@@ -182,7 +184,7 @@ export default function AdminOrdersPage() {
     void fetchFirstPage({ status: '', from: '', to: '' }, true).then((result) => {
       if (!aliveRef.current || requestId !== requestRef.current) return
       if (result.kind === 'unauthorized') {
-        navigate('/login', { replace: true })
+        navigate(adminLoginPath(location.pathname), { replace: true })
         return
       }
       if (result.kind === 'invalid') {
@@ -207,7 +209,7 @@ export default function AdminOrdersPage() {
       aliveRef.current = false
       requestRef.current += 1
     }
-  }, [navigate])
+  }, [navigate, location.pathname])
 
   function retryLoad() {
     void loadFirstPage({ status: statusFilter, from: fromDate, to: toDate }, bar === null)
@@ -247,7 +249,7 @@ export default function AdminOrdersPage() {
       const response = await fetch(`/api/admin/orders?${params.toString()}`)
       if (!aliveRef.current || requestId !== requestRef.current) return
       if (response.status === 401) {
-        navigate('/login', { replace: true })
+        navigate(adminLoginPath(location.pathname), { replace: true })
         return
       }
       if (!response.ok) {

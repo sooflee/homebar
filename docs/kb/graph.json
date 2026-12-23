@@ -824,6 +824,7 @@
       "paths": [
         "frontend/src/HostAuthForm.tsx",
         "frontend/src/HostAuth.css",
+        "frontend/src/adminLoginRedirect.ts",
         "frontend/src/pages/SignupPage.tsx",
         "frontend/src/pages/LoginPage.tsx",
         "frontend/src/pages/AdminPage.tsx",

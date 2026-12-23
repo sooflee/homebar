@@ -48,13 +48,29 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   (`frontend/src/pages/LoginPage.tsx`) share `frontend/src/HostAuthForm.tsx`; `/admin`
   (`frontend/src/pages/AdminPage.tsx`) is the minimal host entry point.
 - Forms use `noValidate` and submit snake_case JSON to `/api/auth/signup` or `/api/auth/login`;
-  on success they navigate to `/admin`. Any non-OK response shows the server `detail` verbatim
+  on success they navigate to `/admin` (or, for login, to a validated `?next=` admin path; see
+  below). Any non-OK response shows the server `detail` verbatim
   inline in `role="alert"` (422 validation, 409 conflicts, 401 bad credentials, 500 missing
   `SESSION_SECRET`), falling back to a generic message for non-JSON bodies; network failures
   show `Could not reach the server. Please try again.` without navigating.
-- `/admin` calls `GET /api/auth/me` on mount: 401 redirects to `/login`, other errors show an
-  error state with a link back to `/login`, and success renders the bar name, signed-in email,
-  `/b/<slug>` guest link, and a `Log out` button (`POST /api/auth/logout`).
+- Admin deep links preserve their destination through login (issue #117;
+  `frontend/src/adminLoginRedirect.ts`): `safeAdminNext` allowlists same-origin paths matching
+  `/^\/admin(?:\/[A-Za-z0-9_-]+)*$/` up to 200 chars (rejecting off-site, protocol-relative,
+  query/hash, traversal/encoded/dot, backslash, and non-admin paths), and `adminLoginPath`
+  produces `/login?next=<encoded pathname>` for non-default admin paths while keeping `/admin`
+  on plain `/login`. Every 401 redirect in `AdminPage`, `AdminSettingsPage`,
+  `AdminOrdersPage`, and `AdminShiftCodesPage` (initial load, retry, create/save, revoke,
+  load-more, refresh) uses it; explicit logout and non-401 error links still go to `/login`.
+  `HostAuthForm` in login mode shows `<p class="host-auth-hint">Log in to continue</p>` only
+  for a valid non-default `next`, returns to that path after a successful login, and ignores
+  invalid or unsafe `next` values (falling back to `/admin`). Signup ignores `next` and lands
+  on `/admin`. Wrong-password/validation/network errors stay on `/login` with `next` intact.
+  Covered by `frontend/src/test/authRedirect.test.tsx` and the e2e deep-link flow in
+  `frontend/e2e/admin-shift-codes.spec.ts`.
+- `/admin` calls `GET /api/auth/me` on mount: 401 redirects to `/login` (with `next` only for
+  other admin paths), other errors show an error state with a link back to `/login`, and
+  success renders the bar name, signed-in email, `/b/<slug>` guest link, and a `Log out`
+  button (`POST /api/auth/logout`).
 - The landing page links to `Sign up`, `Log in`, and `Staff entry`.
 - Playwright e2e (`frontend/e2e/host-auth.spec.ts`) runs against `scripts/e2e-backend.sh`,
   which exports a fixed non-production test `SESSION_SECRET` so auth calls work under
@@ -82,7 +98,8 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   slug reflect the new name/tagline/currency, and the old slug returns 404.
 - UI (issue #37): auto-routed `frontend/src/pages/AdminSettingsPage.tsx` (`/admin/settings`,
   styles in `AdminSettingsPage.css`, linked from `/admin`) fetches `GET /api/admin/bar` on
-  mount (401 → `/login`, other errors show `role="alert"` + Retry), submits all four fields
+  mount (401 → `/login?next=%2Fadmin%2Fsettings`, other errors show `role="alert"` + Retry),
+  submits all four fields
   via `PATCH /api/admin/bar`, renders server `detail` errors inline in `role="alert"`
   (including 409 slug conflicts) while preserving typed values, and updates the displayed
   guest link `/b/<slug>` after a saved slug change. Covered by
@@ -145,7 +162,8 @@ admin's bar shift codes (label, role, created, expires/`Never`, revoked when set
 label, role, and optional expiry, and revokes codes after a `window.confirm` confirmation.
 The plaintext code returned once by `POST /api/admin/shift-codes` is shown in a one-time
 `New shift code` panel with a `Copy code` button and is never persisted in storage or the URL.
-A `401` from any admin call redirects to `/login`. See `frontend/e2e/admin-shift-codes.spec.ts`.
+A `401` from any admin call redirects to `adminLoginPath(location.pathname)` (login page with
+the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
 
 ## Identities
 
