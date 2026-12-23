@@ -757,6 +757,7 @@ export default function StaffQueuePage() {
                       <button
                         key={action.target}
                         type="button"
+                        aria-label={`${action.label} order for ${order.guest_name || 'Guest'}`}
                         className={action.target === 'cancelled' ? 'queue-cancel' : undefined}
                         disabled={busy}
                         onClick={() => void updateStatus(order.id, action.target)}
