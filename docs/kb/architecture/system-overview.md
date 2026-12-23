@@ -44,6 +44,8 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   logged to `homebar.client_errors`, from issue #43; the four public write routes reject
   lone-surrogate JSON strings in keys or values with a static `422{"detail":
   "Invalid UTF-8 string"}` before Pydantic validation or any DB write, issue #104);
+  the same shared lone-surrogate JSON guard (`reject_non_utf8_json`) also covers
+  `POST /api/staff/feedback` and `POST /api/staff/orders` (issue #123);
   `routes_staff.py` serves shift sessions,
   the order queue, and `/api/staff/menu/categories` + `/api/staff/menu/drinks` CRUD
   (staff/admin, bar-scoped; issue #7).

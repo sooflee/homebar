@@ -1270,6 +1270,13 @@
       "label": "Export in-app guest/staff feedback into the backlog loop",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/121"
+    },
+    {
+      "id": "issue:123",
+      "type": "issue",
+      "label": "Reject lone-surrogate strings on staff feedback and walk-up order endpoints",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/123"
     }
   ],
   "edges": [
@@ -2782,6 +2789,26 @@
       "from": "cap:feedback-digest",
       "to": "comp:backend",
       "rel": "implemented_in"
+    },
+    {
+      "from": "issue:123",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:123",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:feedback-channel",
+      "to": "issue:123",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:123",
+      "rel": "tracked_by"
     }
   ]
 }
