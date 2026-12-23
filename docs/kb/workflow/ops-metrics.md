@@ -21,7 +21,7 @@ Reads completed workflow runs (`gh run list --limit 200`) plus open issues/PRs:
 
 | Metric | Notes |
 |---|---|
-| Last 24h | completed runs, failed runs, success rate %, Actions minutes (`updatedAt - createdAt` for completed non-skipped runs) |
+| Last 24h | completed runs, failed runs, success rate %, Actions minutes (`updatedAt - createdAt` for completed non-skipped runs); skipped and neutral runs are excluded from the counted success/failure denominator |
 | Last 7d | completed runs and failure rate |
 | Month-to-date (UTC calendar month) | completed runs and Actions minutes |
 | `agent:needs-human` | open count and oldest age; issues older than `STALE_NEEDS_HUMAN_HOURS` are flagged |
@@ -37,7 +37,7 @@ Missing or malformed timestamps are handled defensively (no crash, zero minutes)
 | `ACTIONS_WARN_PCT` | `75` | Usage warning threshold in the digest |
 | `ACTIONS_FREEZE_PCT` | `90` | Usage freeze threshold (guard issue) |
 | `FAILURE_RATE_ALERT_PCT` | `40` | Alert when 24h failure rate is at/above this |
-| `MIN_RUNS` | `5` | Minimum 24h completed runs before failure-rate alerting |
+| `MIN_RUNS` | `5` | Minimum 24h counted runs (success + failed; skipped/neutral excluded) before failure-rate alerting |
 | `STALE_NEEDS_HUMAN_HOURS` | `24` | Age after which an open `agent:needs-human` issue is stale |
 
 Threshold comparisons are inclusive (`>=`) for warning/freeze/failure alerts and strict
@@ -55,6 +55,12 @@ Threshold comparisons are inclusive (`>=`) for warning/freeze/failure alerts and
   `priority:p0`) or updated, and the scheduler is nudged (`gh workflow run scheduler.yml`).
   When usage drops below the threshold again (e.g. a new UTC month), the workflow removes
   `ops:freeze`, closes the guard with a recovery comment, and nudges the scheduler.
+  The guard is matched by exact title among all open issues, independent of its current
+  labels: an unrelated issue that happens to carry `ops:freeze` is never edited or closed,
+  and removing `ops:freeze` from an open guard does not cause a duplicate guard to be
+  created. Both digest and guard issues are created with `--assignee`
+  (`ISSUE_ASSIGNEE`, default `sooflee`) because GITHUB_TOKEN-created issues do not trigger
+  `auto-assign.yml`.
 
 ## Scheduler pause
 

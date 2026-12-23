@@ -217,6 +217,38 @@ def test_build_report_threshold_gating_and_no_alert_rendering() -> None:
     assert not any("freeze" in alert.lower() for alert in warn_report["alerts"])
 
 
+def test_failure_rate_alert_uses_counted_runs_denominator() -> None:
+    wm = _load()
+    now = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+    # 4 failures + 1 skipped: completed_runs=5 but the counted denominator is 4, below
+    # MIN_RUNS=5, so no alert fires even though completed_runs >= MIN_RUNS.
+    runs = [_run(now - timedelta(hours=1), 10, conclusion="failure") for _ in range(4)]
+    runs.append(_run(now - timedelta(hours=2), 10, conclusion="skipped"))
+    report = wm.build_report(runs, [], [], now, _config())
+    day = report["last_24h"]
+    assert day["completed_runs"] == 5
+    assert day["counted_runs"] == 4
+    assert day["failure_rate_pct"] == 100.0
+    assert not any("failure rate" in alert.lower() for alert in report["alerts"])
+
+    # 5 failures + 1 skipped: counted denominator is 5, so the alert text matches the rate.
+    alert_runs = [_run(now - timedelta(hours=1), 10, conclusion="failure") for _ in range(5)]
+    alert_runs.append(_run(now - timedelta(hours=2), 10, conclusion="skipped"))
+    alert_report = wm.build_report(alert_runs, [], [], now, _config())
+    failure_alerts = [
+        alert for alert in alert_report["alerts"] if "failure rate" in alert.lower()
+    ]
+    assert len(failure_alerts) == 1
+    assert "5 failed / 5 counted runs" in failure_alerts[0]
+
+    # Neutral runs are excluded from the denominator too.
+    neutral_runs = [_run(now - timedelta(hours=1), 10, conclusion="failure") for _ in range(4)]
+    neutral_runs.append(_run(now - timedelta(hours=2), 10, conclusion="neutral"))
+    neutral_report = wm.build_report(neutral_runs, [], [], now, _config())
+    assert neutral_report["last_24h"]["counted_runs"] == 4
+    assert not any("failure rate" in alert.lower() for alert in neutral_report["alerts"])
+
+
 def test_digest_and_freeze_dedupe_selection_and_plans() -> None:
     wm = _load()
     now = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
@@ -244,6 +276,8 @@ def test_digest_and_freeze_dedupe_selection_and_plans() -> None:
         {"number": 21, "title": "something else", "body": ""},
     ]
     assert wm.select_freeze_issue(freeze_issues)["number"] == 20
+    # Never fall back to an unrelated issue that happens to carry the ops:freeze label.
+    assert wm.select_freeze_issue([freeze_issues[1]]) is None
     freeze_create = wm.freeze_plan(report, None)
     assert freeze_create["action"] == "create"
     freeze_update = wm.freeze_plan(report, freeze_issues[0])
@@ -305,6 +339,7 @@ def test_main_creates_digest_and_freeze_guard_and_nudges_scheduler(
     monkeypatch.setattr(wm, "gh", fake_gh)
     monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
     monkeypatch.delenv("DRY_RUN", raising=False)
+    monkeypatch.delenv("ISSUE_ASSIGNEE", raising=False)
 
     assert wm.main([]) == 0
     creates = [args for args in calls if args[:2] == ("issue", "create")]
@@ -313,6 +348,9 @@ def test_main_creates_digest_and_freeze_guard_and_nudges_scheduler(
     freeze_create = next(args for args in creates if wm.FREEZE_TITLE in args)
     assert "--label" in digest_create and wm.DIGEST_LABEL in digest_create
     assert wm.FREEZE_LABEL in freeze_create and "priority:p0" in freeze_create
+    for create in (digest_create, freeze_create):
+        assignee_index = create.index("--assignee")
+        assert create[assignee_index + 1] == "sooflee"
     assert ("workflow", "run", "scheduler.yml") in calls
 
 
@@ -336,11 +374,17 @@ def test_main_updates_existing_issues_and_unfreezes_when_below_threshold(
         if args[:2] == ("run", "list"):
             return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
         if args[:2] == ("issue", "list"):
-            label = args[args.index("--label") + 1] if "--label" in args else ""
-            if label == wm.DIGEST_LABEL:
-                return subprocess.CompletedProcess(args, 0, json.dumps(existing_digest), "")
-            if label == wm.FREEZE_LABEL:
-                return subprocess.CompletedProcess(args, 0, json.dumps(existing_freeze), "")
+            if "--label" in args:
+                label = args[args.index("--label") + 1]
+                if label == wm.DIGEST_LABEL:
+                    return subprocess.CompletedProcess(
+                        args, 0, json.dumps(existing_digest), ""
+                    )
+                return subprocess.CompletedProcess(args, 0, "[]", "")
+            # Open-issue lookup used for the budget guard (independent of its label).
+            return subprocess.CompletedProcess(
+                args, 0, json.dumps(existing_digest + existing_freeze), ""
+            )
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
@@ -360,6 +404,88 @@ def test_main_updates_existing_issues_and_unfreezes_when_below_threshold(
     assert ("workflow", "run", "scheduler.yml") in calls
 
 
+def test_main_ignores_unrelated_ops_freeze_issue_below_threshold(
+    monkeypatch: Any,
+) -> None:
+    wm = _load()
+    now = datetime.now(UTC)
+    runs = [_run(now - timedelta(hours=1), 5.0)]
+    unrelated = [
+        {
+            "number": 42,
+            "title": "Human pause for maintenance",
+            "body": "do not touch",
+            "url": "u",
+            "labels": [{"name": wm.FREEZE_LABEL}],
+        }
+    ]
+    calls: list[tuple[str, ...]] = []
+
+    def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        if args[:2] == ("run", "list"):
+            return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
+        if args[:2] == ("issue", "list"):
+            if "--label" not in args:
+                return subprocess.CompletedProcess(args, 0, json.dumps(unrelated), "")
+            return subprocess.CompletedProcess(args, 0, "[]", "")
+        return subprocess.CompletedProcess(args, 0, "[]", "")
+
+    monkeypatch.setattr(wm, "gh", fake_gh)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.delenv("DRY_RUN", raising=False)
+
+    assert wm.main([]) == 0
+    # The unrelated ops:freeze issue must never be edited or closed; only the digest is made.
+    assert not any(
+        "42" in a and a[:2] in {("issue", "edit"), ("issue", "close")} for a in calls
+    )
+    assert not any(
+        a[:2] == ("issue", "edit") and "--remove-label" in a for a in calls
+    )
+    creates = [a for a in calls if a[:2] == ("issue", "create")]
+    assert len(creates) == 1 and wm.DIGEST_TITLE in creates[0]
+
+
+def test_main_reuses_open_guard_after_ops_freeze_label_removed(
+    monkeypatch: Any,
+) -> None:
+    wm = _load()
+    now = datetime.now(UTC)
+    runs = [_run(now - timedelta(hours=1), 5.0)]
+    existing_guard = {
+        "number": 31,
+        "title": wm.FREEZE_TITLE,
+        "body": "old",
+        "url": "u",
+        "labels": [],
+    }
+    calls: list[tuple[str, ...]] = []
+
+    def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        if args[:2] == ("run", "list"):
+            return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
+        if args[:2] == ("issue", "list"):
+            if "--label" not in args:
+                return subprocess.CompletedProcess(args, 0, json.dumps([existing_guard]), "")
+            if args[args.index("--label") + 1] == wm.DIGEST_LABEL:
+                digest = {"number": 30, "title": wm.DIGEST_TITLE, "body": "old", "url": "u"}
+                return subprocess.CompletedProcess(args, 0, json.dumps([digest]), "")
+        return subprocess.CompletedProcess(args, 0, "[]", "")
+
+    monkeypatch.setattr(wm, "gh", fake_gh)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.delenv("DRY_RUN", raising=False)
+
+    assert wm.main([]) == 0
+    assert not [a for a in calls if a[:2] == ("issue", "create")]
+    assert any(
+        a[:3] == ("issue", "edit", "31") and "--remove-label" in a for a in calls
+    )
+    assert any(a[:3] == ("issue", "close", "31") for a in calls)
+
+
 def test_ops_metrics_workflow_definition() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
     assert 'cron: "45 6 * * *"' in text
@@ -375,6 +501,7 @@ def test_ops_metrics_workflow_definition() -> None:
     assert "python3 .github/scripts/workflow_metrics.py" in text
     assert "GH_TOKEN: ${{ github.token }}" in text
     assert "GITHUB_REPOSITORY: ${{ github.repository }}" in text
+    assert "ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}" in text
 
 
 def test_load_config_reads_threshold_env_overrides(monkeypatch: Any) -> None:

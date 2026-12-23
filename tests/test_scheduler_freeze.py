@@ -27,6 +27,7 @@ def _proc(args: tuple[str, ...], out: str = "") -> subprocess.CompletedProcess[s
 def test_scheduler_pauses_when_ops_freeze_issue_is_open(
     monkeypatch: Any, capsys: Any
 ) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
     scheduler = _load()
     freeze_calls: list[tuple[str, ...]] = []
     mutations: list[tuple[str, ...]] = []
@@ -50,7 +51,6 @@ def test_scheduler_pauses_when_ops_freeze_issue_is_open(
     monkeypatch.setattr(scheduler, "gh_json", fake_gh_json)
     monkeypatch.setattr(scheduler, "gh", fake_gh)
     monkeypatch.setattr(scheduler, "list_trusted_open_issues", lambda: [])
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
     monkeypatch.setattr(sys, "argv", ["scheduler.py"])
 
     assert scheduler.main() == 0
@@ -67,6 +67,7 @@ def test_scheduler_pauses_when_ops_freeze_issue_is_open(
 
 
 def test_scheduler_pause_is_respected_in_dry_run(monkeypatch: Any, capsys: Any) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
     scheduler = _load()
     mutations: list[tuple[str, ...]] = []
 
@@ -80,7 +81,6 @@ def test_scheduler_pause_is_respected_in_dry_run(monkeypatch: Any, capsys: Any) 
         "gh",
         lambda *args, check=True: mutations.append(args) or "",
     )
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
     monkeypatch.setattr(sys, "argv", ["scheduler.py", "--dry-run"])
 
     assert scheduler.main() == 0
@@ -92,6 +92,7 @@ def test_scheduler_pause_is_respected_in_dry_run(monkeypatch: Any, capsys: Any) 
 def test_scheduler_normal_path_still_dispatches_when_no_freeze(
     monkeypatch: Any, capsys: Any
 ) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
     scheduler = _load()
     spec_comment = "<!-- homebar-agent:spec -->\n- Touches: `src/menu.py`"
     open_issue = {
@@ -126,7 +127,6 @@ def test_scheduler_normal_path_still_dispatches_when_no_freeze(
     monkeypatch.setattr(scheduler, "gh", fake_gh)
     monkeypatch.setattr(scheduler, "gh_json", fake_gh_json)
     monkeypatch.setattr(scheduler, "list_trusted_open_issues", lambda: [open_issue])
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
     monkeypatch.setattr(sys, "argv", ["scheduler.py"])
 
     assert scheduler.main() == 0

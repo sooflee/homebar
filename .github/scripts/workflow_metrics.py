@@ -100,25 +100,29 @@ def _completed_runs(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _completed_between(
+    runs: list[dict[str, Any]], start: datetime, end: datetime
+) -> list[dict[str, Any]]:
+    return [
+        run
+        for run in _completed_runs(runs)
+        if (ts := _run_ts(run)) is not None and start <= ts <= end
+    ]
+
+
 def summarize_window(runs: list[dict[str, Any]], now: datetime, hours: int) -> dict[str, Any]:
     """Metrics for completed runs whose start falls in the trailing UTC window."""
     now = _norm_now(now)
-    cutoff = now - timedelta(hours=hours)
-    in_window = [
-        run
-        for run in _completed_runs(runs)
-        if (ts := _run_ts(run)) is not None and cutoff <= ts <= now
-    ]
+    in_window = _completed_between(runs, now - timedelta(hours=hours), now)
     counted = [run for run in in_window if _conclusion(run) != "skipped"]
     success = sum(1 for run in counted if _conclusion(run) == "success")
-    failed = sum(
-        1 for run in counted if _conclusion(run) not in {"success", "neutral"}
-    )
+    failed = sum(1 for run in counted if _conclusion(run) not in {"success", "neutral"})
     denominator = success + failed
     minutes = sum(run_minutes(run) for run in in_window)
     return {
         "completed_runs": len(in_window),
-        "counted_runs": len(counted),
+        # Denominator of the success/failure rates: skipped and neutral runs are excluded.
+        "counted_runs": denominator,
         "failed_runs": failed,
         "success_rate_pct": round(success / denominator * 100.0, 1) if denominator else 0.0,
         "failure_rate_pct": round(failed / denominator * 100.0, 1) if denominator else 0.0,
@@ -130,11 +134,7 @@ def summarize_month(runs: list[dict[str, Any]], now: datetime) -> dict[str, Any]
     """Completed run count and Actions minutes for the current UTC calendar month."""
     now = _norm_now(now)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    in_month = [
-        run
-        for run in _completed_runs(runs)
-        if (ts := _run_ts(run)) is not None and month_start <= ts <= now
-    ]
+    in_month = _completed_between(runs, month_start, now)
     counted = [run for run in in_month if _conclusion(run) != "skipped"]
     minutes = sum(run_minutes(run) for run in in_month)
     return {"completed_runs": len(counted), "actions_minutes": round(minutes, 1)}
@@ -207,12 +207,12 @@ def build_alerts(report: dict[str, Any], config: dict[str, Any]) -> list[str]:
     alerts: list[str] = []
     day = report["last_24h"]
     if (
-        day["completed_runs"] >= int(config["min_runs"])
+        day["counted_runs"] >= int(config["min_runs"])
         and day["failure_rate_pct"] >= float(config["failure_rate_alert_pct"])
     ):
         alerts.append(
             f"Failure rate {day['failure_rate_pct']:.1f}% in the last 24h "
-            f"({day['failed_runs']} failed / {day['completed_runs']} completed runs, "
+            f"({day['failed_runs']} failed / {day['counted_runs']} counted runs, "
             f"threshold {float(config['failure_rate_alert_pct']):.0f}%)."
         )
     month = report["month_to_date"]
@@ -342,24 +342,23 @@ def render_freeze_body(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def select_digest_issue(issues: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _select_issue_by_title(
+    issues: list[dict[str, Any]], title: str
+) -> dict[str, Any] | None:
     matches = [
         issue
         for issue in issues
-        if isinstance(issue, dict) and str(issue.get("title") or "").strip() == DIGEST_TITLE
+        if isinstance(issue, dict) and str(issue.get("title") or "").strip() == title
     ]
-    if not matches:
-        return None
-    return min(matches, key=lambda issue: int(issue.get("number") or 0))
+    return min(matches, key=lambda issue: int(issue.get("number") or 0)) if matches else None
+
+
+def select_digest_issue(issues: list[dict[str, Any]]) -> dict[str, Any] | None:
+    return _select_issue_by_title(issues, DIGEST_TITLE)
 
 
 def select_freeze_issue(issues: list[dict[str, Any]]) -> dict[str, Any] | None:
-    candidates = [issue for issue in issues if isinstance(issue, dict)]
-    if not candidates:
-        return None
-    exact = [issue for issue in candidates if str(issue.get("title") or "").strip() == FREEZE_TITLE]
-    pool = exact or candidates
-    return min(pool, key=lambda issue: int(issue.get("number") or 0))
+    return _select_issue_by_title(issues, FREEZE_TITLE)
 
 
 def digest_plan(report: dict[str, Any], existing: dict[str, Any] | None) -> dict[str, Any]:
@@ -505,19 +504,21 @@ def main(argv: list[str] | None = None) -> int:
         "--json",
         "number,title,body,url",
     ) or []
-    freeze_issues = gh_json(
+    # Match the budget guard by exact title among all open issues, independent of its
+    # current labels: a human can remove ops:freeze from the guard to resume, and unrelated
+    # issues may carry ops:freeze to pause builds; neither should duplicate or mutate it.
+    open_issues = gh_json(
         repo,
         "issue",
         "list",
         "--state",
         "open",
-        "--label",
-        FREEZE_LABEL,
         "--limit",
-        "50",
+        "200",
         "--json",
         "number,title,body,url",
     ) or []
+    assignee = os.environ.get("ISSUE_ASSIGNEE", "sooflee").strip() or "sooflee"
 
     report = build_report(runs, needs_human_issues, prs, now, config)
     day = report["last_24h"]
@@ -538,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ops-metrics: ALERT {alert}")
 
     existing_digest = select_digest_issue(digest_issues)
-    existing_freeze = select_freeze_issue(freeze_issues)
+    existing_freeze = select_freeze_issue(open_issues)
     d_plan = digest_plan(report, existing_digest)
     f_plan = freeze_plan(report, existing_freeze)
 
@@ -561,6 +562,8 @@ def main(argv: list[str] | None = None) -> int:
             DIGEST_TITLE,
             "--label",
             DIGEST_LABEL,
+            "--assignee",
+            assignee,
         )
         url = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
         print(f"ops-metrics: created digest issue {url}")
@@ -582,6 +585,8 @@ def main(argv: list[str] | None = None) -> int:
             FREEZE_LABEL,
             "--label",
             FREEZE_PRIORITY_LABEL,
+            "--assignee",
+            assignee,
         )
         url = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
         print(f"ops-metrics: created actions budget guard issue {url}")
