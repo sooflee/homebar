@@ -97,8 +97,9 @@ endpoint with `DEEPSEEK_API_KEY`. `AGENT=claude`: same CLI with Anthropic creden
 
 `AGENT_MODE` defaults to `read`; only `read` and `write` are accepted and anything else exits
 `2` before invoking a harness. Read mode is enforced by each harness, not by prompt text:
-Claude Code `--allowedTools` (Read/Grep/Glob + read-only `gh ... view|list|diff`, never
-`--dangerously-skip-permissions`); OpenCode a private `OPENCODE_CONFIG` denying
+Claude Code `--allowedTools` (Read/Grep/Glob + read-only `gh ... view|list|diff`) plus
+`--disallowedTools WebSearch,WebFetch`, never `--dangerously-skip-permissions`; OpenCode a
+private `OPENCODE_CONFIG` denying
 `bash`/`edit`/`webfetch`/`task`/`external_directory` and no `--auto`; Codex `-s read-only`.
 Write mode uses `--dangerously-skip-permissions` (Claude Code), `--auto` (OpenCode), or
 `-a never -s danger-full-access` (Codex) on ephemeral runners only.

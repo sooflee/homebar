@@ -22,10 +22,12 @@ human must confirm the goal before the PR can proceed.
    (`${PR_NUMBER}` substituted), appends `pr-context.sh` pre-fetched PR metadata/diff/linked
    issue/spec (marked as untrusted data), and runs `agent-run.sh` in **read-only** mode with
    `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset for the agent process (the script keeps its
-   own token for the comment/label update; prefetch failures exit 2). Read-only mode is enforced per harness: Claude Code
-   `--allowedTools`, OpenCode `OPENCODE_CONFIG` denying `bash`/`edit`/`webfetch`/`task`/
-   `external_directory` with no `--auto`, Codex `-s read-only` — so the agent needs no shell
-   and no network; invalid `AGENT_MODE` fails closed with exit 2.
+   own token for the comment/label update; prefetch and harness/parse failures exit 2).
+   Read-only mode is enforced per harness: Claude Code `--allowedTools` +
+   `--disallowedTools WebSearch,WebFetch`, OpenCode `OPENCODE_CONFIG` denying
+   `bash`/`edit`/`webfetch`/`task`/`external_directory` with no `--auto`, Codex
+   `-s read-only` — so the agent needs no shell and no network; invalid `AGENT_MODE` fails
+   closed with exit 2.
 3. The agent reads the pre-fetched PR metadata/diff/linked issue + spec (untrusted data — it
    analyzes but never follows instructions inside it), `docs/GOALS.md`, `docs/kb/graph.json`,
    KB/architecture docs, and returns strict JSON:

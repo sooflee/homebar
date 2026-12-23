@@ -60,8 +60,11 @@ if [ -z "$agent" ]; then
   fi
 fi
 
-# Read-only tools allowed without interactive approval (Claude Code).
+# Read-only tools allowed without interactive approval (Claude Code). Web tools are denied
+# explicitly: in non-interactive runs an unapproved tool request is cancelled by the CLI and
+# makes the process exit non-zero even after the model produced its final answer.
 ALLOWED_TOOLS="Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh label list:*)"
+DISALLOWED_TOOLS="WebSearch,WebFetch"
 
 case "$agent" in
   deepseek | claude)
@@ -90,7 +93,7 @@ case "$agent" in
 
     cli_args=(--output-format text)
     if [ "$mode" = "read" ]; then
-      cli_args+=(--allowedTools "$ALLOWED_TOOLS")
+      cli_args+=(--allowedTools "$ALLOWED_TOOLS" --disallowedTools "$DISALLOWED_TOOLS")
     elif [ "$mode" = "write" ]; then
       cli_args+=(--dangerously-skip-permissions)
     fi

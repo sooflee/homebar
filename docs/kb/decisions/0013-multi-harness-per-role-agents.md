@@ -29,8 +29,9 @@ other harnesses are usable and how to switch per role.
      Any other value prints `agent-run: invalid AGENT_MODE '<value>' (expected read or write)`
      and exits `2` before invoking any harness. Every harness explicitly handles both modes.
    - **Claude Code** (`deepseek`/`claude`): read mode passes `--allowedTools` (Read/Grep/Glob +
-     read-only `gh ... view|list|diff`), never `--dangerously-skip-permissions`; write mode
-     passes `--dangerously-skip-permissions` and no `--allowedTools`.
+     read-only `gh ... view|list|diff`) and `--disallowedTools WebSearch,WebFetch`, never
+     `--dangerously-skip-permissions`; write mode passes `--dangerously-skip-permissions`
+     and no `--allowedTools`.
    - **Aider / Goose / OpenHands** are not wired as adapter branches yet; Aider is a good
      fallback for pure code-edit roles (native `--model deepseek/deepseek-chat`).
 2. **Per-role harness selection via repo variables** (each falls back to `AGENT`, then
@@ -77,7 +78,8 @@ other harnesses are usable and how to switch per role.
 - Switching a role is one repo variable (or a dispatch input); no workflow edits.
 - Codex/OpenCode write mode runs with relaxed approvals on ephemeral CI runners; read mode
   is enforced by the harness (`-s read-only` for Codex; `OPENCODE_CONFIG` deny permissions +
-  no `--auto` for OpenCode; `--allowedTools` for Claude Code), not by prompt text. Review and
+  no `--auto` for OpenCode; `--allowedTools` + `--disallowedTools WebSearch,WebFetch` for
+  Claude Code), not by prompt text. Review and
   alignment agents get pre-fetched untrusted context with `GH_TOKEN`/`GITHUB_TOKEN`/
   `PUSH_TOKEN` unset (though the checkout-persisted token file noted above remains a known
   gap until the workflow sets `persist-credentials: false`); their harness and parsers

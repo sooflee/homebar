@@ -93,7 +93,7 @@ while true; do
   if [ "$rc" -ne 0 ]; then
     echo "alignment: agent run failed (exit $rc)" >&2
     tail -n 25 "$raw_out" >&2 || true
-    exit 1
+    exit 2
   fi
 
   if parse_verdict "$raw_out"; then
@@ -102,7 +102,7 @@ while true; do
   if [ "$attempt" -ge 2 ]; then
     echo "alignment: agent did not return valid JSON after $attempt attempts:" >&2
     cat "$parse_err_file" >&2 || true
-    exit 1
+    exit 2
   fi
   echo "alignment: attempt $attempt returned invalid JSON ($(cat "$parse_err_file")); retrying once with a repair prompt" >&2
   attempt=$((attempt + 1))

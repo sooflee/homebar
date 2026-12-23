@@ -238,6 +238,7 @@ def test_claude_read_mode_uses_read_only_tools(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     args = _stdout_value(result.stdout, "ARGS=")
     assert "--allowedTools Read,Grep,Glob" in args
+    assert "--disallowedTools WebSearch,WebFetch" in args
     assert "Bash(gh pr view:" in args
     assert "--dangerously-skip-permissions" not in args
 
@@ -248,6 +249,7 @@ def test_claude_write_mode_uses_bypass_permissions(tmp_path: Path) -> None:
     args = _stdout_value(result.stdout, "ARGS=")
     assert "--dangerously-skip-permissions" in args
     assert "--allowedTools" not in args
+    assert "--disallowedTools" not in args
 
 
 def test_deepseek_read_mode_uses_allowed_tools(tmp_path: Path) -> None:
@@ -255,6 +257,7 @@ def test_deepseek_read_mode_uses_allowed_tools(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     args = _stdout_value(result.stdout, "ARGS=")
     assert "--allowedTools Read,Grep,Glob" in args
+    assert "--disallowedTools WebSearch,WebFetch" in args
     assert "--dangerously-skip-permissions" not in args
     assert "BASE=https://api.deepseek.com/anthropic" in result.stdout
 
@@ -445,6 +448,27 @@ def test_alignment_check_maps_prefetch_failure_to_exit_2(tmp_path: Path) -> None
     assert alignment.returncode == 2
     assert "failed to pre-fetch PR context" in alignment.stderr
     assert not marker.exists()
+
+
+@pytest.mark.parametrize("script", ["review-check.sh", "alignment-check.sh"])
+def test_readonly_checks_map_agent_failure_to_exit_2(tmp_path: Path, script: str) -> None:
+    _write_executable(tmp_path / "bin" / "claude", "#!/usr/bin/env bash\nexit 1\n")
+    env = _gh_env(
+        tmp_path,
+        pr_body="Closes #7",
+        AGENT="claude",
+        ANTHROPIC_API_KEY="dummy",
+        REVIEW_RESULT_FILE=str(tmp_path / "review-result.json"),
+    )
+    result = subprocess.run(
+        ["bash", str(SCRIPTS / script), "42"],
+        text=True,
+        capture_output=True,
+        env=env,
+        cwd=ROOT,
+    )
+    assert result.returncode == 2
+    assert "agent run failed (exit 1)" in result.stderr
 
 
 @pytest.mark.parametrize("agent", ["claude", "opencode", "codex"])
