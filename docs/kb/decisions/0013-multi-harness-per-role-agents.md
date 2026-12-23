@@ -14,14 +14,24 @@ other harnesses are usable and how to switch per role.
 1. **Harnesses in the adapter** (`.github/scripts/agent-run.sh`):
    - `deepseek` — Claude Code CLI → DeepSeek Anthropic-compatible endpoint (existing).
    - `claude` — Claude Code CLI → Anthropic (for when Claude is available).
-   - `opencode` — OpenCode CLI (`opencode run --standalone --auto --model
-     deepseek/deepseek-v4-pro`), DeepSeek via OpenCode's provider (key from
-     `DEEPSEEK_API_KEY`). `--auto` approves non-denied tool permissions on the ephemeral
-     runner; model default `deepseek/deepseek-v4-pro`, override with `AGENT_MODEL`.
+   - `opencode` — OpenCode CLI (`opencode run --standalone --model ...`), DeepSeek via
+     OpenCode's provider (key from `DEEPSEEK_API_KEY`). **Read mode** (`AGENT_MODE=read`)
+     writes a private temp config, exports `OPENCODE_CONFIG`, and omits `--auto`: the config
+     denies `bash`, `edit`, `webfetch`, `task`, and `external_directory`. **Write mode**
+     keeps `--auto` (approves non-denied tool permissions on the ephemeral runner). Model
+     default `deepseek/deepseek-v4-pro`, override with `AGENT_MODEL`.
    - `codex` — OpenAI Codex CLI (`codex exec`) pointed at DeepSeek's OpenAI-compatible API
      (`https://api.deepseek.com/v1`, provider block written to `$CODEX_HOME/config.toml`,
-     `model = deepseek-chat` default). Runs with approvals off + full access on the ephemeral
-     runner (network is needed for `gh`). Final message captured via `--output-last-message`.
+     `model = deepseek-chat` default). **Read mode** runs with `-a never -s read-only`;
+     **write mode** runs with `-a never -s danger-full-access` on the ephemeral runner.
+     Final message captured via `--output-last-message`.
+   - **Fail-closed `AGENT_MODE`**: defaults to `read`; only `read` and `write` are accepted.
+     Any other value prints `agent-run: invalid AGENT_MODE '<value>' (expected read or write)`
+     and exits `2` before invoking any harness. Every harness explicitly handles both modes.
+   - **Claude Code** (`deepseek`/`claude`): read mode passes `--allowedTools` (Read/Grep/Glob +
+     read-only `gh ... view|list|diff`) and `--disallowedTools WebSearch,WebFetch`, never
+     `--dangerously-skip-permissions`; write mode passes `--dangerously-skip-permissions`
+     and no `--allowedTools`.
    - **Aider / Goose / OpenHands** are not wired as adapter branches yet; Aider is a good
      fallback for pure code-edit roles (native `--model deepseek/deepseek-chat`).
 2. **Per-role harness selection via repo variables** (each falls back to `AGENT`, then
@@ -39,9 +49,23 @@ other harnesses are usable and how to switch per role.
 3. **`review.yml` dispatch overrides**: manual runs accept optional `agent` and `agent_model`
    inputs (e.g. `gh workflow run review.yml -f pr_number=26 -f agent=opencode`), so a role can
    be tried with another harness without changing repo variables.
-4. **Recommended split**: read-only JSON roles (groom, alignment, review, ideas, UX critic)
-   → OpenCode + DeepSeek; write roles (build/fix/revision) → Codex or OpenCode (or Claude
-   Code + real Claude later); fall back to anything if a harness misbehaves.
+4. **Recommended split**: read-only JSON roles with pre-fetched context (alignment, review)
+   → OpenCode + DeepSeek; read-only roles that still run `gh`/network commands in their
+   prompts (groom, ideas, UX critic, audits) → Claude Code + DeepSeek until their context is
+   pre-fetched (OpenCode/Codex read modes have no shell/network); write roles
+   (build/fix/revision) → Codex or OpenCode (or Claude Code + real Claude later); fall back
+   to anything if a harness misbehaves.
+5. **Read-only review/alignment context is pre-fetched**: `.github/scripts/pr-context.sh`
+   fetches PR metadata, the diff, and linked issues (`Closes/Fixes/Resolves #N`) and fails
+   closed on any `gh` error. `review-check.sh` and `alignment-check.sh` append that section
+   (clearly marked untrusted data) to the prompt, and run `agent-run.sh` with `GH_TOKEN`,
+   `GITHUB_TOKEN`, and `PUSH_TOKEN` unset via `env -u`, while the harness keeps its own token
+   for posting comments/labels. `agent-run.sh` feeds the prompt on stdin (never as one argv
+   argument), so large prefetched diffs stay under OS argv limits. The prompts no longer ask
+   the agent to run `gh`. Residual risk: `review.yml` and `alignment.yml` still use
+   `actions/checkout@v7` without `persist-credentials: false`, so the checkout-persisted
+   workflow token file remains readable on disk by a read-only agent; fixing that needs a
+   workflow edit (out of scope for #102) or a follow-up issue.
 
 ## Alternatives considered
 
@@ -53,8 +77,15 @@ other harnesses are usable and how to switch per role.
 ## Consequences
 
 - Switching a role is one repo variable (or a dispatch input); no workflow edits.
-- Codex/OpenCode run with relaxed approvals on ephemeral CI runners; prompts still restrict
-  tools and the harness/parser validates outputs.
+- Codex/OpenCode write mode runs with relaxed approvals on ephemeral CI runners; read mode
+  is enforced by the harness (`-s read-only` for Codex; `OPENCODE_CONFIG` deny permissions +
+  no `--auto` for OpenCode; `--allowedTools` + `--disallowedTools WebSearch,WebFetch` for
+  Claude Code), not by prompt text. Review and
+  alignment agents get pre-fetched untrusted context with `GH_TOKEN`/`GITHUB_TOKEN`/
+  `PUSH_TOKEN` unset (though the checkout-persisted token file noted above remains a known
+  gap until the workflow sets `persist-credentials: false`); their harness and parsers
+  validate outputs. Read-only roles that still rely on `gh` shell commands
+  (groom/idea-scout/audits) default to Claude Code until their context is pre-fetched.
 - Codex config assumes the `@openai/codex` CLI flag names (`exec`, `-a never`, `-s
   danger-full-access`, `-m`, `--output-last-message`); adjust the adapter if a future CLI
   changes them. OpenCode 2.x flags verified locally (`--standalone`, `--auto`, `--model`).

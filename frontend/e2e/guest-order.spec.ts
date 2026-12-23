@@ -21,8 +21,10 @@ test('guest builds a cart, submits an order, and sees the success state', async 
   await expect(dialog).toContainText('Margarita')
   await expect(dialog).toContainText('$23.00')
 
+  await page.getByLabel('Note for Negroni (optional)').fill('no ice')
   await page.getByRole('button', { name: 'Increase Negroni' }).click()
   await expect(dialog).toContainText('$35.00')
+  await expect(page.getByLabel('Note for Negroni (optional)')).toHaveValue('no ice')
 
   await page.getByRole('button', { name: 'Decrease Margarita' }).click()
   await expect(dialog).not.toContainText('Margarita')
@@ -31,6 +33,7 @@ test('guest builds a cart, submits an order, and sees the success state', async 
   await page.getByLabel('Name (optional)').fill('Alex')
   await page.getByLabel('Order note (optional)').fill('No ice please')
   await screenshot(page, 'guest-cart.png')
+  await screenshot(page, 'guest-cart-item-note.png')
 
   await page.getByRole('button', { name: 'Place order' }).click()
 
@@ -53,7 +56,9 @@ test('guest builds a cart, submits an order, and sees the success state', async 
   await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
   const newOrderCard = page.locator('.order-card').first()
   await expect(newOrderCard.locator('.order-status-badge')).toHaveText('Pending')
+  await expect(newOrderCard).toContainText('no ice')
   await screenshot(page, 'guest-order-tracked.png')
+  await screenshot(page, 'guest-order-item-note.png')
 })
 
 test('guest sees a server error and keeps the cart when ordering fails', async ({ page }) => {

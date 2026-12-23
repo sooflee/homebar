@@ -20,6 +20,10 @@ waiting for the page heading / key content. One test per surface:
 | My orders | `/b/demo-bar/orders` — `localStorage.homebar_guest_token = 'demo-guest-token'`, seeded orders visible |
 | Staff login | `/staff` — heading `Staff sign in` |
 | Staff queue | `/staff/queue` — staff session via `DEMO-2345-6789`, heading `Order queue` |
+| Staff menu manager | `/staff/menu` — staff session via `DEMO-2345-6789`, heading `Menu manager` + `Categories`/`Drinks` + `Negroni` |
+| Admin menu manager | `/staff/menu` — demo admin login, heading `Menu manager` + `The Home Bar` + `Negroni` |
+| Open feedback dialog | `/b/demo-bar` — click `Send feedback`, dialog named `Send feedback` with `Type`/`Message` controls (not submitted) |
+| Open walk-up order form | `/staff/queue` — staff session, click `New walk-up order`, `aria-expanded="true"`, region with `Margarita`, quantity `1` so item-note renders (not submitted) |
 | Admin login + signup | `/login`, `/signup` — headings `Log in`, `Create your bar` |
 | Admin dashboard | `/admin` — demo admin login, heading `The Home Bar` + `Guest menu link` |
 | Bar settings | `/admin/settings` — demo admin login, heading `Bar settings` |
@@ -32,6 +36,30 @@ output is actionable. Every surface also saves a screenshot through
 `screenshot(page, "<name>.png")` (published when `SHOT_DIR` is set). All states are
 read-only, reusing the seeded demo fixtures from `scripts/seed_demo.py`, so the spec is
 safe under `fullyParallel`.
+
+## Dialog keyboard and focus contract
+
+Custom modal dialogs (`role="dialog"` + `aria-modal="true"`) use the shared
+`frontend/src/useModalDialog.ts` hook so axe's static checks are backed by real keyboard
+behavior:
+
+- On open, focus moves into the dialog — the first focusable control in DOM order (the header
+  `Close` button in both current dialogs), or the dialog container (`tabIndex={-1}`) when it
+  has no focusable controls.
+- While open, Tab and Shift+Tab are trapped within the dialog and wrap from last to first and
+  first to last; focus never lands on background controls.
+- Escape (`preventDefault()`) closes the dialog through the same path as its Close button.
+- On close/unmount, focus returns to the recorded trigger if it is still connected and not
+  disabled (closing the cart after ordering or emptying it skips restoration when `Cart` is
+  disabled).
+- Existing roles, `aria-modal`, `aria-labelledby`, accessible names, and visual styles are
+  unchanged.
+
+Applied to the guest cart dialog (`frontend/src/GuestMenu.tsx`) and the shared feedback
+dialog (`frontend/src/FeedbackForm.tsx`, covering guest menu, My orders, and staff queue).
+Behaviour is covered by Vitest (`frontend/src/test/FeedbackForm.test.tsx`,
+`frontend/src/test/GuestMenu.test.tsx`) and Playwright
+(`frontend/e2e/dialog-a11y.spec.ts`).
 
 ## Severity rule
 
@@ -56,12 +84,17 @@ cd frontend && npx playwright test e2e/admin-qr.spec.ts         # QR role/label 
 
 ## CI wiring
 
-No workflow edit is needed: the CI `e2e` job runs `npm run test:e2e`, and
-`frontend/playwright.config.ts` uses `testDir: './e2e'`, so the gate runs automatically in
-the `mobile-chromium` project.
+The CI `e2e` job runs `npm run test:e2e` and `npm run test:e2e:webkit`, so the gate runs in
+CI on both browsers:
+
+- **Chromium:** `frontend/playwright.config.ts` uses `testDir: './e2e'`, so the gate runs
+  automatically in the `mobile-chromium` project.
+- **WebKit:** `frontend/playwright.webkit.config.ts` matches
+  `/(golden-path|accessibility)\.spec\.ts$/`, so the `mobile-webkit` run executes both the
+  golden path and this accessibility gate.
 
 ## WebKit
 
-WebKit axe reporting stays in the persona simulation (`frontend/personas/` on Chromium +
-WebKit, surfaced as recorded observations). Adding a WebKit project to the CI gate needs
-workflow browser-install and serialized hot-path changes, so it is a follow-up.
+WebKit axe reporting also runs in the persona simulation (`frontend/personas/` on Chromium +
+WebKit, surfaced as recorded observations), and now the CI accessibility gate itself runs on
+WebKit through `frontend/playwright.webkit.config.ts` (issue #111).

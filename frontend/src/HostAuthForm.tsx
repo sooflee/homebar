@@ -1,12 +1,16 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ADMIN_HOME, safeAdminNext } from './adminLoginRedirect'
 import './HostAuth.css'
 
 type Mode = 'signup' | 'login'
 
 export default function HostAuthForm({ mode }: { mode: Mode }) {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const isSignup = mode === 'signup'
+  const requestedNext = isSignup ? null : safeAdminNext(searchParams.get('next'))
+  const showContinueHint = requestedNext !== null && requestedNext !== ADMIN_HOME
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [barName, setBarName] = useState('')
@@ -28,7 +32,7 @@ export default function HostAuthForm({ mode }: { mode: Mode }) {
         ),
       })
       if (response.ok) {
-        navigate('/admin', { replace: true })
+        navigate(isSignup ? ADMIN_HOME : (requestedNext ?? ADMIN_HOME), { replace: true })
         return
       }
       let message = 'Something went wrong. Please try again.'
@@ -51,6 +55,7 @@ export default function HostAuthForm({ mode }: { mode: Mode }) {
     <main className="host-auth">
       <p className="kicker">{isSignup ? 'Host signup' : 'Host login'}</p>
       <h1>{isSignup ? 'Create your bar' : 'Log in'}</h1>
+      {showContinueHint && <p className="host-auth-hint">Log in to continue</p>}
       <form className="host-auth-form" onSubmit={handleSubmit} noValidate>
         <label htmlFor="auth-email">Email</label>
         <input

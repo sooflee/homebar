@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
+import { adminLoginPath } from '../adminLoginRedirect'
 import '../HostAuth.css'
 import './AdminPage.css'
 
@@ -26,6 +27,7 @@ type State =
 
 export default function AdminPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [state, setState] = useState<State>({ status: 'loading' })
   const [loggingOut, setLoggingOut] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -38,7 +40,7 @@ export default function AdminPage() {
         const response = await fetch('/api/auth/me')
         if (!active) return
         if (response.status === 401) {
-          navigate('/login', { replace: true })
+          navigate(adminLoginPath(location.pathname), { replace: true })
           return
         }
         if (!response.ok) {
@@ -60,7 +62,7 @@ export default function AdminPage() {
     return () => {
       active = false
     }
-  }, [navigate])
+  }, [navigate, location.pathname])
 
   async function handleLogout() {
     if (loggingOut) return

@@ -93,5 +93,20 @@ flagged by the agent".
 
 `AGENT=deepseek` (default): Claude Code CLI pointed at DeepSeek's Anthropic-compatible
 endpoint with `DEEPSEEK_API_KEY`. `AGENT=claude`: same CLI with Anthropic credentials.
-`AGENT=opencode`: OpenCode CLI. `AGENT_MODE=read` (groom) restricts tools to read-only
-exploration; `AGENT_MODE=write` uses `--dangerously-skip-permissions`.
+`AGENT=opencode`: OpenCode CLI. `AGENT=codex`: OpenAI Codex CLI (DeepSeek provider).
+
+`AGENT_MODE` defaults to `read`; only `read` and `write` are accepted and anything else exits
+`2` before invoking a harness. Read mode is enforced by each harness, not by prompt text:
+Claude Code `--allowedTools` (Read/Grep/Glob + read-only `gh ... view|list|diff`) plus
+`--disallowedTools WebSearch,WebFetch`, never `--dangerously-skip-permissions`; OpenCode a
+private `OPENCODE_CONFIG` denying
+`bash`/`edit`/`webfetch`/`task`/`external_directory` and no `--auto`; Codex `-s read-only`.
+Write mode uses `--dangerously-skip-permissions` (Claude Code), `--auto` (OpenCode), or
+`-a never -s danger-full-access` (Codex) on ephemeral runners only.
+
+Review and alignment read-only runs get pre-fetched PR metadata, diff, and linked issue/spec
+from `.github/scripts/pr-context.sh` appended to their prompt as untrusted data, and the
+agent process runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (the scripts keep their
+own token to post the review/comment and labels), and the prompt is piped on stdin so large
+diffs do not hit argv limits. Other read-only roles default to Claude Code and its read-only
+`gh` commands.

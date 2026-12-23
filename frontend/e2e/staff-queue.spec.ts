@@ -138,6 +138,66 @@ test('queue header links to the menu manager', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
 })
 
+test('staff queue stops polling when the shift code is revoked mid-session', async ({
+  page,
+  playwright,
+}, testInfo) => {
+  const baseURL = (testInfo.project.use.baseURL as string | undefined) ?? 'http://127.0.0.1:4173'
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  const adminContext = await playwright.request.newContext({ baseURL })
+
+  try {
+    const signup = await adminContext.post('/api/auth/signup', {
+      data: {
+        email: `revoked-staff-${suffix}@example.com`,
+        password: 'password123',
+        bar_name: `Revoked Bar ${suffix}`,
+        slug: `revoked-bar-${suffix}`,
+      },
+    })
+    expect(signup.status()).toBe(201)
+
+    const created = await adminContext.post('/api/admin/shift-codes', {
+      data: { label: 'Revoke mid-session', role: 'bartender' },
+    })
+    expect(created.status()).toBe(201)
+    const createdBody = (await created.json()) as {
+      code: string
+      shift_code: { id: string }
+    }
+
+    const orderRequests: string[] = []
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (request.method() === 'GET' && url.pathname === '/api/staff/orders') {
+        orderRequests.push(url.pathname)
+      }
+    })
+
+    await page.goto('/staff')
+    await page.getByLabel('Shift code').fill(createdBody.code)
+    await page.getByRole('button', { name: 'Start shift' }).click()
+    await page.waitForURL('**/staff/queue')
+    await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+    const revoke = await adminContext.delete(
+      `/api/admin/shift-codes/${createdBody.shift_code.id}`,
+    )
+    expect(revoke.status()).toBe(204)
+
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
+    ).toBeVisible({ timeout: 10000 })
+    const countAtSignOut = orderRequests.length
+    await page.waitForTimeout(6500)
+    expect(orderRequests.length).toBe(countAtSignOut)
+    await expect(page.getByRole('alert')).toHaveText('Not signed in')
+    await screenshot(page, 'staff-queue-session-revoked.png')
+  } finally {
+    await adminContext.dispose()
+  }
+})
+
 test('staff signs out from the queue and returns to the sign-in page', async ({ page }) => {
   await page.goto('/staff')
   await page.getByLabel('Shift code').fill('DEMO-2345-6789')

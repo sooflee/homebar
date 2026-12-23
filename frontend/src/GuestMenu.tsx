@@ -5,6 +5,7 @@ import { trackFunnelEvent } from './funnelAnalytics'
 import { getGuestToken } from './guestToken'
 import { formatMoney } from './money'
 import { statusLabel } from './orderStatus'
+import { useModalDialog } from './useModalDialog'
 import './GuestMenu.css'
 
 type Bar = {
@@ -50,10 +51,16 @@ type PlacedOrder = {
   total_cents: number
 }
 
+type CartLine = {
+  quantity: number
+  note: string
+}
+
 type ReorderItem = {
   drink_id: string | null
   drink_name: string
   quantity: number
+  note: string
 }
 
 type ReorderOrder = {
@@ -78,7 +85,8 @@ function parseReorderOrder(data: unknown): ReorderOrder | null {
     if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) {
       return null
     }
-    parsed.push({ drink_id: drinkId, drink_name: drinkName, quantity })
+    const note = typeof item.note === 'string' ? item.note : ''
+    parsed.push({ drink_id: drinkId, drink_name: drinkName, quantity, note })
   }
   return { items: parsed }
 }
@@ -86,9 +94,9 @@ function parseReorderOrder(data: unknown): ReorderOrder | null {
 function buildReorderCart(
   order: ReorderOrder,
   menu: Menu,
-): { cart: Record<string, number>; skipped: string[] } {
+): { cart: Record<string, CartLine>; skipped: string[] } {
   const drinksById = new Map(menu.drinks.map((drink) => [drink.id, drink]))
-  const cart: Record<string, number> = {}
+  const cart: Record<string, CartLine> = {}
   const skipped: string[] = []
   for (const item of order.items) {
     const drink = item.drink_id ? drinksById.get(item.drink_id) : undefined
@@ -96,7 +104,12 @@ function buildReorderCart(
       skipped.push(drink ? drink.name : item.drink_name)
       continue
     }
-    cart[drink.id] = Math.min((cart[drink.id] ?? 0) + item.quantity, 99)
+    const existing = cart[drink.id]
+    const note = (existing?.note || item.note).slice(0, 200)
+    cart[drink.id] = {
+      quantity: Math.min((existing?.quantity ?? 0) + item.quantity, 99),
+      note,
+    }
   }
   return { cart, skipped }
 }
@@ -122,7 +135,7 @@ function groupDrinks(menu: Menu): Section[] {
 
 function GuestMenu({ slug }: { slug: string }) {
   const [state, setState] = useState<MenuState>({ status: 'loading' })
-  const [cart, setCart] = useState<Record<string, number>>({})
+  const [cart, setCart] = useState<Record<string, CartLine>>({})
   const [cartOpen, setCartOpen] = useState(false)
   const [guestName, setGuestName] = useState('')
   const [orderNote, setOrderNote] = useState('')
@@ -135,6 +148,7 @@ function GuestMenu({ slug }: { slug: string }) {
   const trackedMenuSlug = useRef<string | null>(null)
   const reorderHandled = useRef<string | null>(null)
   const mountedRef = useRef(true)
+  const cartDialogRef = useModalDialog(cartOpen, closeCart)
 
   useEffect(() => {
     mountedRef.current = true
@@ -279,11 +293,11 @@ function GuestMenu({ slug }: { slug: string }) {
   const sections = groupDrinks(menu)
   const drinksById = new Map(menu.drinks.map((drink) => [drink.id, drink]))
   const cartLines = Object.entries(cart)
-    .map(([drinkId, quantity]) => {
+    .map(([drinkId, line]) => {
       const drink = drinksById.get(drinkId)
-      return drink ? { drink, quantity } : null
+      return drink ? { drink, ...line } : null
     })
-    .filter((line): line is { drink: Drink; quantity: number } => line !== null)
+    .filter((line): line is { drink: Drink } & CartLine => line !== null)
   const cartCount = cartLines.reduce((sum, line) => sum + line.quantity, 0)
   const cartTotalCents = cartLines.reduce(
     (sum, line) => sum + line.drink.price_cents * line.quantity,
@@ -293,14 +307,22 @@ function GuestMenu({ slug }: { slug: string }) {
   function addDrink(drinkId: string) {
     setPlacedOrder(null)
     setCart((current) => {
-      const next = Math.min((current[drinkId] ?? 0) + 1, 99)
-      return { ...current, [drinkId]: next }
+      const existing = current[drinkId]
+      return {
+        ...current,
+        [drinkId]: {
+          quantity: Math.min((existing?.quantity ?? 0) + 1, 99),
+          note: existing?.note ?? '',
+        },
+      }
     })
   }
 
   function changeQuantity(drinkId: string, delta: number) {
     setCart((current) => {
-      const next = (current[drinkId] ?? 0) + delta
+      const existing = current[drinkId]
+      if (!existing) return current
+      const next = existing.quantity + delta
       if (next <= 0) {
         const copy = { ...current }
         delete copy[drinkId]
@@ -309,7 +331,15 @@ function GuestMenu({ slug }: { slug: string }) {
         }
         return copy
       }
-      return { ...current, [drinkId]: Math.min(next, 99) }
+      return { ...current, [drinkId]: { ...existing, quantity: Math.min(next, 99) } }
+    })
+  }
+
+  function changeNote(drinkId: string, note: string) {
+    setCart((current) => {
+      const existing = current[drinkId]
+      if (!existing) return current
+      return { ...current, [drinkId]: { ...existing, note } }
     })
   }
 
@@ -324,6 +354,7 @@ function GuestMenu({ slug }: { slug: string }) {
     setCartOpen(false)
   }
 
+
   async function placeOrder() {
     if (cartLines.length === 0) return
     setSubmitting(true)
@@ -336,9 +367,10 @@ function GuestMenu({ slug }: { slug: string }) {
           guest_token: getGuestToken(),
           guest_name: guestName.trim(),
           note: orderNote.trim(),
-          items: cartLines.map(({ drink, quantity }) => ({
+          items: cartLines.map(({ drink, quantity, note }) => ({
             drink_id: drink.id,
             quantity,
+            note: note.trim(),
           })),
         }),
       })
@@ -461,10 +493,12 @@ function GuestMenu({ slug }: { slug: string }) {
       {cartOpen && (
         <div className="cart-overlay">
           <div
+            ref={cartDialogRef}
             className="cart-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cart-heading"
+            tabIndex={-1}
           >
             <div className="cart-dialog-header">
               <h2 id="cart-heading">Your cart</h2>
@@ -478,31 +512,45 @@ function GuestMenu({ slug }: { slug: string }) {
               </p>
             )}
             <ul className="cart-lines">
-              {cartLines.map(({ drink, quantity }) => (
+              {cartLines.map(({ drink, quantity, note }) => (
                 <li key={drink.id} className="cart-line">
-                  <div className="cart-line-info">
-                    <span className="cart-line-name">{drink.name}</span>
-                    <span className="cart-line-price">
-                      {formatMoney(drink.price_cents * quantity, menu.bar.currency)}
-                    </span>
+                  <div className="cart-line-row">
+                    <div className="cart-line-info">
+                      <span className="cart-line-name">{drink.name}</span>
+                      <span className="cart-line-price">
+                        {formatMoney(drink.price_cents * quantity, menu.bar.currency)}
+                      </span>
+                    </div>
+                    <div className="cart-stepper">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${drink.name}`}
+                        onClick={() => changeQuantity(drink.id, -1)}
+                      >
+                        −
+                      </button>
+                      <span className="cart-qty">{quantity}</span>
+                      <button
+                        type="button"
+                        aria-label={`Increase ${drink.name}`}
+                        onClick={() => changeQuantity(drink.id, 1)}
+                        disabled={quantity >= 99}
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
-                  <div className="cart-stepper">
-                    <button
-                      type="button"
-                      aria-label={`Decrease ${drink.name}`}
-                      onClick={() => changeQuantity(drink.id, -1)}
-                    >
-                      −
-                    </button>
-                    <span className="cart-qty">{quantity}</span>
-                    <button
-                      type="button"
-                      aria-label={`Increase ${drink.name}`}
-                      onClick={() => changeQuantity(drink.id, 1)}
-                      disabled={quantity >= 99}
-                    >
-                      +
-                    </button>
+                  <div className="cart-line-note">
+                    <label htmlFor={`cart-item-note-${drink.id}`}>
+                      Note for {drink.name} (optional)
+                    </label>
+                    <input
+                      id={`cart-item-note-${drink.id}`}
+                      type="text"
+                      maxLength={200}
+                      value={note}
+                      onChange={(event) => changeNote(drink.id, event.target.value)}
+                    />
                   </div>
                 </li>
               ))}

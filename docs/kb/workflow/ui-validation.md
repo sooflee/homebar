@@ -53,11 +53,12 @@ npm --prefix frontend run test:e2e          # all e2e (auto-starts seeded API + 
 SHOT_DIR=/tmp/shots npm --prefix frontend run test:e2e   # also save screenshots
 cd frontend && npx playwright test e2e/guest-menu.spec.ts  # single file
 cd frontend && npx playwright install webkit             # install the WebKit engine (once)
-cd frontend && npm run test:e2e:webkit                   # golden path only, WebKit 390×844
+cd frontend && npm run test:e2e:webkit                   # golden path + accessibility gate, WebKit 390×844
 ```
 
 CI runs the e2e job (`npm run test:e2e`, Chromium) on every PR and push to `main`, then runs
-the WebKit golden path (`npm run test:e2e:webkit`, config `frontend/playwright.webkit.config.ts`,
+the WebKit golden path and accessibility gate (`npm run test:e2e:webkit`, config
+`frontend/playwright.webkit.config.ts`, `testMatch` `/(golden-path|accessibility)\.spec\.ts$/`,
 project `mobile-webkit`, `retries: 0` in CI and locally) so WebKit-only failures are never
 hidden by retries. The e2e job installs both engines with
 `npx playwright install --with-deps chromium webkit`, and its browser cache key includes both

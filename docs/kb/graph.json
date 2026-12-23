@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-21",
+  "updated": "2026-12-23",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -796,6 +796,18 @@
       ]
     },
     {
+      "id": "cap:feedback-digest",
+      "type": "capability",
+      "label": "Bearer-protected internal feedback digest for guest/staff feedback triage",
+      "status": "current",
+      "doc": "docs/kb/workflow/party-debrief.md",
+      "paths": [
+        "src/routes_internal.py",
+        "tests/test_routes_internal.py",
+        "docs/kb/workflow/party-debrief.md"
+      ]
+    },
+    {
       "id": "cap:performance-budgets",
       "type": "capability",
       "label": "Performance budgets (LCP, bundle size, API latency) gated in CI",
@@ -824,6 +836,7 @@
       "paths": [
         "frontend/src/HostAuthForm.tsx",
         "frontend/src/HostAuth.css",
+        "frontend/src/adminLoginRedirect.ts",
         "frontend/src/pages/SignupPage.tsx",
         "frontend/src/pages/LoginPage.tsx",
         "frontend/src/pages/AdminPage.tsx",
@@ -1034,13 +1047,16 @@
     {
       "id": "cap:accessibility-gate",
       "type": "capability",
-      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages",
+      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages + dialog keyboard/focus contract (Chromium + WebKit)",
       "status": "current",
       "doc": "docs/kb/operations/accessibility.md",
       "paths": [
         "frontend/e2e/accessibility.spec.ts",
+        "frontend/playwright.webkit.config.ts",
         "frontend/src/pages/AdminPage.tsx",
-        "docs/kb/operations/accessibility.md"
+        "docs/kb/operations/accessibility.md",
+        "frontend/src/useModalDialog.ts",
+        "frontend/e2e/dialog-a11y.spec.ts"
       ]
     },
     {
@@ -1165,6 +1181,26 @@
       "doc": "docs/kb/decisions/0021-pinned-actions-cli-installers-and-wrangler.md"
     },
     {
+      "id": "cap:d1-backup",
+      "type": "capability",
+      "label": "Scheduled D1 backup exports + verified restore runbook",
+      "status": "current",
+      "paths": [
+        ".github/workflows/d1-backup.yml",
+        "scripts/verify_d1_backup.py",
+        "tests/test_verify_d1_backup.py",
+        "docs/RUNBOOK.md",
+        "docs/kb/operations/environments.md"
+      ]
+    },
+    {
+      "id": "issue:70",
+      "type": "issue",
+      "label": "Schedule D1 backup exports and add a restore runbook",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/70"
+    },
+    {
       "id": "issue:82",
       "type": "issue",
       "label": "Add security headers/CSP and disable public API docs in production",
@@ -1185,6 +1221,20 @@
         "tests/test_security_headers.py",
         "frontend/scripts/security-headers.test.ts"
       ]
+    },
+    {
+      "id": "issue:109",
+      "type": "issue",
+      "label": "Optional per-drink notes in the guest cart",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/109"
+    },
+    {
+      "id": "issue:121",
+      "type": "issue",
+      "label": "Export in-app guest/staff feedback into the backlog loop",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/121"
     }
   ],
   "edges": [
@@ -2589,6 +2639,31 @@
       "rel": "supports"
     },
     {
+      "from": "cap:d1-backup",
+      "to": "issue:70",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:70",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:70",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:d1-backup",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:d1-backup",
+      "to": "comp:docs",
+      "rel": "implemented_in"
+    },
+    {
       "from": "goal:quality-operability",
       "to": "cap:security-headers",
       "rel": "requires"
@@ -2622,6 +2697,31 @@
       "from": "decision:0021-pinned-actions-cli-installers-and-wrangler",
       "to": "goal:agent-workflow",
       "rel": "supports"
+    },
+    {
+      "from": "issue:109",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:guest-cart",
+      "to": "issue:109",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:feedback-digest",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:feedback-digest",
+      "to": "issue:121",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:feedback-digest",
+      "to": "comp:backend",
+      "rel": "implemented_in"
     }
   ]
 }

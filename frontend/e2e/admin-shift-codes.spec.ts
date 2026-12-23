@@ -117,7 +117,34 @@ test('admin sees expired codes and create validation errors', async ({ context, 
   await screenshot(page, 'admin-shift-codes-error.png')
 })
 
-test('signed-out visitor is redirected to login', async ({ page }) => {
+test('signed-out deep link returns to the requested admin page after login', async ({
+  page,
+  request,
+}) => {
+  const id = crypto.randomUUID().slice(0, 8)
+  const email = `deep-link-${id}@example.com`
+  const password = 'password123'
+  const signup = await request.post('/api/auth/signup', {
+    data: {
+      email,
+      password,
+      bar_name: `Deep Link Bar ${id}`,
+      slug: `deep-link-bar-${id}`,
+    },
+  })
+  expect(signup.status()).toBe(201)
+
   await page.goto('/admin/shift-codes')
-  await expect(page).toHaveURL(/\/login$/)
+  await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fshift-codes$/)
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await expect(page.getByText('Log in to continue')).toBeVisible()
+  await screenshot(page, 'admin-deep-link-login-hint.png')
+
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page).toHaveURL(/\/admin\/shift-codes$/)
+  await expect(page.getByRole('heading', { name: 'Shift codes' })).toBeVisible()
+  await expect(page.getByText('No shift codes yet.')).toBeVisible()
+  await screenshot(page, 'admin-deep-link-returned.png')
 })
