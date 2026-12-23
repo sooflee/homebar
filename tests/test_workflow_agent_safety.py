@@ -135,8 +135,38 @@ def test_build_refetches_issue_context_after_write_agent() -> None:
     workflow = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
     verify = _step_block(blocks, WRITE_STEPS[1])
     assert "bash /tmp/harness/scripts/verify-with-fix.sh" in verify
+    after_verify = names.index("Refresh trusted harness and sanitize git (after write agents)")
+    open_pr = names.index("Open pull request (with screenshots)")
+    review_loop = names.index("Review loop (fresh reviewer + revision rounds)")
+    assert names.index(WRITE_STEPS[1]) < after_verify < open_pr < review_loop
+    sanitize = _step_block(blocks, "Refresh trusted harness and sanitize git (after write agents)")
+    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/main"' in sanitize
+    assert "hooksPath = /dev/null" in sanitize
+    assert "rm -rf .git/hooks" in sanitize
+    assert "git reset --mixed -q origin/main" in sanitize
     for script in ("open-pr.sh", "review-loop.sh", "alignment-check.sh"):
         assert f"/tmp/harness/scripts/{script}" in workflow
+
+
+def test_build_failure_handler_uses_fresh_harness_for_early_failures() -> None:
+    blocks = _steps((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
+    block = _step_block(blocks, "Mark issue needs human (on failure)")
+    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/main"' in block
+    assert "/tmp/harness-failure/.github/scripts/comment-failure.sh" in block
+    assert "/tmp/harness/scripts/comment-failure.sh" not in block
+
+
+def test_review_loop_restores_harness_and_git_after_revision() -> None:
+    text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
+    assert "refresh_trusted_harness()" in text
+    assert "sanitize_git()" in text
+    assert "hooksPath = /dev/null" in text
+    revision = text.index("AGENT_MODE=write \"$SCRIPT_DIR/agent-run.sh\" \"$revision_prompt\"")
+    refresh = text.index("refresh_trusted_harness", revision)
+    sanitize = text.index("sanitize_git", revision)
+    assert revision < refresh < sanitize
+    assert sanitize < text.index('bash -c "$cmd"', revision)
+    assert sanitize < text.index('"$SCRIPT_DIR/open-pr.sh"', revision)
 
 
 def test_review_loop_refetches_issue_context_for_each_revision() -> None:

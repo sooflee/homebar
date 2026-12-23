@@ -32,8 +32,13 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
    **Refresh issue context** step fetches a fresh `.github` harness tarball from GitHub
    `main` into `/tmp/harness` (never trusting the agent-writable checkout or a pre-saved
    copy) and re-fetches `/tmp/issue-context.md` after removing any agent-planted path
-   (the agent could have overwritten it or left a symlink). Verification, Open PR, Review
-   loop, and Goal alignment run scripts from that fresh harness copy.
+   (the agent could have overwritten it or left a symlink). After the verification step
+   (which may run the fixer write agent), a **Refresh trusted harness and sanitize git**
+   step re-fetches the harness again and resets `.git/hooks`, `.git/info/*`, and
+   `.git/config` (with `core.hooksPath=/dev/null`, `git reset --mixed origin/main`) before
+   any token-bearing git/gh step. The failure handler fetches its own fresh harness from
+   GitHub `main`, so early failures still get a failure comment. Verification, Open PR,
+   Review loop, and Goal alignment run scripts from the fresh harness copy.
 4. **Verify build:** harness runs `make check` (ruff, pytest, frontend lint/build/typecheck).
    If a gate fails, the bounded fixer agent (same step, no GitHub tokens) gets the refreshed
    `/tmp/issue-context.md` appended to its prompt before the failure context (untrusted data)

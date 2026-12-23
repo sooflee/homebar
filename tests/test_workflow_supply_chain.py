@@ -339,6 +339,7 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
         "Mark issue running",
         "Build prompt",
         "Refresh issue context (after write agent)",
+        "Refresh trusted harness and sanitize git (after write agents)",
         "Open pull request (with screenshots)",
         "Review loop (fresh reviewer + revision rounds)",
         "Goal alignment check (goals + knowledge graph)",

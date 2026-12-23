@@ -157,6 +157,36 @@ jobs:
           mkdir -p "$SHOT_DIR"
           bash /tmp/harness/scripts/verify-with-fix.sh
 
+      # The fixer write agent could have modified /tmp/harness or .git hooks/config too.
+      # Re-fetch a fresh harness from GitHub main and reset git metadata to a clean,
+      # hook-free state before any token-bearing git/gh step (Open PR / Review loop).
+      - name: Refresh trusted harness and sanitize git (after write agents)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf /tmp/harness /tmp/harness-src
+          mkdir -p /tmp/harness /tmp/harness-src
+          gh api "repos/$GITHUB_REPOSITORY/tarball/main" | tar -xz -C /tmp/harness-src --strip-components=1
+          cp -r /tmp/harness-src/.github/. /tmp/harness/
+          rm -rf /tmp/harness-src
+          rm -rf .git/hooks
+          mkdir -p .git/hooks
+          rm -f .git/info/attributes .git/info/exclude
+          cat > .git/config <<EOF
+          [core]
+          	repositoryformatversion = 0
+          	filemode = true
+          	bare = false
+          	logallrefupdates = true
+          	hooksPath = /dev/null
+          [remote "origin"]
+          	url = https://github.com/${GITHUB_REPOSITORY}.git
+          	fetch = +refs/heads/*:refs/remotes/origin/*
+          EOF
+          gh auth setup-git >/dev/null 2>&1 || true
+          git fetch -q origin main
+          git reset --mixed -q origin/main
+
       - name: Open pull request (with screenshots)
         shell: bash -euo pipefail {0}
         env:
@@ -210,7 +240,12 @@ jobs:
           done
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
             -f "labels[]=agent:needs-human" >/dev/null || true
-          bash /tmp/harness/scripts/comment-failure.sh || true
+          # Always fetch the failure commenter fresh from GitHub main: early failures
+          # happen before any harness is staged, and write agents may have tampered /tmp.
+          rm -rf /tmp/harness-failure
+          mkdir -p /tmp/harness-failure
+          gh api "repos/$GITHUB_REPOSITORY/tarball/main" | tar -xz -C /tmp/harness-failure --strip-components=1
+          bash /tmp/harness-failure/.github/scripts/comment-failure.sh || true
 
       # workflow_run completion events are suppressed for GITHUB_TOKEN-dispatched runs, so
       # explicitly nudge the Scheduler to free the WIP slot and dispatch the next issue.

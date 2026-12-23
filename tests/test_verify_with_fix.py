@@ -49,10 +49,13 @@ def test_invalid_agent_result_json_is_handed_to_fixer_agent(tmp_path: Path) -> N
     # Raw newline inside a JSON string: invalid JSON (control character).
     result_file.write_text('{"summary": "line one\nline two"}\n', encoding="utf-8")
     capture = tmp_path / "captured-prompt.txt"
+    env_capture = tmp_path / "captured-env.txt"
     _write_executable(
         scripts / "agent-run.sh",
         f"""#!/usr/bin/env bash
 cat "$1" > "{capture}"
+printf 'GH_TOKEN=%s\\nGITHUB_TOKEN=%s\\nPUSH_TOKEN=%s\\n' \\
+  "${{GH_TOKEN:-unset}}" "${{GITHUB_TOKEN:-unset}}" "${{PUSH_TOKEN:-unset}}" > "{env_capture}"
 cat > "$AGENT_RESULT_FILE" <<'JSON'
 {json.dumps(VALID_RESULT)}
 JSON
@@ -91,8 +94,14 @@ echo "fixed result JSON"
     assert proc.returncode == 0, proc.stderr
     assert capture.is_file(), "fixer agent was not invoked for invalid result JSON"
     prompt = capture.read_text(encoding="utf-8")
+    assert "## Pre-fetched issue + spec context (harness)" in prompt
+    assert "Spec text." in prompt
+    assert prompt.index("Spec text.") < prompt.index("## Failure context")
     assert "agent result JSON validation FAILED" in prompt
     assert "control characters" in prompt
+    assert "GH_TOKEN=unset" in env_capture.read_text(encoding="utf-8")
+    assert "GITHUB_TOKEN=unset" in env_capture.read_text(encoding="utf-8")
+    assert "PUSH_TOKEN=unset" in env_capture.read_text(encoding="utf-8")
     assert json.loads(result_file.read_text(encoding="utf-8"))["summary"] == "ok"
 
 
