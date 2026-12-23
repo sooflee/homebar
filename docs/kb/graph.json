@@ -1330,6 +1330,25 @@
       "url": "https://github.com/sooflee/homebar/issues/154"
     },
     {
+      "id": "cap:agent-recovery",
+      "type": "capability",
+      "label": "Agent recovery: auto-clear stale agent:needs-human labels on green, reviewed, aligned PRs (deduped recovery comment; blocked states keep the label)",
+      "status": "current",
+      "paths": [
+        ".github/scripts/recover_stale.py",
+        ".github/workflows/recover.yml",
+        "tests/test_recover_stale.py",
+        "docs/kb/workflow/agent-recovery.md"
+      ]
+    },
+    {
+      "id": "issue:152",
+      "type": "issue",
+      "label": "Auto-recover stale needs-human labels",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/152"
+    },
+    {
       "id": "issue:155",
       "type": "issue",
       "label": "Strip GitHub tokens from write-agent steps and prefetch issue/spec context",
@@ -2884,6 +2903,21 @@
       "rel": "serves"
     },
     {
+      "from": "issue:154",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:154",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:conflict-repair",
+      "to": "issue:154",
+      "rel": "tracked_by"
+    },
+    {
       "from": "goal:party-proof-reliability",
       "to": "cap:feedback-digest",
       "rel": "requires"
@@ -2934,13 +2968,28 @@
       "rel": "implemented_in"
     },
     {
-      "from": "cap:build-pipeline",
-      "to": "issue:155",
+      "from": "cap:agent-recovery",
+      "to": "cap:conflict-repair",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:agent-recovery",
+      "to": "cap:merge-gate",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:agent-recovery",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:agent-recovery",
+      "to": "issue:152",
       "rel": "tracked_by"
     },
     {
-      "from": "cap:conflict-repair",
-      "to": "issue:154",
+      "from": "cap:build-pipeline",
+      "to": "issue:155",
       "rel": "tracked_by"
     },
     {
@@ -2949,14 +2998,14 @@
       "rel": "tracked_by"
     },
     {
-      "from": "issue:154",
-      "to": "goal:agent-workflow",
-      "rel": "serves"
+      "from": "goal:agent-workflow",
+      "to": "cap:agent-recovery",
+      "rel": "requires"
     },
     {
-      "from": "issue:154",
-      "to": "goal:quality-operability",
-      "rel": "serves"
+      "from": "goal:quality-operability",
+      "to": "cap:agent-recovery",
+      "rel": "requires"
     },
     {
       "from": "issue:155",
