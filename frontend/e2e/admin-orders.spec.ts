@@ -79,10 +79,14 @@ test('host reviews history: newest first, expand items, filter status, load more
   await expect(rows.nth(2)).toContainText('Served')
   await expect(rows.nth(2)).toContainText('Free')
   await expect(rows.nth(2)).toContainText('Not required')
+  await expect(rows.nth(1).getByText('Show items')).toBeVisible()
+  await expect(rows.nth(1).getByText('Hide items')).toBeHidden()
   await screenshot(page, 'admin-orders-list.png')
 
   const preparing = rows.nth(1)
   await preparing.locator('summary').click()
+  await expect(preparing.getByText('Hide items')).toBeVisible()
+  await expect(preparing.getByText('Show items')).toBeHidden()
   await expect(preparing).toContainText('Negroni')
   await expect(preparing).toContainText('Margarita')
   await expect(preparing).toContainText('extra orange')
@@ -110,6 +114,45 @@ test('host reviews history: newest first, expand items, filter status, load more
   await expect(list).toContainText('History Guest 01')
   await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0)
   await screenshot(page, 'admin-orders-load-more.png')
+})
+
+test('order rows show a visible expand affordance that toggles with click and keyboard', async ({
+  page,
+}) => {
+  await loginHistoryHost(page)
+  await page.getByRole('link', { name: 'Order history' }).click()
+  await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
+  await expect(page.getByText('Showing 20 of 24 orders')).toBeVisible()
+
+  const list = page.getByRole('list', { name: 'Orders' })
+  const rows = list.locator(':scope > li')
+  await expect(rows).toHaveCount(20)
+  const rowCount = await rows.count()
+  for (let index = 0; index < rowCount; index += 1) {
+    await expect(rows.nth(index).locator('summary').getByText('Show items')).toBeVisible()
+    await expect(rows.nth(index).locator('summary').getByText('Hide items')).toBeHidden()
+  }
+  await screenshot(page, 'admin-orders-collapsed-affordance.png')
+
+  const preparing = rows.nth(1)
+  await preparing.locator('summary').click()
+  await expect(preparing.getByText('Hide items')).toBeVisible()
+  await expect(preparing.getByText('Show items')).toBeHidden()
+  await expect(preparing).toContainText('Negroni')
+  await expect(preparing).toContainText('Margarita')
+  await expect(preparing).toContainText('extra orange')
+  await expect(preparing).toContainText('No ice please')
+  await expect(preparing.getByText('Created')).toBeVisible()
+  await expect(preparing.getByText('Updated')).toBeVisible()
+  await expect(preparing.locator('.order-times time')).toHaveCount(2)
+  await screenshot(page, 'admin-orders-expanded.png')
+
+  const pending = rows.nth(0)
+  await pending.locator('summary').focus()
+  await page.keyboard.press('Enter')
+  await expect(pending.locator('details')).toHaveAttribute('open', '')
+  await expect(pending.getByText('Hide items')).toBeVisible()
+  await expect(pending.getByText('Show items')).toBeHidden()
 })
 
 test('host filters order history by date range, combines status, handles invalid range and clears', async ({

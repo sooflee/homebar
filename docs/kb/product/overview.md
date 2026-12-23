@@ -32,6 +32,8 @@ deployment — bars are isolated by slug and staff sessions.
 
 Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
 status and an optional UTC `From`/`To` date range (`start`/`end`, inclusive UTC days).
+History rows expand via an explicit "Show items"/"Hide items" disclosure to reveal items,
+notes, and timestamps.
 
 ## Payments
 
