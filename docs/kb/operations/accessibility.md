@@ -111,3 +111,17 @@ CI on both browsers:
 WebKit axe reporting also runs in the persona simulation (`frontend/personas/` on Chromium +
 WebKit, surfaced as recorded observations), and now the CI accessibility gate itself runs on
 WebKit through `frontend/playwright.webkit.config.ts` (issue #111).
+
+## Shift code creation and copy announcements
+
+`frontend/src/pages/AdminShiftCodesPage.tsx` renders the created-code panel as a
+`<section aria-labelledby="new-shift-code-heading">` with a visible `h2` "New shift code"
+(`tabIndex={-1}`). When a code is created, focus moves to that heading; since the panel
+precedes the creation form in DOM order, one Tab from the heading lands on the **Copy code**
+button. The one-time code and "This code will not be shown again." warning sit inside a
+`div role="status" aria-live="polite" aria-atomic="true"` so the code is announced on
+insertion, and a second `p role="status"` announces copy results
+("Code copied to clipboard." / "Could not copy code. Copy it manually.") alongside the
+existing button label swap. Covered by `frontend/src/test/AdminShiftCodesPage.test.tsx` and
+the `a new shift code is announced, focused, and Copy code is reachable by keyboard`
+Playwright test in `frontend/e2e/admin-shift-codes.spec.ts`.

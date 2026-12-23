@@ -195,3 +195,44 @@ test('signed-out deep link returns to the requested admin page after login', asy
   await expect(page.getByText('No shift codes yet.')).toBeVisible()
   await screenshot(page, 'admin-deep-link-returned.png')
 })
+
+test('a new shift code is announced, focused, and Copy code is reachable by keyboard', async ({
+  context,
+  page,
+}) => {
+  await signupAdmin(context)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: 'http://127.0.0.1:4173',
+  })
+
+  await page.goto('/admin/shift-codes')
+  await expect(page.getByRole('heading', { name: 'Shift codes' })).toBeVisible()
+
+  await page.getByLabel('Label').fill('Saturday night')
+  await page.getByLabel('Role').selectOption('server')
+  await page.getByRole('button', { name: 'Create code' }).click()
+
+  const heading = page.getByRole('heading', { name: 'New shift code', level: 2 })
+  await expect(heading).toBeVisible()
+  await expect(heading).toBeFocused()
+
+  const panel = page.getByRole('region', { name: 'New shift code' })
+  const codeText = (await panel.locator('code').textContent())?.trim() ?? ''
+  expect(codeText).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+  const live = panel.getByRole('status')
+  await expect(live).toContainText(codeText)
+  await expect(live).toContainText('This code will not be shown again.')
+  await expect(page.getByRole('listitem').filter({ hasText: 'Saturday night' })).toContainText(
+    'Active',
+  )
+  await screenshot(page, 'admin-shift-codes-created-announced.png')
+
+  await page.keyboard.press('Tab')
+  const copyButton = page.getByRole('button', { name: 'Copy code' })
+  await expect(copyButton).toBeFocused()
+  await copyButton.click()
+  await expect(panel.getByText('Code copied to clipboard.')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Copied' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(codeText)
+  await screenshot(page, 'admin-shift-codes-copied-status.png')
+})
