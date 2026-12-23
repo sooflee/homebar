@@ -26,6 +26,12 @@ ALLOWED_ERROR_TABLES = frozenset(RETENTION_POLICIES)
 CLIENT_ERROR_RATE_LIMIT = 30
 CLIENT_ERROR_RATE_WINDOW_SECONDS = 60
 
+# Unauthenticated guest orders: fixed 60-second window per hashed guest token and client IP.
+ORDER_RATE_WINDOW_SECONDS = 60
+ORDER_RATE_MAX_PER_GUEST_TOKEN = 10
+ORDER_RATE_MAX_PER_IP = 120
+ORDER_RATE_LIMIT_MAX_ROWS = 10_000
+
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
@@ -103,3 +109,89 @@ async def allow_client_error_report(
         "SELECT count FROM client_error_rate_limits WHERE key = ?", (key,)
     )
     return row is not None and int(row["count"]) <= limit
+
+
+async def _prune_order_rate_limits(db: Any, now_iso: str, max_rows: int) -> None:
+    with contextlib.suppress(Exception):
+        await db.execute(
+            "DELETE FROM order_rate_limits WHERE expires_at <= ?", (now_iso,)
+        )
+    with contextlib.suppress(Exception):
+        await db.execute(
+            "DELETE FROM order_rate_limits WHERE rowid NOT IN ("
+            "SELECT rowid FROM order_rate_limits ORDER BY rowid DESC LIMIT ?)",
+            (max_rows,),
+        )
+
+
+async def _increment_order_bucket(db: Any, key: str, expires_at: str) -> int:
+    await db.execute(
+        "INSERT INTO order_rate_limits (key, count, expires_at) VALUES (?, 1, ?) "
+        "ON CONFLICT(key) DO UPDATE SET count = count + 1",
+        (key, expires_at),
+    )
+    row = await db.fetch_one(
+        "SELECT count FROM order_rate_limits WHERE key = ?", (key,)
+    )
+    return int(row["count"]) if row is not None else 0
+
+
+async def allow_guest_order(
+    db: Any,
+    bar_id: str,
+    client_ip: str,
+    guest_token: str,
+    *,
+    now: datetime | None = None,
+    limit_per_guest_token: int | None = None,
+    limit_per_ip: int | None = None,
+    max_rows: int | None = None,
+    window_seconds: int | None = None,
+) -> bool:
+    """Count one guest order for a bar in a fixed UTC window.
+
+    Tracks two hashed scopes: ``(bar, guest_token)`` and ``(bar, client_ip)``. Only
+    SHA-256 hashes of the scope, bar id, identity and window start are stored, never raw
+    IPs, tokens or bar ids. The guest-token budget is checked first; blocked retries do
+    not consume the shared-IP budget. Returns ``False`` once either scope is over budget.
+    """
+    resolved_window = (
+        ORDER_RATE_WINDOW_SECONDS if window_seconds is None else window_seconds
+    )
+    resolved_guest_limit = (
+        ORDER_RATE_MAX_PER_GUEST_TOKEN
+        if limit_per_guest_token is None
+        else limit_per_guest_token
+    )
+    resolved_ip_limit = (
+        ORDER_RATE_MAX_PER_IP if limit_per_ip is None else limit_per_ip
+    )
+    resolved_max_rows = (
+        ORDER_RATE_LIMIT_MAX_ROWS if max_rows is None else max_rows
+    )
+    current = now or _utcnow()
+    current = (
+        current.replace(tzinfo=UTC) if current.tzinfo is None else current.astimezone(UTC)
+    )
+    window_start_ts = int(current.timestamp()) // resolved_window * resolved_window
+    window_start = datetime.fromtimestamp(window_start_ts, UTC)
+    window_key = window_start.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_at = (window_start + timedelta(seconds=resolved_window)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    now_iso = current.strftime("%Y-%m-%dT%H:%M:%SZ")
+    guest_key = hashlib.sha256(
+        f"order-guest|{bar_id}|{guest_token}|{window_key}".encode()
+    ).hexdigest()
+    ip_key = hashlib.sha256(
+        f"order-ip|{bar_id}|{client_ip}|{window_key}".encode()
+    ).hexdigest()
+
+    guest_count = await _increment_order_bucket(db, guest_key, expires_at)
+    if guest_count > resolved_guest_limit:
+        await _prune_order_rate_limits(db, now_iso, resolved_max_rows)
+        return False
+
+    ip_count = await _increment_order_bucket(db, ip_key, expires_at)
+    await _prune_order_rate_limits(db, now_iso, resolved_max_rows)
+    return ip_count <= resolved_ip_limit

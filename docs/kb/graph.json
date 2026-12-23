@@ -1206,6 +1206,26 @@
       "label": "Optional per-drink notes in the guest cart",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/109"
+    },
+    {
+      "id": "issue:122",
+      "type": "issue",
+      "label": "Rate-limit unauthenticated guest order creation",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/122"
+    },
+    {
+      "id": "cap:order-rate-limit",
+      "type": "capability",
+      "label": "Hashed-key guest order rate limiting",
+      "status": "done",
+      "paths": [
+        "src/error_store.py",
+        "src/routes_public.py",
+        "migrations/202612231200_issue-122_order_rate_limits.sql",
+        "tests/test_order_rate_limit.py",
+        "docs/kb/workflow/security-audit.md"
+      ]
     }
   ],
   "edges": [
@@ -2663,6 +2683,31 @@
       "from": "cap:guest-cart",
       "to": "issue:109",
       "rel": "tracked_by"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:order-rate-limit",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:122",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-rate-limit",
+      "to": "issue:122",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-rate-limit",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:order-rate-limit",
+      "to": "comp:database",
+      "rel": "implemented_in"
     }
   ]
 }
