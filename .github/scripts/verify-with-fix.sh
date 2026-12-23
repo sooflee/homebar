@@ -83,6 +83,12 @@ while true; do
   prompt_file="$(mktemp)"
   sed "s|\${PR_NUMBER}|n/a|g; s|\${ISSUE_NUMBER}|${ISSUE_NUMBER}|g; s|\${PHASE}|build verification, before the PR exists|g" \
     "$SCRIPT_DIR/../agent/fix-prompt.md" > "$prompt_file"
+  if [ -f /tmp/issue-context.md ]; then
+    {
+      printf '\n\n'
+      cat /tmp/issue-context.md
+    } >> "$prompt_file"
+  fi
   {
     printf '\n\n## Failure context\n\nThe build verification gates (including agent result JSON validation) failed before a PR was opened.\n\n```text\n'
     tail -n 160 "$fail_log"
@@ -90,7 +96,7 @@ while true; do
   } >> "$prompt_file"
 
   set +e
-  AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$prompt_file" > /tmp/fix-stdout.log 2> /tmp/fix-stderr.log
+  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$prompt_file" > /tmp/fix-stdout.log 2> /tmp/fix-stderr.log
   rc=$?
   set -e
   if [ "$rc" -ne 0 ]; then

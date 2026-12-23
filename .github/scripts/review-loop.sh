@@ -48,6 +48,16 @@ while true; do
   revision_prompt="$(mktemp)"
   sed 's/${PR_NUMBER}/'"$PR_NUMBER"'/g; s/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' \
     "$SCRIPT_DIR/../agent/revision-prompt.md" > "$revision_prompt"
+  if ! bash "$SCRIPT_DIR/pr-context.sh" "$PR_NUMBER" >> "$revision_prompt"; then
+    echo "revision: failed to pre-fetch PR context" >&2
+    exit 2
+  fi
+  if [ -f /tmp/issue-context.md ]; then
+    {
+      printf '\n\n'
+      cat /tmp/issue-context.md
+    } >> "$revision_prompt"
+  fi
   {
     printf '\n\n## Reviewer findings (JSON)\n\n```json\n'
     cat "$REVIEW_RESULT_FILE"
@@ -55,7 +65,7 @@ while true; do
   } >> "$revision_prompt"
 
   set +e
-  AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$revision_prompt" \
+  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$revision_prompt" \
     > /tmp/revision-stdout.log 2> /tmp/revision-stderr.log
   rev_rc=$?
   set -e

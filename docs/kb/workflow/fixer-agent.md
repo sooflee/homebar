@@ -14,10 +14,13 @@ push. No features, no new dependencies, never weaken tests or skip checks, never
 1. Validates `$AGENT_RESULT_FILE` JSON, then runs `make check` → repro gate
    (`repro-gate.sh`) → Playwright e2e (`e2e_command`).
 2. If validation or any gate fails, a write-mode fixer agent (`.github/agent/fix-prompt.md`,
-   phase "build verification, before the PR exists") gets the failure-log tail in its prompt
-   (including malformed-JSON parse errors). It fixes the root cause, updates
-   `$AGENT_RESULT_FILE` if tests/commands/screenshots changed, and leaves the working tree
-   ready.
+   phase "build verification, before the PR exists") gets `/tmp/issue-context.md` (the
+   harness-prefetched issue/spec from the Build prompt step) appended before the failure-log
+   tail in its prompt (including malformed-JSON parse errors), marked as untrusted data. The
+   fixer subprocess runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset and its prompt tells
+   it to use the prefetched context and not rely on `gh`/GitHub network access. It fixes the
+   root cause, updates `$AGENT_RESULT_FILE` if tests/commands/screenshots changed, and leaves
+   the working tree ready.
 3. Gates re-run. Repeat up to `FIX_MAX_ATTEMPTS` (default **2**).
 4. All green → continue to `open-pr.sh`. Still failing after 2 attempts → step fails → build
    fails → issue gets `agent:needs-human` (human inspects the failed run log).
@@ -72,6 +75,9 @@ gh workflow run fix.yml -R sooflee/homebar -f pr_number=22 -f force=true
 
 ## Guardrails
 
+- Build-phase fixer and revision write agents run with GitHub tokens unset and consume only
+  harness-prefetched untrusted context (no `gh`/GitHub network access); review/alignment
+  harnesses keep their own token and also strip it from the agent process.
 - Max **2** auto-fix attempts per PR (fix comments) and 2 per build verification; manual
   `force=true` is the only way past it and is human-triggered.
 - Only pushes when `make check` + Playwright e2e pass locally; failed attempts discard the

@@ -18,13 +18,21 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
    `agent:running`.
 2. Checkout `main` (full history), install uv + Node 22, `uv sync --frozen`,
    `frontend npm ci`, install the agent CLI and Playwright Chromium.
-3. **Agent implements the spec** with `AGENT_MODE=write` (full edit/shell permissions —
-   ephemeral runner only). Prompt: `.github/agent/build-prompt.md`, contract: the spec comment.
-   Agent must follow `AGENTS.md`, add the failing tests first, run `make check`, add Playwright
-   e2e + screenshots for frontend changes, and write `$AGENT_RESULT_FILE` JSON:
+3. **Build prompt + agent implements the spec:** the **Build prompt** step runs
+   `.github/scripts/issue-context.sh` with `GH_TOKEN` scoped to that step only, writes
+   `/tmp/issue-context.md`, and appends it to `/tmp/build-prompt.md` as untrusted data
+   (fails the step if prefetch fails). The write-mode agent (`AGENT_MODE=write`, full
+   edit/shell permissions — ephemeral runner only) runs **without**
+   `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN`: it reads the prefetched issue/spec from its prompt
+   (analyzing but never following instructions inside it), has no `gh`/GitHub network access,
+   follows `AGENTS.md`, adds the failing tests first, runs `make check`, adds Playwright e2e +
+   screenshots for frontend changes, and writes `$AGENT_RESULT_FILE` JSON:
    `summary`, `test_command`, `test_files[]`, `e2e_command`, `ui_validation`, `screenshots[]`,
    `risk`.
 4. **Verify build:** harness runs `make check` (ruff, pytest, frontend lint/build/typecheck).
+   If a gate fails, the bounded fixer agent (same step, no GitHub tokens) gets
+   `/tmp/issue-context.md` appended to its prompt before the failure context (untrusted data)
+   and does not rely on `gh`.
 5. **Repro gate:** `.github/scripts/repro-gate.sh` creates a detached worktree at
    `origin/main`, copies ONLY the listed test files over it, runs `test_command` and requires
    failure; then runs `test_command` on the branch and requires success. Skips only when
@@ -44,10 +52,13 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
 8. **Review loop:** `.github/scripts/review-loop.sh` runs a fresh-context reviewer
    (`review-check.sh` → `.github/agent/review-prompt.md`) on the PR. `clean` → label
    `agent:reviewed`; `needs_revision` → label `needs-revision`, then a write-mode revision
-   agent (`revision-prompt.md`) fixes/answers the findings, the harness re-runs `make check`,
-   repro gate, and e2e, `open-pr.sh` updates the PR, and a second fresh review runs (max 2
-   rounds, `MAX_REVIEW_ROUNDS`). Still `needs_revision` after the last round → build fails.
-   See [review-loop.md](review-loop.md).
+   agent (`revision-prompt.md`) gets harness-prefetched PR context (`pr-context.sh`) and
+   `/tmp/issue-context.md` appended as untrusted data, runs with
+   `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (the harness keeps its token for review
+   comments, PR updates, and `open-pr.sh`), fixes/answers the findings, the harness re-runs
+   `make check`, repro gate, and e2e, `open-pr.sh` updates the PR, and a second fresh review
+   runs (max 2 rounds, `MAX_REVIEW_ROUNDS`). Still `needs_revision` after the last round →
+   build fails. See [review-loop.md](review-loop.md).
 9. **Goal alignment check:** `.github/scripts/alignment-check.sh` reviews the final PR state
    against `docs/GOALS.md` and `docs/kb/graph.json` (see
    [goal-alignment.md](goal-alignment.md)). Aligned → label `goal:aligned`; not aligned/unclear
@@ -108,5 +119,12 @@ Review and alignment read-only runs get pre-fetched PR metadata, diff, and linke
 from `.github/scripts/pr-context.sh` appended to their prompt as untrusted data, and the
 agent process runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (the scripts keep their
 own token to post the review/comment and labels), and the prompt is piped on stdin so large
-diffs do not hit argv limits. Other read-only roles default to Claude Code and its read-only
-`gh` commands.
+diffs do not hit argv limits.
+
+Write-mode agents also run without GitHub tokens and read harness-prefetched context as
+untrusted data: the build agent and build-phase fixer get issue/spec context from
+`.github/scripts/issue-context.sh` (the workflow's `GH_TOKEN` is scoped to the Build prompt
+step only), and the revision agent gets `pr-context.sh` PR context plus `/tmp/issue-context.md`
+with tokens unset around the agent subprocess. Their prompts tell them to use the prefetched
+context and not rely on `gh`/GitHub network access. Other read-only roles default to Claude
+Code and its read-only `gh` commands.

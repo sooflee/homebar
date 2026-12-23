@@ -96,11 +96,18 @@ jobs:
           (cd frontend && npx playwright install --with-deps chromium)
 
       - name: Build prompt
-        run: sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' .github/agent/build-prompt.md > /tmp/build-prompt.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' .github/agent/build-prompt.md > /tmp/build-prompt.md
+          if ! bash .github/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md; then
+            echo "Failed to pre-fetch issue + spec context for #$ISSUE_NUMBER" >&2
+            exit 1
+          fi
+          cat /tmp/issue-context.md >> /tmp/build-prompt.md
 
       - name: Implement spec with agent
         env:
-          GH_TOKEN: ${{ github.token }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -125,7 +132,6 @@ jobs:
 
       - name: Verify build (make check + repro gate + Playwright; auto-fix up to 2)
         env:
-          GH_TOKEN: ${{ github.token }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
