@@ -47,6 +47,17 @@ the scheduled **Error monitor** workflow.
 fails live smoke and triggers the deduped `source:live-smoke` issue. Deploy passes
 `--var RELEASE:<short-sha>` to the Worker and `VITE_RELEASE` to the Pages build.
 
+`.github/workflows/live-smoke.yml` runs the `smoke` job for **any** completed same-repository
+Deploy `workflow_run` (success, failure, skipped, cancelled) as well as the 2-hour cron and
+manual dispatch, so a skipped Deploy (e.g. `DEPLOY_ENABLED` unset) cannot leave stale
+production undetected until the next cron. Before Playwright runs, a stdlib-only preflight step
+runs `PYTHONPATH=src python3 scripts/check_release_drift.py`, which fetches `/api/health` and
+`/` and compares both release stamps with `EXPECTED_RELEASE` via `release_drift_errors` /
+`release_meta_from_html` in `src/release.py`; it fails fast with explicit expected vs deployed
+values, tees them to `/tmp/live-smoke.log`, and therefore feeds the existing failure step that
+opens/comments a deduped `source:live-smoke` issue. The Playwright drift assertion remains as
+defense-in-depth.
+
 ## Secrets / migration notes
 
 - `ERROR_MONITOR_TOKEN`: random Worker secret (`wrangler secret put ERROR_MONITOR_TOKEN`)

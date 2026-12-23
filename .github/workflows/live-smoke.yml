@@ -2,7 +2,8 @@ name: Live smoke
 
 # Read-only smoke tests against the deployed production URL (https://homebar-8d5.pages.dev):
 # SPA routes, Pages Functions /api proxy, Worker health, and the seeded demo bar menu from
-# production D1. Runs every 2 hours, after a successful Deploy workflow, or manually.
+# production D1. Runs every 2 hours, after any completed Deploy workflow (including
+# skipped/failed, so a skipped deploy cannot leave stale production undetected), or manually.
 # On failure it opens (or updates) a deduped bug issue labeled source:live-smoke.
 on:
   schedule:
@@ -24,8 +25,7 @@ jobs:
   smoke:
     if: >-
       github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     env:
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
@@ -61,6 +61,13 @@ jobs:
           expected="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq '.sha[0:7]')"
           echo "release=${expected}" >> "$GITHUB_OUTPUT"
           echo "Expected main release: ${expected}"
+
+      - name: Preflight release drift check
+        env:
+          EXPECTED_RELEASE: ${{ steps.expected_release.outputs.release }}
+        run: |
+          set -o pipefail
+          PYTHONPATH=src python3 scripts/check_release_drift.py 2>&1 | tee /tmp/live-smoke.log
 
       - name: Run live smoke against production
         working-directory: frontend
