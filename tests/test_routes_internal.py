@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,6 +13,49 @@ from fastapi.testclient import TestClient
 from local_db import LocalDatabase
 
 TOKEN = "monitor-test-token"
+
+
+async def _asgi_get(app, path: str, headers: list[tuple[bytes, bytes]]) -> tuple[int, bytes]:
+    """Drive the ASGI app directly so raw (non-ASCII latin-1) headers can be sent."""
+    messages: list[dict] = []
+
+    async def receive() -> dict:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict) -> None:
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": headers,
+        "client": ("test", 1),
+        "server": ("test", 80),
+    }
+    await app(scope, receive, send)
+    start = next(m for m in messages if m["type"] == "http.response.start")
+    body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
+    return start["status"], body
+
+
+def _server_error_count(db: LocalDatabase) -> int:
+    rows = asyncio.run(db.fetch_all("SELECT COUNT(*) AS n FROM server_errors"))
+    return int(rows[0]["n"])
+
+
+def _server_error_logs(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "homebar.server_errors"
+    ]
 
 
 def _ts(minutes_ago: float) -> str:
@@ -96,6 +141,54 @@ def test_error_digest_rejects_missing_or_wrong_bearer(
         "/api/internal/error-digest", headers={"Authorization": f"Basic {TOKEN}"}
     )
     assert response.status_code == 401
+
+
+def test_error_digest_rejects_non_ascii_bearer_without_500_or_server_error_row(
+    client: TestClient,
+    db: LocalDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("ERROR_MONITOR_TOKEN", TOKEN)
+    caplog.set_level(logging.ERROR)
+
+    for raw_auth in (b"Bearer \xe9", b"Bearer \xff", b"Bearer \xc3\xa9"):
+        status, body = asyncio.run(
+            _asgi_get(
+                client.app,
+                "/api/internal/error-digest",
+                [(b"authorization", raw_auth)],
+            )
+        )
+        assert status == 401
+        assert json.loads(body) == {"detail": "Not authenticated"}
+
+    assert _server_error_count(db) == 0
+    assert _server_error_logs(caplog) == []
+
+
+def test_error_digest_rejects_non_ascii_expected_token_without_500(
+    client: TestClient,
+    db: LocalDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("ERROR_MONITOR_TOKEN", "monitor-t\xe9k")
+    caplog.set_level(logging.ERROR)
+
+    for header in (b"Bearer monitor-token", b"Bearer monitor-t\xe9k"):
+        status, body = asyncio.run(
+            _asgi_get(
+                client.app,
+                "/api/internal/error-digest",
+                [(b"authorization", header)],
+            )
+        )
+        assert status == 401
+        assert json.loads(body) == {"detail": "Not authenticated"}
+
+    assert _server_error_count(db) == 0
+    assert _server_error_logs(caplog) == []
 
 
 def test_error_digest_groups_by_fingerprint_and_release(

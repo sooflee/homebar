@@ -17,7 +17,7 @@ Guest phone / staff tablet / admin laptop
         ┌──────────────────────────────────────────────┐
         │ FastAPI app (src/main.py, workers.asgi)      │
         │   /api/*          -> JSON API routes          │
-        │   /api/docs       -> OpenAPI docs             │
+        │   /api/docs       -> OpenAPI docs (local dev) │
         │   /{path:path}    -> env.ASSETS.fetch(...)    │
         │                      └─ SPA copy + 404 for /api │
         │ env.DB (D1 binding) ──► D1 "homebar-db"       │
@@ -27,6 +27,14 @@ Guest phone / staff tablet / admin laptop
 Because `/api/*` is proxied on the same Pages origin, cookies set by FastAPI are first-party
 on the `pages.dev` domain and the frontend keeps using relative `/api/...` URLs. The Worker's
 own `workers.dev` URL (and its bundled SPA) still works directly for smoke checks.
+
+`/api/docs` and `/api/openapi.json` are enabled only when `HOMEBAR_LOCAL_DB` is set (local
+dev); production returns a JSON 404 and exposes no API schema. Every response carries the
+canonical security headers (`Content-Security-Policy` with `frame-ancestors 'none'` and no
+`unsafe-inline`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`,
+`Permissions-Policy`, `Strict-Transport-Security`): FastAPI applies them via
+`src/security_headers.py`, the Pages Functions via `functions/_lib/security-headers.js` (SPA
+fallback and `/api/*` proxy), and static Pages assets via `frontend/public/_headers`.
 
 Locally:
 
@@ -45,6 +53,8 @@ are absolute:
   the one-time `include_router(...)` registrations
 - `src/deps.py` — `get_db(request)` dependency and the `DbSession` annotation routers use
 - `src/db.py` — `Database` protocol + `D1Database` adapter
+- `src/security_headers.py` — pure ASGI middleware adding security headers to every response
+  (installed outermost in `create_app()`; skips CSP for local `/api/docs` only)
 - `src/local_db.py` — `LocalDatabase` (sqlite3) adapter, imported lazily
 - **Domain routers (feature PRs edit these, never `main.py`/`deps.py`):**
   - `src/routes_auth.py` → `/api/auth` (issue #1)

@@ -169,6 +169,8 @@
         "src/routes_staff.py",
         "tests/test_menu_management.py",
         "frontend/src/MenuManager.tsx",
+        "frontend/src/MenuManager.css",
+        "frontend/src/test/MenuManager.test.tsx",
         "frontend/src/pages/MenuManagerPage.tsx",
         "frontend/src/pages/AdminPage.tsx",
         "frontend/e2e/menu-manager.spec.ts"
@@ -698,10 +700,13 @@
     {
       "id": "cap:landing-entry",
       "type": "capability",
-      "label": "Landing bar-code entry to guest menu",
+      "label": "Landing bar-code entry to guest menu (silent when healthy; plain-language notice when service unreachable)",
       "status": "done",
       "paths": [
-        "frontend/src/pages/LandingPage.tsx"
+        "frontend/src/pages/LandingPage.tsx",
+        "frontend/src/pages/LandingPage.css",
+        "frontend/src/test/LandingPage.test.tsx",
+        "frontend/e2e/landing.spec.ts"
       ]
     },
     {
@@ -1114,13 +1119,18 @@
     {
       "id": "cap:error-monitor",
       "type": "capability",
-      "label": "Error monitor: digest endpoint + scheduled deduped issue filing with release/retention",
+      "label": "Error monitor: digest endpoint + scheduled deduped issue filing with release/retention, validated + throttled client-error ingress, and neutralized issue rendering",
       "status": "done",
       "paths": [
         ".github/workflows/error-monitor.yml",
         ".github/scripts/error_monitor.py",
         "src/routes_internal.py",
-        "src/error_store.py"
+        "src/error_store.py",
+        "src/routes_public.py",
+        "migrations/202612211900_issue-79_client_error_rate_limits.sql",
+        "tests/test_client_errors.py",
+        "tests/test_error_monitor.py",
+        "tests/test_routes_internal.py"
       ]
     },
     {
@@ -1153,6 +1163,28 @@
       "label": "SHA-pinned GitHub Actions, pinned agent CLI installer and wrangler, step-scoped privileged tokens",
       "status": "accepted",
       "doc": "docs/kb/decisions/0021-pinned-actions-cli-installers-and-wrangler.md"
+    },
+    {
+      "id": "issue:82",
+      "type": "issue",
+      "label": "Add security headers/CSP and disable public API docs in production",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/82"
+    },
+    {
+      "id": "cap:security-headers",
+      "type": "capability",
+      "label": "Security headers/CSP at FastAPI, Pages Functions, and Pages _headers; API docs local-dev only",
+      "status": "in_progress",
+      "paths": [
+        "src/security_headers.py",
+        "functions/_lib/security-headers.js",
+        "functions/[[path]].js",
+        "functions/api/[[path]].js",
+        "frontend/public/_headers",
+        "tests/test_security_headers.py",
+        "frontend/scripts/security-headers.test.ts"
+      ]
     }
   ],
   "edges": [
@@ -2555,6 +2587,16 @@
       "from": "decision:0020-error-monitor-security-audit-release",
       "to": "goal:quality-operability",
       "rel": "supports"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:security-headers",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:security-headers",
+      "to": "issue:82",
+      "rel": "tracked_by"
     },
     {
       "from": "issue:67",

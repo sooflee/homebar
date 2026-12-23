@@ -14,7 +14,7 @@ can pay for drinks (Stripe / tap-to-pay) in a later milestone.
   proxy Function forwards to the FastAPI Worker at https://homebar.priceguess.workers.dev)
 - **Stack:** FastAPI (Cloudflare Python Worker) + D1 (SQLite) + React/Vite (TypeScript) served
   from Cloudflare Pages with a Pages Function for SPA fallback and API proxying
-- **Repo:** `sooflee/homebar` (private)
+- **Repo:** `sooflee/homebar` (public)
 - **Runbook:** [docs/RUNBOOK.md](docs/RUNBOOK.md) — local dev, checks, deployment,
   troubleshooting, and the agent workflow
 

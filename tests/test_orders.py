@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 
 from local_db import LocalDatabase
@@ -52,6 +54,21 @@ def _order_counts(db: LocalDatabase) -> tuple[int, int, int]:
     events = asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM order_events"))
     assert orders is not None and items is not None and events is not None
     return orders["n"], items["n"], events["n"]
+
+
+def _count(db: LocalDatabase, table: str) -> int:
+    row = asyncio.run(db.fetch_one(f"SELECT COUNT(*) AS count FROM {table}"))
+    assert row is not None
+    return row["count"]
+
+
+def _post_json_ascii(client: TestClient, path: str, body: dict):
+    """Send JSON with ``\\uXXXX`` escapes (httpx's json= uses ensure_ascii=False)."""
+    return client.post(
+        path,
+        content=json.dumps(body).encode("ascii"),
+        headers={"Content-Type": "application/json"},
+    )
 
 
 def test_create_order_happy_path_snapshots_items_computes_total_and_writes_event(
@@ -383,3 +400,34 @@ def test_create_order_accepts_mixed_case_bar_slug(
     order = asyncio.run(db.fetch_one("SELECT * FROM orders WHERE id = ?", (body["id"],)))
     assert order is not None
     assert order["bar_id"] == "bar-1"
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"guest_token": "guest\ud800"},
+        {"guest_name": "Alex\ud800"},
+        {"note": "No ice\ud800"},
+        {"items": [{"drink_id": "drink\ud800", "quantity": 1, "note": "x"}]},
+        {"items": [{"drink_id": "drink-1", "quantity": 1, "note": "x\ud800"}]},
+        {"guest_name": "x" * 101 + "\ud800"},
+    ],
+)
+def test_create_order_rejects_non_utf8_encodable_strings(
+    client: TestClient, db: LocalDatabase, overrides: dict
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
+    body = {
+        "guest_token": "guest-1",
+        "guest_name": "Alex",
+        "note": "No ice",
+        "items": [{"drink_id": "drink-1", "quantity": 1, "note": "x"}],
+        **overrides,
+    }
+
+    response = _post_json_ascii(client, "/api/bars/my-bar/orders", body)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid UTF-8 string"}
+    assert _order_counts(db) == (0, 0, 0)
+    assert _count(db, "server_errors") == 0

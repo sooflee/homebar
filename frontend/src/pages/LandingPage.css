@@ -98,16 +98,8 @@
   height: 0.5rem;
   margin-right: 0.5rem;
   border-radius: 50%;
-  background: #b8ada0;
-  vertical-align: 0.05em;
-}
-
-.landing .status[data-state='ok']::before {
-  background: #2f7a4f;
-}
-
-.landing .status[data-state='down']::before {
   background: #b24c3d;
+  vertical-align: 0.05em;
 }
 
 .landing .host-links {

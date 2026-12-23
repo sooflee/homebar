@@ -41,6 +41,10 @@ BUILD_WORKFLOW = "build.yml"
 SKIP_LABELS = {"agent:running", "agent:queued", "agent:needs-human"}
 SPEC_MARKER = "<!-- homebar-agent:spec -->"
 PRIORITY = {"priority:p0": 0, "priority:p1": 1}
+# Trusted-author guard for public repos: only issues opened by the owner, members,
+# collaborators, or automation may be groomed/built; external issues are ignored.
+TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+TRUSTED_AUTOMATION_LOGINS = {"github-actions[bot]"}
 
 
 def gh(*args: str, check: bool = True) -> str:
@@ -57,6 +61,45 @@ def gh_json(*args: str) -> Any:
 
 def api_repo(path: str) -> str:
     return f"repos/{REPO}/{path}"
+
+
+def is_trusted_issue(issue: dict[str, Any]) -> bool:
+    """True for issues from trusted authors/maintainers or repo automation."""
+    association = str(
+        issue.get("author_association") or issue.get("authorAssociation") or ""
+    ).upper()
+    if association in TRUSTED_ASSOCIATIONS:
+        return True
+    author = issue.get("author")
+    login = author.get("login") if isinstance(author, dict) else str(author or "")
+    return login in TRUSTED_AUTOMATION_LOGINS
+
+
+def list_trusted_open_issues() -> list[dict[str, Any]]:
+    """Open non-PR issues authored by trusted users/automation (REST has author_association)."""
+    raw = gh(
+        "api",
+        f"repos/{REPO}/issues?state=open&per_page=100",
+        "--paginate",
+        "--slurp",
+    )
+    pages = json.loads(raw) if raw.strip() else []
+    issues: list[dict[str, Any]] = []
+    for page in pages:
+        for item in page:
+            if item.get("pull_request"):
+                continue
+            normalized = {
+                "number": item["number"],
+                "title": item.get("title", ""),
+                "labels": item.get("labels", []),
+                "createdAt": item.get("created_at"),
+                "author_association": item.get("author_association", ""),
+                "author": item.get("user") or {},
+            }
+            if is_trusted_issue(normalized):
+                issues.append(normalized)
+    return issues
 
 
 def add_label(number: int, label: str, dry_run: bool) -> None:
@@ -259,11 +302,20 @@ def main() -> int:
         for group in config.get("hot_path_groups", [])
     ]
 
-    # Current state from GitHub.
-    all_open = gh_json("issue", "list", "--state", "open", "--limit", "100", "--json",
-                       "number,title,labels,createdAt") or []
-    open_prs = gh_json("pr", "list", "--state", "open", "--limit", "100", "--json",
-                       "number,headRefName,files,title,labels") or []
+    # Current state from GitHub. External issues/PRs on a public repo are ignored so they
+    # cannot trigger agent grooms/builds or consume LLM budget.
+    all_open = list_trusted_open_issues()
+    open_prs = [
+        pr
+        for pr in (
+            gh_json(
+                "pr", "list", "--state", "open", "--limit", "100", "--json",
+                "number,headRefName,files,title,labels,isCrossRepository",
+            )
+            or []
+        )
+        if not pr.get("isCrossRepository")
+    ]
     open_runs = gh_json("run", "list", "--workflow", BUILD_WORKFLOW, "--limit", "50",
                         "--json", "databaseId,status,displayTitle") or []
     issue_dependencies = load_issue_dependencies()

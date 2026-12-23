@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from datetime import UTC, datetime, timedelta
 
@@ -22,6 +23,21 @@ def _insert_bar(db: LocalDatabase, bar_id: str, slug: str, name: str = "My Bar")
             "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (bar_id, slug, name, "", "USD", 0, NOW, NOW),
         )
+    )
+
+
+def _count(db: LocalDatabase, table: str) -> int:
+    row = asyncio.run(db.fetch_one(f"SELECT COUNT(*) AS count FROM {table}"))
+    assert row is not None
+    return row["count"]
+
+
+def _post_json_ascii(client: TestClient, path: str, body: dict):
+    """Send JSON with ``\\uXXXX`` escapes (httpx's json= uses ensure_ascii=False)."""
+    return client.post(
+        path,
+        content=json.dumps(body).encode("ascii"),
+        headers={"Content-Type": "application/json"},
     )
 
 
@@ -183,3 +199,23 @@ def test_record_funnel_event_prunes_old_rows(
     assert response.status_code == 202
     rows = asyncio.run(db.fetch_all("SELECT id FROM funnel_events"))
     assert [row["id"] for row in rows] == [response.json()["id"]]
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"event": "menu_viewed", "bar_slug": "\ud800"},
+        {"event": "\ud800"},
+        {"event": "menu_viewed", "\ud800": "x"},
+    ],
+)
+def test_record_funnel_event_rejects_non_utf8_encodable_strings(
+    client: TestClient, db: LocalDatabase, body: dict
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+
+    response = _post_json_ascii(client, "/api/bars/funnel-events", body)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid UTF-8 string"}
+    assert _count(db, "funnel_events") == 0
+    assert _count(db, "server_errors") == 0

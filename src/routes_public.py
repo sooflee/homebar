@@ -14,14 +14,15 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+from auth import is_utf8_encodable
 from deps import DbSession
-from error_store import prune_error_table
+from error_store import allow_client_error_report, prune_error_table
 from menu import fetch_bar_by_slug, fetch_public_menu
-from release import release_id
+from release import normalize_release, release_id
 
 router = APIRouter(prefix="/api/bars", tags=["public"])
 
@@ -37,28 +38,97 @@ TrimmedToken = Annotated[
 TrimmedShort = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 TrimmedNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 TrimmedItemNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
-TrimmedRoute = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-]
-TrimmedErrorName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
-]
-TrimmedErrorMessage = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
-TrimmedRelease = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
 OptionalBarSlug = Annotated[
     str | None, StringConstraints(strip_whitespace=True, max_length=100)
 ]
 
 GUEST_TOKEN_RE = re.compile(r"guest_token=[^&\s\"']*", re.IGNORECASE)
 CLIENT_ERROR_LOGGER = logging.getLogger("homebar.client_errors")
+ROUTE_RE = re.compile(r"/[A-Za-z0-9._~%/-]*")
+ERROR_NAME_RE = re.compile(r"[A-Za-z0-9_.$: -]+")
+RELEASE_RE = re.compile(r"dev|[0-9a-fA-F]{7,40}")
+ERROR_MESSAGE_MAX_LEN = 500
+
+
+def _contains_non_utf8(value: Any) -> bool:
+    if isinstance(value, str):
+        return not is_utf8_encodable(value)
+    if isinstance(value, dict):
+        return any(
+            _contains_non_utf8(key) or _contains_non_utf8(item)
+            for key, item in value.items()
+        )
+    if isinstance(value, list):
+        return any(_contains_non_utf8(item) for item in value)
+    return False
+
+
+async def _reject_non_utf8_json(request: Request) -> None:
+    body = await request.body()
+    if not body:
+        return
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return
+    if _contains_non_utf8(payload):
+        raise HTTPException(status_code=422, detail="Invalid UTF-8 string")
+
+
+def _clean_error_message(value: str) -> str:
+    text = "".join(ch if ch.isprintable() else " " for ch in value.strip())
+    return text.strip()
 
 
 class ClientErrorReport(BaseModel):
-    route: TrimmedRoute
-    error_name: TrimmedErrorName
-    error_message: TrimmedErrorMessage = ""
+    route: str
+    error_name: str
+    error_message: str = ""
     bar_slug: OptionalBarSlug = None
-    release: TrimmedRelease = ""
+    release: str = ""
+
+    @field_validator("route", mode="before")
+    @classmethod
+    def _validate_route(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("route must be a string")
+        raw = value.strip()
+        if not raw.startswith("/"):
+            raise ValueError("invalid route")
+        path = _sanitize_route(raw)
+        if not 1 <= len(path) <= 200 or not ROUTE_RE.fullmatch(path):
+            raise ValueError("invalid route")
+        return path
+
+    @field_validator("error_name", mode="before")
+    @classmethod
+    def _validate_error_name(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("error_name must be a string")
+        name = value.strip()
+        if not 1 <= len(name) <= 100 or not ERROR_NAME_RE.fullmatch(name):
+            raise ValueError("invalid error_name")
+        return name
+
+    @field_validator("error_message", mode="before")
+    @classmethod
+    def _validate_error_message(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("error_message must be a string")
+        message = _clean_error_message(value)
+        if len(message) > ERROR_MESSAGE_MAX_LEN:
+            raise ValueError("error_message is too long")
+        return message
+
+    @field_validator("release", mode="before")
+    @classmethod
+    def _validate_release(cls, value: object) -> str:
+        if not isinstance(value, str):
+            raise ValueError("release must be a string")
+        text = value.strip()
+        if text and not RELEASE_RE.fullmatch(text):
+            raise ValueError("invalid release")
+        return normalize_release(text)
 
 
 class FunnelEventIn(BaseModel):
@@ -97,10 +167,25 @@ def _redact_guest_token(message: str) -> str:
     return GUEST_TOKEN_RE.sub("guest_token=[redacted]", message)
 
 
-@router.post("/client-errors", status_code=202)
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("cf-connecting-ip", "").strip()
+    if forwarded:
+        return forwarded[:64]
+    client = request.client
+    return (client.host if client is not None and client.host else None) or "unknown"
+
+
+@router.post("/client-errors", status_code=202, dependencies=[Depends(_reject_non_utf8_json)])
 async def report_client_error(
     payload: ClientErrorReport, request: Request, db: DbSession
 ) -> JSONResponse:
+    if not await allow_client_error_report(db, _client_ip(request)):
+        return JSONResponse(
+            {"detail": "Too many error reports"},
+            status_code=429,
+            headers={"Retry-After": "60"},
+        )
+
     bar_id: str | None = None
     if payload.bar_slug:
         bar = await fetch_bar_by_slug(db, payload.bar_slug)
@@ -134,7 +219,7 @@ async def report_client_error(
     return JSONResponse({"id": error_id}, status_code=202)
 
 
-@router.post("/funnel-events", status_code=202)
+@router.post("/funnel-events", status_code=202, dependencies=[Depends(_reject_non_utf8_json)])
 async def record_funnel_event(payload: FunnelEventIn, db: DbSession) -> JSONResponse:
     bar_id: str | None = None
     if payload.bar_slug:
@@ -209,7 +294,7 @@ async def create_feedback_record(
     )
 
 
-@router.post("/{slug}/feedback", status_code=201)
+@router.post("/{slug}/feedback", status_code=201, dependencies=[Depends(_reject_non_utf8_json)])
 async def create_guest_feedback(
     slug: str, payload: FeedbackCreate, db: DbSession
 ) -> JSONResponse:
@@ -328,7 +413,7 @@ async def create_guest_order(
     )
 
 
-@router.post("/{slug}/orders", status_code=201)
+@router.post("/{slug}/orders", status_code=201, dependencies=[Depends(_reject_non_utf8_json)])
 async def create_order(slug: str, payload: OrderCreate, db: DbSession) -> JSONResponse:
     return await create_guest_order(db, slug, payload)
 

@@ -34,6 +34,7 @@ from routes_auth import router as auth_router
 from routes_internal import router as internal_router
 from routes_public import router as public_router
 from routes_staff import router as staff_router
+from security_headers import install_security_headers
 
 
 @asynccontextmanager
@@ -51,15 +52,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    local_dev = bool(os.environ.get("HOMEBAR_LOCAL_DB"))
     app = FastAPI(
         title="Homebar API",
         version="0.1.0",
-        docs_url="/api/docs",
-        openapi_url="/api/openapi.json",
+        docs_url="/api/docs" if local_dev else None,
+        openapi_url="/api/openapi.json" if local_dev else None,
         lifespan=lifespan,
     )
 
     install_server_error_logging(app)
+    install_security_headers(app, docs_enabled=local_dev)
 
     # Domain routers first (registered once here). Add new endpoints in these modules.
     app.include_router(auth_router)
