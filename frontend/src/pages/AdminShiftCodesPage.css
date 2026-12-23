@@ -5,6 +5,18 @@
   color: var(--ink);
 }
 
+.admin-shift-codes .back-link {
+  margin: 0 0 1rem;
+}
+
+.admin-shift-codes .back-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .admin-shift-codes h1 {
   margin: 0 0 1.25rem;
   font-size: clamp(2rem, 8vw, 3rem);
@@ -60,7 +72,8 @@
 
 .admin-shift-codes button:focus-visible,
 .admin-shift-codes input:focus-visible,
-.admin-shift-codes select:focus-visible {
+.admin-shift-codes select:focus-visible,
+.admin-shift-codes a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

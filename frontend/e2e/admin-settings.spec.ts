@@ -38,6 +38,20 @@ async function signupOtherBar(request: APIRequestContext, id: string): Promise<s
   return slug
 }
 
+test('admin returns to the dashboard from bar settings', async ({ context, page }) => {
+  const id = uniqueId()
+  const { barName } = await signupAdmin(context, id)
+  await page.goto('/admin/settings')
+  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+  const backLink = page.getByRole('link', { name: 'Back to admin' })
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/admin')
+  await screenshot(page, 'admin-settings-back-link.png')
+  await backLink.click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('heading', { name: barName })).toBeVisible()
+})
+
 test('signed-out visitor is redirected from settings to login', async ({ page }) => {
   await page.goto('/admin/settings')
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fsettings$/)

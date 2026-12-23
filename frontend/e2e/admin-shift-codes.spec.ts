@@ -2,18 +2,33 @@ import { expect, test, type BrowserContext } from '@playwright/test'
 
 import { screenshot } from './helpers'
 
-async function signupAdmin(context: BrowserContext): Promise<void> {
+async function signupAdmin(context: BrowserContext): Promise<string> {
   const id = crypto.randomUUID().slice(0, 8)
+  const barName = `Bar ${id}`
   const response = await context.request.post('/api/auth/signup', {
     data: {
       email: `admin-${id}@example.com`,
       password: 'password123',
-      bar_name: `Bar ${id}`,
+      bar_name: barName,
       slug: `bar-${id}`,
     },
   })
   expect(response.status()).toBe(201)
+  return barName
 }
+
+test('admin returns to the dashboard from shift codes', async ({ context, page }) => {
+  const barName = await signupAdmin(context)
+  await page.goto('/admin/shift-codes')
+  await expect(page.getByRole('heading', { name: 'Shift codes' })).toBeVisible()
+  const backLink = page.getByRole('link', { name: 'Back to admin' })
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/admin')
+  await screenshot(page, 'admin-shift-codes-back-link.png')
+  await backLink.click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('heading', { name: barName })).toBeVisible()
+})
 
 test('admin creates a shift code, sees the plaintext once, and copies it', async ({
   context,
