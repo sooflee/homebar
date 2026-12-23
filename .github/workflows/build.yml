@@ -37,6 +37,11 @@ jobs:
       AGENT_RESULT_FILE: /tmp/agent-result.json
       SHOT_DIR: /tmp/ui-shots
       REPRO_LOG: /tmp/repro-gate.log
+      # Ignore agent-writable global/system git config; the sanitize step recreates a fresh
+      # trusted global credential config before token-bearing git operations.
+      GIT_CONFIG_GLOBAL: /tmp/homebar-gitconfig
+      GIT_CONFIG_SYSTEM: /dev/null
+      GIT_ATTR_NOSYSTEM: "1"
     steps:
       - name: Require groomed spec
         env:
@@ -140,7 +145,7 @@ jobs:
         run: |
           rm -rf /tmp/harness /tmp/harness-src
           mkdir -p /tmp/harness /tmp/harness-src
-          gh api "repos/$GITHUB_REPOSITORY/tarball/main" | tar -xz -C /tmp/harness-src --strip-components=1
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz -C /tmp/harness-src --strip-components=1
           cp -r /tmp/harness-src/.github/. /tmp/harness/
           rm -rf /tmp/harness-src
           rm -f /tmp/issue-context.md
@@ -158,20 +163,24 @@ jobs:
           bash /tmp/harness/scripts/verify-with-fix.sh
 
       # The fixer write agent could have modified /tmp/harness or .git hooks/config too.
-      # Re-fetch a fresh harness from GitHub main and reset git metadata to a clean,
+      # Re-fetch a fresh harness at this workflow SHA and reset git metadata to a clean,
       # hook-free state before any token-bearing git/gh step (Open PR / Review loop).
+      # Residual same-job risk: a malicious agent could leave background processes or read
+      # /proc/<pid>/environ; full isolation requires running write agents in a separate job.
       - name: Refresh trusted harness and sanitize git (after write agents)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           rm -rf /tmp/harness /tmp/harness-src
           mkdir -p /tmp/harness /tmp/harness-src
-          gh api "repos/$GITHUB_REPOSITORY/tarball/main" | tar -xz -C /tmp/harness-src --strip-components=1
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz -C /tmp/harness-src --strip-components=1
           cp -r /tmp/harness-src/.github/. /tmp/harness/
           rm -rf /tmp/harness-src
           rm -rf .git/hooks
           mkdir -p .git/hooks
           rm -f .git/info/attributes .git/info/exclude
+          rm -f "$GIT_CONFIG_GLOBAL"
+          : > "$GIT_CONFIG_GLOBAL"
           cat > .git/config <<EOF
           [core]
           	repositoryformatversion = 0
@@ -246,7 +255,7 @@ jobs:
           # happen before any harness is staged, and write agents may have tampered /tmp.
           rm -rf /tmp/harness-failure
           mkdir -p /tmp/harness-failure
-          gh api "repos/$GITHUB_REPOSITORY/tarball/main" | tar -xz -C /tmp/harness-failure --strip-components=1
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz -C /tmp/harness-failure --strip-components=1
           bash /tmp/harness-failure/.github/scripts/comment-failure.sh || true
 
       # workflow_run completion events are suppressed for GITHUB_TOKEN-dispatched runs, so

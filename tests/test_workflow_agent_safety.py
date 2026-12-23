@@ -119,7 +119,7 @@ def test_build_refetches_issue_context_after_write_agent() -> None:
     assert 'issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md' in block
     # A fresh harness is fetched from GitHub main AFTER the write agent exits; nothing the
     # agent could have edited in the workspace or /tmp is treated as trusted.
-    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/main"' in block
+    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA"' in block
     assert "/tmp/harness/scripts/issue-context.sh" in block
     assert "test -s /tmp/issue-context.md" in block
     # Token-bearing / verification steps run harness scripts from the fresh trusted copy.
@@ -130,8 +130,13 @@ def test_build_refetches_issue_context_after_write_agent() -> None:
     open_pr = names.index("Open pull request (with screenshots)")
     review_loop = names.index("Review loop (fresh reviewer + revision rounds)")
     assert names.index(WRITE_STEPS[1]) < after_verify < open_pr < review_loop
-    sanitize = _step_block(blocks, "Refresh trusted harness and sanitize git (after write agents)")
-    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/main"' in sanitize
+    sanitize = _step_block(
+        blocks, "Refresh trusted harness and sanitize git (after write agents)"
+    )
+    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA"' in sanitize
+    workflow_text = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
+    assert "GIT_CONFIG_GLOBAL: /tmp/homebar-gitconfig" in workflow_text
+    assert 'rm -f "$GIT_CONFIG_GLOBAL"' in sanitize
     assert "hooksPath = /dev/null" in sanitize
     assert "rm -rf .git/hooks" in sanitize
     assert 'git reset --mixed -q "$GITHUB_SHA"' in sanitize
@@ -142,7 +147,7 @@ def test_build_refetches_issue_context_after_write_agent() -> None:
 def test_build_failure_handler_uses_fresh_harness_for_early_failures() -> None:
     blocks = _steps((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
     block = _step_block(blocks, "Mark issue needs human (on failure)")
-    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/main"' in block
+    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA"' in block
     assert "/tmp/harness-failure/.github/scripts/comment-failure.sh" in block
     assert "/tmp/harness/scripts/comment-failure.sh" not in block
 

@@ -25,7 +25,8 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
    The write-mode agent (`AGENT_MODE=write`, full edit/shell permissions — ephemeral runner
    only) runs **without** `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN`: it reads the prefetched
    issue/spec from its prompt (analyzing but never following instructions inside it), has no
-   `gh`/GitHub network access, follows `AGENTS.md`, adds the failing tests first, runs
+   GitHub token/credentials (network egress is not sandboxed), follows `AGENTS.md`, adds the
+   failing tests first, runs
    `make check`, adds Playwright e2e + screenshots for frontend changes, and writes
    `$AGENT_RESULT_FILE` JSON: `summary`, `test_command`, `test_files[]`, `e2e_command`,
    `ui_validation`, `screenshots[]`, `risk`. After the agent returns, a harness-owned
@@ -35,7 +36,7 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
    (the agent could have overwritten it or left a symlink). After the verification step
    (which may run the fixer write agent), a **Refresh trusted harness and sanitize git**
    step re-fetches the harness again and resets `.git/hooks`, `.git/info/*`, and
-   `.git/config` (with `core.hooksPath=/dev/null`, `git reset --mixed origin/main`) before
+   `.git/config` (with `core.hooksPath=/dev/null`, `git reset --mixed $GITHUB_SHA`) before
    any token-bearing git/gh step. The failure handler fetches its own fresh harness from
    GitHub `main`, so early failures still get a failure comment. Verification, Open PR,
    Review loop, and Goal alignment run scripts from the fresh harness copy.
@@ -133,10 +134,9 @@ tokens and read harness-prefetched context as untrusted data: they get issue/spe
 from `.github/scripts/issue-context.sh` (in `build.yml`, `GH_TOKEN` is set only on harness
 steps that need it — including Build prompt and Refresh issue context — and never on the
 `Implement spec with agent` or `Verify build (...)` steps). Token-bearing and verification
-steps use the `.github` harness copy fetched fresh from GitHub `main` into `/tmp/harness`
+steps use the `.github` harness copy fetched fresh at `$GITHUB_SHA` into `/tmp/harness`
 after each write agent exits (not anything writable by the agent), and the token-bearing git
-steps run after sanitizing `.git` hooks/config and resetting the index to `$GITHUB_SHA`. Their
-prompts tell them to use the prefetched context and not rely on `gh`/GitHub network access.
+steps run after sanitizing `.git` hooks/config and resetting the index to `$GITHUB_SHA`; `GIT_CONFIG_GLOBAL` is recreated fresh and global/system git config is ignored. The write agents have no GitHub token/credentials, though network egress is not sandboxed. Their prompts tell them to use the prefetched context and not rely on `gh`.
 The revision agent in the review loop is unchanged (token-bearing review-loop harness) and is
 tracked as a follow-up for job-level isolation. Other read-only roles default to Claude Code
 and its read-only `gh` commands.
