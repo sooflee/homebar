@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import StaffQueuePage from '../pages/StaffQueuePage'
 
 const mePayload = {
@@ -186,6 +186,88 @@ describe('StaffQueuePage auth and headings', () => {
     ).toBeTruthy()
     expect(screen.getByRole('alert').textContent).toBe('Could not load queue')
     expect(calls.some((call) => call.url === '/api/staff/orders')).toBe(false)
+  })
+})
+
+describe('StaffQueuePage polling lifecycle', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('stops polling after a mid-session 401 on the queue refresh', async () => {
+    vi.useFakeTimers()
+    let ordersCalls = 0
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        ordersCalls += 1
+        if (ordersCalls === 1) return jsonResponse({ orders: [] })
+        return jsonResponse({ detail: 'Not authenticated' }, 401)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByRole('heading', { level: 1, name: 'Order queue' })).toBeTruthy()
+    expect(ordersCalls).toBe(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
+    ).toBeTruthy()
+    const ordersAfterSignOut = calls.filter(
+      (call) => call.method === 'GET' && call.url === '/api/staff/orders',
+    ).length
+    expect(ordersAfterSignOut).toBe(2)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    const ordersLater = calls.filter(
+      (call) => call.method === 'GET' && call.url === '/api/staff/orders',
+    ).length
+    expect(ordersLater).toBe(ordersAfterSignOut)
+  })
+
+  it('stops polling after a 401 on an order status update', async () => {
+    vi.useFakeTimers()
+    const order = createOrder()
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [order] })
+      }
+      if (url === `/api/staff/orders/${order.id}` && method === 'PATCH') {
+        return jsonResponse({ detail: 'Not authenticated' }, 401)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
+    ).toBeTruthy()
+    const getOrders = () =>
+      calls.filter((call) => call.method === 'GET' && call.url === '/api/staff/orders').length
+    const before = getOrders()
+    expect(before).toBe(1)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    expect(getOrders()).toBe(before)
   })
 })
 
