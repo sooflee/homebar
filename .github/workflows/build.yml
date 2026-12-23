@@ -37,6 +37,11 @@ jobs:
       AGENT_RESULT_FILE: /tmp/agent-result.json
       SHOT_DIR: /tmp/ui-shots
       REPRO_LOG: /tmp/repro-gate.log
+      # Ignore agent-writable global/system git config; the sanitize step recreates a fresh
+      # trusted global credential config before token-bearing git operations.
+      GIT_CONFIG_GLOBAL: /tmp/homebar-gitconfig
+      GIT_CONFIG_SYSTEM: /dev/null
+      GIT_ATTR_NOSYSTEM: "1"
     steps:
       - name: Require groomed spec
         env:
@@ -96,11 +101,19 @@ jobs:
           (cd frontend && npx playwright install --with-deps chromium)
 
       - name: Build prompt
-        run: sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' .github/agent/build-prompt.md > /tmp/build-prompt.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' .github/agent/build-prompt.md > /tmp/build-prompt.md
+          rm -f /tmp/issue-context.md
+          if ! bash .github/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md; then
+            echo "Failed to pre-fetch issue + spec context for #$ISSUE_NUMBER" >&2
+            exit 1
+          fi
+          cat /tmp/issue-context.md >> /tmp/build-prompt.md
 
       - name: Implement spec with agent
         env:
-          GH_TOKEN: ${{ github.token }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -123,23 +136,74 @@ jobs:
             exit 1
           fi
 
-      - name: Verify build (make check + repro gate + Playwright; auto-fix up to 2)
+      # The write agent had full file access (including /tmp/harness and /tmp/issue-context.md).
+      # Fetch a fresh harness tarball from GitHub main after the agent exits, never trust
+      # anything the agent could have edited, and re-fetch the issue/spec context safely.
+      - name: Refresh issue context (after write agent)
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf /tmp/harness /tmp/harness-src
+          mkdir -p /tmp/harness /tmp/harness-src
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz -C /tmp/harness-src --strip-components=1
+          cp -r /tmp/harness-src/.github/. /tmp/harness/
+          rm -rf /tmp/harness-src
+          rm -f /tmp/issue-context.md
+          bash /tmp/harness/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md
+          test -s /tmp/issue-context.md
+
+      - name: Verify build (make check + repro gate + Playwright; auto-fix up to 2)
+        env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           FIX_MAX_ATTEMPTS: "2"
         run: |
           mkdir -p "$SHOT_DIR"
-          .github/scripts/verify-with-fix.sh
+          bash /tmp/harness/scripts/verify-with-fix.sh
+
+      # The fixer write agent could have modified /tmp/harness or .git hooks/config too.
+      # Re-fetch a fresh harness at this workflow SHA and reset git metadata to a clean,
+      # hook-free state before any token-bearing git/gh step (Open PR / Review loop).
+      # Residual same-job risk: a malicious agent could leave background processes or read
+      # /proc/<pid>/environ; full isolation requires running write agents in a separate job.
+      - name: Refresh trusted harness and sanitize git (after write agents)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf /tmp/harness /tmp/harness-src
+          mkdir -p /tmp/harness /tmp/harness-src
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz -C /tmp/harness-src --strip-components=1
+          cp -r /tmp/harness-src/.github/. /tmp/harness/
+          rm -rf /tmp/harness-src
+          rm -rf .git/hooks
+          mkdir -p .git/hooks
+          rm -f .git/info/attributes .git/info/exclude
+          rm -f "$GIT_CONFIG_GLOBAL"
+          : > "$GIT_CONFIG_GLOBAL"
+          cat > .git/config <<EOF
+          [core]
+          	repositoryformatversion = 0
+          	filemode = true
+          	bare = false
+          	logallrefupdates = true
+          	hooksPath = /dev/null
+          [remote "origin"]
+          	url = https://github.com/${GITHUB_REPOSITORY}.git
+          	fetch = +refs/heads/*:refs/remotes/origin/*
+          EOF
+          gh auth setup-git >/dev/null 2>&1 || true
+          git fetch -q origin main
+          # Reset to the workflow's original base commit, not latest origin/main, so the
+          # working tree diff still represents all of this build's changes.
+          git reset --mixed -q "$GITHUB_SHA"
 
       - name: Open pull request (with screenshots)
         shell: bash -euo pipefail {0}
         env:
           GH_TOKEN: ${{ github.token }}
           PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
-        run: .github/scripts/open-pr.sh | tee /tmp/pr-url.txt
+        run: bash /tmp/harness/scripts/open-pr.sh | tee /tmp/pr-url.txt
 
       # Fresh reviewer -> inline PR review -> up to 2 revision rounds (write agent fixes
       # findings, checks + repro gate + e2e re-run, PR updated) -> re-review.
@@ -151,7 +215,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           MAX_REVIEW_ROUNDS: "2"
-        run: .github/scripts/review-loop.sh
+        run: bash /tmp/harness/scripts/review-loop.sh
 
       # GITHUB_TOKEN-created PRs do not trigger pull_request workflows, so run the goal
       # alignment gate here too. A human must confirm the goal if the PR is off-goal/unclear.
@@ -167,7 +231,7 @@ jobs:
           git fetch -q origin main
           git checkout -q origin/main -- docs/GOALS.md docs/kb/graph.json
           pr_number="$(gh pr view "agent/issue-${ISSUE_NUMBER}" --json number -q .number)"
-          .github/scripts/alignment-check.sh "$pr_number"
+          bash /tmp/harness/scripts/alignment-check.sh "$pr_number"
 
       - name: Mark issue done
         env:
@@ -187,7 +251,12 @@ jobs:
           done
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
             -f "labels[]=agent:needs-human" >/dev/null || true
-          bash .github/scripts/comment-failure.sh || true
+          # Always fetch the failure commenter fresh from GitHub main: early failures
+          # happen before any harness is staged, and write agents may have tampered /tmp.
+          rm -rf /tmp/harness-failure
+          mkdir -p /tmp/harness-failure
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz -C /tmp/harness-failure --strip-components=1
+          bash /tmp/harness-failure/.github/scripts/comment-failure.sh || true
 
       # workflow_run completion events are suppressed for GITHUB_TOKEN-dispatched runs, so
       # explicitly nudge the Scheduler to free the WIP slot and dispatch the next issue.

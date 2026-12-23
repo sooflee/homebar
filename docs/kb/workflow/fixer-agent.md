@@ -11,13 +11,19 @@ push. No features, no new dependencies, never weaken tests or skip checks, never
 
 `.github/scripts/verify-with-fix.sh` replaces the separate verification steps:
 
-1. Validates `$AGENT_RESULT_FILE` JSON, then runs `make check` → repro gate
-   (`repro-gate.sh`) → Playwright e2e (`e2e_command`).
+1. Fails closed if the harness-refreshed issue/spec context is missing, validates
+   `$AGENT_RESULT_FILE` JSON, then runs `make check` → repro gate (`repro-gate.sh`) →
+   Playwright e2e (`e2e_command`).
 2. If validation or any gate fails, a write-mode fixer agent (`.github/agent/fix-prompt.md`,
-   phase "build verification, before the PR exists") gets the failure-log tail in its prompt
-   (including malformed-JSON parse errors). It fixes the root cause, updates
-   `$AGENT_RESULT_FILE` if tests/commands/screenshots changed, and leaves the working tree
-   ready.
+   phase "build verification, before the PR exists") gets `/tmp/issue-context.md` (the
+   harness-refreshed issue/spec re-fetched after the build agent ran) appended before the
+   failure-log tail in its prompt (including malformed-JSON parse errors), marked as untrusted
+   data. The
+   fixer subprocess runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (network egress is
+   not sandboxed) and its prompt tells it to use the prefetched context and not rely on `gh`.
+   It fixes the
+   root cause, updates `$AGENT_RESULT_FILE` if tests/commands/screenshots changed, and leaves
+   the working tree ready.
 3. Gates re-run. Repeat up to `FIX_MAX_ATTEMPTS` (default **2**).
 4. All green → continue to `open-pr.sh`. Still failing after 2 attempts → step fails → build
    fails → issue gets `agent:needs-human` (human inspects the failed run log).
@@ -72,6 +78,12 @@ gh workflow run fix.yml -R sooflee/homebar -f pr_number=22 -f force=true
 
 ## Guardrails
 
+- The build-phase fixer write agent runs with GitHub tokens unset and consumes only
+  harness-prefetched untrusted context (no GitHub token/credentials; network egress is not
+  sandboxed). Review/alignment harnesses keep their own token and also strip it from the
+  agent process. The PR fixer (`fix-checks.sh`) keeps its token and uses `gh` for PR/issue
+  context. The revision agent in the review loop remains token-bearing for now (job-isolation
+  follow-up).
 - Max **2** auto-fix attempts per PR (fix comments) and 2 per build verification; manual
   `force=true` is the only way past it and is human-triggered.
 - Only pushes when `make check` + Playwright e2e pass locally; failed attempts discard the

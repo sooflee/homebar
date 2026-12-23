@@ -17,6 +17,15 @@ REPRO_LOG="${REPRO_LOG:-/tmp/repro-gate.log}"
 ISSUE_NUMBER="${ISSUE_NUMBER:-n/a}"
 MAX_ATTEMPTS="${FIX_MAX_ATTEMPTS:-2}"
 
+# Read the harness-refreshed issue/spec context once, before any fixer agent runs, so a fixer
+# cannot swap the context file between attempts. Fail closed if the contract is missing.
+ISSUE_CONTEXT_FILE="${ISSUE_CONTEXT_FILE:-/tmp/issue-context.md}"
+if [ ! -s "$ISSUE_CONTEXT_FILE" ]; then
+  echo "verify-with-fix: missing prefetched issue context ($ISSUE_CONTEXT_FILE)" >&2
+  exit 1
+fi
+issue_context="$(cat "$ISSUE_CONTEXT_FILE")"
+
 attempt=0
 while true; do
   fail_log="$(mktemp)"
@@ -83,6 +92,9 @@ while true; do
   prompt_file="$(mktemp)"
   sed "s|\${PR_NUMBER}|n/a|g; s|\${ISSUE_NUMBER}|${ISSUE_NUMBER}|g; s|\${PHASE}|build verification, before the PR exists|g" \
     "$SCRIPT_DIR/../agent/fix-prompt.md" > "$prompt_file"
+  if [ -n "$issue_context" ]; then
+    printf '\n\n%s\n' "$issue_context" >> "$prompt_file"
+  fi
   {
     printf '\n\n## Failure context\n\nThe build verification gates (including agent result JSON validation) failed before a PR was opened.\n\n```text\n'
     tail -n 160 "$fail_log"
@@ -90,7 +102,7 @@ while true; do
   } >> "$prompt_file"
 
   set +e
-  AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$prompt_file" > /tmp/fix-stdout.log 2> /tmp/fix-stderr.log
+  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$prompt_file" > /tmp/fix-stdout.log 2> /tmp/fix-stderr.log
   rc=$?
   set -e
   if [ "$rc" -ne 0 ]; then

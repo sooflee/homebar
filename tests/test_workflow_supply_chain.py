@@ -337,8 +337,9 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
     assert build.get("GH_TOKEN") == {
         "Require groomed spec",
         "Mark issue running",
-        "Implement spec with agent",
-        "Verify build (make check + repro gate + Playwright; auto-fix up to 2)",
+        "Build prompt",
+        "Refresh issue context (after write agent)",
+        "Refresh trusted harness and sanitize git (after write agents)",
         "Open pull request (with screenshots)",
         "Review loop (fresh reviewer + revision rounds)",
         "Goal alignment check (goals + knowledge graph)",

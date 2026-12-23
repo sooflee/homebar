@@ -251,7 +251,8 @@
         ".github/workflows/build.yml",
         ".github/agent/build-prompt.md",
         ".github/scripts/repro-gate.sh",
-        ".github/scripts/open-pr.sh"
+        ".github/scripts/open-pr.sh",
+        ".github/scripts/issue-context.sh"
       ]
     },
     {
@@ -1322,13 +1323,6 @@
       "url": "https://github.com/sooflee/homebar/issues/123"
     },
     {
-      "id": "issue:154",
-      "type": "issue",
-      "label": "Deterministic graph.json conflict resolution + serialized merge gate",
-      "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/154"
-    },
-    {
       "id": "cap:agent-recovery",
       "type": "capability",
       "label": "Agent recovery: auto-clear stale agent:needs-human labels on green, reviewed, aligned PRs (deduped recovery comment; blocked states keep the label)",
@@ -1339,6 +1333,20 @@
         "tests/test_recover_stale.py",
         "docs/kb/workflow/agent-recovery.md"
       ]
+    },
+    {
+      "id": "issue:152",
+      "type": "issue",
+      "label": "Auto-recover stale needs-human labels",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/152"
+    },
+    {
+      "id": "issue:154",
+      "type": "issue",
+      "label": "Deterministic graph.json conflict resolution + serialized merge gate",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/154"
     },
     {
       "id": "cap:ops-metrics",
@@ -1356,18 +1364,18 @@
       ]
     },
     {
-      "id": "issue:152",
-      "type": "issue",
-      "label": "Auto-recover stale needs-human labels",
-      "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/152"
-    },
-    {
       "id": "issue:153",
       "type": "issue",
       "label": "Workflow health digest, stale-work alerts, and Actions budget freeze",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/153"
+    },
+    {
+      "id": "issue:155",
+      "type": "issue",
+      "label": "Strip GitHub tokens from write-agent steps and prefetch issue/spec context",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/155"
     }
   ],
   "edges": [
@@ -2917,21 +2925,6 @@
       "rel": "serves"
     },
     {
-      "from": "issue:154",
-      "to": "goal:agent-workflow",
-      "rel": "serves"
-    },
-    {
-      "from": "issue:154",
-      "to": "goal:quality-operability",
-      "rel": "serves"
-    },
-    {
-      "from": "cap:conflict-repair",
-      "to": "issue:154",
-      "rel": "tracked_by"
-    },
-    {
       "from": "goal:party-proof-reliability",
       "to": "cap:feedback-digest",
       "rel": "requires"
@@ -3002,6 +2995,36 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:conflict-repair",
+      "to": "issue:154",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:agent-recovery",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:agent-recovery",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:154",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:154",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:build-pipeline",
+      "to": "issue:155",
+      "rel": "tracked_by"
+    },
+    {
       "from": "cap:ops-metrics",
       "to": "comp:agent-workflow",
       "rel": "implemented_in"
@@ -3012,18 +3035,13 @@
       "rel": "tracked_by"
     },
     {
-      "from": "goal:agent-workflow",
-      "to": "cap:agent-recovery",
-      "rel": "requires"
+      "from": "cap:review-loop",
+      "to": "issue:155",
+      "rel": "tracked_by"
     },
     {
       "from": "goal:agent-workflow",
       "to": "cap:ops-metrics",
-      "rel": "requires"
-    },
-    {
-      "from": "goal:quality-operability",
-      "to": "cap:agent-recovery",
       "rel": "requires"
     },
     {
@@ -3038,6 +3056,16 @@
     },
     {
       "from": "issue:153",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:155",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:155",
       "to": "goal:quality-operability",
       "rel": "serves"
     }

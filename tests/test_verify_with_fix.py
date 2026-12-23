@@ -49,10 +49,13 @@ def test_invalid_agent_result_json_is_handed_to_fixer_agent(tmp_path: Path) -> N
     # Raw newline inside a JSON string: invalid JSON (control character).
     result_file.write_text('{"summary": "line one\nline two"}\n', encoding="utf-8")
     capture = tmp_path / "captured-prompt.txt"
+    env_capture = tmp_path / "captured-env.txt"
     _write_executable(
         scripts / "agent-run.sh",
         f"""#!/usr/bin/env bash
 cat "$1" > "{capture}"
+printf 'GH_TOKEN=%s\\nGITHUB_TOKEN=%s\\nPUSH_TOKEN=%s\\n' \\
+  "${{GH_TOKEN:-unset}}" "${{GITHUB_TOKEN:-unset}}" "${{PUSH_TOKEN:-unset}}" > "{env_capture}"
 cat > "$AGENT_RESULT_FILE" <<'JSON'
 {json.dumps(VALID_RESULT)}
 JSON
@@ -62,6 +65,11 @@ echo "fixed result JSON"
 
     bin_dir = tmp_path / "bin"
     _write_executable(bin_dir / "make", "#!/usr/bin/env bash\nexit 0\n")
+    context_file = tmp_path / "issue-context.md"
+    context_file.write_text(
+        "## Pre-fetched issue + spec context (harness)\n\nSpec text.\n",
+        encoding="utf-8",
+    )
 
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}:{env['PATH']}"
@@ -69,6 +77,7 @@ echo "fixed result JSON"
         {
             "ISSUE_NUMBER": "125",
             "AGENT_RESULT_FILE": str(result_file),
+            "ISSUE_CONTEXT_FILE": str(context_file),
             "SHOT_DIR": str(tmp_path / "shots"),
             "REPRO_LOG": str(tmp_path / "repro.log"),
             "FIX_MAX_ATTEMPTS": "1",
@@ -85,12 +94,48 @@ echo "fixed result JSON"
     assert proc.returncode == 0, proc.stderr
     assert capture.is_file(), "fixer agent was not invoked for invalid result JSON"
     prompt = capture.read_text(encoding="utf-8")
+    assert "## Pre-fetched issue + spec context (harness)" in prompt
+    assert "Spec text." in prompt
+    assert prompt.index("Spec text.") < prompt.index("## Failure context")
     assert "agent result JSON validation FAILED" in prompt
     assert "control characters" in prompt
+    assert "GH_TOKEN=unset" in env_capture.read_text(encoding="utf-8")
+    assert "GITHUB_TOKEN=unset" in env_capture.read_text(encoding="utf-8")
+    assert "PUSH_TOKEN=unset" in env_capture.read_text(encoding="utf-8")
     assert json.loads(result_file.read_text(encoding="utf-8"))["summary"] == "ok"
+
+
+def test_missing_issue_context_fails_closed_before_fixer(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    scripts = repo / ".github" / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy2(SCRIPT, scripts / "verify-with-fix.sh")
+    marker = tmp_path / "fixer-invoked"
+    _write_executable(
+        scripts / "agent-run.sh",
+        f'#!/usr/bin/env bash\ntouch "{marker}"\n',
+    )
+    env = os.environ.copy()
+    env.update(
+        {
+            "AGENT_RESULT_FILE": str(tmp_path / "agent-result.json"),
+            "ISSUE_CONTEXT_FILE": str(tmp_path / "missing-context.md"),
+            "FIX_MAX_ATTEMPTS": "1",
+        }
+    )
+    proc = subprocess.run(
+        ["bash", str(scripts / "verify-with-fix.sh")],
+        cwd=repo,
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 1
+    assert "missing prefetched issue context" in proc.stderr
+    assert not marker.exists()
 
 
 def test_build_workflow_defers_result_json_validation_to_verify_autofix() -> None:
     workflow = BUILD_WORKFLOW.read_text(encoding="utf-8")
     assert 'jq . "$AGENT_RESULT_FILE"' not in workflow
-    assert ".github/scripts/verify-with-fix.sh" in workflow
+    assert "/tmp/harness/scripts/verify-with-fix.sh" in workflow
