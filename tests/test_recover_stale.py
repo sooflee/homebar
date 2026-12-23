@@ -104,9 +104,19 @@ elif args[:1] == ["api"]:
     sha = path.split("/commits/")[1].split("/")[0]
     checks = state.get("checks", {}).get(sha, {})
     if "/check-runs" in path:
-        print(json.dumps({"check_runs": checks.get("check_runs", [])}))
+        pages = checks.get("check_runs_pages")
+        if pages is not None:
+            for page in pages:
+                print(json.dumps({"check_runs": page}))
+        else:
+            print(json.dumps({"check_runs": checks.get("check_runs", [])}))
     elif path.endswith("/status"):
-        print(json.dumps({"statuses": checks.get("statuses", [])}))
+        pages = checks.get("statuses_pages")
+        if pages is not None:
+            for page in pages:
+                print(json.dumps({"statuses": page}))
+        else:
+            print(json.dumps({"statuses": checks.get("statuses", [])}))
     else:
         sys.exit(1)
 elif args[:2] == ["issue", "view"]:
@@ -319,6 +329,7 @@ def test_blocked_prs_keep_needs_human_labels(tmp_path: Path) -> None:
 
     cases: list[dict[str, Any]] = [
         {"mergeable": "CONFLICTING"},
+        {"mergeable": "UNKNOWN"},
         {"mergeStateStatus": "DIRTY"},
         {"isDraft": True},
         {"labels": labels("needs-revision")},
@@ -360,6 +371,81 @@ def test_failing_or_missing_required_check_blocks_recovery(tmp_path: Path) -> No
     state = harness.read_state()
     assert "agent:needs-human" in _pr_labels(state)
     assert "agent:needs-human" in _issue_labels(state)
+
+
+def test_commit_status_rows_count_as_required_checks(tmp_path: Path) -> None:
+    # A required check reported via the commit-status API (rather than check-runs) passes.
+    state = _state()
+    checks = state["checks"][HEAD_SHA]
+    checks["check_runs"] = [
+        run for run in checks["check_runs"] if run["name"] != "review"
+    ]
+    checks["statuses"] = [{"context": "review", "state": "success"}]
+    harness = Harness(tmp_path / "green", state)
+    proc = harness.run()
+    assert proc.returncode == 0, proc.stderr
+    recovered = harness.read_state()
+    assert "agent:needs-human" not in _pr_labels(recovered)
+    assert len(recovered["prs"]["42"]["comments"]) == 1
+
+    # A failing or pending commit status blocks recovery.
+    for index, status_state in enumerate(("failure", "pending")):
+        blocked = _state()
+        blocked["checks"][HEAD_SHA]["check_runs"] = [
+            run for run in blocked["checks"][HEAD_SHA]["check_runs"] if run["name"] != "review"
+        ]
+        blocked["checks"][HEAD_SHA]["statuses"] = [
+            {"context": "review", "state": status_state}
+        ]
+        harness = Harness(tmp_path / f"status-{index}", blocked)
+        proc = harness.run()
+        assert proc.returncode == 0, proc.stderr
+        assert "agent:needs-human" in _pr_labels(harness.read_state())
+
+
+def test_paginated_check_runs_are_parsed(tmp_path: Path) -> None:
+    state = _state()
+    checks = state["checks"][HEAD_SHA]
+    pages = [
+        checks["check_runs"][:2],
+        checks["check_runs"][2:],
+    ]
+    checks["check_runs_pages"] = pages
+    harness = Harness(tmp_path / "all-pages-green", state)
+    assert harness.run().returncode == 0
+    assert "agent:needs-human" not in _pr_labels(harness.read_state())
+
+    failing = _state()
+    failing["checks"][HEAD_SHA]["check_runs_pages"] = [
+        failing["checks"][HEAD_SHA]["check_runs"][:2],
+        [
+            *failing["checks"][HEAD_SHA]["check_runs"][2:4],
+            {"name": "e2e", "status": "completed", "conclusion": "failure"},
+        ],
+    ]
+    harness = Harness(tmp_path / "second-page-red", failing)
+    assert harness.run().returncode == 0
+    assert "agent:needs-human" in _pr_labels(harness.read_state())
+
+
+def test_missing_required_labels_block_recovery(tmp_path: Path) -> None:
+    for index, missing in enumerate(("agent:reviewed", "goal:aligned")):
+        labels = [
+            label
+            for label in _pr(42)["labels"]
+            if label["name"] != missing
+        ]
+        harness = Harness(tmp_path / f"label-{index}", _state({"42": _pr(42, labels=labels)}))
+        proc = harness.run()
+        assert proc.returncode == 0, proc.stderr
+        state = harness.read_state()
+        assert "agent:needs-human" in _pr_labels(state)
+        assert "agent:needs-human" in _issue_labels(state)
+        assert state["prs"]["42"]["comments"] == []
+        assert not any(
+            call[:2] in (["pr", "edit"], ["issue", "edit"], ["pr", "comment"])
+            for call in harness.calls()
+        )
 
 
 def test_issue_without_recoverable_pr_is_untouched(tmp_path: Path) -> None:

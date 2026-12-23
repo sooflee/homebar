@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Recover stale ``agent:needs-human`` labels on open PRs.
 
-A PR is recoverable only when it is open, not draft, not conflicting, labeled
+A PR is recoverable only when it is open, not draft, mergeable, labeled
 ``agent:reviewed`` + ``goal:aligned`` without blocking labels, and every required check
 (``api``, ``web``, ``e2e``, ``review``, ``alignment``) succeeded on its current head SHA.
 For each recoverable PR the script removes ``agent:needs-human`` from the PR and its linked
@@ -139,8 +139,10 @@ def blocking_reasons(pr: dict[str, Any]) -> list[str]:
         reasons.append(f"state={pr.get('state')}")
     if pr.get("isDraft"):
         reasons.append("draft")
-    if pr.get("mergeable") == "CONFLICTING":
-        reasons.append("mergeable=CONFLICTING")
+    # Fail closed on anything other than MERGEABLE (including CONFLICTING and UNKNOWN):
+    # GitHub computes mergeability asynchronously, so UNKNOWN may still turn out conflicting.
+    if pr.get("mergeable") != "MERGEABLE":
+        reasons.append(f"mergeable={pr.get('mergeable')}")
     if pr.get("mergeStateStatus") == "DIRTY":
         reasons.append("mergeStateStatus=DIRTY")
     labels = set(label_names(pr))

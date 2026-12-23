@@ -20,7 +20,8 @@ and leaves one deduped recovery comment.
 
 A PR is recovered only when **all** hold:
 
-- state `OPEN`, not draft, `mergeable` not `CONFLICTING`, `mergeStateStatus` not `DIRTY`;
+- state `OPEN`, not draft, `mergeable` `MERGEABLE` (anything else — `CONFLICTING`,
+  `UNKNOWN` — fails closed), `mergeStateStatus` not `DIRTY`;
 - labels include `agent:reviewed` and `goal:aligned`;
 - labels do **not** include `needs-revision`, `needs-goal-confirmation`, `blocked:conflict`,
   or `blocked:dependency`;
