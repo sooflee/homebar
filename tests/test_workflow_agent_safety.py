@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+from test_workflow_supply_chain import _step_name_and_env, _steps
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -18,51 +19,17 @@ WRITE_STEPS = [
 ]
 
 
-def _steps(text: str) -> list[list[str]]:
-    blocks: list[list[str]] = []
-    current: list[str] | None = None
-    for line in text.splitlines():
-        if re.match(r"^ {6}- ", line):
-            if current is not None:
-                blocks.append(current)
-            current = [line]
-        elif current is not None:
-            if line.strip() and len(line) - len(line.lstrip()) < 6:
-                blocks.append(current)
-                current = None
-            else:
-                current.append(line)
-    if current is not None:
-        blocks.append(current)
-    return blocks
-
-
 def _step_block(blocks: list[list[str]], name: str) -> str:
     for block in blocks:
-        for line in block:
-            match = re.match(r"^\s*(?:-\s+)?name:\s*(.+?)\s*$", line)
-            if match and match.group(1).strip().strip("\"'") == name:
-                return "\n".join(block)
+        step_name, _ = _step_name_and_env(block)
+        if step_name == name:
+            return "\n".join(block)
     raise AssertionError(f"step not found in workflow: {name!r}")
 
 
 def _env_keys(block: str) -> set[str]:
-    keys: set[str] = set()
-    lines = block.splitlines()
-    for index, line in enumerate(lines):
-        header = re.match(r"^(\s*)env:\s*$", line)
-        if not header:
-            continue
-        env_indent = len(header.group(1))
-        for entry in lines[index + 1 :]:
-            if not entry.strip():
-                continue
-            if len(entry) - len(entry.lstrip()) <= env_indent:
-                break
-            key_val = re.match(r"^\s*([A-Z][A-Z0-9_]*):", entry)
-            if key_val:
-                keys.add(key_val.group(1))
-    return keys
+    _, env = _step_name_and_env(block.splitlines())
+    return set(env)
 
 
 def test_build_write_agent_steps_do_not_receive_github_tokens() -> None:
@@ -146,3 +113,38 @@ def test_fix_and_revision_prompts_reference_prefetched_context() -> None:
     revision = (AGENT_PROMPTS / "revision-prompt.md").read_text(encoding="utf-8")
     assert "Pre-fetched PR context" in revision
     assert "Pre-fetched issue + spec context" in revision
+
+
+def test_build_refetches_issue_context_after_write_agent() -> None:
+    blocks = _steps((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
+    names = [_step_name_and_env(block)[0] for block in blocks]
+    implement = names.index("Implement spec with agent")
+    refresh = names.index("Refresh issue context (after write agent)")
+    assert implement < refresh
+    block = _step_block(blocks, "Refresh issue context (after write agent)")
+    assert "GH_TOKEN" in _env_keys(block)
+    assert 'issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md' in block
+    # Trusted harness copy from main, not the agent-writable workspace.
+    assert "/tmp/harness/scripts/issue-context.sh" in block
+    # Token-bearing / review steps run harness scripts from the trusted copy.
+    workflow = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
+    for script in ("open-pr.sh", "review-loop.sh", "alignment-check.sh"):
+        assert f"/tmp/harness/scripts/{script}" in workflow
+
+
+def test_review_loop_refetches_issue_context_for_each_revision() -> None:
+    text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
+    assert 'bash "$SCRIPT_DIR/issue-context.sh" "$ISSUE_NUMBER" > /tmp/issue-context.md' in text
+
+
+def test_review_loop_runs_post_revision_gates_without_tokens() -> None:
+    text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
+    agent = text.index('AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$revision_prompt"')
+    after = text[agent:]
+    for command in (
+        "env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN make check",
+        "env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN "
+        '"$SCRIPT_DIR/repro-gate.sh" "$AGENT_RESULT_FILE"',
+        'env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN SHOT_DIR="$SHOT_DIR" bash -c "$cmd"',
+    ):
+        assert command in after, f"post-revision command must strip tokens: {command}"

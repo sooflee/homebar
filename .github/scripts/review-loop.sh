@@ -52,12 +52,16 @@ while true; do
     echo "revision: failed to pre-fetch PR context" >&2
     exit 2
   fi
-  if [ -f /tmp/issue-context.md ]; then
-    {
-      printf '\n\n'
-      cat /tmp/issue-context.md
-    } >> "$revision_prompt"
+  # Re-fetch the issue/spec in the harness (after the write agents ran) instead of trusting
+  # /tmp/issue-context.md, which a write agent could have overwritten.
+  if ! bash "$SCRIPT_DIR/issue-context.sh" "$ISSUE_NUMBER" > /tmp/issue-context.md; then
+    echo "revision: failed to pre-fetch issue context" >&2
+    exit 2
   fi
+  {
+    printf '\n\n'
+    cat /tmp/issue-context.md
+  } >> "$revision_prompt"
   {
     printf '\n\n## Reviewer findings (JSON)\n\n```json\n'
     cat "$REVIEW_RESULT_FILE"
@@ -77,11 +81,11 @@ while true; do
   jq . "$AGENT_RESULT_FILE" >/dev/null
 
   echo "--- make check (after revision)"
-  make check
+  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN make check
 
   echo "--- repro gate (after revision)"
   set +e
-  "$SCRIPT_DIR/repro-gate.sh" "$AGENT_RESULT_FILE" 2>&1 | tee "$REPRO_LOG"
+  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN "$SCRIPT_DIR/repro-gate.sh" "$AGENT_RESULT_FILE" 2>&1 | tee "$REPRO_LOG"
   gate_rc=${PIPESTATUS[0]}
   set -e
   if [ "$gate_rc" -ne 0 ]; then
@@ -92,7 +96,7 @@ while true; do
   cmd="$(jq -r '.e2e_command // ""' "$AGENT_RESULT_FILE")"
   if [ -n "$cmd" ]; then
     echo "--- Playwright e2e (after revision): $cmd"
-    SHOT_DIR="$SHOT_DIR" bash -c "$cmd"
+    env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN SHOT_DIR="$SHOT_DIR" bash -c "$cmd"
   fi
 
   echo "--- updating PR"

@@ -17,6 +17,13 @@ REPRO_LOG="${REPRO_LOG:-/tmp/repro-gate.log}"
 ISSUE_NUMBER="${ISSUE_NUMBER:-n/a}"
 MAX_ATTEMPTS="${FIX_MAX_ATTEMPTS:-2}"
 
+# Read the harness-refreshed issue/spec context once, before any fixer agent runs, so a fixer
+# cannot swap /tmp/issue-context.md between attempts.
+issue_context=""
+if [ -f /tmp/issue-context.md ]; then
+  issue_context="$(cat /tmp/issue-context.md)"
+fi
+
 attempt=0
 while true; do
   fail_log="$(mktemp)"
@@ -83,11 +90,8 @@ while true; do
   prompt_file="$(mktemp)"
   sed "s|\${PR_NUMBER}|n/a|g; s|\${ISSUE_NUMBER}|${ISSUE_NUMBER}|g; s|\${PHASE}|build verification, before the PR exists|g" \
     "$SCRIPT_DIR/../agent/fix-prompt.md" > "$prompt_file"
-  if [ -f /tmp/issue-context.md ]; then
-    {
-      printf '\n\n'
-      cat /tmp/issue-context.md
-    } >> "$prompt_file"
+  if [ -n "$issue_context" ]; then
+    printf '\n\n%s\n' "$issue_context" >> "$prompt_file"
   fi
   {
     printf '\n\n## Failure context\n\nThe build verification gates (including agent result JSON validation) failed before a PR was opened.\n\n```text\n'

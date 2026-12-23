@@ -15,8 +15,9 @@ push. No features, no new dependencies, never weaken tests or skip checks, never
    (`repro-gate.sh`) → Playwright e2e (`e2e_command`).
 2. If validation or any gate fails, a write-mode fixer agent (`.github/agent/fix-prompt.md`,
    phase "build verification, before the PR exists") gets `/tmp/issue-context.md` (the
-   harness-prefetched issue/spec from the Build prompt step) appended before the failure-log
-   tail in its prompt (including malformed-JSON parse errors), marked as untrusted data. The
+   harness-refreshed issue/spec re-fetched after the build agent ran) appended before the
+   failure-log tail in its prompt (including malformed-JSON parse errors), marked as untrusted
+   data. The
    fixer subprocess runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset and its prompt tells
    it to use the prefetched context and not rely on `gh`/GitHub network access. It fixes the
    root cause, updates `$AGENT_RESULT_FILE` if tests/commands/screenshots changed, and leaves
