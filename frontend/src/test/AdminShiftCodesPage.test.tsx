@@ -60,6 +60,53 @@ async function submitCreate() {
   fireEvent.click(screen.getByRole('button', { name: 'Create code' }))
 }
 
+describe('AdminShiftCodesPage accessible names', () => {
+  it('gives each revoke button a distinct accessible name with the code label', async () => {
+    const codes = [
+      {
+        id: 'sc-friday',
+        label: 'Friday night',
+        role: 'bartender',
+        created_at: '2026-12-21T16:05:00Z',
+        expires_at: null,
+        revoked_at: null,
+      },
+      {
+        id: 'sc-saturday',
+        label: 'Saturday night',
+        role: 'server',
+        created_at: '2026-12-21T17:05:00Z',
+        expires_at: null,
+        revoked_at: null,
+      },
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url === '/api/admin/shift-codes') {
+          return jsonResponse({ shift_codes: codes })
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      }),
+    )
+
+    renderPage()
+
+    const friday = await screen.findByRole('button', {
+      name: /^Revoke shift code Friday night created /,
+    })
+    const saturday = screen.getByRole('button', {
+      name: /^Revoke shift code Saturday night created /,
+    })
+
+    expect(friday.textContent).toBe('Revoke')
+    expect(saturday.textContent).toBe('Revoke')
+    const labels = [friday, saturday].map((button) => button.getAttribute('aria-label'))
+    expect(new Set(labels).size).toBe(2)
+  })
+})
+
 describe('AdminShiftCodesPage announcements', () => {
   it('announces a created shift code with a heading, live status, and focus', async () => {
     const { createdCode } = installFetch()

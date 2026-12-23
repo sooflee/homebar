@@ -135,6 +135,7 @@ I already tried **${attempts}** automatic conflict repair attempt(s) on this PR,
   merge_rc=$?
   set -e
   conflicted="$(git diff --name-only --diff-filter=U)"
+  initial_conflicted="$conflicted"
   if [ "$merge_rc" -ne 0 ] && [ -z "$conflicted" ]; then
     echo "--- merge failed without conflict markers:"
     tail -n 20 "$merge_log" || true
@@ -149,57 +150,75 @@ Merging \`main\` into \`${BRANCH}\` failed without a resolvable conflict (see wo
 
   summary_file="$(mktemp)"
   if [ "$merge_rc" -ne 0 ]; then
-    echo "--- conflict files:"
-    printf '%s\n' "$conflicted"
-    context_file="$(mktemp)"
-    {
-      echo "# Conflict context"
-      echo
-      echo "- PR: #${PR_NUMBER} — ${pr_title}"
-      echo "- Branch: \`${BRANCH}\` (issue #${ISSUE_NUMBER})"
-      echo "- Base: \`main\`"
-      echo
-      echo "## Conflicted files"
-      printf '%s\n' "$conflicted" | sed 's/^/- `/; s/$/`/'
-      echo
-      echo "## PR body excerpt"
-      printf '%s\n' "$pr_body" | head -c 2500
-      echo
-      echo
-      echo "## git status (short)"
-      echo '```text'
-      git status --short | head -n 40 || true
-      echo '```'
-    } > "$context_file"
-    prompt_file="$(mktemp)"
-    sed "s|\${PR_NUMBER}|$PR_NUMBER|g; s|\${ISSUE_NUMBER}|$ISSUE_NUMBER|g; s|\${BRANCH}|$BRANCH|g" \
-      "$SCRIPT_DIR/../agent/conflict-prompt.md" > "$prompt_file"
-    {
-      printf '\n\n'
-      cat "$context_file"
-    } >> "$prompt_file"
+    deterministic_note=""
+    if printf '%s\n' "$conflicted" | grep -qx 'docs/kb/graph.json'; then
+      if python3 "$SCRIPT_DIR/resolve_graph_conflicts.py"; then
+        conflicted="$(printf '%s\n' "$conflicted" | grep -vx 'docs/kb/graph.json' || true)"
+        deterministic_note="Resolved docs/kb/graph.json deterministically (union of nodes/edges, no content collisions)."
+      else
+        echo "conflict-repair: deterministic graph.json resolution failed — falling back to the agent" >&2
+      fi
+    fi
+    if [ -z "$conflicted" ]; then
+      printf '%s\n' "$deterministic_note" > "$summary_file"
+      echo "--- deterministic resolution: $deterministic_note"
+    else
+      echo "--- conflict files:"
+      printf '%s\n' "$conflicted"
+      context_file="$(mktemp)"
+      {
+        echo "# Conflict context"
+        echo
+        echo "- PR: #${PR_NUMBER} — ${pr_title}"
+        echo "- Branch: \`${BRANCH}\` (issue #${ISSUE_NUMBER})"
+        echo "- Base: \`main\`"
+        echo
+        if [ -n "$deterministic_note" ]; then
+          echo "$deterministic_note"
+          echo
+        fi
+        echo "## Conflicted files"
+        printf '%s\n' "$conflicted" | sed 's/^/- `/; s/$/`/'
+        echo
+        echo "## PR body excerpt"
+        printf '%s\n' "$pr_body" | head -c 2500
+        echo
+        echo
+        echo "## git status (short)"
+        echo '```text'
+        git status --short | head -n 40 || true
+        echo '```'
+      } > "$context_file"
+      prompt_file="$(mktemp)"
+      sed "s|\${PR_NUMBER}|$PR_NUMBER|g; s|\${ISSUE_NUMBER}|$ISSUE_NUMBER|g; s|\${BRANCH}|$BRANCH|g" \
+        "$SCRIPT_DIR/../agent/conflict-prompt.md" > "$prompt_file"
+      {
+        printf '\n\n'
+        cat "$context_file"
+      } >> "$prompt_file"
 
-    echo "=== conflict-repair: running conflict agent on PR #$PR_NUMBER (attempt ${attempt}/${MAX_ATTEMPTS}) ==="
-    agent_err="$(mktemp)"
-    set +e
-    AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$prompt_file" > "$summary_file" 2> "$agent_err"
-    agent_rc=$?
-    set -e
-    if [ "$agent_rc" -ne 0 ]; then
-      echo "conflict-repair: agent failed to run (exit $agent_rc)" >&2
-      tail -n 30 "$agent_err" >&2 || true
-      git merge --abort >/dev/null 2>&1 || true
-      git reset -q --hard "origin/$BRANCH" || true
-      git clean -fdq || true
-      gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "<!-- homebar-agent:conflict-repair -->
+      echo "=== conflict-repair: running conflict agent on PR #$PR_NUMBER (attempt ${attempt}/${MAX_ATTEMPTS}) ==="
+      agent_err="$(mktemp)"
+      set +e
+      AGENT_MODE=write "$SCRIPT_DIR/agent-run.sh" "$prompt_file" > "$summary_file" 2> "$agent_err"
+      agent_rc=$?
+      set -e
+      if [ "$agent_rc" -ne 0 ]; then
+        echo "conflict-repair: agent failed to run (exit $agent_rc)" >&2
+        tail -n 30 "$agent_err" >&2 || true
+        git merge --abort >/dev/null 2>&1 || true
+        git reset -q --hard "origin/$BRANCH" || true
+        git clean -fdq || true
+        gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "<!-- homebar-agent:conflict-repair -->
 <!-- homebar-agent:conflict-repair-failed -->
 ### Auto conflict repair attempt ${attempt} — agent error
 The conflict-resolution agent failed to run (exit ${agent_rc}); nothing was pushed. A human needs to look." >/dev/null || true
-      gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label agent:needs-human >/dev/null 2>&1 || true
-      continue
+        gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label agent:needs-human >/dev/null 2>&1 || true
+        continue
+      fi
+      echo "--- conflict agent summary:"
+      tail -n 16 "$summary_file" || true
     fi
-    echo "--- conflict agent summary:"
-    tail -n 16 "$summary_file" || true
 
     # Refuse to continue if markers remain unresolved.
     markers_left=0
@@ -209,7 +228,7 @@ The conflict-resolution agent failed to run (exit ${agent_rc}); nothing was push
         markers_left=1
         echo "conflict-repair: conflict markers remain in $file" >&2
       fi
-    done <<< "$conflicted"
+    done <<< "$initial_conflicted"
     if [ "$markers_left" -ne 0 ]; then
       git merge --abort >/dev/null 2>&1 || true
       git reset -q --hard "origin/$BRANCH" || true
@@ -217,7 +236,7 @@ The conflict-resolution agent failed to run (exit ${agent_rc}); nothing was push
       gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "<!-- homebar-agent:conflict-repair -->
 <!-- homebar-agent:conflict-repair-failed -->
 ### Auto conflict repair attempt ${attempt} — unresolved markers
-Conflict markers were still present after the agent's edit (files: $(printf '%s' "$conflicted" | tr '\n' ' ')); nothing was pushed. A human needs to resolve this." >/dev/null || true
+Conflict markers were still present after the agent's edit (files: $(printf '%s' "$initial_conflicted" | tr '\n' ' ')); nothing was pushed. A human needs to resolve this." >/dev/null || true
       gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label agent:needs-human >/dev/null 2>&1 || true
       continue
     fi
@@ -257,7 +276,7 @@ Could not complete the merge commit after conflict resolution; nothing was pushe
     {
       printf '<!-- homebar-agent:conflict-repair -->\n<!-- homebar-agent:conflict-repair-failed -->\n### Auto conflict repair attempt %s\n\n' "$attempt"
       if [ -n "$summary_excerpt" ]; then printf '%s\n\n' "$summary_excerpt"; fi
-      printf 'Resolved conflicts in: %s\n\n' "$(printf '%s' "$conflicted" | tr '\n' ' ')"
+      printf 'Resolved conflicts in: %s\n\n' "$(printf '%s' "$initial_conflicted" | tr '\n' ' ')"
       printf -- '- **Result:** ⚠️ local `make check` / Playwright e2e failed after conflict resolution (nothing pushed).\n'
       printf '\n<details><summary>Local check tail</summary>\n\n```text\n'
       tail -n 20 /tmp/conflict-check-tail.log || true
@@ -271,7 +290,7 @@ Could not complete the merge commit after conflict resolution; nothing was pushe
 
   if git push -q origin "HEAD:${BRANCH}"; then
     sha="$(git rev-parse --short HEAD)"
-    resolved_files="$(printf '%s' "$conflicted" | tr '\n' ' ')"
+    resolved_files="$(printf '%s' "$initial_conflicted" | tr '\n' ' ')"
     {
       printf '<!-- homebar-agent:conflict-repair -->\n### Auto conflict repair — resolved\n\n'
       if [ -n "$summary_excerpt" ]; then printf '%s\n\n' "$summary_excerpt"; fi

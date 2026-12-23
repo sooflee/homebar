@@ -343,6 +343,7 @@ export default function AdminShiftCodesPage() {
                       {code.revoked_at === null && (
                         <button
                           type="button"
+                          aria-label={`Revoke shift code ${code.label || 'Unlabeled'} created ${formatTime(code.created_at)}`}
                           className="revoke-button"
                           disabled={revokingId === code.id}
                           onClick={() => void handleRevoke(code.id)}

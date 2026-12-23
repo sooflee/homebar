@@ -140,6 +140,42 @@ test('admin revokes a shift code only after confirming', async ({ context, page 
   await screenshot(page, 'admin-shift-codes-revoked.png')
 })
 
+test('repeated revoke buttons have distinct accessible names', async ({ context, page }) => {
+  await signupAdmin(context)
+  for (const [label, role] of [
+    ['Friday night', 'bartender'],
+    ['Saturday night', 'server'],
+  ] as const) {
+    const created = await context.request.post('/api/admin/shift-codes', {
+      data: { label, role },
+    })
+    expect(created.status()).toBe(201)
+  }
+
+  await page.goto('/admin/shift-codes')
+  await expect(page.getByRole('heading', { name: 'Shift codes' })).toBeVisible()
+
+  const fridayButton = page.getByRole('button', {
+    name: /^Revoke shift code Friday night created /,
+  })
+  const saturdayButton = page.getByRole('button', {
+    name: /^Revoke shift code Saturday night created /,
+  })
+  await expect(fridayButton).toBeVisible()
+  await expect(saturdayButton).toBeVisible()
+  await expect(fridayButton).toHaveText('Revoke')
+  await expect(saturdayButton).toHaveText('Revoke')
+
+  const labels = await page
+    .locator('.revoke-button')
+    .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? ''))
+  expect(labels).toHaveLength(2)
+  expect(new Set(labels).size).toBe(2)
+  expect(labels.join('\n')).toContain('Friday night')
+  expect(labels.join('\n')).toContain('Saturday night')
+  await screenshot(page, 'admin-shift-codes-accessible-names.png')
+})
+
 test('admin sees expired codes and create validation errors', async ({ context, page }) => {
   await signupAdmin(context)
   const expiresAt = new Date(Date.now() + 2000).toISOString().slice(0, 19) + 'Z'
