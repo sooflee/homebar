@@ -89,6 +89,78 @@ test('staff works the order queue end to end and sees new orders via polling', a
   await screenshot(page, 'staff-queue-polled.png')
 })
 
+test('repeated order actions have distinct accessible names', async ({ page }) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const guestAName = `Accessible Guest A ${suffix}`
+  const guestBName = `Accessible Guest B ${suffix}`
+
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  for (const [index, guestName] of [guestAName, guestBName].entries()) {
+    const order = await page.request.post('/api/bars/demo-bar/orders', {
+      data: {
+        guest_token: `queue-a11y-${index}-${suffix}`,
+        guest_name: guestName,
+        items: [{ drink_id: 'drink-negroni', quantity: 1 }],
+      },
+    })
+    expect(order.status()).toBe(201)
+  }
+
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+  const acceptA = page.getByRole('button', { name: `Accept order for ${guestAName}` })
+  const cancelA = page.getByRole('button', { name: `Cancel order for ${guestAName}` })
+  const acceptB = page.getByRole('button', { name: `Accept order for ${guestBName}` })
+  const cancelB = page.getByRole('button', { name: `Cancel order for ${guestBName}` })
+  await expect(acceptA).toBeVisible()
+  await expect(cancelA).toBeVisible()
+  await expect(acceptB).toBeVisible()
+  await expect(cancelB).toBeVisible()
+
+  const cardA = page.getByRole('listitem').filter({ hasText: guestAName }).last()
+  const cardB = page.getByRole('listitem').filter({ hasText: guestBName }).last()
+
+  // Scope uniqueness to this test's distinct guest names: other specs share the demo bar and
+  // may leave same-name orders (e.g. "Alex") whose names match per the spec's naming formula.
+  const actionLabels = async (action: 'Accept' | 'Cancel') => [
+    await cardA
+      .locator(`button[aria-label^="${action} order for "]`)
+      .getAttribute('aria-label'),
+    await cardB
+      .locator(`button[aria-label^="${action} order for "]`)
+      .getAttribute('aria-label'),
+  ]
+  const acceptLabels = await actionLabels('Accept')
+  expect(acceptLabels).toEqual([
+    `Accept order for ${guestAName}`,
+    `Accept order for ${guestBName}`,
+  ])
+  expect(new Set(acceptLabels).size).toBe(2)
+
+  const cancelLabels = await actionLabels('Cancel')
+  expect(cancelLabels).toEqual([
+    `Cancel order for ${guestAName}`,
+    `Cancel order for ${guestBName}`,
+  ])
+  expect(new Set(cancelLabels).size).toBe(2)
+
+  await screenshot(page, 'staff-queue-accessible-names.png')
+
+  await acceptA.click()
+  await expect(cardA.locator('.queue-status')).toHaveText('accepted')
+  await expect(cardB.locator('.queue-status')).toHaveText('pending')
+
+  await page.getByRole('button', { name: `Cancel order for ${guestAName}` }).click()
+  await page.getByRole('button', { name: `Cancel order for ${guestBName}` }).click()
+  await expect(page.getByRole('listitem').filter({ hasText: guestAName })).toHaveCount(0)
+  await expect(page.getByRole('listitem').filter({ hasText: guestBName })).toHaveCount(0)
+})
+
 test('signed-out visitor sees a sign-in prompt on the queue page', async ({ page }) => {
   const staffRequests: string[] = []
   page.on('request', (request) => {

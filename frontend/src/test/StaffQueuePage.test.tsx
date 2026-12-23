@@ -323,7 +323,7 @@ describe('StaffQueuePage polling lifecycle', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Accept order for Walk-up Guest' }))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
     })
@@ -339,6 +339,33 @@ describe('StaffQueuePage polling lifecycle', () => {
       await vi.advanceTimersByTimeAsync(9000)
     })
     expect(getOrders()).toBe(before)
+  })
+
+  it('gives repeated order action buttons distinct accessible names', async () => {
+    const alex = createOrder({ id: 'order-alex', guest_name: 'Alex' })
+    const sam = createOrder({ id: 'order-sam', guest_name: 'Sam' })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [alex, sam] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+
+    const acceptAlex = await screen.findByRole('button', { name: 'Accept order for Alex' })
+    const cancelAlex = screen.getByRole('button', { name: 'Cancel order for Alex' })
+    const acceptSam = screen.getByRole('button', { name: 'Accept order for Sam' })
+    const cancelSam = screen.getByRole('button', { name: 'Cancel order for Sam' })
+
+    expect(acceptAlex.textContent).toBe('Accept')
+    expect(cancelAlex.textContent).toBe('Cancel')
+    expect(acceptSam.textContent).toBe('Accept')
+    expect(cancelSam.textContent).toBe('Cancel')
+
+    const acceptLabels = [acceptAlex, acceptSam].map((button) => button.getAttribute('aria-label'))
+    expect(new Set(acceptLabels).size).toBe(2)
   })
 })
 
