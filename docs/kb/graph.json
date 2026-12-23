@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-22",
+  "updated": "2026-12-23",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -1319,6 +1319,28 @@
       "label": "Reject lone-surrogate strings on staff feedback and walk-up order endpoints",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/123"
+    },
+    {
+      "id": "issue:153",
+      "type": "issue",
+      "label": "Workflow health digest, stale-work alerts, and Actions budget freeze",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/153"
+    },
+    {
+      "id": "cap:ops-metrics",
+      "type": "capability",
+      "label": "Daily ops metrics: workflow health digest, stale needs-human alerts, deduped issues, and Actions budget freeze guard that pauses the scheduler",
+      "status": "current",
+      "doc": "docs/kb/workflow/ops-metrics.md",
+      "paths": [
+        ".github/workflows/ops-metrics.yml",
+        ".github/scripts/workflow_metrics.py",
+        ".github/scripts/scheduler.py",
+        "tests/test_workflow_metrics.py",
+        "tests/test_scheduler_freeze.py",
+        "docs/kb/workflow/ops-metrics.md"
+      ]
     }
   ],
   "edges": [
@@ -2916,6 +2938,36 @@
       "from": "cap:flake-check",
       "to": "comp:agent-workflow",
       "rel": "implemented_in"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:ops-metrics",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:ops-metrics",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:ops-metrics",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:ops-metrics",
+      "to": "issue:153",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:153",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:153",
+      "to": "goal:quality-operability",
+      "rel": "serves"
     }
   ]
 }

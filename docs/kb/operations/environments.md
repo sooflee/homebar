@@ -50,6 +50,7 @@ Workflows in `.github/workflows/`:
 | `security.yml` | push/PR main, weekly cron, manual | free security scans: Bandit (high severity) on `src/` + `npm audit` (high+, production deps); failures outside PRs open/comment a deduped bug issue labeled `source:security`. CodeQL/Code scanning is unavailable on private Free repos |
 | `auto-assign.yml` | trusted-author `issues: [opened, reopened]` | assigns each new/reopened trusted-author issue to `sooflee` (`ISSUE_ASSIGNEE` repo variable fallback); workflow-created issues also pass `--assignee` because `GITHUB_TOKEN` issue events do not trigger workflows. Issue forms also default `assignees: ["sooflee"]`; external issues are not assigned |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build frontend with `VITE_RELEASE` → Worker deployed with `--var RELEASE:<short-sha>` → Pages; when skipped, stale production is caught by live smoke (any completed Deploy triggers the drift check) |
+| `ops-metrics.yml` | daily 06:45 UTC cron, manual | computes 24h/7d workflow failure rate + month-to-date Actions minutes via `.github/scripts/workflow_metrics.py`; upserts one deduped `[ops] Workflow health digest` issue (`source:ops-metrics`), flags stale `agent:needs-human` items, and opens/updates the `[ops] Actions budget guard — builds paused` issue (`ops:freeze` + `priority:p0`) at the freeze threshold so `scheduler.py` pauses dispatch; auto-unfreezes below threshold; `--dry-run` performs zero mutations |
 | `d1-backup.yml` | daily 03:30 UTC cron, manual | exports production `homebar-db` via `wrangler d1 export --remote` → dry-run restore check with `scripts/verify_d1_backup.py` → private artifact `d1-backup-<run_id>` with 14-day retention; opens/comments a deduped bug issue labeled `source:d1-backup` on failure; never commits or prints the dump |
 
 Repo secrets / variables:
@@ -114,6 +115,12 @@ as that token's identity and the runs start automatically.
   revision agent → re-review); the standalone `Review` workflow runs review only.
 - Idea Scout labels: `source:scout` (on Scout-opened ideas); `docs/inbox/` holds notes for
   the Scout; `scripts/idea_signals.py` appends deterministic signals to the prompt.
+- Ops metrics labels: `source:ops-metrics` (deduped daily `[ops] Workflow health digest` issue),
+  `ops:freeze` (open Actions budget guard; the Scheduler pauses all dispatch/groom
+  mutations while an open issue carries it). Thresholds via env overrides:
+  `ACTIONS_MONTHLY_CAP` (2000), `ACTIONS_WARN_PCT` (75), `ACTIONS_FREEZE_PCT` (90),
+  `FAILURE_RATE_ALERT_PCT` (40), `MIN_RUNS` (5), `STALE_NEEDS_HUMAN_HOURS` (24);
+  see [workflow/ops-metrics.md](../workflow/ops-metrics.md).
 - Error monitor labels: `source:error-monitor` (deduped error groups; hidden fingerprint/stats markers).
 - D1 backup labels: `source:d1-backup` (deduped scheduled/manual backup failures; created with `bug` + `lane:bug`).
 - Security audit labels: `security`, `source:security-audit` (Security audit agent findings;

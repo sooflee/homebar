@@ -1,0 +1,39 @@
+name: Ops metrics
+
+# Daily control-plane telemetry: computes 24h/7d workflow failure rate + month-to-date
+# Actions minutes, upserts one deduped health digest issue, and opens the ops:freeze
+# budget guard at the freeze threshold (scheduler pauses while it is open).
+on:
+  schedule:
+    - cron: "45 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: ops-metrics
+  cancel-in-progress: false
+
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Ensure ops labels exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create source:ops-metrics --color 0E8A16 --force || true
+          gh label create ops:freeze --color B60205 --force || true
+
+      - name: Compute workflow metrics and update digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/workflow_metrics.py
