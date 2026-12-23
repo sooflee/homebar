@@ -47,7 +47,11 @@ monitoring. Recommended next slices (not yet implemented):
   **Bounded since #122:** `POST /api/bars/*/orders` has a hashed-key per-bar limiter
   (`10`/min per guest token, `120`/min per client IP, `429` + `Retry-After` before insert,
   bounded `order_rate_limits` table from migration
-  `202612231200_issue-122_order_rate_limits.sql`); auth endpoints remain a follow-up.
+  `202612231200_issue-122_order_rate_limits.sql`).
+  **Bounded since #131:** `/api/auth/login` and `/api/staff/session` are throttled per hashed
+  client IP (`30`/min, `429` + `Retry-After` before PBKDF2/DB work) and `/api/auth/signup`
+  (`30`/10 min) using the `auth_rate_limits` table from migration
+  `202612231200_issue-131_auth_rate_limits.sql`.
 - **Security events**: structured logs/D1 aggregates for failed auth/shift-code attempts,
   401/403/429 bursts and 5xx spikes (redacted, no raw IP/email/code); a scheduled
   `security-monitor` workflow opens deduped `source:security-monitor` issues only above

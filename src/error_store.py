@@ -13,6 +13,8 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from fastapi import Request
+
 # table -> (retention days, max newest rows)
 RETENTION_POLICIES: dict[str, tuple[int, int]] = {
     "client_errors": (30, 1000),
@@ -32,9 +34,24 @@ ORDER_RATE_MAX_PER_GUEST_TOKEN = 10
 ORDER_RATE_MAX_PER_IP = 120
 ORDER_RATE_LIMIT_MAX_ROWS = 10_000
 
+# Auth attempt throttles: scope -> (limit, window_seconds) per hashed client IP.
+AUTH_RATE_LIMITS: dict[str, tuple[int, int]] = {
+    "login": (30, 60),
+    "signup": (30, 600),
+    "staff_session": (30, 60),
+}
+
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def client_ip(request: Request) -> str:
+    forwarded = request.headers.get("cf-connecting-ip", "").strip()
+    if forwarded:
+        return forwarded[:64]
+    client = request.client
+    return (client.host if client is not None and client.host else None) or "unknown"
 
 
 async def prune_error_table(
@@ -109,6 +126,63 @@ async def allow_client_error_report(
         "SELECT count FROM client_error_rate_limits WHERE key = ?", (key,)
     )
     return row is not None and int(row["count"]) <= limit
+
+
+async def allow_auth_attempt(
+    db: Any,
+    scope: str,
+    client_ip: str,
+    *,
+    now: datetime | None = None,
+) -> tuple[bool, int]:
+    """Count one auth attempt for ``scope`` and ``client_ip`` in a fixed UTC window.
+
+    Only a SHA-256 hash of the scope, IP and window start is stored, never the raw IP
+    or scope. Expired buckets are deleted best-effort. Returns ``(allowed, retry_after)``
+    where ``retry_after`` is the remaining seconds in the current window (at least 1).
+    """
+    if scope not in AUTH_RATE_LIMITS:
+        raise ValueError(f"unsupported auth rate limit scope: {scope}")
+    limit, window_seconds = AUTH_RATE_LIMITS[scope]
+    current = now or _utcnow()
+    current = (
+        current.replace(tzinfo=UTC) if current.tzinfo is None else current.astimezone(UTC)
+    )
+    window_start_ts = int(current.timestamp()) // window_seconds * window_seconds
+    window_start = datetime.fromtimestamp(window_start_ts, UTC)
+    window_key = window_start.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_at = (window_start + timedelta(seconds=window_seconds)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    now_iso = current.strftime("%Y-%m-%dT%H:%M:%SZ")
+    key = hashlib.sha256(
+        f"auth|{scope}|{client_ip}|{window_key}".encode()
+    ).hexdigest()
+
+    with contextlib.suppress(Exception):
+        await db.execute(
+            "DELETE FROM auth_rate_limits WHERE expires_at <= ?", (now_iso,)
+        )
+    await db.execute(
+        "INSERT INTO auth_rate_limits (key, count, expires_at) VALUES (?, 1, ?) "
+        "ON CONFLICT(key) DO UPDATE SET count = count + 1",
+        (key, expires_at),
+    )
+    row = await db.fetch_one(
+        "SELECT count FROM auth_rate_limits WHERE key = ?", (key,)
+    )
+    count = int(row["count"]) if row is not None else 0
+    retry_after = max(
+        1,
+        int(
+            (
+                window_start
+                + timedelta(seconds=window_seconds)
+                - current
+            ).total_seconds()
+        ),
+    )
+    return count <= limit, retry_after
 
 
 async def _prune_order_rate_limits(db: Any, now_iso: str, max_rows: int) -> None:

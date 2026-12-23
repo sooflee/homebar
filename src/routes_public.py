@@ -23,6 +23,7 @@ from deps import DbSession
 from error_store import (
     allow_client_error_report,
     allow_guest_order,
+    client_ip,
     prune_error_table,
 )
 from menu import fetch_bar_by_slug, fetch_public_menu
@@ -171,19 +172,11 @@ def _redact_guest_token(message: str) -> str:
     return GUEST_TOKEN_RE.sub("guest_token=[redacted]", message)
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("cf-connecting-ip", "").strip()
-    if forwarded:
-        return forwarded[:64]
-    client = request.client
-    return (client.host if client is not None and client.host else None) or "unknown"
-
-
 @router.post("/client-errors", status_code=202, dependencies=[Depends(reject_non_utf8_json)])
 async def report_client_error(
     payload: ClientErrorReport, request: Request, db: DbSession
 ) -> JSONResponse:
-    if not await allow_client_error_report(db, _client_ip(request)):
+    if not await allow_client_error_report(db, client_ip(request)):
         return JSONResponse(
             {"detail": "Too many error reports"},
             status_code=429,
@@ -430,7 +423,7 @@ async def create_order(
     bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
-    if not await allow_guest_order(db, bar["id"], _client_ip(request), payload.guest_token):
+    if not await allow_guest_order(db, bar["id"], client_ip(request), payload.guest_token):
         return JSONResponse(
             {"detail": "Too many requests"},
             status_code=429,
