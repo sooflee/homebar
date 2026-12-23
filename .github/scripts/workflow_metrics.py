@@ -409,9 +409,10 @@ def load_config(env: dict[str, str] | None = None) -> dict[str, Any]:
 
 
 def gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run(
-        ["gh", *args, "--repo", repo], capture_output=True, text=True, check=False
-    )
+    argv = ["gh", *args]
+    if not args or args[0] != "api":
+        argv.extend(["--repo", repo])
+    proc = subprocess.run(argv, capture_output=True, text=True, check=False)
     if check and proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or proc.stdout.strip())
     return proc
@@ -432,6 +433,45 @@ def _with_body_file(repo: str, body: str, *args: str) -> subprocess.CompletedPro
     finally:
         with contextlib.suppress(OSError):
             os.unlink(path)
+
+
+def _runs_since(now: datetime) -> datetime:
+    now = _norm_now(now)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return min(month_start, now - timedelta(days=7))
+
+
+def fetch_runs(repo: str, now: datetime) -> list[dict[str, Any]]:
+    """Fetch all runs covering the 7d and month-to-date windows via paginated REST."""
+    since = _runs_since(now).strftime("%Y-%m-%d")
+    out = gh(
+        repo,
+        "api",
+        f"repos/{repo}/actions/runs?per_page=100&created=>={since}",
+        "--paginate",
+        "--slurp",
+    ).stdout
+    pages = json.loads(out) if out.strip() else []
+    if isinstance(pages, dict):
+        pages = [pages]
+    runs: list[dict[str, Any]] = []
+    for page in pages if isinstance(pages, list) else []:
+        items = page.get("workflow_runs") or [] if isinstance(page, dict) else page
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            runs.append(
+                {
+                    "databaseId": item.get("databaseId", item.get("id")),
+                    "workflowName": item.get("workflowName", item.get("name", "")),
+                    "status": item.get("status", ""),
+                    "conclusion": item.get("conclusion", ""),
+                    "createdAt": item.get("createdAt", item.get("created_at")),
+                    "updatedAt": item.get("updatedAt", item.get("updated_at")),
+                    "event": item.get("event", ""),
+                }
+            )
+    return runs
 
 
 def _nudge_scheduler(repo: str, dry_run: bool) -> None:
@@ -458,15 +498,7 @@ def main(argv: list[str] | None = None) -> int:
 
     config = load_config()
     now = datetime.now(UTC)
-    runs = gh_json(
-        repo,
-        "run",
-        "list",
-        "--limit",
-        "200",
-        "--json",
-        "databaseId,workflowName,status,conclusion,createdAt,updatedAt,event",
-    ) or []
+    runs = fetch_runs(repo, now)
     needs_human_issues = gh_json(
         repo,
         "issue",
@@ -491,22 +523,10 @@ def main(argv: list[str] | None = None) -> int:
         "--json",
         "number,title,labels,createdAt",
     ) or []
-    digest_issues = gh_json(
-        repo,
-        "issue",
-        "list",
-        "--state",
-        "open",
-        "--label",
-        DIGEST_LABEL,
-        "--limit",
-        "50",
-        "--json",
-        "number,title,body,url",
-    ) or []
-    # Match the budget guard by exact title among all open issues, independent of its
-    # current labels: a human can remove ops:freeze from the guard to resume, and unrelated
-    # issues may carry ops:freeze to pause builds; neither should duplicate or mutate it.
+    # Match the digest and budget guard by exact title among all open issues, independent
+    # of their current labels: a human can remove ops:freeze from the guard (or
+    # source:ops-metrics from the digest) to resume, and unrelated issues may carry
+    # ops:freeze to pause builds; neither should duplicate or mutate an unrelated issue.
     open_issues = gh_json(
         repo,
         "issue",
@@ -538,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
     for alert in report["alerts"]:
         print(f"ops-metrics: ALERT {alert}")
 
-    existing_digest = select_digest_issue(digest_issues)
+    existing_digest = select_digest_issue(open_issues)
     existing_freeze = select_freeze_issue(open_issues)
     d_plan = digest_plan(report, existing_digest)
     f_plan = freeze_plan(report, existing_freeze)
@@ -552,26 +572,8 @@ def main(argv: list[str] | None = None) -> int:
             _nudge_scheduler(repo, dry_run=True)
         return 0
 
-    if existing_digest is None:
-        proc = _with_body_file(
-            repo,
-            d_plan["body"],
-            "issue",
-            "create",
-            "--title",
-            DIGEST_TITLE,
-            "--label",
-            DIGEST_LABEL,
-            "--assignee",
-            assignee,
-        )
-        url = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
-        print(f"ops-metrics: created digest issue {url}")
-    else:
-        number = existing_digest["number"]
-        _with_body_file(repo, d_plan["body"], "issue", "edit", str(number))
-        print(f"ops-metrics: updated digest issue #{number}")
-
+    # Safety-critical budget guard runs before the digest so a digest write failure can
+    # never prevent a freeze/unfreeze from taking effect or block the scheduler nudge.
     freeze_action = f_plan["action"]
     if freeze_action == "create":
         proc = _with_body_file(
@@ -620,6 +622,37 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"ops-metrics: unfroze and closed actions budget guard issue #{number}")
         _nudge_scheduler(repo, dry_run=False)
+
+    try:
+        if existing_digest is None:
+            proc = _with_body_file(
+                repo,
+                d_plan["body"],
+                "issue",
+                "create",
+                "--title",
+                DIGEST_TITLE,
+                "--label",
+                DIGEST_LABEL,
+                "--assignee",
+                assignee,
+            )
+            url = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
+            print(f"ops-metrics: created digest issue {url}")
+        else:
+            number = existing_digest["number"]
+            _with_body_file(
+                repo,
+                d_plan["body"],
+                "issue",
+                "edit",
+                str(number),
+                "--add-label",
+                DIGEST_LABEL,
+            )
+            print(f"ops-metrics: updated digest issue #{number}")
+    except (RuntimeError, OSError) as exc:
+        print(f"ops-metrics: warning: digest update failed: {exc}", file=sys.stderr)
     return 0
 
 

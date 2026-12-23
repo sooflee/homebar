@@ -11,13 +11,17 @@ and Actions budget burn do not sit unnoticed.
   `workflow_dispatch` (concurrency group `ops-metrics`, no cancel-in-progress). It ensures
   the labels `source:ops-metrics` and `ops:freeze` exist, then runs
   `python3 .github/scripts/workflow_metrics.py` with `GH_TOKEN` and `GITHUB_REPOSITORY`.
+  It requests `actions: write` (instead of the spec's `actions: read`) so the scheduler
+  nudge (`gh workflow run scheduler.yml`) can actually dispatch.
 - `.github/scripts/workflow_metrics.py` uses only the Python stdlib and the `gh` CLI.
   `--dry-run` (or `DRY_RUN=1`) prints the summary and planned actions with zero GitHub
   mutations.
 
 ## What it computes
 
-Reads completed workflow runs (`gh run list --limit 200`) plus open issues/PRs:
+Reads workflow runs via paginated `gh api repos/<repo>/actions/runs?created=...` covering
+the full 7d and month-to-date windows (the spec's literal `gh run list --limit 200` only
+covered ~2-3 days at this repo's scheduled-run volume) plus open issues/PRs:
 
 | Metric | Notes |
 |---|---|
@@ -47,8 +51,9 @@ Threshold comparisons are inclusive (`>=`) for warning/freeze/failure alerts and
 
 - **Digest:** one open issue titled `[ops] Workflow health digest` labeled
   `source:ops-metrics`, updated in place (timestamp, metrics table, alert list) or created
-  when missing. Finder matches by title and picks the lowest-numbered open match, so reruns
-  never create duplicates.
+  when missing. Finder matches by title across all open issues (independent of labels) and
+  picks the lowest-numbered open match, so reruns never create duplicates; updating
+  re-adds `source:ops-metrics` if it was removed.
 - **Budget guard:** when month-to-date minutes are at or above
   `ACTIONS_MONTHLY_CAP * ACTIONS_FREEZE_PCT / 100`, one open issue titled
   `[ops] Actions budget guard — builds paused` is created (labels `ops:freeze` +
@@ -68,8 +73,11 @@ Threshold comparisons are inclusive (`>=`) for warning/freeze/failure alerts and
 `gh issue list --state open --label ops:freeze --limit 1 --json number,title,url` call.
 If found it prints `scheduler: PAUSED — ops:freeze active (#N)`, makes no label/dispatch/
 groom mutations, and exits 0 (also in `--dry-run`). Resume by closing the guard issue or
-removing `ops:freeze`; a human can always override, and the digest workflow auto-recovers
-when usage falls below the threshold in a new month.
+removing `ops:freeze`; a human can pause or resume immediately, but while month usage
+remains at or above the freeze threshold the next daily `ops-metrics` run re-adds
+`ops:freeze` to the open guard or recreates it if closed, re-pausing the scheduler. The
+override lasts until then unless the cap/freeze threshold is raised or usage drops below
+the threshold (for example in a new month), when the workflow auto-recovers.
 
 ## Local checks
 

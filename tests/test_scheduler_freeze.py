@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -18,10 +17,6 @@ def _load() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def _proc(args: tuple[str, ...], out: str = "") -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args, 0, out, "")
 
 
 def test_scheduler_pauses_when_ops_freeze_issue_is_open(
@@ -135,7 +130,4 @@ def test_scheduler_normal_path_still_dispatches_when_no_freeze(
     assert "#999: DISPATCH" in out
     assert json_calls[0][:2] == ("issue", "list")
     assert "ops:freeze" in json_calls[0]
-    assert any(a[:3] == ("workflow", "run", "build.yml") for a in calls)
-    assert any(
-        a[:2] == ("workflow", "run") and "build.yml" in a for a in calls
-    ), calls
+    assert any(a[:3] == ("workflow", "run", "build.yml") for a in calls), calls
