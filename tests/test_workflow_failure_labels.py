@@ -66,6 +66,10 @@ def test_workflows_support_forced_failure_dispatch() -> None:
         ), f"{filename}: force_failure input must default to false"
         assert "FORCE_FAILURE" in text, f"{filename}: missing FORCE_FAILURE guard env/check"
         assert re.search(
+            r"FORCE_FAILURE:\s*\$\{\{\s*inputs\.force_failure\s*\|\|\s*'false'\s*\}\}",
+            text,
+        ), f"{filename}: FORCE_FAILURE must be wired to inputs.force_failure with default 'false'"
+        assert re.search(
             r'\[ "\$FORCE_FAILURE" = "true" \][\s\S]{0,300}?exit 1',
             text,
         ), f"{filename}: FORCE_FAILURE guard must exit 1"

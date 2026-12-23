@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import GuestMenu from '../GuestMenu'
@@ -81,7 +81,7 @@ describe('usePageTitle', () => {
 
     expect(document.title).toBe('Loading menu — Homebar')
     await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
-    expect(document.title).toBe('The Home Bar menu — Homebar')
+    await waitFor(() => expect(document.title).toBe('The Home Bar menu — Homebar'))
 
     cleanup()
     vi.stubGlobal(
@@ -100,7 +100,7 @@ describe('usePageTitle', () => {
     )
 
     await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
-    expect(document.title).toBe('Bar not found — Homebar')
+    await waitFor(() => expect(document.title).toBe('Bar not found — Homebar'))
   })
 
   it('guest orders page title reflects ready and not-found states', async () => {
@@ -132,7 +132,7 @@ describe('usePageTitle', () => {
 
     expect(document.title).toBe('Loading orders — Homebar')
     await screen.findByRole('heading', { level: 1, name: 'Your orders' })
-    expect(document.title).toBe('Your orders — Homebar')
+    await waitFor(() => expect(document.title).toBe('Your orders — Homebar'))
 
     cleanup()
     vi.stubGlobal(
@@ -153,6 +153,6 @@ describe('usePageTitle', () => {
     )
 
     await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
-    expect(document.title).toBe('Bar not found — Homebar')
+    await waitFor(() => expect(document.title).toBe('Bar not found — Homebar'))
   })
 })

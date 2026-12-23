@@ -94,7 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
-          gh label create source:live-smoke --color d73a4a --description "Failure issue for the Live smoke workflow" --force || true
+          gh label create source:live-smoke --repo "$GITHUB_REPOSITORY" --color d73a4a --description "Failure issue for the Live smoke workflow" --force || true
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:live-smoke --limit 1 --json number -q '.[0].number // ""')"
           tail_excerpt="$(tail -n 40 /tmp/live-smoke.log 2>/dev/null || true)"
