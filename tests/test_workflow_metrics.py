@@ -298,7 +298,7 @@ def test_main_dry_run_performs_no_mutations(monkeypatch: Any, capsys: Any) -> No
 
     def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         calls.append(args)
-        if args[:1] == ("api",):
+        if args[:1] == ("api",) and "actions/runs" in args[1]:
             return subprocess.CompletedProcess(
                 args, 0, json.dumps([{"workflow_runs": runs}]), ""
             )
@@ -332,7 +332,7 @@ def test_main_creates_digest_and_freeze_guard_and_nudges_scheduler(
 
     def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         calls.append(args)
-        if args[:1] == ("api",):
+        if args[:1] == ("api",) and "actions/runs" in args[1]:
             return subprocess.CompletedProcess(
                 args, 0, json.dumps([{"workflow_runs": runs}]), ""
             )
@@ -365,30 +365,34 @@ def test_main_updates_existing_issues_and_unfreezes_when_below_threshold(
     now = datetime.now(UTC)
     runs = [_run(now - timedelta(hours=1), 5.0)]
     existing_digest = [
-        {"number": 30, "title": wm.DIGEST_TITLE, "body": "old", "url": "u"}
+        {
+            "number": 30,
+            "title": wm.DIGEST_TITLE,
+            "body": "old",
+            "url": "u",
+            "author_association": "OWNER",
+        }
     ]
     existing_freeze = [
-        {"number": 31, "title": wm.FREEZE_TITLE, "body": "old", "url": "u"}
+        {
+            "number": 31,
+            "title": wm.FREEZE_TITLE,
+            "body": "old",
+            "url": "u",
+            "author_association": "OWNER",
+        }
     ]
     calls: list[tuple[str, ...]] = []
 
     def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         calls.append(args)
         if args[:1] == ("api",):
+            if "actions/runs" in args[1]:
+                return subprocess.CompletedProcess(
+                    args, 0, json.dumps([{"workflow_runs": runs}]), ""
+                )
             return subprocess.CompletedProcess(
-                args, 0, json.dumps([{"workflow_runs": runs}]), ""
-            )
-        if args[:2] == ("issue", "list"):
-            if "--label" in args:
-                label = args[args.index("--label") + 1]
-                if label == wm.DIGEST_LABEL:
-                    return subprocess.CompletedProcess(
-                        args, 0, json.dumps(existing_digest), ""
-                    )
-                return subprocess.CompletedProcess(args, 0, "[]", "")
-            # Open-issue lookup used for the budget guard (independent of its label).
-            return subprocess.CompletedProcess(
-                args, 0, json.dumps(existing_digest + existing_freeze), ""
+                args, 0, json.dumps([existing_digest + existing_freeze]), ""
             )
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
@@ -422,6 +426,7 @@ def test_main_ignores_unrelated_ops_freeze_issue_below_threshold(
             "body": "do not touch",
             "url": "u",
             "labels": [{"name": wm.FREEZE_LABEL}],
+            "author_association": "OWNER",
         }
     ]
     calls: list[tuple[str, ...]] = []
@@ -429,13 +434,11 @@ def test_main_ignores_unrelated_ops_freeze_issue_below_threshold(
     def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         calls.append(args)
         if args[:1] == ("api",):
-            return subprocess.CompletedProcess(
-                args, 0, json.dumps([{"workflow_runs": runs}]), ""
-            )
-        if args[:2] == ("issue", "list"):
-            if "--label" not in args:
-                return subprocess.CompletedProcess(args, 0, json.dumps(unrelated), "")
-            return subprocess.CompletedProcess(args, 0, "[]", "")
+            if "actions/runs" in args[1]:
+                return subprocess.CompletedProcess(
+                    args, 0, json.dumps([{"workflow_runs": runs}]), ""
+                )
+            return subprocess.CompletedProcess(args, 0, json.dumps([unrelated]), "")
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
@@ -466,6 +469,7 @@ def test_main_reuses_open_guard_after_ops_freeze_label_removed(
         "body": "old",
         "url": "u",
         "labels": [],
+        "author_association": "OWNER",
     }
     digest_no_label = {
         "number": 30,
@@ -473,21 +477,20 @@ def test_main_reuses_open_guard_after_ops_freeze_label_removed(
         "body": "old",
         "url": "u",
         "labels": [],
+        "author_association": "OWNER",
     }
     calls: list[tuple[str, ...]] = []
 
     def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         calls.append(args)
         if args[:1] == ("api",):
-            return subprocess.CompletedProcess(
-                args, 0, json.dumps([{"workflow_runs": runs}]), ""
-            )
-        if args[:2] == ("issue", "list"):
-            if "--label" not in args:
+            if "actions/runs" in args[1]:
                 return subprocess.CompletedProcess(
-                    args, 0, json.dumps([existing_guard, digest_no_label]), ""
+                    args, 0, json.dumps([{"workflow_runs": runs}]), ""
                 )
-            return subprocess.CompletedProcess(args, 0, "[]", "")
+            return subprocess.CompletedProcess(
+                args, 0, json.dumps([[existing_guard, digest_no_label]]), ""
+            )
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
@@ -515,6 +518,7 @@ def test_main_updates_existing_guard_when_above_threshold(monkeypatch: Any) -> N
         "body": "old",
         "url": "u",
         "labels": [{"name": wm.FREEZE_LABEL}],
+        "author_association": "OWNER",
     }
     existing_digest = {
         "number": 30,
@@ -522,20 +526,19 @@ def test_main_updates_existing_guard_when_above_threshold(monkeypatch: Any) -> N
         "body": "old",
         "url": "u",
         "labels": [{"name": wm.DIGEST_LABEL}],
+        "author_association": "OWNER",
     }
     calls: list[tuple[str, ...]] = []
 
     def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         calls.append(args)
         if args[:1] == ("api",):
+            if "actions/runs" in args[1]:
+                return subprocess.CompletedProcess(
+                    args, 0, json.dumps([{"workflow_runs": runs}]), ""
+                )
             return subprocess.CompletedProcess(
-                args, 0, json.dumps([{"workflow_runs": runs}]), ""
-            )
-        if args[:2] == ("issue", "list"):
-            if "--label" in args:
-                return subprocess.CompletedProcess(args, 0, "[]", "")
-            return subprocess.CompletedProcess(
-                args, 0, json.dumps([existing_guard, existing_digest]), ""
+                args, 0, json.dumps([[existing_guard, existing_digest]]), ""
             )
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
@@ -565,12 +568,10 @@ def test_digest_write_failure_does_not_block_freeze_guard(
 
     def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         calls.append(args)
-        if args[:1] == ("api",):
+        if args[:1] == ("api",) and "actions/runs" in args[1]:
             return subprocess.CompletedProcess(
                 args, 0, json.dumps([{"workflow_runs": runs}]), ""
             )
-        if args[:2] == ("issue", "list"):
-            return subprocess.CompletedProcess(args, 0, "[]", "")
         if args[:2] == ("issue", "create") and wm.DIGEST_TITLE in args:
             raise RuntimeError("digest create failed")
         if args[:2] == ("issue", "create"):
@@ -585,6 +586,118 @@ def test_digest_write_failure_does_not_block_freeze_guard(
     assert any(a[:2] == ("issue", "create") and wm.FREEZE_TITLE in a for a in calls)
     assert ("workflow", "run", "scheduler.yml") in calls
     assert "digest update failed" in capsys.readouterr().err
+
+
+def test_main_ignores_untrusted_issues_matching_titles(monkeypatch: Any) -> None:
+    wm = _load()
+    now = datetime.now(UTC)
+    runs = [_run(now - timedelta(hours=1), 5.0)]
+    # External issues retitled to match must never be edited/labeled/closed or shadow the
+    # bot-authored digest / owner-authored guard with higher numbers.
+    external_digest = {
+        "number": 1,
+        "title": wm.DIGEST_TITLE,
+        "body": "spoof",
+        "url": "u",
+        "author_association": "NONE",
+        "user": {"login": "mallory"},
+    }
+    external_guard = {
+        "number": 2,
+        "title": wm.FREEZE_TITLE,
+        "body": "spoof",
+        "url": "u",
+        "author_association": "NONE",
+        "user": {"login": "mallory"},
+    }
+    bot_digest = {
+        "number": 30,
+        "title": wm.DIGEST_TITLE,
+        "body": "old",
+        "url": "u",
+        "labels": [],
+        "author_association": "NONE",
+        "user": {"login": "github-actions[bot]"},
+    }
+    trusted_guard = {
+        "number": 31,
+        "title": wm.FREEZE_TITLE,
+        "body": "old",
+        "url": "u",
+        "labels": [],
+        "author_association": "OWNER",
+    }
+    calls: list[tuple[str, ...]] = []
+
+    def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        if args[:1] == ("api",):
+            if "actions/runs" in args[1]:
+                return subprocess.CompletedProcess(
+                    args, 0, json.dumps([{"workflow_runs": runs}]), ""
+                )
+            return subprocess.CompletedProcess(
+                args,
+                0,
+                json.dumps([[external_digest, external_guard, bot_digest, trusted_guard]]),
+                "",
+            )
+        return subprocess.CompletedProcess(args, 0, "[]", "")
+
+    monkeypatch.setattr(wm, "gh", fake_gh)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.delenv("DRY_RUN", raising=False)
+
+    assert wm.main([]) == 0
+    mutated = {a[:3] for a in calls if a[:2] in {("issue", "edit"), ("issue", "close")}}
+    assert ("issue", "edit", "1") not in mutated
+    assert ("issue", "edit", "2") not in mutated
+    assert ("issue", "close", "2") not in mutated
+    assert not [a for a in calls if a[:2] == ("issue", "create")]
+    assert any(
+        a[:3] == ("issue", "edit", "30") and "--add-label" in a for a in calls
+    )
+    assert any(a[:3] == ("issue", "edit", "31") for a in calls)
+    assert any(a[:3] == ("issue", "close", "31") for a in calls)
+
+
+def test_unfreeze_continues_when_remove_label_fails(monkeypatch: Any) -> None:
+    wm = _load()
+    now = datetime.now(UTC)
+    runs = [_run(now - timedelta(hours=1), 5.0)]
+    trusted_guard = {
+        "number": 31,
+        "title": wm.FREEZE_TITLE,
+        "body": "old",
+        "url": "u",
+        "labels": [],
+        "author_association": "OWNER",
+    }
+    calls: list[tuple[str, ...]] = []
+
+    def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        if args[:1] == ("api",):
+            if "actions/runs" in args[1]:
+                return subprocess.CompletedProcess(
+                    args, 0, json.dumps([{"workflow_runs": runs}]), ""
+                )
+            return subprocess.CompletedProcess(
+                args, 0, json.dumps([[trusted_guard]]), ""
+            )
+        if args[:3] == ("issue", "edit", "31") and "--remove-label" in args:
+            # Removing an already-absent label returns non-zero in gh; must be best-effort.
+            assert check is False
+            return subprocess.CompletedProcess(args, 1, "", "label not found")
+        return subprocess.CompletedProcess(args, 0, "[]", "")
+
+    monkeypatch.setattr(wm, "gh", fake_gh)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.delenv("DRY_RUN", raising=False)
+
+    assert wm.main([]) == 0
+    assert any(a[:3] == ("issue", "close", "31") for a in calls)
+    assert ("workflow", "run", "scheduler.yml") in calls
 
 
 def test_fetch_runs_paginates_full_month_and_7d_windows(monkeypatch: Any) -> None:
@@ -669,6 +782,15 @@ def test_ops_metrics_workflow_definition() -> None:
     assert "GH_TOKEN: ${{ github.token }}" in text
     assert "GITHUB_REPOSITORY: ${{ github.repository }}" in text
     assert "ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}" in text
+    for var in (
+        "ACTIONS_MONTHLY_CAP",
+        "ACTIONS_WARN_PCT",
+        "ACTIONS_FREEZE_PCT",
+        "FAILURE_RATE_ALERT_PCT",
+        "MIN_RUNS",
+        "STALE_NEEDS_HUMAN_HOURS",
+    ):
+        assert f"{var}: ${{{{ vars.{var} }}}}" in text
 
 
 def test_load_config_reads_threshold_env_overrides(monkeypatch: Any) -> None:

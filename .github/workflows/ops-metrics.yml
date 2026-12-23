@@ -24,6 +24,12 @@ jobs:
     env:
       GITHUB_REPOSITORY: ${{ github.repository }}
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+      ACTIONS_MONTHLY_CAP: ${{ vars.ACTIONS_MONTHLY_CAP }}
+      ACTIONS_WARN_PCT: ${{ vars.ACTIONS_WARN_PCT }}
+      ACTIONS_FREEZE_PCT: ${{ vars.ACTIONS_FREEZE_PCT }}
+      FAILURE_RATE_ALERT_PCT: ${{ vars.FAILURE_RATE_ALERT_PCT }}
+      MIN_RUNS: ${{ vars.MIN_RUNS }}
+      STALE_NEEDS_HUMAN_HOURS: ${{ vars.STALE_NEEDS_HUMAN_HOURS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

@@ -46,6 +46,10 @@ BLOCKING_PR_LABELS = {
     "blocked:conflict",
     "blocked:dependency",
 }
+# Trusted-author guard for public repos: only issues from the owner, members,
+# collaborators, or repo automation may be edited/labeled/closed by title.
+TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+TRUSTED_AUTOMATION_LOGINS = {"github-actions[bot]"}
 DEFAULT_ACTIONS_MONTHLY_CAP = 2000.0
 DEFAULT_ACTIONS_WARN_PCT = 75.0
 DEFAULT_ACTIONS_FREEZE_PCT = 90.0
@@ -342,6 +346,17 @@ def render_freeze_body(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def is_trusted_issue(issue: dict[str, Any]) -> bool:
+    association = str(
+        issue.get("author_association") or issue.get("authorAssociation") or ""
+    ).upper()
+    if association in TRUSTED_ASSOCIATIONS:
+        return True
+    author = issue.get("author")
+    login = author.get("login") if isinstance(author, dict) else str(author or "")
+    return login in TRUSTED_AUTOMATION_LOGINS
+
+
 def _select_issue_by_title(
     issues: list[dict[str, Any]], title: str
 ) -> dict[str, Any] | None:
@@ -474,6 +489,40 @@ def fetch_runs(repo: str, now: datetime) -> list[dict[str, Any]]:
     return runs
 
 
+def fetch_open_issues(repo: str) -> list[dict[str, Any]]:
+    """Open trusted issues via REST (includes author_association for the trust guard)."""
+    out = gh(
+        repo,
+        "api",
+        f"repos/{repo}/issues?state=open&per_page=100",
+        "--paginate",
+        "--slurp",
+    ).stdout
+    pages = json.loads(out) if out.strip() else []
+    if isinstance(pages, dict):
+        pages = [pages]
+    issues: list[dict[str, Any]] = []
+    for page in pages if isinstance(pages, list) else []:
+        items = page if isinstance(page, list) else (
+            page.get("issues") or [] if isinstance(page, dict) else []
+        )
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict) or item.get("pull_request"):
+                continue
+            issue = {
+                "number": item.get("number"),
+                "title": item.get("title") or "",
+                "body": item.get("body") or "",
+                "url": item.get("html_url") or item.get("url") or "",
+                "labels": item.get("labels") or [],
+                "author_association": item.get("author_association") or "",
+                "author": item.get("user") or item.get("author") or {},
+            }
+            if is_trusted_issue(issue):
+                issues.append(issue)
+    return issues
+
+
 def _nudge_scheduler(repo: str, dry_run: bool) -> None:
     if dry_run:
         print("[dry-run] would nudge scheduler: gh workflow run scheduler.yml")
@@ -523,21 +572,12 @@ def main(argv: list[str] | None = None) -> int:
         "--json",
         "number,title,labels,createdAt",
     ) or []
-    # Match the digest and budget guard by exact title among all open issues, independent
-    # of their current labels: a human can remove ops:freeze from the guard (or
-    # source:ops-metrics from the digest) to resume, and unrelated issues may carry
+    # Match the digest and budget guard by exact title among trusted open issues,
+    # independent of their current labels: a human can remove ops:freeze from the guard
+    # (or source:ops-metrics from the digest) to resume, and unrelated issues may carry
     # ops:freeze to pause builds; neither should duplicate or mutate an unrelated issue.
-    open_issues = gh_json(
-        repo,
-        "issue",
-        "list",
-        "--state",
-        "open",
-        "--limit",
-        "200",
-        "--json",
-        "number,title,body,url",
-    ) or []
+    # Untrusted external issues are excluded even if retitled to match (public repo).
+    open_issues = fetch_open_issues(repo)
     assignee = os.environ.get("ISSUE_ASSIGNEE", "sooflee").strip() or "sooflee"
 
     report = build_report(runs, needs_human_issues, prs, now, config)
@@ -610,7 +650,9 @@ def main(argv: list[str] | None = None) -> int:
         _nudge_scheduler(repo, dry_run=False)
     elif freeze_action == "unfreeze":
         number = existing_freeze["number"]
-        gh(repo, "issue", "edit", str(number), "--remove-label", FREEZE_LABEL)
+        # Best-effort: removing an already-absent label can return non-zero, which must
+        # not abort closing the guard or nudging the scheduler.
+        gh(repo, "issue", "edit", str(number), "--remove-label", FREEZE_LABEL, check=False)
         gh(
             repo,
             "issue",

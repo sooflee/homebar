@@ -12,7 +12,8 @@ and Actions budget burn do not sit unnoticed.
   the labels `source:ops-metrics` and `ops:freeze` exist, then runs
   `python3 .github/scripts/workflow_metrics.py` with `GH_TOKEN` and `GITHUB_REPOSITORY`.
   It requests `actions: write` (instead of the spec's `actions: read`) so the scheduler
-  nudge (`gh workflow run scheduler.yml`) can actually dispatch.
+  nudge (`gh workflow run scheduler.yml`) can actually dispatch. Repository variables with
+  the same names as the threshold env overrides below are passed through to the script.
 - `.github/scripts/workflow_metrics.py` uses only the Python stdlib and the `gh` CLI.
   `--dry-run` (or `DRY_RUN=1`) prints the summary and planned actions with zero GitHub
   mutations.
@@ -65,7 +66,9 @@ Threshold comparisons are inclusive (`>=`) for warning/freeze/failure alerts and
   and removing `ops:freeze` from an open guard does not cause a duplicate guard to be
   created. Both digest and guard issues are created with `--assignee`
   (`ISSUE_ASSIGNEE`, default `sooflee`) because GITHUB_TOKEN-created issues do not trigger
-  `auto-assign.yml`.
+  `auto-assign.yml`. Candidate issues are fetched via REST and filtered to trusted authors
+  (OWNER/MEMBER/COLLABORATOR or `github-actions[bot]`), so external issues can never be
+  edited, labeled, or closed even if retitled to match.
 
 ## Scheduler pause
 
