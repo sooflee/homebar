@@ -20,11 +20,11 @@ instead of leaving the PR blocked until a human rebases it.
 1. **Detect:** on PR events it checks that PR; otherwise all open non-draft, non-fork PRs,
    polling `gh pr view --json mergeable,mergeStateStatus` up to 4× when GitHub reports
    `UNKNOWN` right after a push; if none conflict, the job stops before checkout.
-2. **Skip / cap:** forks, dependabot branches, closed/draft PRs, PRs already labeled
-   `agent:needs-human` (unless `force=true`), and PRs with 2 prior **failed** attempts
-   (`<!-- homebar-agent:conflict-repair-failed -->`) are skipped — successful repairs do
-   not consume the cap as `main` keeps moving. Exhausted PRs get one
-   `<!-- homebar-agent:conflict-exhausted -->` comment + `agent:needs-human`.
+2. **Skip / cap:** forks, dependabot branches, and closed/draft PRs are skipped. Automatic
+   runs (push to `main`, PR events, 4-hourly cron) and manual dispatches default to
+   `force=true`, so `agent:needs-human` PRs and the failed-attempt cap are ignored — conflict
+   repair always retries (explicit `force=false` restores the skip/cap behavior; successful
+   repairs never consume the cap as `main` keeps moving).
 3. **Merge + resolve:** `git merge --no-edit origin/main` on the PR branch (merge commit, no
    force-push), agent resolves conflict markers, harness verifies every conflicted file is
    marker-free, stages and commits the merge, then runs `make check` + `npm --prefix frontend
@@ -40,7 +40,7 @@ instead of leaving the PR blocked until a human rebases it.
 
 ```sh
 gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=57
-gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=57 -f force=true
+gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=57 -f force=false  # opt out of force
 ```
 
 Agent role variables: `AGENT_CONFLICT` / `AGENT_MODEL_CONFLICT` (fallback `AGENT_FIX` /

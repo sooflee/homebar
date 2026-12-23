@@ -21,9 +21,9 @@ on:
         default: ""
         type: string
       force:
-        description: Ignore the attempt cap / agent:needs-human skip
+        description: Ignore the attempt cap / agent:needs-human skip (default true; automatic runs always force)
         required: false
-        default: "false"
+        default: "true"
         type: choice
         options: ["false", "true"]
 
@@ -153,7 +153,7 @@ jobs:
           PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
           PR_NUMBERS: ${{ steps.detect.outputs.prs }}
           MAX_CONFLICT_ATTEMPTS: "2"
-          FORCE: ${{ inputs.force == 'true' && '1' || '0' }}
+          FORCE: ${{ inputs.force == 'false' && '0' || '1' }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
