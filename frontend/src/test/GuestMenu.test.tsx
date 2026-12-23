@@ -37,6 +37,16 @@ const menuPayload = {
       sort_order: 0,
     },
     {
+      id: 'drink-margarita',
+      category_id: 'cat-classics',
+      name: 'Margarita',
+      description: 'Tequila, lime, triple sec',
+      price_cents: 1100,
+      image_url: null,
+      is_available: true,
+      sort_order: 1,
+    },
+    {
       id: 'drink-sparkling-water',
       category_id: 'cat-beer-wine',
       name: 'Sparkling Water',
@@ -125,5 +135,73 @@ describe('GuestMenu', () => {
     await waitFor(() => {
       expect(screen.queryByRole('status')).toBeNull()
     })
+  })
+
+  it('sends a trimmed per-item note on each cart line and resets notes after ordering', async () => {
+    const bodies: Record<string, unknown>[] = []
+    const mockFetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => menuPayload,
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        if (init?.method === 'POST') {
+          bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({ id: 'order-1', status: 'pending', total_cents: 2300 }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Margarita' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (2)' }))
+
+    const negroniNote = screen.getByLabelText('Note for Negroni (optional)') as HTMLInputElement
+    const margaritaNote = screen.getByLabelText(
+      'Note for Margarita (optional)',
+    ) as HTMLInputElement
+    expect(negroniNote.maxLength).toBe(200)
+    expect(margaritaNote.maxLength).toBe(200)
+
+    fireEvent.change(negroniNote, { target: { value: '  no ice  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Negroni' }))
+    expect(
+      (screen.getByLabelText('Note for Negroni (optional)') as HTMLInputElement).value,
+    ).toBe('  no ice  ')
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease Negroni' }))
+    expect(
+      (screen.getByLabelText('Note for Negroni (optional)') as HTMLInputElement).value,
+    ).toBe('  no ice  ')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    await screen.findByRole('status')
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0].items).toEqual([
+      { drink_id: 'drink-negroni', quantity: 1, note: 'no ice' },
+      { drink_id: 'drink-margarita', quantity: 1, note: '' },
+    ])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    expect(
+      (screen.getByLabelText('Note for Negroni (optional)') as HTMLInputElement).value,
+    ).toBe('')
   })
 })

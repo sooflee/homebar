@@ -1,5 +1,5 @@
 import { StrictMode } from 'react'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import GuestMenu from '../GuestMenu'
@@ -63,6 +63,7 @@ type DetailItem = {
   drink_name: string
   quantity: number
   unit_price_cents?: number
+  note?: string
 }
 
 function makeOrderDetail(items: DetailItem[]) {
@@ -81,7 +82,7 @@ function makeOrderDetail(items: DetailItem[]) {
       drink_name: item.drink_name,
       unit_price_cents: item.unit_price_cents ?? 100,
       quantity: item.quantity,
-      note: '',
+      note: item.note ?? '',
     })),
     status_history: [],
   }
@@ -122,6 +123,7 @@ type FetchOptions = {
 
 function installFetch(options: FetchOptions = {}) {
   const posts: string[] = []
+  const postBodies: Record<string, unknown>[] = []
   const funnelEvents: Record<string, unknown>[] = []
   const mockFetch = vi.fn((url: string, init?: RequestInit) => {
     if (url === '/api/bars/funnel-events') {
@@ -139,7 +141,10 @@ function installFetch(options: FetchOptions = {}) {
       })
     }
     if (url === '/api/bars/demo-bar/orders') {
-      if (init?.method === 'POST') posts.push(url)
+      if (init?.method === 'POST') {
+        posts.push(url)
+        postBodies.push(JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>)
+      }
       return Promise.resolve({
         ok: true,
         status: 201,
@@ -182,7 +187,7 @@ function installFetch(options: FetchOptions = {}) {
     return Promise.reject(new Error(`unexpected fetch ${url}`))
   })
   vi.stubGlobal('fetch', mockFetch)
-  return { funnelEvents, mockFetch, posts }
+  return { funnelEvents, mockFetch, postBodies, posts }
 }
 
 function LocationProbe() {
@@ -265,6 +270,48 @@ describe('guest reorder', () => {
         { event: 'cart_opened', bar_slug: 'demo-bar' },
       ])
     })
+  })
+
+  it('GuestMenu preserves prior item notes when reordering and merges duplicates', async () => {
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+    const longNote = `  ${'n'.repeat(205)}  `
+    const { postBodies, posts } = installFetch({
+      items: [
+        { drink_id: 'drink-negroni', drink_name: 'Negroni', quantity: 1, note: 'extra orange' },
+        { drink_id: 'drink-negroni', drink_name: 'Negroni', quantity: 1, note: 'no ice' },
+        {
+          drink_id: 'drink-margarita',
+          drink_name: 'Margarita',
+          quantity: 1,
+          note: longNote,
+        },
+      ],
+    })
+    renderMenu('/b/demo-bar?reorder=order-notes')
+
+    const dialog = await screen.findByRole('dialog', { name: 'Your cart' })
+    const negroniNote = within(dialog).getByLabelText(
+      'Note for Negroni (optional)',
+    ) as HTMLInputElement
+    expect(negroniNote.value).toBe('extra orange')
+    const margaritaNote = within(dialog).getByLabelText(
+      'Note for Margarita (optional)',
+    ) as HTMLInputElement
+    expect(margaritaNote.value.length).toBe(200)
+    expect(posts).toEqual([])
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Place order' }))
+
+    await screen.findByRole('status')
+    expect(postBodies).toHaveLength(1)
+    expect(postBodies[0].items).toEqual([
+      { drink_id: 'drink-negroni', quantity: 2, note: 'extra orange' },
+      {
+        drink_id: 'drink-margarita',
+        quantity: 1,
+        note: `  ${'n'.repeat(198)}`.trim(),
+      },
+    ])
   })
 
   it('GuestMenu skips unavailable and missing drinks and reports them', async () => {

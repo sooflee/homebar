@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-21",
+  "updated": "2026-12-23",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -1178,6 +1178,13 @@
         "tests/test_security_headers.py",
         "frontend/scripts/security-headers.test.ts"
       ]
+    },
+    {
+      "id": "issue:109",
+      "type": "issue",
+      "label": "Optional per-drink notes in the guest cart",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/109"
     }
   ],
   "edges": [
@@ -2599,6 +2606,16 @@
     {
       "from": "cap:order-queue",
       "to": "issue:67",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:109",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:guest-cart",
+      "to": "issue:109",
       "rel": "tracked_by"
     }
   ]
