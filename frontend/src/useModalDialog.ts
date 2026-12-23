@@ -75,9 +75,9 @@ export function useModalDialog(
       currentFocusables[nextIndex].focus()
     }
 
-    dialog.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('keydown', handleKeyDown)
     return () => {
-      dialog.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('keydown', handleKeyDown)
       if (
         restoreTarget &&
         restoreTarget.isConnected &&

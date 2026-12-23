@@ -55,6 +55,29 @@ describe('FeedbackForm dialog keyboard behavior', () => {
     expect(screen.getByRole('dialog')).toBe(dialog)
   })
 
+  it('still traps Tab and closes on Escape when focus has left the dialog', () => {
+    const { trigger } = setup()
+    const close = screen.getByRole('button', { name: 'Close' })
+    const message = screen.getByLabelText('Message')
+
+    // Simulate a disabled button / overlay click blurring focus to body.
+    ;(document.activeElement as HTMLElement).blur()
+    expect(document.activeElement).toBe(document.body)
+
+    // Tab from outside lands on the first focusable control in the dialog.
+    fireEvent.keyDown(document.body, { key: 'Tab' })
+    expect(document.activeElement).toBe(close)
+
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(message)
+
+    ;(document.activeElement as HTMLElement).blur()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it('restores focus to the trigger when the Close button closes the dialog', () => {
     const { trigger } = setup()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
