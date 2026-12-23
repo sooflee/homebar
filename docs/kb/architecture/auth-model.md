@@ -136,9 +136,10 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   `require_staff_roles(*roles)` (403 `Insufficient role`; role `admin` bypasses the role
   restriction).
 - The staff queue (`frontend/src/pages/StaffQueuePage.tsx`) renders a `Sign out` button in its
-  header when signed in; it calls `DELETE /api/staff/session` and navigates to `/staff`
-  regardless of the response/network outcome. If an admin cookie is also present, only the
-  staff cookie is cleared and the admin stays signed in.
+  header when signed in; it uses the same role-aware sign-out as the menu manager: admin
+  sessions (role `admin` from `GET /api/staff/me`) call `POST /api/auth/logout` and land on
+  `/login`; staff sessions call `DELETE /api/staff/session` and land on `/staff`. Navigation
+  happens regardless of the response/network outcome.
 - Any `401` from a staff queue API call (`GET /api/staff/orders` polling/initial load,
   `PATCH /api/staff/orders/{id}`, `POST /api/staff/orders`, `GET /api/staff/me`) clears the
   queue's 3-second poll interval and stops further `GET /api/staff/orders` requests until the
