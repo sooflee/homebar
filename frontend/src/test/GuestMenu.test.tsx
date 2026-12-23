@@ -204,4 +204,82 @@ describe('GuestMenu', () => {
       (screen.getByLabelText('Note for Negroni (optional)') as HTMLInputElement).value,
     ).toBe('')
   })
+
+  it('opens cart with focus inside the dialog, traps Tab, closes on Escape, and restores focus to Cart', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => menuPayload,
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    const cartButton = screen.getByRole('button', { name: 'Cart (1)' })
+    cartButton.focus()
+    fireEvent.click(cartButton)
+
+    const dialog = screen.getByRole('dialog', { name: 'Your cart' })
+    const close = screen.getByRole('button', { name: 'Close' })
+    expect(document.activeElement).toBe(close)
+
+    const placeOrder = screen.getByRole('button', { name: 'Place order' })
+    placeOrder.focus()
+    fireEvent.keyDown(placeOrder, { key: 'Tab' })
+    expect(document.activeElement).toBe(close)
+
+    close.focus()
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(placeOrder)
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(cartButton)
+  })
+
+  it('closing the cart after placing an order does not throw or focus a disabled control', async () => {
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => menuPayload,
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({ id: 'order-1', status: 'pending', total_cents: 1200 }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    const cartButton = screen.getByRole('button', { name: 'Cart (1)' })
+    cartButton.focus()
+    fireEvent.click(cartButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    await screen.findByRole('status')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const disabledCart = screen.getByRole('button', { name: 'Cart' }) as HTMLButtonElement
+    expect(disabledCart.disabled).toBe(true)
+    expect(document.activeElement).not.toBe(disabledCart)
+  })
 })

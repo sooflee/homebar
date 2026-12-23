@@ -25,7 +25,8 @@ async function signupAdmin(context: BrowserContext): Promise<void> {
 
 test('signed-out visitor is redirected to login', async ({ page }) => {
   await page.goto('/admin/orders')
-  await expect(page).toHaveURL(/\/login$/)
+  await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Forders$/)
+  await expect(page.getByText('Log in to continue')).toBeVisible()
 })
 
 test('admin dashboard links to order history and shift codes; new bar shows empty history', async ({

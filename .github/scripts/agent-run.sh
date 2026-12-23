@@ -3,7 +3,8 @@
 #
 # Usage:
 #   .github/scripts/agent-run.sh <prompt-file | -> [extra args passed to the CLI]
-# Reads a prompt (from a file or stdin) and prints the agent's final text to stdout.
+# Reads a prompt (from a file or stdin) and prints the agent's final text to stdout. The prompt
+# is fed to the CLI on stdin (not argv) so large prefetched PR context cannot exceed argv limits.
 #
 # AGENT values:
 #   deepseek  Claude Code CLI pointed at DeepSeek's Anthropic-compatible API
@@ -17,20 +18,34 @@
 #
 # Optional env:
 #   AGENT_MODEL  model id override (per-role repo vars map to this in workflows)
-#   AGENT_MODE   read (default) -> read-only tools where the harness supports it
+#   AGENT_MODE   read (default) -> enforced read-only mode for every harness:
+#                                 Claude Code --allowedTools (read/gh view only); OpenCode
+#                                 OPENCODE_CONFIG denying bash/edit/webfetch/task/
+#                                 external_directory without --auto; Codex -s read-only.
 #                write         -> full edit + shell access for implementing a spec.
-#                                 On Claude Code this uses --dangerously-skip-permissions;
-#                                 codex/opencode run with approvals disabled in ci. ONLY for
-#                                 ephemeral CI runners.
+#                                 Claude Code uses --dangerously-skip-permissions;
+#                                 codex uses -a never -s danger-full-access; opencode uses
+#                                 --auto. ONLY for ephemeral CI runners.
+#                Any other value fails closed (exit 2) before invoking a harness.
 set -euo pipefail
+
+mode="${AGENT_MODE:-read}"
+case "$mode" in
+  read | write) ;;
+  *)
+    echo "agent-run: invalid AGENT_MODE '$mode' (expected read or write)" >&2
+    exit 2
+    ;;
+esac
 
 prompt_source="${1:--}"
 shift || true
 
+prompt_file="$(mktemp)"
 if [ "$prompt_source" = "-" ]; then
-  prompt="$(cat)"
+  cat > "$prompt_file"
 else
-  prompt="$(cat "$prompt_source")"
+  cat "$prompt_source" > "$prompt_file"
 fi
 
 agent="${AGENT:-}"
@@ -45,10 +60,11 @@ if [ -z "$agent" ]; then
   fi
 fi
 
-mode="${AGENT_MODE:-read}"
-
-# Read-only tools allowed without interactive approval (Claude Code).
+# Read-only tools allowed without interactive approval (Claude Code). Web tools are denied
+# explicitly: in non-interactive runs an unapproved tool request is cancelled by the CLI and
+# makes the process exit non-zero even after the model produced its final answer.
 ALLOWED_TOOLS="Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh label list:*)"
+DISALLOWED_TOOLS="WebSearch,WebFetch"
 
 case "$agent" in
   deepseek | claude)
@@ -76,12 +92,12 @@ case "$agent" in
     fi
 
     cli_args=(--output-format text)
-    if [ "$mode" = "write" ]; then
+    if [ "$mode" = "read" ]; then
+      cli_args+=(--allowedTools "$ALLOWED_TOOLS" --disallowedTools "$DISALLOWED_TOOLS")
+    elif [ "$mode" = "write" ]; then
       cli_args+=(--dangerously-skip-permissions)
-    else
-      cli_args+=(--allowedTools "$ALLOWED_TOOLS")
     fi
-    claude -p "$prompt" "${cli_args[@]}" "$@"
+    claude -p "${cli_args[@]}" "$@" < "$prompt_file"
     ;;
   opencode)
     if ! command -v opencode >/dev/null 2>&1; then
@@ -90,14 +106,35 @@ case "$agent" in
     fi
     model="${AGENT_MODEL:-deepseek/deepseek-v4-pro}"
     # --standalone runs a private server (required in CI; the curl installer provides the
-    # current v2 CLI which supports it). --auto approves tool permissions not explicitly
-    # denied. A timeout guard prevents silent hangs; stdin is closed so it never waits on input.
+    # current v2 CLI which supports it). A timeout guard prevents silent hangs; the prompt
+    # is piped on stdin and no positional message is passed.
     timeout_secs="${AGENT_TIMEOUT:-900}"
-    run_cmd=(opencode run --standalone --auto --model "$model" "$prompt" "$@")
+    if [ "$mode" = "read" ]; then
+      # Read mode: deny shell/edit/network/task tools via a private config and never pass
+      # --auto. No shell means read-only roles must rely on harness pre-fetched context.
+      readonly_config="$(mktemp)"
+      cat > "$readonly_config" <<'JSON'
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "bash": "deny",
+    "edit": "deny",
+    "webfetch": "deny",
+    "task": "deny",
+    "external_directory": "deny"
+  }
+}
+JSON
+      export OPENCODE_CONFIG="$readonly_config"
+      run_cmd=(opencode run --standalone --model "$model" "$@")
+    elif [ "$mode" = "write" ]; then
+      # --auto approves tool permissions not explicitly denied.
+      run_cmd=(opencode run --standalone --auto --model "$model" "$@")
+    fi
     if command -v timeout >/dev/null 2>&1; then
-      timeout "$timeout_secs" "${run_cmd[@]}" < /dev/null
+      timeout "$timeout_secs" "${run_cmd[@]}" < "$prompt_file"
     else
-      "${run_cmd[@]}" < /dev/null
+      "${run_cmd[@]}" < "$prompt_file"
     fi
     ;;
   codex)
@@ -126,10 +163,15 @@ EOF
     fi
     out_file="$(mktemp)"
     log_file="$(mktemp)"
-    # Approvals disabled + full access: needed for non-interactive CI and network access for
-    # `gh` commands. Ephemeral runner only — prompts still scope what the agent should do.
-    if ! codex exec --skip-git-repo-check -a never -s danger-full-access -m "$model" \
-      --output-last-message "$out_file" "$prompt" "$@" > "$log_file" 2>&1; then
+    # Read mode uses the read-only sandbox (no writes, no network). Write mode disables
+    # approvals and grants full access: only for ephemeral CI runners.
+    if [ "$mode" = "read" ]; then
+      sandbox_args=(-s read-only)
+    elif [ "$mode" = "write" ]; then
+      sandbox_args=(-s danger-full-access)
+    fi
+    if ! codex exec --skip-git-repo-check -a never "${sandbox_args[@]}" -m "$model" \
+      --output-last-message "$out_file" - "$@" > "$log_file" 2>&1 < "$prompt_file"; then
       tail -n 40 "$log_file" >&2 || true
       exit 1
     fi

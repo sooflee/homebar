@@ -5,6 +5,7 @@ import { trackFunnelEvent } from './funnelAnalytics'
 import { getGuestToken } from './guestToken'
 import { formatMoney } from './money'
 import { statusLabel } from './orderStatus'
+import { useModalDialog } from './useModalDialog'
 import './GuestMenu.css'
 
 type Bar = {
@@ -147,6 +148,7 @@ function GuestMenu({ slug }: { slug: string }) {
   const trackedMenuSlug = useRef<string | null>(null)
   const reorderHandled = useRef<string | null>(null)
   const mountedRef = useRef(true)
+  const cartDialogRef = useModalDialog(cartOpen, closeCart)
 
   useEffect(() => {
     mountedRef.current = true
@@ -352,6 +354,7 @@ function GuestMenu({ slug }: { slug: string }) {
     setCartOpen(false)
   }
 
+
   async function placeOrder() {
     if (cartLines.length === 0) return
     setSubmitting(true)
@@ -490,10 +493,12 @@ function GuestMenu({ slug }: { slug: string }) {
       {cartOpen && (
         <div className="cart-overlay">
           <div
+            ref={cartDialogRef}
             className="cart-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cart-heading"
+            tabIndex={-1}
           >
             <div className="cart-dialog-header">
               <h2 id="cart-heading">Your cart</h2>

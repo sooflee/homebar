@@ -37,10 +37,47 @@ output is actionable. Every surface also saves a screenshot through
 read-only, reusing the seeded demo fixtures from `scripts/seed_demo.py`, so the spec is
 safe under `fullyParallel`.
 
+## Dialog keyboard and focus contract
+
+Custom modal dialogs (`role="dialog"` + `aria-modal="true"`) use the shared
+`frontend/src/useModalDialog.ts` hook so axe's static checks are backed by real keyboard
+behavior:
+
+- On open, focus moves into the dialog — the first focusable control in DOM order (the header
+  `Close` button in both current dialogs), or the dialog container (`tabIndex={-1}`) when it
+  has no focusable controls.
+- While open, Tab and Shift+Tab are trapped within the dialog and wrap from last to first and
+  first to last; focus never lands on background controls.
+- Escape (`preventDefault()`) closes the dialog through the same path as its Close button.
+- On close/unmount, focus returns to the recorded trigger if it is still connected and not
+  disabled (closing the cart after ordering or emptying it skips restoration when `Cart` is
+  disabled).
+- Existing roles, `aria-modal`, `aria-labelledby`, accessible names, and visual styles are
+  unchanged.
+
+Applied to the guest cart dialog (`frontend/src/GuestMenu.tsx`) and the shared feedback
+dialog (`frontend/src/FeedbackForm.tsx`, covering guest menu, My orders, and staff queue).
+Behaviour is covered by Vitest (`frontend/src/test/FeedbackForm.test.tsx`,
+`frontend/src/test/GuestMenu.test.tsx`) and Playwright
+(`frontend/e2e/dialog-a11y.spec.ts`).
+
 ## Severity rule
 
 Only `critical` and `serious` axe violations fail the test. Fix violations in place in the
 owning component/CSS; do not add rule exclusions or weaken the gate.
+
+## My orders live status announcements
+
+`frontend/src/pages/GuestOrdersPage.tsx` renders one persistent, visually hidden live region
+(`p.orders-live-region`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`,
+`aria-label="Order status updates"`) for the whole ready state, including the empty state.
+In `poll()`, fetched orders are diffed by `id` against the previous poll; only status changes
+on existing orders are announced, formatted as `Order for <guest_name> (<drink> × <qty>):
+<Status>` (or `Order ...` with a blank guest name) using `statusLabel`. Initial load and
+unchanged or newly appearing orders stay silent, and the region text is not cleared or
+rewritten on unchanged polls. Covered by `frontend/src/test/GuestOrdersLiveRegion.test.tsx`
+and the `announces polled order status changes` Playwright test in
+`frontend/e2e/guest-orders.spec.ts`.
 
 ## QR accessible-name pattern
 

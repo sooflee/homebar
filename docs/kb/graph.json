@@ -115,6 +115,7 @@
         "frontend/src/pages/GuestOrdersPage.tsx",
         "frontend/src/pages/GuestOrdersPage.css",
         "frontend/src/test/GuestReorder.test.tsx",
+        "frontend/src/test/GuestOrdersLiveRegion.test.tsx",
         "frontend/src/orderStatus.ts",
         "frontend/e2e/guest-orders.spec.ts"
       ]
@@ -796,6 +797,18 @@
       ]
     },
     {
+      "id": "cap:feedback-digest",
+      "type": "capability",
+      "label": "Bearer-protected internal feedback digest for guest/staff feedback triage",
+      "status": "current",
+      "doc": "docs/kb/workflow/party-debrief.md",
+      "paths": [
+        "src/routes_internal.py",
+        "tests/test_routes_internal.py",
+        "docs/kb/workflow/party-debrief.md"
+      ]
+    },
+    {
       "id": "cap:performance-budgets",
       "type": "capability",
       "label": "Performance budgets (LCP, bundle size, API latency) gated in CI",
@@ -824,6 +837,7 @@
       "paths": [
         "frontend/src/HostAuthForm.tsx",
         "frontend/src/HostAuth.css",
+        "frontend/src/adminLoginRedirect.ts",
         "frontend/src/pages/SignupPage.tsx",
         "frontend/src/pages/LoginPage.tsx",
         "frontend/src/pages/AdminPage.tsx",
@@ -1034,14 +1048,16 @@
     {
       "id": "cap:accessibility-gate",
       "type": "capability",
-      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages (Chromium + WebKit)",
+      "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages + dialog keyboard/focus contract (Chromium + WebKit)",
       "status": "current",
       "doc": "docs/kb/operations/accessibility.md",
       "paths": [
         "frontend/e2e/accessibility.spec.ts",
         "frontend/playwright.webkit.config.ts",
         "frontend/src/pages/AdminPage.tsx",
-        "docs/kb/operations/accessibility.md"
+        "docs/kb/operations/accessibility.md",
+        "frontend/src/useModalDialog.ts",
+        "frontend/e2e/dialog-a11y.spec.ts"
       ]
     },
     {
@@ -1226,6 +1242,13 @@
         "tests/test_order_rate_limit.py",
         "docs/kb/workflow/security-audit.md"
       ]
+    },
+    {
+      "id": "issue:121",
+      "type": "issue",
+      "label": "Export in-app guest/staff feedback into the backlog loop",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/121"
     }
   ],
   "edges": [
@@ -2707,6 +2730,21 @@
     {
       "from": "cap:order-rate-limit",
       "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:feedback-digest",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:feedback-digest",
+      "to": "issue:121",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:feedback-digest",
+      "to": "comp:backend",
       "rel": "implemented_in"
     }
   ]

@@ -4,6 +4,18 @@
   padding: 1.5rem 1rem 2.5rem;
 }
 
+.orders-live-region {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .orders-status {
   margin: 3rem 0;
   text-align: center;

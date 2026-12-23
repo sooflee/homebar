@@ -119,6 +119,36 @@ def _insert_server(
     )
 
 
+def _insert_bar(db: LocalDatabase, bar_id: str, slug: str) -> None:
+    now = _ts(0)
+    asyncio.run(
+        db.execute(
+            "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
+            "created_at, updated_at) VALUES (?, ?, ?, '', 'USD', 0, ?, ?)",
+            (bar_id, slug, slug.title(), now, now),
+        )
+    )
+
+
+def _insert_feedback(
+    db: LocalDatabase,
+    row_id: str,
+    bar_id: str,
+    *,
+    source: str = "guest",
+    kind: str = "bug",
+    message: str = "Something broke",
+    minutes_ago: float = 5,
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO feedback (id, bar_id, source, kind, message, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (row_id, bar_id, source, kind, message, _ts(minutes_ago)),
+        )
+    )
+
+
 def test_error_digest_requires_configured_token(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -248,3 +278,151 @@ def test_error_digest_filters_by_min_count(
     assert len(groups) == 1
     assert groups[0]["error_message"] == "boom"
     assert groups[0]["count"] == 2
+
+
+def test_feedback_digest_requires_configured_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ERROR_MONITOR_TOKEN", raising=False)
+    response = client.get("/api/internal/feedback-digest")
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Error monitor is not configured"}
+
+
+def test_feedback_digest_rejects_missing_or_wrong_bearer(
+    client: TestClient,
+    db: LocalDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setenv("ERROR_MONITOR_TOKEN", TOKEN)
+    caplog.set_level(logging.ERROR)
+    assert client.get("/api/internal/feedback-digest").status_code == 401
+    response = client.get(
+        "/api/internal/feedback-digest", headers={"Authorization": "Bearer wrong"}
+    )
+    assert response.status_code == 401
+    response = client.get(
+        "/api/internal/feedback-digest", headers={"Authorization": f"Basic {TOKEN}"}
+    )
+    assert response.status_code == 401
+
+    for raw_auth in (b"Bearer \xe9", b"Bearer \xff", b"Bearer \xc3\xa9"):
+        status, body = asyncio.run(
+            _asgi_get(
+                client.app,
+                "/api/internal/feedback-digest",
+                [(b"authorization", raw_auth)],
+            )
+        )
+        assert status == 401
+        assert json.loads(body) == {"detail": "Not authenticated"}
+
+    assert _server_error_count(db) == 0
+    assert _server_error_logs(caplog) == []
+
+
+def test_feedback_digest_returns_recent_feedback_newest_first_with_bar_slug(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERROR_MONITOR_TOKEN", TOKEN)
+    _insert_bar(db, "bar-1", "demo-bar")
+    _insert_bar(db, "bar-2", "other-bar")
+    _insert_feedback(
+        db, "f1", "bar-1", source="guest", kind="bug", message="Oldest", minutes_ago=30
+    )
+    _insert_feedback(
+        db, "f2", "bar-2", source="staff", kind="idea", message="Middle", minutes_ago=20
+    )
+    _insert_feedback(
+        db, "f3", "bar-1", source="guest", kind="bug", message="Newest", minutes_ago=10
+    )
+
+    response = client.get(
+        "/api/internal/feedback-digest",
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["window_hours"] == 168
+    assert payload["limit"] == 100
+    assert payload["source"] is None
+    assert payload["bar_slug"] is None
+    assert payload["count"] == 3
+    assert payload["since"].endswith("Z") and payload["generated_at"].endswith("Z")
+    items = payload["items"]
+    assert [item["id"] for item in items] == ["f3", "f2", "f1"]
+    assert [item["bar_slug"] for item in items] == ["demo-bar", "other-bar", "demo-bar"]
+    assert [item["message"] for item in items] == ["Newest", "Middle", "Oldest"]
+    assert items[0]["source"] == "guest"
+    assert items[1]["source"] == "staff"
+    assert items[1]["kind"] == "idea"
+    assert items[0]["created_at"].endswith("Z")
+    for item in items:
+        assert set(item) == {"id", "bar_slug", "source", "kind", "message", "created_at"}
+
+
+def test_feedback_digest_filters_by_window_source_and_bar(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERROR_MONITOR_TOKEN", TOKEN)
+    _insert_bar(db, "bar-1", "demo-bar")
+    _insert_bar(db, "bar-2", "other-bar")
+    _insert_feedback(db, "recent-guest", "bar-1", source="guest", minutes_ago=10)
+    _insert_feedback(db, "recent-staff", "bar-1", source="staff", minutes_ago=20)
+    _insert_feedback(db, "other-staff", "bar-2", source="staff", minutes_ago=30)
+    _insert_feedback(db, "old-guest", "bar-1", source="guest", minutes_ago=200 * 60)
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+
+    response = client.get(
+        "/api/internal/feedback-digest?window_hours=168", headers=headers
+    )
+    assert {item["id"] for item in response.json()["items"]} == {
+        "recent-guest",
+        "recent-staff",
+        "other-staff",
+    }
+
+    response = client.get("/api/internal/feedback-digest?source=staff", headers=headers)
+    assert {item["id"] for item in response.json()["items"]} == {
+        "recent-staff",
+        "other-staff",
+    }
+
+    response = client.get("/api/internal/feedback-digest?bar_slug=other-bar", headers=headers)
+    assert {item["id"] for item in response.json()["items"]} == {"other-staff"}
+
+    response = client.get(
+        "/api/internal/feedback-digest?source=staff&bar_slug=demo-bar", headers=headers
+    )
+    assert {item["id"] for item in response.json()["items"]} == {"recent-staff"}
+
+    response = client.get(
+        "/api/internal/feedback-digest?bar_slug=unknown-bar", headers=headers
+    )
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+    assert response.json()["count"] == 0
+
+
+def test_feedback_digest_bounds_limit_and_truncates_message(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ERROR_MONITOR_TOKEN", TOKEN)
+    _insert_bar(db, "bar-1", "demo-bar")
+    _insert_feedback(db, "f1", "bar-1", message="a" * 600, minutes_ago=5)
+    _insert_feedback(db, "f2", "bar-1", message="second", minutes_ago=10)
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+
+    response = client.get("/api/internal/feedback-digest?limit=1", headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["limit"] == 1
+    assert payload["count"] == 1
+    assert len(payload["items"]) == 1
+    assert payload["items"][0]["message"] == "a" * 500
+
+    for query in ("window_hours=0", "window_hours=721", "limit=0", "limit=501", "source=bot"):
+        response = client.get(f"/api/internal/feedback-digest?{query}", headers=headers)
+        assert response.status_code == 422, query

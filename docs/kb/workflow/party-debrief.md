@@ -60,8 +60,39 @@ See [`HUMAN.md`](../../../HUMAN.md) §4H: after every real party, copy the templ
 `docs/inbox/` note. Idea Scout picks it up on its next run; nothing becomes an issue until
 the human triages it (see `docs/kb/workflow/idea-scout.md`).
 
+## In-app feedback digest
+
+Guest and staff feedback submitted in the app (`POST /api/bars/{slug}/feedback`,
+`POST /api/staff/feedback`) is readable by a maintainer or Scout through the bearer-protected
+internal endpoint `GET /api/internal/feedback-digest` in `src/routes_internal.py`. It reuses
+the existing `ERROR_MONITOR_TOKEN` secret (no new credential) and fails closed: `503` when the
+token is unset, `401` for missing/wrong/non-ASCII bearer values (no `server_errors` row).
+It is not linked from the SPA and uses no cookie/session auth.
+
+Query parameters (invalid values return `422`):
+
+- `window_hours` — int, default `168` (7 days), `1`–`720` (bounded inside the 90-day retention).
+- `limit` — int, default `100`, `1`–`500`.
+- `source` — optional `guest` or `staff`.
+- `bar_slug` — optional public bar slug (`max_length=64`); unknown slugs return `200` with
+  `items: []`.
+
+Response `200` fields: `window_hours`, `since`, `generated_at`, `source`, `bar_slug`, `limit`,
+`count`, and `items` newest-first (`created_at DESC, id DESC`). Each item has exactly six
+allowlisted keys — `id`, `bar_slug`, `source`, `kind`, `message`, `created_at` — with messages
+bounded to 500 characters. No tokens, IPs, headers, raw payloads, or logs of message contents
+are exposed; the endpoint is read-only (no writes or pruning).
+
+```sh
+curl -H "Authorization: Bearer $ERROR_MONITOR_TOKEN" \
+  "https://homebar-8d5.pages.dev/api/internal/feedback-digest?window_hours=168&limit=100"
+```
+
+Triage stays human: read the digest (optionally filtered by `source`/`bar_slug`), then write
+relevant friction into a `docs/inbox/` note or a backlog issue like any other debrief finding.
+
 ## Out of scope
 
-Creating GitHub issues directly from the converter (`gh` calls) and exporting the in-app
-feedback form (#41) into the same loop are follow-ups; the converter intentionally stays
-offline, deterministic, and dependency-free.
+Creating GitHub issues directly from the converter (`gh` calls) is a follow-up; the converter
+intentionally stays offline, deterministic, and dependency-free. Automatic export of the
+feedback digest into `docs/inbox/` or scheduled fetching is also out of scope.
