@@ -796,6 +796,18 @@
       ]
     },
     {
+      "id": "cap:feedback-digest",
+      "type": "capability",
+      "label": "Bearer-protected internal feedback digest for guest/staff feedback triage",
+      "status": "current",
+      "doc": "docs/kb/workflow/party-debrief.md",
+      "paths": [
+        "src/routes_internal.py",
+        "tests/test_routes_internal.py",
+        "docs/kb/workflow/party-debrief.md"
+      ]
+    },
+    {
       "id": "cap:performance-budgets",
       "type": "capability",
       "label": "Performance budgets (LCP, bundle size, API latency) gated in CI",
@@ -1209,6 +1221,13 @@
       "label": "Optional per-drink notes in the guest cart",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/109"
+    },
+    {
+      "id": "issue:121",
+      "type": "issue",
+      "label": "Export in-app guest/staff feedback into the backlog loop",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/121"
     }
   ],
   "edges": [
@@ -2666,6 +2685,21 @@
       "from": "cap:guest-cart",
       "to": "issue:109",
       "rel": "tracked_by"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:feedback-digest",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:feedback-digest",
+      "to": "issue:121",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:feedback-digest",
+      "to": "comp:backend",
+      "rel": "implemented_in"
     }
   ]
 }
