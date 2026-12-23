@@ -55,6 +55,16 @@
   font-size: 0.9rem;
 }
 
+.queue-status-message {
+  margin: 1rem 0 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #e3f0d8;
+  color: #2f5a1f;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .staff-queue a {
   display: inline-block;
   margin-top: 1rem;
@@ -103,6 +113,34 @@
   gap: 0.65rem;
 }
 
+.queue-card-new {
+  animation: queue-card-highlight 2.5s ease-out;
+}
+
+@keyframes queue-card-highlight {
+  0%,
+  40% {
+    border-color: #6c9a4a;
+    background: #e8f3dc;
+    box-shadow: 0 0 0 3px rgba(108, 154, 74, 0.35);
+  }
+  100% {
+    border-color: #eadbc6;
+    background: #fffaf1;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .queue-card-new {
+    animation: none;
+    border-color: #6c9a4a;
+    background: #e8f3dc;
+    outline: 2px solid #6c9a4a;
+    outline-offset: 2px;
+  }
+}
+
 .queue-card-header {
   display: flex;
   align-items: flex-start;
@@ -114,6 +152,11 @@
   margin: 0;
   font-size: 1.15rem;
   line-height: 1.2;
+}
+
+.queue-card h2:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .queue-card-header time {

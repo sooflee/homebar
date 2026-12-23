@@ -1010,6 +1010,13 @@
       "url": "https://github.com/sooflee/homebar/issues/67"
     },
     {
+      "id": "issue:126",
+      "type": "issue",
+      "label": "Confirm and reveal a newly created walk-up order in the staff queue",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/126"
+    },
+    {
       "id": "cap:worker-error-logging",
       "type": "capability",
       "label": "Structured, redacted Worker/API server error logging (server_errors + Workers logs)",
@@ -2676,6 +2683,16 @@
       "from": "cap:order-queue",
       "to": "issue:67",
       "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:126",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:126",
+      "to": "goal:staff-operations",
+      "rel": "serves"
     },
     {
       "from": "issue:109",

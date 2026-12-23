@@ -140,11 +140,13 @@ function WalkUpOrderForm({
   currency,
   onCreated,
   onUnauthorized,
+  onSubmitStart,
 }: {
   slug: string
   currency: string
-  onCreated: () => Promise<void>
+  onCreated: (created: Order | null) => Promise<void>
   onUnauthorized: () => void
+  onSubmitStart: () => void
 }) {
   const [menuState, setMenuState] = useState<MenuState>({ kind: 'loading' })
   const [quantities, setQuantities] = useState<Record<string, string>>({})
@@ -230,6 +232,7 @@ function WalkUpOrderForm({
     submittingRef.current = true
     setSubmitting(true)
     setSubmitError('')
+    onSubmitStart()
     try {
       const res = await fetch('/api/staff/orders', {
         method: 'POST',
@@ -249,7 +252,16 @@ function WalkUpOrderForm({
         return
       }
       if (res.ok) {
-        await onCreated()
+        let created: Order | null = null
+        try {
+          const data = (await res.json()) as Partial<Order>
+          if (data && typeof data === 'object' && typeof data.id === 'string') {
+            created = data as Order
+          }
+        } catch {
+          // Unreadable success body falls back to a generic confirmation.
+        }
+        await onCreated(created)
         return
       }
       let detail = ''
@@ -383,7 +395,11 @@ export default function StaffQueuePage() {
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
+  const [createdMessage, setCreatedMessage] = useState<string | null>(null)
+  const [createdOrderId, setCreatedOrderId] = useState<string | null>(null)
   const [signingOut, setSigningOut] = useState(false)
+  const revealedOrderRef = useRef<string | null>(null)
+  const cardRefs = useRef(new Map<string, HTMLLIElement>())
   const refreshRef = useRef<() => Promise<boolean>>(async () => false)
   const busyRef = useRef<Set<string>>(new Set())
   const aliveRef = useRef(true)
@@ -485,10 +501,37 @@ export default function StaffQueuePage() {
     }
   }, [])
 
-  async function handleOrderCreated() {
-    await refreshRef.current()
-    setFormOpen(false)
+  function clearCreated() {
+    setCreatedMessage(null)
+    setCreatedOrderId(null)
+    revealedOrderRef.current = null
   }
+
+  async function handleOrderCreated(created: Order | null) {
+    setFormOpen(false)
+    if (created) {
+      const guestName = created.guest_name?.trim() || 'Guest'
+      setCreatedMessage(`Order added for ${guestName}`)
+      setCreatedOrderId(created.id)
+    } else {
+      setCreatedMessage('Order added')
+      setCreatedOrderId(null)
+    }
+    await refreshRef.current()
+  }
+
+  useEffect(() => {
+    if (!createdOrderId || state.kind !== 'ready') return
+    if (revealedOrderRef.current === createdOrderId) return
+    const card = cardRefs.current.get(createdOrderId)
+    if (!card) return
+    revealedOrderRef.current = createdOrderId
+    if (typeof card.scrollIntoView === 'function') {
+      card.scrollIntoView({ block: 'center' })
+    }
+    const heading = card.querySelector('h2')
+    heading?.focus({ preventScroll: true })
+  }, [state, createdOrderId])
 
   async function handleSignOut() {
     if (signingOut) return
@@ -613,7 +656,10 @@ export default function StaffQueuePage() {
             className="walkup-toggle"
             aria-expanded={formOpen}
             aria-controls="walkup-panel"
-            onClick={() => setFormOpen((open) => !open)}
+            onClick={() => {
+              if (!formOpen) clearCreated()
+              setFormOpen((open) => !open)
+            }}
           >
             New walk-up order
           </button>
@@ -634,7 +680,13 @@ export default function StaffQueuePage() {
           currency={state.currency}
           onCreated={handleOrderCreated}
           onUnauthorized={handleUnauthorized}
+          onSubmitStart={clearCreated}
         />
+      )}
+      {createdMessage && (
+        <p className="queue-status-message" role="status">
+          {createdMessage}
+        </p>
       )}
       {actionError && (
         <p className="queue-alert" role="alert">
@@ -648,11 +700,20 @@ export default function StaffQueuePage() {
           {state.orders.map((order) => {
             const actions = ACTIONS[order.status] ?? []
             const busy = busyIds.has(order.id)
+            const isNew = order.id === createdOrderId
             return (
-              <li key={order.id} className="queue-card">
+              <li
+                key={order.id}
+                ref={(element) => {
+                  if (element) cardRefs.current.set(order.id, element)
+                  else cardRefs.current.delete(order.id)
+                }}
+                className={isNew ? 'queue-card queue-card-new' : 'queue-card'}
+                data-new={isNew ? 'true' : undefined}
+              >
                 <div className="queue-card-header">
                   <div>
-                    <h2>{order.guest_name || 'Guest'}</h2>
+                    <h2 tabIndex={-1}>{order.guest_name || 'Guest'}</h2>
                     <time dateTime={order.created_at}>{formatTime(order.created_at)}</time>
                   </div>
                   <span className="queue-status" data-status={order.status}>
