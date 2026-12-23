@@ -20,7 +20,11 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from auth import is_utf8_encodable
 from deps import DbSession
-from error_store import allow_client_error_report, prune_error_table
+from error_store import (
+    allow_client_error_report,
+    allow_guest_order,
+    prune_error_table,
+)
 from menu import fetch_bar_by_slug, fetch_public_menu
 from release import normalize_release, release_id
 
@@ -318,9 +322,15 @@ async def create_guest_feedback(
 
 
 async def create_guest_order(
-    db: DbSession, slug: str, payload: OrderCreate, *, actor_role: str = "guest"
+    db: DbSession,
+    slug: str,
+    payload: OrderCreate,
+    *,
+    actor_role: str = "guest",
+    bar: dict[str, Any] | None = None,
 ) -> JSONResponse:
-    bar = await fetch_bar_by_slug(db, slug)
+    if bar is None:
+        bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
 
@@ -414,8 +424,19 @@ async def create_guest_order(
 
 
 @router.post("/{slug}/orders", status_code=201, dependencies=[Depends(_reject_non_utf8_json)])
-async def create_order(slug: str, payload: OrderCreate, db: DbSession) -> JSONResponse:
-    return await create_guest_order(db, slug, payload)
+async def create_order(
+    slug: str, payload: OrderCreate, request: Request, db: DbSession
+) -> JSONResponse:
+    bar = await fetch_bar_by_slug(db, slug)
+    if bar is None:
+        return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    if not await allow_guest_order(db, bar["id"], _client_ip(request), payload.guest_token):
+        return JSONResponse(
+            {"detail": "Too many requests"},
+            status_code=429,
+            headers={"Retry-After": "60"},
+        )
+    return await create_guest_order(db, slug, payload, bar=bar)
 
 
 def _invalid_guest_token(guest_token: str) -> JSONResponse | None:
