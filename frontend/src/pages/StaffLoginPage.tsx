@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { usePageTitle } from '../usePageTitle'
 import './StaffLoginPage.css'
 
 export const path = '/staff'
 
 export default function StaffLoginPage() {
+  usePageTitle('Staff sign in')
   const navigate = useNavigate()
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)

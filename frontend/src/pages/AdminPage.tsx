@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { QRCodeSVG } from 'qrcode.react'
 import { adminLoginPath } from '../adminLoginRedirect'
+import { usePageTitle } from '../usePageTitle'
 import '../HostAuth.css'
 import './AdminPage.css'
 
@@ -29,6 +30,7 @@ export default function AdminPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [state, setState] = useState<State>({ status: 'loading' })
+  usePageTitle(state.status === 'error' ? 'Could not load admin' : 'Admin')
   const [loggingOut, setLoggingOut] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
 

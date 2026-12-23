@@ -5,6 +5,7 @@ import FeedbackForm from '../FeedbackForm'
 import { trackFunnelEvent } from '../funnelAnalytics'
 import { getGuestToken } from '../guestToken'
 import { statusLabel } from '../orderStatus'
+import { usePageTitle } from '../usePageTitle'
 import './GuestOrdersPage.css'
 
 type Bar = {
@@ -141,6 +142,15 @@ export const path = '/b/:slug/orders'
 export default function GuestOrdersPage() {
   const { slug = '' } = useParams()
   const [state, setState] = useState<OrdersState>({ status: 'loading' })
+  usePageTitle(
+    state.status === 'loading'
+      ? 'Loading orders'
+      : state.status === 'not-found'
+        ? 'Bar not found'
+        : state.status === 'error'
+          ? 'Could not load orders'
+          : 'Your orders',
+  )
   const [announcement, setAnnouncement] = useState('')
   const trackedOrdersSlug = useRef<string | null>(null)
 

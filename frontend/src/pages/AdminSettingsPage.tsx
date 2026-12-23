@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
+import { usePageTitle } from '../usePageTitle'
 import './AdminSettingsPage.css'
 
 export const path = '/admin/settings'
@@ -31,6 +32,7 @@ async function fetchBar(): Promise<Bar | null> {
 }
 
 export default function AdminSettingsPage() {
+  usePageTitle('Bar settings')
   const navigate = useNavigate()
   const location = useLocation()
   const [status, setStatus] = useState<LoadStatus>('loading')

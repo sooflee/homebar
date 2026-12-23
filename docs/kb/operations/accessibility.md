@@ -61,6 +61,33 @@ Behaviour is covered by Vitest (`frontend/src/test/FeedbackForm.test.tsx`,
 `frontend/src/test/GuestMenu.test.tsx`) and Playwright
 (`frontend/e2e/dialog-a11y.spec.ts`).
 
+## Document titles (WCAG 2.4.2)
+
+Every routed page sets a page-specific `document.title` of the form `"<Page> — Homebar"`
+(em dash, spaces) through the shared `frontend/src/usePageTitle.ts` helpers
+(`formatPageTitle(page)` and `usePageTitle(page)`), so tabs, browser history, and screen-reader
+page-load announcements distinguish screens instead of all reading the static `Homebar`
+fallback in `frontend/index.html`. The hook (not a route list) sets the title from each
+component's state:
+
+- Landing `/`: `Home bar ordering — Homebar`.
+- Guest menu `/b/:slug`: `Loading menu` / `Bar not found` / `Could not load menu` /
+  `<bar name> menu` (e.g. `The Home Bar menu — Homebar`).
+- My orders `/b/:slug/orders`: `Loading orders` / `Bar not found` / `Could not load orders` /
+  `Your orders`.
+- Staff: `/staff` `Staff sign in`, `/staff/queue` `Order queue` (or `Staff sign in required`
+  when signed out), `/staff/menu` `Menu manager`.
+- Host auth: `/login` `Log in`, `/signup` `Create your bar`, `/admin` `Admin` (or
+  `Could not load admin`), `/admin/settings` `Bar settings`, `/admin/orders` `Order history`,
+  `/admin/shift-codes` `Shift codes`.
+- Fallbacks: unmatched routes `Page not found`; `ErrorBoundary` recovery screen
+  `Something went wrong` (set via `formatPageTitle` in `componentDidCatch`).
+
+The static `<title>Homebar</title>` in `index.html` stays as the initial fallback before React
+mounts. Covered by `frontend/src/test/pageTitles.test.tsx`,
+`frontend/src/test/ErrorBoundary.test.tsx`, and `frontend/e2e/page-titles.spec.ts` (plus the
+title assertion in `frontend/e2e/error-boundary.spec.ts`).
+
 ## Severity rule
 
 Only `critical` and `serious` axe violations fail the test. Fix violations in place in the

@@ -1,6 +1,7 @@
 import { Component } from 'react'
 import type { ErrorInfo, ReactNode } from 'react'
 import { reportClientError } from './errorReporting'
+import { formatPageTitle } from './usePageTitle'
 import './ErrorBoundary.css'
 
 type Props = {
@@ -19,6 +20,7 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, _info: ErrorInfo): void {
+    document.title = formatPageTitle('Something went wrong')
     reportClientError(error)
   }
 

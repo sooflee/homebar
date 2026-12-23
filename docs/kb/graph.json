@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-23",
+  "updated": "2026-12-22",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -1079,7 +1079,9 @@
         "frontend/src/pages/AdminPage.tsx",
         "docs/kb/operations/accessibility.md",
         "frontend/src/useModalDialog.ts",
-        "frontend/e2e/dialog-a11y.spec.ts"
+        "frontend/e2e/dialog-a11y.spec.ts",
+        "frontend/src/usePageTitle.ts",
+        "frontend/e2e/page-titles.spec.ts"
       ]
     },
     {

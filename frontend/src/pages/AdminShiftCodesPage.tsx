@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
+import { usePageTitle } from '../usePageTitle'
 import './AdminShiftCodesPage.css'
 
 export const path = '/admin/shift-codes'
@@ -46,6 +47,7 @@ async function fetchShiftCodes(): Promise<ShiftCode[] | null> {
 }
 
 export default function AdminShiftCodesPage() {
+  usePageTitle('Shift codes')
   const navigate = useNavigate()
   const location = useLocation()
   const [status, setStatus] = useState<LoadStatus>('loading')
