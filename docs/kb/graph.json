@@ -715,7 +715,7 @@
     {
       "id": "cap:landing-entry",
       "type": "capability",
-      "label": "Landing bar-code entry to guest menu (silent when healthy; plain-language notice when service unreachable)",
+      "label": "Landing 'bar link or slug' entry to guest menu accepting raw slug, /b/<slug> path, or full guest URL (silent when healthy; plain-language notice when service unreachable)",
       "status": "done",
       "paths": [
         "frontend/src/pages/LandingPage.tsx",

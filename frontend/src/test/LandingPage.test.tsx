@@ -1,9 +1,14 @@
-import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import LandingPage from '../pages/LandingPage'
 
 const SERVICE_MESSAGE = "We can't reach the bar service right now. Try again in a moment."
+
+function LocationProbe() {
+  const location = useLocation()
+  return <p data-testid="location">{location.pathname}</p>
+}
 
 function renderLanding() {
   return render(
@@ -13,8 +18,19 @@ function renderLanding() {
   )
 }
 
+function renderLandingWithRoutes() {
+  return render(
+    <MemoryRouter initialEntries={['/']}>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/b/:slug" element={<LocationProbe />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
 describe('LandingPage', () => {
-  it('renders Homebar heading, bar-code form, and no technical health status when healthy', async () => {
+  it('renders Homebar heading, bar-link form, and no technical health status when healthy', async () => {
     const json = vi.fn().mockResolvedValue({ status: 'ok', database: true })
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -26,7 +42,7 @@ describe('LandingPage', () => {
     renderLanding()
 
     expect(screen.getByRole('heading', { level: 1, name: 'Homebar' })).toBeTruthy()
-    expect(screen.getByLabelText('Bar code')).toBeTruthy()
+    expect(screen.getByLabelText('Bar link or slug')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open menu' })).toBeTruthy()
     expect(screen.queryByText('Checking API…')).toBeNull()
     expect(screen.queryByText('API and database are reachable.')).toBeNull()
@@ -61,5 +77,60 @@ describe('LandingPage', () => {
 
     const status = await screen.findByRole('status')
     expect(status.textContent).toBe(SERVICE_MESSAGE)
+  })
+
+  it('accepts a pasted guest menu URL and navigates to the bar', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
+
+    renderLandingWithRoutes()
+
+    fireEvent.change(screen.getByLabelText('Bar link or slug'), {
+      target: { value: 'http://127.0.0.1:4173/b/demo-bar' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+
+    expect(screen.getByTestId('location').textContent).toBe('/b/demo-bar')
+  })
+
+  it('normalizes raw slug, /b/ path, URL with trailing slash, and query/hash', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
+    const inputs = [
+      'demo-bar',
+      ' /b/demo-bar ',
+      'b/demo-bar',
+      'http://127.0.0.1:4173/b/demo-bar',
+      'https://homebar-8d5.pages.dev/b/demo-bar/',
+      'https://host/b/demo-bar?x=1',
+      '/b/demo-bar#top',
+      '/demo-bar',
+    ]
+
+    for (const value of inputs) {
+      renderLandingWithRoutes()
+      fireEvent.change(screen.getByLabelText('Bar link or slug'), { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+      expect(screen.getByTestId('location').textContent).toBe('/b/demo-bar')
+      cleanup()
+    }
+
+    renderLandingWithRoutes()
+    fireEvent.change(screen.getByLabelText('Bar link or slug'), {
+      target: { value: 'https://' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+    expect(screen.queryByTestId('location')).toBeNull()
+  })
+
+  it('does not navigate on whitespace-only input', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
+
+    renderLandingWithRoutes()
+
+    const form = screen.getByRole('button', { name: 'Open menu' }).closest('form')!
+    fireEvent.change(screen.getByLabelText('Bar link or slug'), { target: { value: '   ' } })
+    fireEvent.submit(form)
+
+    expect(screen.queryByTestId('location')).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'Homebar' })).toBeTruthy()
   })
 })

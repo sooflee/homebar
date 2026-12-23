@@ -24,7 +24,7 @@ test('first-time guest on mobile', async ({ page }, testInfo) => {
   })
 
   await s.step('enter the demo bar code on the landing form and open the menu', async () => {
-    await page.getByLabel('Bar code').fill('demo-bar')
+    await page.getByLabel('Bar link or slug').fill('demo-bar')
     await page.getByRole('button', { name: 'Open menu' }).click()
     await page.waitForSelector('.menu')
     await page.waitForTimeout(300)
