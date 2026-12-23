@@ -21,27 +21,29 @@ jobs:
   backup:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      GH_TOKEN: ${{ github.token }}
-      GITHUB_REPOSITORY: ${{ github.repository }}
-      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: (cd frontend && npm ci)
 
       - name: Export D1 database
         id: export
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           set -o pipefail
           file="d1-backup-$(date -u +%Y%m%dT%H%M%SZ).sql"
           echo "file=${file}" >> "$GITHUB_OUTPUT"
-          npx --yes wrangler d1 export homebar-db --remote --output "$file" 2>&1 | tee /tmp/d1-backup.log
+          frontend/node_modules/.bin/wrangler d1 export homebar-db --remote --output "$file" 2>&1 | tee /tmp/d1-backup.log
           test -s "$file"
 
       - name: Verify dry-run restore
@@ -51,7 +53,7 @@ jobs:
           python3 scripts/verify_d1_backup.py "${{ steps.export.outputs.file }}" 2>&1 | tee -a /tmp/d1-backup.log
 
       - name: Upload backup artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: d1-backup-${{ github.run_id }}
           path: ${{ steps.export.outputs.file }}
@@ -61,7 +63,9 @@ jobs:
       - name: Open or update a deduped bug issue on failure
         if: failure()
         env:
+          GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
         run: |
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:d1-backup --limit 1 --json number -q '.[0].number // ""')"

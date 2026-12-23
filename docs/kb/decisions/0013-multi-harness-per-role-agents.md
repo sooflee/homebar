@@ -44,7 +44,8 @@ other harnesses are usable and how to switch per role.
    - `AGENT_IDEAS` / `AGENT_MODEL_IDEAS` — `idea-scout.yml`
    - `AGENT_UX` / `AGENT_MODEL_UX` — `ux-sim.yml`
    Workflows install only the CLI for the role's harness (`claude`/`deepseek` → Claude Code,
-   `codex` → `@openai/codex`, `opencode` → `opencode-ai`).
+   `codex` → `@openai/codex`, `opencode` → official OpenCode v2 release tarball with a pinned
+   SHA-256 checksum; see decision 0021).
 3. **`review.yml` dispatch overrides**: manual runs accept optional `agent` and `agent_model`
    inputs (e.g. `gh workflow run review.yml -f pr_number=26 -f agent=opencode`), so a role can
    be tried with another harness without changing repo variables.

@@ -105,9 +105,9 @@ case "$agent" in
       exit 1
     fi
     model="${AGENT_MODEL:-deepseek/deepseek-v4-pro}"
-    # --standalone runs a private server (required in CI; the curl installer provides the
-    # current v2 CLI which supports it). A timeout guard prevents silent hangs; the prompt
-    # is piped on stdin and no positional message is passed.
+    # --standalone runs a private server (required in CI; the pinned v2 release binary
+    # installed by install-agent-cli.sh supports it). A timeout guard prevents silent hangs;
+    # the prompt is piped on stdin and no positional message is passed.
     timeout_secs="${AGENT_TIMEOUT:-900}"
     if [ "$mode" = "read" ]; then
       # Read mode: deny shell/edit/network/task tools via a private config and never pass

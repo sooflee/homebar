@@ -37,6 +37,7 @@ it points to stay where they are.
 | Workflow | [decisions/0018-systematic-idea-generation.md](decisions/0018-systematic-idea-generation.md) | G8 gap issues #52–#56, deterministic Scout signals, security failure issues, 3 dogfood personas, triage discipline |
 | Workflow | [decisions/0019-auto-conflict-repair.md](decisions/0019-auto-conflict-repair.md) | Conflict repair workflow: auto-merge main + agent conflict resolution on open PR branches, bounded, verifies before push |
 | Workflow | [decisions/0020-error-monitor-security-audit-release.md](decisions/0020-error-monitor-security-audit-release.md) | Error monitor + retention, release stamping/stale-deploy detection, Security audit agent, production deploy |
+| Workflow | [decisions/0021-pinned-actions-cli-installers-and-wrangler.md](decisions/0021-pinned-actions-cli-installers-and-wrangler.md) | SHA-pinned workflow actions, exact pinned agent CLI installs (OpenCode release artifact + checksum), local pinned wrangler, step-scoped privileged tokens |
 | Operations | [`HUMAN.md`](../../HUMAN.md) | The human ops manager role: gates you own, daily playbooks, cadence, commands, do/don't |
 | Operations | [operations/environments.md](operations/environments.md) | URLs, Cloudflare resources, GitHub secrets/variables, workflows |
 | Operations | [operations/performance-budgets.md](operations/performance-budgets.md) | Performance budgets gated in CI: gzip JS/CSS bundle size (250 KB) and LCP (≤2500ms) on landing + guest menu |

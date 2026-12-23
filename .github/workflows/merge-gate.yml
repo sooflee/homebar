@@ -44,17 +44,17 @@ jobs:
          contains(fromJSON('["risk:low","goal:aligned","agent:reviewed","needs-revision","needs-goal-confirmation","agent:needs-human","automerge"]'), github.event.label.name))))
     runs-on: ubuntu-latest
     env:
-      # Reads use the workflow token (has checks: read); only the merge call uses the writer
-      # PAT so push workflows on main run after merge.
-      GH_TOKEN: ${{ github.token }}
-      MERGE_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Evaluate gates and merge low-risk PRs
         env:
+          # Reads use the workflow token (has checks: read); only the merge call uses the writer
+          # PAT so push workflows on main run after merge.
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref }}
           REQUIRED_CHECKS: "api web e2e review alignment"

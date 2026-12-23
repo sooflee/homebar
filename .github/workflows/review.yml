@@ -44,13 +44,14 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
-      GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GH_REPO: ${{ github.repository }}
       AGENT: ${{ inputs.agent || vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}
       AGENT_MODEL: ${{ inputs.agent_model || vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
 
       - name: Save reviewer harness from main
         run: cp -r .github /tmp/harness
@@ -60,21 +61,22 @@ jobs:
           git fetch -q origin "refs/pull/${PR_NUMBER}/head"
           git checkout -q FETCH_HEAD
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
 
       - name: Install agent CLI
         run: |
-          case "${AGENT:-deepseek}" in
-            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
-            codex) npm install -g @openai/codex ;;
-            opencode) curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH" ;;
-            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
-          esac
+          if [ -f /tmp/harness/scripts/install-agent-cli.sh ]; then
+            bash /tmp/harness/scripts/install-agent-cli.sh
+          else
+            # Bootstrap until the PR that adds the shared installer lands on main.
+            bash .github/scripts/install-agent-cli.sh
+          fi
 
       - name: Fresh review (inline comments + verdict)
         env:
+          GH_TOKEN: ${{ github.token }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

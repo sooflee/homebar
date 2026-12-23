@@ -211,7 +211,8 @@ gh workflow run d1-backup.yml --repo sooflee/homebar
 Writes to `/tmp` (delete after use):
 
 ```sh
-npx --yes wrangler d1 export homebar-db --remote --output "/tmp/d1-backup-$(date -u +%Y%m%dT%H%M%SZ).sql"
+(cd frontend && npm ci)
+frontend/node_modules/.bin/wrangler d1 export homebar-db --remote --output "/tmp/d1-backup-$(date -u +%Y%m%dT%H%M%SZ).sql"
 ```
 
 ### Dry-run restore check

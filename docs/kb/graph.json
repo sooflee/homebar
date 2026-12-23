@@ -1197,6 +1197,13 @@
       ]
     },
     {
+      "id": "decision:0021-pinned-actions-cli-installers-and-wrangler",
+      "type": "decision",
+      "label": "SHA-pinned GitHub Actions, pinned agent CLI installer and wrangler, step-scoped privileged tokens",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0021-pinned-actions-cli-installers-and-wrangler.md"
+    },
+    {
       "id": "cap:d1-backup",
       "type": "capability",
       "label": "Scheduled D1 backup exports + verified restore runbook",
@@ -2730,6 +2737,21 @@
       "from": "cap:order-queue",
       "to": "issue:67",
       "rel": "tracked_by"
+    },
+    {
+      "from": "decision:0021-pinned-actions-cli-installers-and-wrangler",
+      "to": "comp:agent-workflow",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0021-pinned-actions-cli-installers-and-wrangler",
+      "to": "goal:quality-operability",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0021-pinned-actions-cli-installers-and-wrangler",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
     },
     {
       "from": "cap:order-queue",

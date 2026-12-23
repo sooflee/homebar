@@ -34,7 +34,6 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GH_REPO: ${{ github.repository }}
       AGENT: ${{ vars.AGENT_PROD || vars.AGENT_UX || vars.AGENT || 'deepseek' }}
@@ -51,16 +50,16 @@ jobs:
       RUN_TITLE: Production persona audit
       FOOTER_NOTE: "_Proposed by the read-only production persona audit (no production writes). Triage: add `groom` to turn this into a spec, or close it. Nothing is built without human approval._"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
@@ -73,19 +72,16 @@ jobs:
           npx playwright install --with-deps chromium webkit
 
       - name: Install agent CLI
-        run: |
-          case "${AGENT:-deepseek}" in
-            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
-            codex) npm install -g @openai/codex ;;
-            opencode) curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH" ;;
-            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
-          esac
+        run: bash .github/scripts/install-agent-cli.sh
 
       - name: Ensure production audit label exists
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh label create source:prod-audit --color 0E8A16 --force || true
 
       - name: Run read-only production persona audit and file findings
         env:
+          GH_TOKEN: ${{ github.token }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -93,7 +89,7 @@ jobs:
 
       - name: Upload production audit artifacts (transcripts + screenshots)
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: prod-audit-artifacts
           path: /tmp/prod-audit-artifacts

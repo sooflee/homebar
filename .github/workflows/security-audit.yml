@@ -29,7 +29,6 @@ jobs:
   audit:
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GH_REPO: ${{ github.repository }}
       AGENT: ${{ vars.AGENT_SECURITY || vars.AGENT_IDEAS || vars.AGENT || 'deepseek' }}
@@ -37,23 +36,18 @@ jobs:
       MAX_FINDINGS: ${{ inputs.max_findings || '4' }}
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
 
       - name: Install agent CLI
-        run: |
-          case "${AGENT:-deepseek}" in
-            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
-            codex) npm install -g @openai/codex ;;
-            opencode) curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH" ;;
-            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
-          esac
+        run: bash .github/scripts/install-agent-cli.sh
 
       - name: Run read-only security audit and file findings
         env:
+          GH_TOKEN: ${{ github.token }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

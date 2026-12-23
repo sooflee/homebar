@@ -29,10 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
-      GH_TOKEN: ${{ github.token }}
       # Optional: fine-grained PAT / GitHub App token used to push & open the PR as a writer,
       # so pull_request workflows (CI, Review, Goal alignment) run without approval.
-      PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
       AGENT: ${{ vars.AGENT_BUILD || vars.AGENT || 'deepseek' }}
       AGENT_MODEL: ${{ vars.AGENT_MODEL_BUILD || vars.AGENT_MODEL }}
       AGENT_MODE: write
@@ -41,6 +39,8 @@ jobs:
       REPRO_LOG: /tmp/repro-gate.log
     steps:
       - name: Require groomed spec
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if ! gh issue view "$ISSUE_NUMBER" -R "$GITHUB_REPOSITORY" --json comments --jq '.comments[].body' \
             | grep -q 'homebar-agent:spec'; then
@@ -50,6 +50,8 @@ jobs:
           fi
 
       - name: Mark issue running
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           for label in blocked:conflict agent:needs-human agent:running; do
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/$label" >/dev/null 2>&1 || true
@@ -63,14 +65,14 @@ jobs:
 
       # open-pr.sh switches git auth to PUSH_TOKEN; checkout v7 persists its token in a
       # separate includeIf file that local `git config --unset` cannot clear.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
@@ -82,7 +84,7 @@ jobs:
           (cd frontend && npm ci)
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
@@ -90,12 +92,7 @@ jobs:
 
       - name: Install agent CLI and Playwright Chromium
         run: |
-          case "${AGENT:-deepseek}" in
-            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
-            codex) npm install -g @openai/codex ;;
-            opencode) curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH" ;;
-            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
-          esac
+          bash .github/scripts/install-agent-cli.sh
           (cd frontend && npx playwright install --with-deps chromium)
 
       - name: Build prompt
@@ -103,6 +100,7 @@ jobs:
 
       - name: Implement spec with agent
         env:
+          GH_TOKEN: ${{ github.token }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -128,6 +126,7 @@ jobs:
 
       - name: Verify build (make check + repro gate + Playwright; auto-fix up to 2)
         env:
+          GH_TOKEN: ${{ github.token }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -138,12 +137,17 @@ jobs:
 
       - name: Open pull request (with screenshots)
         shell: bash -euo pipefail {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
         run: .github/scripts/open-pr.sh | tee /tmp/pr-url.txt
 
       # Fresh reviewer -> inline PR review -> up to 2 revision rounds (write agent fixes
       # findings, checks + repro gate + e2e re-run, PR updated) -> re-review.
       - name: Review loop (fresh reviewer + revision rounds)
         env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -154,6 +158,7 @@ jobs:
       # alignment gate here too. A human must confirm the goal if the PR is off-goal/unclear.
       - name: Goal alignment check (goals + knowledge graph)
         env:
+          GH_TOKEN: ${{ github.token }}
           AGENT_MODE: read
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -166,6 +171,8 @@ jobs:
           .github/scripts/alignment-check.sh "$pr_number"
 
       - name: Mark issue done
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           for label in agent:running agent:queued; do
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/$label" >/dev/null 2>&1 || true
@@ -173,6 +180,8 @@ jobs:
 
       - name: Mark issue needs human (on failure)
         if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           for label in agent:running agent:queued; do
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/$label" >/dev/null 2>&1 || true
@@ -185,4 +194,6 @@ jobs:
       # explicitly nudge the Scheduler to free the WIP slot and dispatch the next issue.
       - name: Nudge scheduler
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh workflow run scheduler.yml -R "$GITHUB_REPOSITORY" || true

@@ -31,15 +31,16 @@ jobs:
   monitor:
     runs-on: ubuntu-latest
     env:
-      GH_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       ERROR_DIGEST_URL: ${{ vars.ERROR_DIGEST_URL || 'https://homebar-8d5.pages.dev/api/internal/error-digest' }}
-      ERROR_MONITOR_TOKEN: ${{ secrets.ERROR_MONITOR_TOKEN }}
       ERROR_WINDOW_HOURS: ${{ inputs.window_hours || '24' }}
       ERROR_ISSUE_THRESHOLD: ${{ inputs.threshold || '2' }}
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Fetch error digest and file/update deduped issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ERROR_MONITOR_TOKEN: ${{ secrets.ERROR_MONITOR_TOKEN }}
         run: python3 .github/scripts/error_monitor.py
