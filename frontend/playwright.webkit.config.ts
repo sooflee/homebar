@@ -1,12 +1,13 @@
 import { defineConfig } from '@playwright/test'
 
-// WebKit golden path: runs only the full party-rehearsal e2e test in Safari's engine
-// (iPhone-ish viewport) so Safari-only lifecycle regressions are caught in CI.
+// WebKit gate: runs the full party-rehearsal golden path and the axe accessibility gate in
+// Safari's engine (iPhone-ish viewport) so Safari-only lifecycle and a11y regressions are
+// caught in CI.
 // Same seeded servers as e2e (scripts/e2e-backend.sh + Vite on :4173).
 // retries: 0 locally and in CI so WebKit-only failures are never hidden.
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /golden-path\.spec\.ts$/,
+  testMatch: /(golden-path|accessibility)\.spec\.ts$/,
   timeout: 60_000,
   retries: 0,
   forbidOnly: !!process.env.CI,
