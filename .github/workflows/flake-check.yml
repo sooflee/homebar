@@ -6,6 +6,12 @@ on:
   schedule:
     - cron: "0 7 * * *"
   workflow_dispatch:
+    inputs:
+      force_failure:
+        description: Simulate a failure to verify deduped failure-issue filing
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -45,7 +51,13 @@ jobs:
           (cd frontend && npm ci && npx playwright install --with-deps chromium)
 
       - name: Run e2e suite twice, no retries
+        env:
+          FORCE_FAILURE: ${{ inputs.force_failure || 'false' }}
         run: |
+          if [ "$FORCE_FAILURE" = "true" ]; then
+            echo "Forced failure requested via workflow_dispatch force_failure=true" | tee /tmp/flake-check.log
+            exit 1
+          fi
           set -o pipefail
           (cd frontend && npm run test:e2e:flake) 2>&1 | tee /tmp/flake-check.log
 
@@ -54,6 +66,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh label create source:flake-check --repo "$GITHUB_REPOSITORY" --color d73a4a --description "Failure issue for the Flake check workflow" --force || true
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:flake-check --limit 1 --json number -q '.[0].number // ""')"
           body_file="$(mktemp)"

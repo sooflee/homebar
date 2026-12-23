@@ -728,13 +728,22 @@
     {
       "id": "cap:live-smoke",
       "type": "capability",
-      "label": "Live smoke against production (read-only, deduped bug issue on failure; includes signed-out staff queue/menu and guest orders empty state) + seeded demo bar in D1",
+      "label": "Live smoke against production (read-only, deduped bug issue on failure with self-healed source:live-smoke label and force_failure verification dispatch; includes signed-out staff queue/menu and guest orders empty state) + seeded demo bar in D1",
       "status": "current",
       "paths": [
         "frontend/live/smoke.spec.ts",
         "frontend/playwright.live.config.ts",
         ".github/workflows/live-smoke.yml",
         "scripts/seed_demo_d1.sh"
+      ]
+    },
+    {
+      "id": "cap:flake-check",
+      "type": "capability",
+      "label": "Flake check: Playwright e2e suite run twice with no retries (deduped bug issue on failure with self-healed source:flake-check label and force_failure verification dispatch)",
+      "status": "current",
+      "paths": [
+        ".github/workflows/flake-check.yml"
       ]
     },
     {
@@ -2892,6 +2901,21 @@
       "from": "cap:order-queue",
       "to": "issue:123",
       "rel": "tracked_by"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:flake-check",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:flake-check",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:flake-check",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
     }
   ]
 }
