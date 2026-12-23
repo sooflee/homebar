@@ -109,7 +109,7 @@ test('golden path: single-bar party rehearsal from signup and menu to served and
     const guestPage = await guestContext.newPage()
     await guestPage.goto('/')
     await expect(guestPage.getByRole('heading', { name: 'Homebar' })).toBeVisible()
-    await guestPage.getByLabel('Bar code').fill(slug)
+    await guestPage.getByLabel('Bar link or slug').fill(slug)
     await guestPage.getByRole('button', { name: 'Open menu' }).click()
     await expect(guestPage.getByRole('heading', { name: barName })).toBeVisible()
     await expect(guestPage.getByRole('heading', { name: categoryName })).toBeVisible()

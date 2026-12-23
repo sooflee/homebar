@@ -115,6 +115,7 @@
         "frontend/src/pages/GuestOrdersPage.tsx",
         "frontend/src/pages/GuestOrdersPage.css",
         "frontend/src/test/GuestReorder.test.tsx",
+        "frontend/src/test/GuestOrdersLiveRegion.test.tsx",
         "frontend/src/orderStatus.ts",
         "frontend/e2e/guest-orders.spec.ts"
       ]
@@ -185,6 +186,20 @@
         "frontend/src/pages/AdminShiftCodesPage.tsx",
         "frontend/src/pages/AdminShiftCodesPage.css",
         "frontend/e2e/admin-shift-codes.spec.ts"
+      ]
+    },
+    {
+      "id": "cap:admin-subpage-navigation",
+      "type": "capability",
+      "label": "Admin subpage navigation back to dashboard",
+      "status": "done",
+      "paths": [
+        "frontend/src/pages/AdminShiftCodesPage.tsx",
+        "frontend/src/pages/AdminShiftCodesPage.css",
+        "frontend/src/pages/AdminSettingsPage.tsx",
+        "frontend/src/pages/AdminSettingsPage.css",
+        "frontend/e2e/admin-shift-codes.spec.ts",
+        "frontend/e2e/admin-settings.spec.ts"
       ]
     },
     {
@@ -700,7 +715,7 @@
     {
       "id": "cap:landing-entry",
       "type": "capability",
-      "label": "Landing bar-code entry to guest menu (silent when healthy; plain-language notice when service unreachable)",
+      "label": "Landing 'bar link or slug' entry to guest menu accepting raw slug, /b/<slug> path, or full guest URL (silent when healthy; plain-language notice when service unreachable)",
       "status": "done",
       "paths": [
         "frontend/src/pages/LandingPage.tsx",
@@ -1009,6 +1024,13 @@
       "url": "https://github.com/sooflee/homebar/issues/67"
     },
     {
+      "id": "issue:126",
+      "type": "issue",
+      "label": "Confirm and reveal a newly created walk-up order in the staff queue",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/126"
+    },
+    {
       "id": "cap:worker-error-logging",
       "type": "capability",
       "label": "Structured, redacted Worker/API server error logging (server_errors + Workers logs)",
@@ -1230,6 +1252,26 @@
       "url": "https://github.com/sooflee/homebar/issues/109"
     },
     {
+      "id": "issue:122",
+      "type": "issue",
+      "label": "Rate-limit unauthenticated guest order creation",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/122"
+    },
+    {
+      "id": "cap:order-rate-limit",
+      "type": "capability",
+      "label": "Hashed-key guest order rate limiting",
+      "status": "done",
+      "paths": [
+        "src/error_store.py",
+        "src/routes_public.py",
+        "migrations/202612231200_issue-122_order_rate_limits.sql",
+        "tests/test_order_rate_limit.py",
+        "docs/kb/workflow/security-audit.md"
+      ]
+    },
+    {
       "id": "issue:121",
       "type": "issue",
       "label": "Export in-app guest/staff feedback into the backlog loop",
@@ -1286,6 +1328,11 @@
     {
       "from": "goal:host-control",
       "to": "cap:order-history",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:admin-subpage-navigation",
       "rel": "requires"
     },
     {
@@ -2699,6 +2746,16 @@
       "rel": "supports"
     },
     {
+      "from": "cap:order-queue",
+      "to": "issue:126",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:126",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
       "from": "issue:109",
       "to": "goal:party-ready-ordering",
       "rel": "serves"
@@ -2707,6 +2764,31 @@
       "from": "cap:guest-cart",
       "to": "issue:109",
       "rel": "tracked_by"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:order-rate-limit",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:122",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-rate-limit",
+      "to": "issue:122",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-rate-limit",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:order-rate-limit",
+      "to": "comp:database",
+      "rel": "implemented_in"
     },
     {
       "from": "goal:party-proof-reliability",

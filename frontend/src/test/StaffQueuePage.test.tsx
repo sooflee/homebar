@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import StaffQueuePage from '../pages/StaffQueuePage'
 
 const mePayload = {
@@ -272,6 +272,27 @@ describe('StaffQueuePage polling lifecycle', () => {
 })
 
 describe('StaffQueuePage walk-up order form', () => {
+  const originalScrollIntoView = Element.prototype.scrollIntoView
+  const scrolled: Array<{ element: Element; options: unknown }> = []
+  let scrollSpy: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    scrolled.length = 0
+    scrollSpy = vi.fn(function (this: Element, options?: unknown) {
+      scrolled.push({ element: this, options })
+    })
+    Element.prototype.scrollIntoView = scrollSpy as unknown as typeof Element.prototype.scrollIntoView
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    if (originalScrollIntoView) {
+      Element.prototype.scrollIntoView = originalScrollIntoView
+    } else {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+  })
+
   it('opens the walk-up form and only lists available drinks', async () => {
     const { calls } = installFetch((url, method) => {
       if (url === '/api/staff/me') return jsonResponse(mePayload)
@@ -434,6 +455,184 @@ describe('StaffQueuePage walk-up order form', () => {
     expect(card?.querySelector('.queue-item-note')?.textContent).toBe('No ice, extra lime')
   })
 
+  it('confirms and reveals a newly created walk-up order', async () => {
+    const older1 = createOrder({
+      id: 'order-older-1',
+      guest_name: 'Alex',
+      created_at: '2026-12-21T09:00:00Z',
+    })
+    const older2 = createOrder({
+      id: 'order-older-2',
+      guest_name: 'Sam',
+      created_at: '2026-12-21T09:30:00Z',
+    })
+    const created = createOrder()
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        const postCount = calls.filter((call) => call.method === 'POST').length
+        return jsonResponse({
+          orders: postCount > 0 ? [older1, older2, created] : [older1, older2],
+        })
+      }
+      if (url === '/api/staff/orders' && method === 'POST') return jsonResponse(created, 201)
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+
+    fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+      target: { value: '  Walk-up Guest  ' },
+    })
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '2' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { level: 2, name: 'New walk-up order' })).toBeNull()
+    })
+    expect((await screen.findByRole('status')).textContent).toBe('Order added for Walk-up Guest')
+
+    const cards = document.querySelectorAll<HTMLLIElement>('.queue-list .queue-card')
+    expect(Array.from(cards).map((card) => card.querySelector('h2')?.textContent)).toEqual([
+      'Alex',
+      'Sam',
+      'Walk-up Guest',
+    ])
+    const newCard = cards[2]
+    expect(newCard.classList.contains('queue-card-new')).toBe(true)
+    expect(newCard.getAttribute('data-new')).toBe('true')
+
+    await waitFor(() => {
+      expect(scrolled).toHaveLength(1)
+      expect(scrolled[0].element).toBe(newCard)
+      expect(scrolled[0].options).toEqual({ block: 'center' })
+      const heading = newCard.querySelector('h2')
+      expect(heading?.tabIndex).toBe(-1)
+      expect(document.activeElement).toBe(heading)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(newCard.classList.contains('queue-card-new')).toBe(false)
+    expect(newCard.getAttribute('data-new')).toBeNull()
+  })
+
+  it('confirms an unnamed walk-up order as Guest', async () => {
+    const created = createOrder({ id: 'order-unnamed', guest_name: '' })
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        const postCount = calls.filter((call) => call.method === 'POST').length
+        return jsonResponse({ orders: postCount > 0 ? [created] : [] })
+      }
+      if (url === '/api/staff/orders' && method === 'POST') return jsonResponse(created, 201)
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+
+    expect((await screen.findByRole('status')).textContent).toBe('Order added for Guest')
+    const card = (await screen.findByText('Guest')).closest('li')
+    expect(card?.querySelector('h2')?.textContent).toBe('Guest')
+  })
+
+  it('falls back to a generic confirmation when the POST body is unreadable', async () => {
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/staff/orders' && method === 'POST') {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => {
+            throw new Error('Unreadable body')
+          },
+        }
+      }
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+
+    expect((await screen.findByRole('status')).textContent).toBe('Order added')
+    expect(calls.some((call) => call.method === 'POST')).toBe(true)
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { level: 2, name: 'New walk-up order' })).toBeNull()
+    })
+    expect(scrolled).toHaveLength(0)
+  })
+
+  it('does not re-reveal the new order on polling refreshes', async () => {
+    vi.useFakeTimers()
+    const older = createOrder({ id: 'order-older-1', guest_name: 'Alex' })
+    const created = createOrder()
+    let polls = 0
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        polls += 1
+        const postCount = calls.filter((call) => call.method === 'POST').length
+        return jsonResponse({ orders: postCount > 0 ? [older, created] : [older] })
+      }
+      if (url === '/api/staff/orders' && method === 'POST') return jsonResponse(created, 201)
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '2' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(screen.getByRole('status').textContent).toBe('Order added for Walk-up Guest')
+    expect(scrolled).toHaveLength(1)
+    const headings = document.querySelectorAll<HTMLElement>('.queue-card h2')
+    expect(document.activeElement).toBe(headings[1])
+    headings[0].focus()
+    expect(document.activeElement).toBe(headings[0])
+
+    const pollsBefore = polls
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    expect(polls).toBe(pollsBefore + 1)
+    expect(scrolled).toHaveLength(1)
+    expect(document.activeElement).toBe(headings[0])
+  })
+
   it('shows the server detail inline when order creation fails', async () => {
     installFetch((url, method) => {
       if (url === '/api/staff/me') return jsonResponse(mePayload)
@@ -450,12 +649,14 @@ describe('StaffQueuePage walk-up order form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Negroni')
 
-    fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+    const nameInput = screen.getByLabelText('Guest name (optional)')
+    fireEvent.change(nameInput, {
       target: { value: 'Retry Guest' },
     })
     fireEvent.change(screen.getByLabelText('Quantity for Negroni'), {
       target: { value: '1' },
     })
+    nameInput.focus()
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
 
     const alert = await screen.findByRole('alert')
@@ -465,6 +666,9 @@ describe('StaffQueuePage walk-up order form', () => {
       'Retry Guest',
     )
     expect((screen.getByLabelText('Quantity for Negroni') as HTMLInputElement).value).toBe('1')
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(scrolled).toHaveLength(0)
+    expect(document.activeElement).toBe(nameInput)
   })
 
   it('switches to the signed-out state when order creation returns 401', async () => {
@@ -490,5 +694,8 @@ describe('StaffQueuePage walk-up order form', () => {
     expect(await screen.findByRole('alert')).toBeTruthy()
     expect(screen.getByText('Not signed in')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Staff sign in' })).toBeTruthy()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(scrolled).toHaveLength(0)
+    expect(document.activeElement?.tagName).not.toBe('H2')
   })
 })

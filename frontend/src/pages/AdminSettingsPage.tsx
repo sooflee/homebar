@@ -129,6 +129,9 @@ export default function AdminSettingsPage() {
 
   return (
     <main className="admin-settings">
+      <p className="back-link">
+        <Link to="/admin">Back to admin</Link>
+      </p>
       <h1>Bar settings</h1>
 
       {status === 'loading' && <p className="loading">Loading bar settings…</p>}

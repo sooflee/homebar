@@ -66,13 +66,13 @@ test('prod-guest-readonly', async ({ page }, testInfo) => {
     await s.step('GET / landing page and check how to enter a bar code', async () => {
       const response = await page.goto('/')
       await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
-      await expect(page.getByLabel('Bar code')).toBeVisible()
+      await expect(page.getByLabel('Bar link or slug')).toBeVisible()
       await s.shot('landing')
       return `status=${response?.status() ?? 'none'} ${JSON.stringify(await pageDigest(page))} || ${await axeSummary(page)}`
     })
 
     await s.step('enter demo-bar and open the guest menu', async () => {
-      await page.getByLabel('Bar code').fill('demo-bar')
+      await page.getByLabel('Bar link or slug').fill('demo-bar')
       await page.getByRole('button', { name: 'Open menu' }).click()
       await page.waitForSelector('.menu')
       await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()

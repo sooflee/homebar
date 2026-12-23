@@ -22,7 +22,10 @@ deployment — bars are isolated by slug and staff sessions.
 2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. Staff can also
    create a walk-up order for a guest from `/staff/queue` using the inline "New walk-up order"
    form (optional guest name, available menu drinks and quantities, plus optional order and
-   per-drink notes such as table numbers or "no ice").
+   per-drink notes such as table numbers or "no ice"). After a walk-up order is created, the
+   queue shows a `role="status"` confirmation (`Order added for <name>` or `Guest`), scrolls
+   the new card into view once and focuses/highlights its heading, while keeping the
+   oldest-first serving order.
 3. Staff advance `pending → accepted → preparing → ready → served` (or `cancelled` before
    served). Each transition is recorded in `order_events`.
 4. Guests track their own orders on the same device.
