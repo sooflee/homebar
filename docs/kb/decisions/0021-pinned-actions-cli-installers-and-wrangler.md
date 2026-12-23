@@ -28,6 +28,8 @@ installer could therefore push code, merge PRs, or exfiltrate secrets.
    copy `.github` to `/tmp/harness` (fix, conflict-repair, review) call the trusted copy there.
    Those three check out `main` before copying (review explicitly sets `ref: main` on its
    first checkout) so PR-controlled scripts are never executed with privileged tokens.
+   Until the script lands on `main`, `alignment.yml` and `review.yml` bootstrap from the PR
+   head's copy when the main copy is absent; that fallback disappears once merged.
 3. **Pinned wrangler.** `wrangler` is an exact `devDependencies` entry in
    `frontend/package.json` (locked in `frontend/package-lock.json`), and both
    `.github/workflows/deploy.yml` and `Makefile` invoke `frontend/node_modules/.bin/wrangler`

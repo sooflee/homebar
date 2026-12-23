@@ -135,6 +135,9 @@ def test_agent_cli_install_script_pinned_and_used() -> None:
         assert "opencode.ai/install" not in text, f"{name} has opencode curl installer"
 
     script = INSTALL_SCRIPT.read_text(encoding="utf-8")
+    assert re.search(r"^set -euo pipefail$", script, re.MULTILINE), (
+        "installer must fail fast on errors and pipeline failures"
+    )
     versions: dict[str, str] = {}
     for const in ("CLAUDE_CODE_VERSION", "CODEX_VERSION", "OPENCODE_VERSION"):
         match = re.search(rf'^{const}="(\d+\.\d+\.\d+)"$', script, re.MULTILINE)
@@ -205,8 +208,9 @@ def test_agent_cli_install_script_pinned_and_used() -> None:
     assert f"@anthropic-ai/claude-code@{versions['CLAUDE_CODE_VERSION']}" in default_log
 
     # opencode: pinned official v2 release tarball, SHA-256 verified, no npm/curl-pipe.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp)
+    def run_opencode_install(
+        tmp_path: Path, sha_exit: int
+    ) -> tuple[subprocess.CompletedProcess[str], str, Path, Path]:
         log = tmp_path / "tools.log"
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
@@ -233,7 +237,8 @@ def test_agent_cli_install_script_pinned_and_used() -> None:
         )
         write_tool(
             "sha256sum",
-            f'printf "sha256sum %s\\n" "$*" >> "{log}"; cat >> "{log}"\n',
+            f'printf "sha256sum %s\\n" "$*" >> "{log}"; cat >> "{log}"; '
+            f"exit {sha_exit}\n",
         )
         write_tool(
             "tar",
@@ -256,6 +261,10 @@ def test_agent_cli_install_script_pinned_and_used() -> None:
             check=False,
         )
         logged = log.read_text() if log.exists() else ""
+        return proc, logged, home, github_path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        proc, logged, home, github_path = run_opencode_install(Path(tmp), sha_exit=0)
         installed = home / ".opencode" / "bin" / "opencode"
         assert proc.returncode == 0, proc.stderr
         assert "npm " not in logged, "opencode must not invoke npm"
@@ -267,6 +276,13 @@ def test_agent_cli_install_script_pinned_and_used() -> None:
         assert "sha256sum -c -" in logged
         assert installed.is_file() and os.access(installed, os.X_OK)
         assert str(home / ".opencode" / "bin") in github_path.read_text()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        proc, logged, home, _ = run_opencode_install(Path(tmp), sha_exit=1)
+        assert proc.returncode != 0, "checksum mismatch must abort the install"
+        assert "tar " not in logged, "tarball must not be extracted after bad checksum"
+        assert not (home / ".opencode" / "bin" / "opencode").exists()
+        assert "npm " not in logged
 
 
 def test_wrangler_pinned_and_invoked_locally() -> None:
@@ -403,3 +419,11 @@ def test_harness_workflows_copy_from_main() -> None:
         text = (WORKFLOWS / name).read_text(encoding="utf-8")
         assert checkout_main.search(text), f"{name} must check out main for /tmp/harness"
         assert text.index("ref: main") < text.index("/tmp/harness")
+
+    # The installer is added by this PR, so workflows that check out main bootstrap from
+    # the PR head only until main has the shared script.
+    alignment = (WORKFLOWS / "alignment.yml").read_text(encoding="utf-8")
+    assert "git show FETCH_HEAD:.github/scripts/install-agent-cli.sh" in alignment
+    review = (WORKFLOWS / "review.yml").read_text(encoding="utf-8")
+    assert "if [ -f /tmp/harness/scripts/install-agent-cli.sh ]" in review
+    assert "bash .github/scripts/install-agent-cli.sh" in review

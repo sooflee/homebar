@@ -89,8 +89,8 @@ case "$agent" in
       exit 1
     fi
     model="${AGENT_MODEL:-deepseek/deepseek-v4-pro}"
-    # --standalone runs a private server (required in CI; the curl installer provides the
-    # current v2 CLI which supports it). --auto approves tool permissions not explicitly
+    # --standalone runs a private server (required in CI; the pinned v2 release binary
+    # installed by install-agent-cli.sh supports it). --auto approves tool permissions not explicitly
     # denied. A timeout guard prevents silent hangs; stdin is closed so it never waits on input.
     timeout_secs="${AGENT_TIMEOUT:-900}"
     run_cmd=(opencode run --standalone --auto --model "$model" "$prompt" "$@")

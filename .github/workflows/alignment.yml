@@ -43,13 +43,23 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
 
       - name: Install agent CLI
-        run: bash .github/scripts/install-agent-cli.sh
+        run: |
+          if [ -f .github/scripts/install-agent-cli.sh ]; then
+            bash .github/scripts/install-agent-cli.sh
+          else
+            # Bootstrap until the PR that adds the shared installer lands on main.
+            git fetch -q origin "refs/pull/${PR_NUMBER}/head"
+            installer="$(mktemp)"
+            git show FETCH_HEAD:.github/scripts/install-agent-cli.sh > "$installer"
+            bash "$installer"
+          fi
 
       - name: Check PR against goals and knowledge graph
         env:

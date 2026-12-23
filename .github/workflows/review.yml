@@ -66,7 +66,13 @@ jobs:
           node-version: 22
 
       - name: Install agent CLI
-        run: bash /tmp/harness/scripts/install-agent-cli.sh
+        run: |
+          if [ -f /tmp/harness/scripts/install-agent-cli.sh ]; then
+            bash /tmp/harness/scripts/install-agent-cli.sh
+          else
+            # Bootstrap until the PR that adds the shared installer lands on main.
+            bash .github/scripts/install-agent-cli.sh
+          fi
 
       - name: Fresh review (inline comments + verdict)
         env:
