@@ -28,14 +28,22 @@ concurrency:
 jobs:
   dispatch:
     if: >-
-      github.event_name != 'issues' ||
-      github.event.action == 'closed' ||
-      github.event.label.name == 'spec:approved' ||
-      github.event.label.name == 'agent:needs-human' ||
-      github.event.label.name == 'blocked:conflict' ||
-      github.event.label.name == 'blocked:dependency' ||
-      github.event.label.name == 'agent:running' ||
-      github.event.label.name == 'agent:queued'
+      (github.event_name != 'issues' ||
+       ((contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) ||
+         github.event.issue.user.login == 'github-actions[bot]') &&
+        (github.event.action == 'closed' ||
+         github.event.label.name == 'spec:approved' ||
+         github.event.label.name == 'agent:needs-human' ||
+         github.event.label.name == 'blocked:conflict' ||
+         github.event.label.name == 'blocked:dependency' ||
+         github.event.label.name == 'agent:running' ||
+         github.event.label.name == 'agent:queued'))) &&
+      (github.event_name != 'pull_request' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) ||
+        github.event.pull_request.user.login == 'github-actions[bot]'))) &&
+      (github.event_name != 'workflow_run' ||
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

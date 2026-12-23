@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { formatPrice } from './money'
 import './MenuManager.css'
 
@@ -30,9 +30,34 @@ type LoadStatus = 'loading' | 'unauthenticated' | 'error' | 'ready'
 
 type MutationResult = { kind: 'ok' } | { kind: 'unauth' } | { kind: 'error'; message: string }
 
+type DrinkGroup = { id: string | null; name: string; drinks: Drink[] }
+
+function groupDrinks(categories: Category[], drinks: Drink[]): DrinkGroup[] {
+  const sortedCategories = [...categories].sort((a, b) => a.sort_order - b.sort_order)
+  const knownCategoryIds = new Set(sortedCategories.map((category) => category.id))
+  const groups: DrinkGroup[] = sortedCategories
+    .map((category) => ({
+      id: category.id,
+      name: category.name,
+      drinks: drinks.filter((drink) => drink.category_id === category.id),
+    }))
+    .filter((group) => group.drinks.length > 0)
+
+  const uncategorized = drinks.filter(
+    (drink) => drink.category_id === null || !knownCategoryIds.has(drink.category_id),
+  )
+  if (uncategorized.length > 0) {
+    groups.push({ id: null, name: 'Uncategorized', drinks: uncategorized })
+  }
+  return groups
+}
+
 export default function MenuManager() {
+  const navigate = useNavigate()
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [bar, setBar] = useState<Bar | null>(null)
+  const [role, setRole] = useState('bartender')
+  const [signingOut, setSigningOut] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
   const [drinks, setDrinks] = useState<Drink[]>([])
 
@@ -69,7 +94,7 @@ export default function MenuManager() {
           setStatus('error')
           return
         }
-        const me = (await meRes.json()) as { bar: Bar }
+        const me = (await meRes.json()) as { bar: Bar; role?: string }
         const [categoriesRes, drinksRes] = await Promise.all([
           fetch('/api/staff/menu/categories'),
           fetch('/api/staff/menu/drinks'),
@@ -87,6 +112,7 @@ export default function MenuManager() {
         const drinksBody = (await drinksRes.json()) as { drinks: Drink[] }
         if (cancelled) return
         setBar(me.bar)
+        setRole(me.role ?? 'bartender')
         setCategories(categoriesBody.categories)
         setDrinks(drinksBody.drinks)
         setStatus('ready')
@@ -339,13 +365,44 @@ export default function MenuManager() {
     }
   }
 
+  async function handleSignOut() {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      if (role === 'admin') {
+        await fetch('/api/auth/logout', { method: 'POST' })
+      } else {
+        await fetch('/api/staff/session', { method: 'DELETE' })
+      }
+    } catch {
+      // Navigate to sign-in even if the request could not complete.
+    }
+    navigate(role === 'admin' ? '/login' : '/staff', { replace: true })
+  }
+
   const currency = bar?.currency ?? 'USD'
 
   return (
     <main className="menu-manager">
       <header className="menu-manager-header">
-        <h1>Menu manager</h1>
-        {status === 'ready' && bar !== null && <p className="bar-name">{bar.name}</p>}
+        <div>
+          <h1>Menu manager</h1>
+          {status === 'ready' && bar !== null && <p className="bar-name">{bar.name}</p>}
+        </div>
+        {status === 'ready' && (
+          <nav className="menu-manager-nav" aria-label="Staff navigation">
+            <Link to="/staff/queue" className="menu-nav-link">
+              Order queue
+            </Link>
+            <button
+              type="button"
+              disabled={signingOut}
+              onClick={() => void handleSignOut()}
+            >
+              Sign out
+            </button>
+          </nav>
+        )}
       </header>
 
       {status === 'loading' && <p className="loading">Loading menu…</p>}
@@ -549,49 +606,56 @@ export default function MenuManager() {
             {drinks.length === 0 ? (
               <p className="empty">No drinks yet.</p>
             ) : (
-              <ul className="menu-list">
-                {drinks.map((drink) => {
-                  const categoryName =
-                    categories.find((category) => category.id === drink.category_id)?.name ??
-                    'Uncategorized'
-                  return (
-                    <li key={drink.id} className="menu-item">
-                      <div className="item-main">
-                        <strong>{drink.name}</strong>
-                        <span className="item-price">
-                          {formatPrice(drink.price_cents, currency)}
-                        </span>
-                        <span className="item-meta">{categoryName}</span>
-                        <span
-                          className={
-                            drink.is_available ? 'status status-available' : 'status status-soldout'
-                          }
-                        >
-                          {drink.is_available ? 'Available' : 'Sold out'}
-                        </span>
-                      </div>
-                      {drink.description !== '' && (
-                        <p className="item-description">{drink.description}</p>
-                      )}
-                      <div className="item-actions">
-                        <button type="button" onClick={() => void toggleDrink(drink)}>
-                          {drink.is_available ? 'Mark sold out' : 'Mark available'}
-                        </button>
-                        <button type="button" onClick={() => startEditDrink(drink)}>
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="danger"
-                          onClick={() => void deleteDrink(drink.id)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
+              groupDrinks(categories, drinks).map((group) => (
+                <div key={group.id ?? 'uncategorized'} className="drink-group">
+                  <h3 className="drink-group-heading">{group.name}</h3>
+                  <ul className="menu-list">
+                    {group.drinks.map((drink) => {
+                      const categoryName =
+                        categories.find((category) => category.id === drink.category_id)?.name ??
+                        'Uncategorized'
+                      return (
+                        <li key={drink.id} className="menu-item">
+                          <div className="item-main">
+                            <strong>{drink.name}</strong>
+                            <span className="item-price">
+                              {formatPrice(drink.price_cents, currency)}
+                            </span>
+                            <span className="item-meta">{categoryName}</span>
+                            <span
+                              className={
+                                drink.is_available
+                                  ? 'status status-available'
+                                  : 'status status-soldout'
+                              }
+                            >
+                              {drink.is_available ? 'Available' : 'Sold out'}
+                            </span>
+                          </div>
+                          {drink.description !== '' && (
+                            <p className="item-description">{drink.description}</p>
+                          )}
+                          <div className="item-actions">
+                            <button type="button" onClick={() => void toggleDrink(drink)}>
+                              {drink.is_available ? 'Mark sold out' : 'Mark available'}
+                            </button>
+                            <button type="button" onClick={() => startEditDrink(drink)}>
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="danger"
+                              onClick={() => void deleteDrink(drink.id)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              ))
             )}
           </section>
         </>

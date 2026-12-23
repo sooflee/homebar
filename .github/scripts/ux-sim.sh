@@ -3,8 +3,13 @@
 # evidence-backed findings opened as issues for human triage (labels idea, lane:*, source:ux-sim).
 #
 # Usage: ux-sim.sh [--dry-run]
-# Env: GH_TOKEN, GITHUB_REPOSITORY (required); MAX_FINDINGS (default 3);
+# Env: GH_TOKEN, GITHUB_REPOSITORY (required); MAX_FINDINGS (default 4);
 #      UX_ARTIFACT_DIR (default /tmp/ux-artifacts); DRY_RUN=1 or --dry-run;
+#      PLAYWRIGHT_CONFIG (default playwright.personas.config.ts);
+#      UX_PROMPT_SRC (default ../agent/ux-critic-prompt.md);
+#      SOURCE_LABEL (default source:ux-sim); ARTIFACT_NAME (default ux-sim-artifacts);
+#      EVIDENCE_TITLE (default "Evidence (persona simulation)");
+#      RUN_TITLE (default "UX simulation"); FOOTER_NOTE (issue body footer);
 #      agent credentials via agent-run.sh env.
 set -euo pipefail
 
@@ -18,7 +23,14 @@ UX_ARTIFACT_DIR="${UX_ARTIFACT_DIR:-/tmp/ux-artifacts}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-PROMPT_SRC="$SCRIPT_DIR/../agent/ux-critic-prompt.md"
+PROMPT_SRC="${UX_PROMPT_SRC:-$SCRIPT_DIR/../agent/ux-critic-prompt.md}"
+PLAYWRIGHT_CONFIG="${PLAYWRIGHT_CONFIG:-playwright.personas.config.ts}"
+SOURCE_LABEL="${SOURCE_LABEL:-source:ux-sim}"
+ARTIFACT_NAME="${ARTIFACT_NAME:-ux-sim-artifacts}"
+EVIDENCE_TITLE="${EVIDENCE_TITLE:-Evidence (persona simulation)}"
+RUN_TITLE="${RUN_TITLE:-UX simulation}"
+FOOTER_NOTE="${FOOTER_NOTE:-_Proposed by the UX simulation agents (read-only). Triage: add \`groom\` to turn this into a spec, or close it. Nothing is built without human approval._}"
+export SOURCE_LABEL ARTIFACT_NAME EVIDENCE_TITLE RUN_TITLE FOOTER_NOTE
 raw_out="$(mktemp)"
 parsed_json="$(mktemp)"
 parse_err_file="$(mktemp)"
@@ -27,7 +39,7 @@ parse_err_file="$(mktemp)"
 echo "--- UX simulation: running persona journeys"
 rm -rf "$UX_ARTIFACT_DIR"
 mkdir -p "$UX_ARTIFACT_DIR"
-(cd "$ROOT/frontend" && UX_ARTIFACT_DIR="$UX_ARTIFACT_DIR" npm run personas)
+(cd "$ROOT/frontend" && UX_ARTIFACT_DIR="$UX_ARTIFACT_DIR" npx playwright test --config "$PLAYWRIGHT_CONFIG")
 echo "--- persona artifacts:"
 ls -1 "$UX_ARTIFACT_DIR"
 
@@ -158,6 +170,15 @@ import sys
 findings_file, repo, dry_run, artifact_dir = sys.argv[1], sys.argv[2], sys.argv[3] == "1", sys.argv[4]
 data = json.load(open(findings_file, encoding="utf-8"))
 findings = data.get("findings", [])
+source_label = os.environ.get("SOURCE_LABEL", "source:ux-sim")
+artifact_name = os.environ.get("ARTIFACT_NAME", "ux-sim-artifacts")
+evidence_title = os.environ.get("EVIDENCE_TITLE", "Evidence (persona simulation)")
+run_title = os.environ.get("RUN_TITLE", "UX simulation")
+footer_note = os.environ.get(
+    "FOOTER_NOTE",
+    "_Proposed by the UX simulation agents (read-only). Triage: add `groom` to turn this "
+    "into a spec, or close it. Nothing is built without human approval._",
+)
 
 STOPWORDS = {"a", "an", "the", "to", "of", "in", "for", "and", "or", "with", "on", "by", "from", "add", "is", "it", "no", "not"}
 STEMS = {
@@ -211,20 +232,19 @@ for finding in findings:
         [
             finding["problem"],
             "",
-            "**Evidence (persona simulation)**",
+            f"**{evidence_title}**",
             *[f"- {item}" for item in finding["evidence"]],
             "",
             "**Recommendation**",
             finding["recommendation"],
             "",
             f"**Severity:** {finding['severity']} · **Goal(s):** {', '.join(finding['goal_ids'])}  ",
-            personaline + f"**Artifacts:** `persona-*.json` + screenshots uploaded to the `ux-sim-artifacts` workflow artifact ({artifact_dir})",
+            personaline + f"**Artifacts:** `persona-*.json` + screenshots uploaded to the `{artifact_name}` workflow artifact ({artifact_dir})",
             "",
             f"**Dedupe check:** {finding['dedupe_checked'] or 'checked open/closed issues and graph'}",
             "",
             "---",
-            "_Proposed by the UX simulation agents (read-only). Triage: add `groom` to turn this "
-            "into a spec, or close it. Nothing is built without human approval._",
+            footer_note,
         ]
     )
     if dry_run:
@@ -234,7 +254,7 @@ for finding in findings:
     proc = gh(
         "issue", "create", "--title", cand_title, "--body", body,
         "--assignee", os.environ.get("ISSUE_ASSIGNEE", "sooflee"),
-        "--label", "idea", "--label", f"lane:{finding['lane']}", "--label", "source:ux-sim",
+        "--label", "idea", "--label", f"lane:{finding['lane']}", "--label", source_label,
     )
     if proc.returncode != 0:
         print(f"ux-sim: failed to create '{cand_title}': {proc.stderr.strip()}", file=sys.stderr)
@@ -253,7 +273,7 @@ for title, reason in skipped:
 
 summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary_path:
-    lines = ["## UX simulation", "", data.get("summary", ""), ""]
+    lines = [f"## {run_title}", "", data.get("summary", ""), ""]
     if data.get("personas"):
         lines += ["### Personas"] + [
             f"- **{p.get('persona', '?')}** (`{p.get('task_success', '?')}`): {p.get('impression', '')}"

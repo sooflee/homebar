@@ -1,0 +1,100 @@
+name: Production persona audit
+
+# Read-only production persona audit: runs scripted guest/staff/signed-out journeys against
+# the live deployment in Chromium + WebKit (no local servers, mutation requests blocked by a
+# route guard, analytics/error beacons stubbed), then a read-only critic opens at most N
+# deduped `idea` issues labeled `lane:*` + `source:prod-audit`. Never writes to production.
+on:
+  schedule:
+    - cron: "0 16 * * 1"
+  workflow_run:
+    workflows: ["Deploy"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      max_findings:
+        description: Maximum findings to open this run (1-5)
+        required: false
+        default: "4"
+        type: string
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: prod-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+      AGENT: ${{ vars.AGENT_PROD || vars.AGENT_UX || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_PROD || vars.AGENT_MODEL_UX || vars.AGENT_MODEL }}
+      MAX_FINDINGS: ${{ inputs.max_findings || '4' }}
+      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+      LIVE_BASE_URL: ${{ vars.LIVE_BASE_URL || 'https://homebar-8d5.pages.dev' }}
+      UX_ARTIFACT_DIR: /tmp/prod-audit-artifacts
+      SOURCE_LABEL: source:prod-audit
+      ARTIFACT_NAME: prod-audit-artifacts
+      UX_PROMPT_SRC: ${{ github.workspace }}/.github/agent/prod-critic-prompt.md
+      PLAYWRIGHT_CONFIG: playwright.production.config.ts
+      EVIDENCE_TITLE: Evidence (production persona audit)
+      RUN_TITLE: Production persona audit
+      FOOTER_NOTE: "_Proposed by the read-only production persona audit (no production writes). Triage: add `groom` to turn this into a spec, or close it. Nothing is built without human approval._"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-
+
+      - name: Install frontend dependencies and Chromium + WebKit
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium webkit
+
+      - name: Install agent CLI
+        run: |
+          case "${AGENT:-deepseek}" in
+            claude|deepseek) npm install -g @anthropic-ai/claude-code ;;
+            codex) npm install -g @openai/codex ;;
+            opencode) curl -fsSL https://opencode.ai/install | bash && echo "$HOME/.opencode/bin" >> "$GITHUB_PATH" ;;
+            *) echo "unknown AGENT: $AGENT" >&2; exit 1 ;;
+          esac
+
+      - name: Ensure production audit label exists
+        run: gh label create source:prod-audit --color 0E8A16 --force || true
+
+      - name: Run read-only production persona audit and file findings
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: .github/scripts/ux-sim.sh
+
+      - name: Upload production audit artifacts (transcripts + screenshots)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: prod-audit-artifacts
+          path: /tmp/prod-audit-artifacts
+          if-no-files-found: ignore

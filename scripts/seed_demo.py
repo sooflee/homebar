@@ -75,6 +75,17 @@ ORDERS = [
         "2026-12-21T00:15:00Z",
         "2026-12-21T00:15:00Z",
     ),
+    (
+        "order-mixed",
+        DEMO_GUEST_TOKEN,
+        "Alex",
+        "served",
+        "not_required",
+        3200,
+        "",
+        "2026-12-20T22:50:00Z",
+        "2026-12-20T23:05:00Z",
+    ),
 ]
 
 # (id, order_id, drink_id, drink_name, unit_price_cents, quantity, note)
@@ -99,6 +110,16 @@ ORDER_ITEMS = [
     ),
     ("item-served-water", "order-served", "drink-sparkling-water", "Sparkling Water", 0, 2, ""),
     ("item-other-wine", "order-other-guest", "drink-red-wine", "Red Wine", 900, 1, ""),
+    (
+        "item-mixed-old-fashioned",
+        "order-mixed",
+        "drink-old-fashioned",
+        "Old Fashioned",
+        1300,
+        2,
+        "",
+    ),
+    ("item-mixed-lager", "order-mixed", "drink-house-lager", "House Lager", 600, 1, ""),
 ]
 
 # (id, order_id, status, actor_role, created_at)
@@ -118,6 +139,8 @@ ORDER_EVENTS = [
     ("event-served-ready", "order-served", "ready", "staff", "2026-12-20T23:55:00Z"),
     ("event-served-served", "order-served", "served", "staff", "2026-12-21T00:05:00Z"),
     ("event-other-pending", "order-other-guest", "pending", "guest", "2026-12-21T00:15:00Z"),
+    ("event-mixed-pending", "order-mixed", "pending", "guest", "2026-12-20T22:50:00Z"),
+    ("event-mixed-served", "order-mixed", "served", "staff", "2026-12-20T23:05:00Z"),
 ]
 
 CATEGORIES = [

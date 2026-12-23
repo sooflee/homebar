@@ -51,11 +51,15 @@ jobs:
 
       - name: Mark issue running
         run: |
-          for label in agent:queued blocked:conflict agent:needs-human agent:running; do
+          for label in blocked:conflict agent:needs-human agent:running; do
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/$label" >/dev/null 2>&1 || true
           done
+          # Add agent:running before removing agent:queued so the issue always has an
+          # in-flight label (prevents a Scheduler triggered by unlabeled events from
+          # dispatching the same issue twice).
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
             -f "labels[]=agent:running" >/dev/null
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:queued" >/dev/null 2>&1 || true
 
       # open-pr.sh switches git auth to PUSH_TOKEN; checkout v7 persists its token in a
       # separate includeIf file that local `git config --unset` cannot clear.

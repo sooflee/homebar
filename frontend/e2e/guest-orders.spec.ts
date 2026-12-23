@@ -130,3 +130,84 @@ test('unknown bar shows not found on the orders page', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
   await screenshot(page, 'guest-orders-not-found.png')
 })
+
+test('guest repeats an available order from My orders without auto-submitting', async ({
+  page,
+}) => {
+  const orderPosts: string[] = []
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname === '/api/bars/demo-bar/orders'
+    ) {
+      orderPosts.push(request.url())
+    }
+  })
+  await page.addInitScript(DEMO_TOKEN_SCRIPT)
+  await page.goto('/b/demo-bar/orders')
+
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+  const orderCards = page.locator('.order-card')
+  await expect(orderCards).toHaveCount(3)
+  for (const card of await orderCards.all()) {
+    const link = card.getByRole('link', { name: 'Order again' })
+    await expect(link).toBeVisible()
+    const href = await link.getAttribute('href')
+    expect(href).toMatch(/^\/b\/demo-bar\?reorder=/)
+    expect(href).not.toContain('guest_token')
+  }
+  await screenshot(page, 'guest-orders-reorder-link.png')
+
+  const preparingCard = page.locator('.order-card').filter({ hasText: 'Negroni' })
+  const orderAgain = preparingCard.getByRole('link', { name: 'Order again' })
+  await expect(orderAgain).toHaveAttribute('href', '/b/demo-bar?reorder=order-preparing')
+  await orderAgain.click()
+
+  await expect(page).toHaveURL(/\/b\/demo-bar$/)
+  const dialog = page.getByRole('dialog', { name: 'Your cart' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.cart-line')).toHaveCount(2)
+  await expect(dialog).toContainText('Negroni')
+  await expect(dialog).toContainText('Margarita')
+  await expect(dialog.locator('.cart-qty')).toHaveText(['1', '1'])
+  await expect(dialog).toContainText('$23.00')
+  await expect(page.getByRole('button', { name: 'Cart (2)' })).toBeVisible()
+  expect(orderPosts).toEqual([])
+  await screenshot(page, 'guest-reorder-cart.png')
+})
+
+test('guest reorder skips unavailable drinks and explains what was skipped', async ({
+  page,
+}) => {
+  const orderPosts: string[] = []
+  page.on('request', (request) => {
+    if (
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname === '/api/bars/demo-bar/orders'
+    ) {
+      orderPosts.push(request.url())
+    }
+  })
+  await page.addInitScript(DEMO_TOKEN_SCRIPT)
+  await page.goto('/b/demo-bar/orders')
+
+  const mixedCard = page.locator('.order-card').filter({ hasText: 'Old Fashioned' })
+  await expect(mixedCard).toBeVisible()
+  const orderAgain = mixedCard.getByRole('link', { name: 'Order again' })
+  await expect(orderAgain).toHaveAttribute('href', '/b/demo-bar?reorder=order-mixed')
+  await orderAgain.click()
+
+  await expect(page).toHaveURL(/\/b\/demo-bar$/)
+  const dialog = page.getByRole('dialog', { name: 'Your cart' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('.cart-line')).toHaveCount(1)
+  await expect(dialog.locator('.cart-lines')).toContainText('Old Fashioned')
+  await expect(dialog.locator('.cart-lines')).not.toContainText('House Lager')
+  await expect(dialog.locator('.cart-qty')).toHaveText('2')
+  await expect(dialog).toContainText('$26.00')
+  await expect(dialog.getByRole('status')).toHaveText(
+    'Unavailable items skipped: House Lager',
+  )
+  expect(orderPosts).toEqual([])
+  await screenshot(page, 'guest-reorder-skipped.png')
+})

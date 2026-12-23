@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -39,6 +41,21 @@ def _insert_shift_code(db: LocalDatabase, bar_id: str, code: str) -> None:
             "created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL)",
             (f"shift-{bar_id}", bar_id, hash_shift_code(code), "Bartender", "bartender", NOW),
         )
+    )
+
+
+def _count(db: LocalDatabase, table: str) -> int:
+    row = asyncio.run(db.fetch_one(f"SELECT COUNT(*) AS count FROM {table}"))
+    assert row is not None
+    return row["count"]
+
+
+def _post_json_ascii(client: TestClient, path: str, body: dict):
+    """Send JSON with ``\\uXXXX`` escapes (httpx's json= uses ensure_ascii=False)."""
+    return client.post(
+        path,
+        content=json.dumps(body).encode("ascii"),
+        headers={"Content-Type": "application/json"},
     )
 
 
@@ -155,3 +172,94 @@ def test_staff_feedback_uses_session_bar(db: LocalDatabase) -> None:
     assert row["source"] == "staff"
     assert row["message"] == "Queue cards are great"
     assert _feedback_count(db, "bar-2") == 0
+
+
+def test_guest_feedback_is_rate_limited_per_bar(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+    _insert_bar(db, "bar-other", "other-bar")
+    _insert_shift_code(db, "bar-demo", "DEMO-CODE-0001")
+
+    for _ in range(5):
+        assert client.post(
+            "/api/bars/demo-bar/feedback", json={"message": "spam"}
+        ).status_code == 201
+
+    limited = client.post("/api/bars/demo-bar/feedback", json={"message": "spam"})
+    assert limited.status_code == 429
+    assert limited.json() == {"detail": "Too many requests"}
+    assert _feedback_count(db, "bar-demo") == 5
+
+    other_bar = client.post("/api/bars/other-bar/feedback", json={"message": "hello"})
+    assert other_bar.status_code == 201
+
+    app = create_app()
+    app.state.db = db
+    with TestClient(app) as staff_client:
+        login = staff_client.post("/api/staff/session", json={"code": "DEMO-CODE-0001"})
+        assert login.status_code == 200
+        staff = staff_client.post(
+            "/api/staff/feedback", json={"kind": "idea", "message": "staff note"}
+        )
+    assert staff.status_code == 201
+    assert _feedback_count(db, "bar-demo") == 6
+
+
+def test_guest_feedback_prunes_old_rows(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+
+    old = (datetime.now(UTC) - timedelta(days=200)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    asyncio.run(
+        db.execute(
+            "INSERT INTO feedback (id, bar_id, source, kind, message, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            ("old-feedback", "bar-demo", "guest", "bug", "old", old),
+        )
+    )
+
+    response = client.post(
+        "/api/bars/demo-bar/feedback", json={"message": "fresh"}
+    )
+
+    assert response.status_code == 201
+    rows = asyncio.run(db.fetch_all("SELECT id FROM feedback"))
+    assert [row["id"] for row in rows] == [response.json()["id"]]
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"message": "\ud800"},
+        {"kind": "\ud800", "message": "ok"},
+        {"message": "x" * 500 + "\ud800"},
+    ],
+)
+def test_guest_feedback_rejects_non_utf8_encodable_strings(
+    client: TestClient, db: LocalDatabase, body: dict
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+
+    response = _post_json_ascii(client, "/api/bars/demo-bar/feedback", body)
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Invalid UTF-8 string"}
+    assert _feedback_count(db) == 0
+    assert _count(db, "server_errors") == 0
+
+
+def test_guest_feedback_accepts_paired_surrogate_escape(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+
+    response = _post_json_ascii(
+        client, "/api/bars/demo-bar/feedback", {"message": "ok \ud83d\ude00"}
+    )
+
+    assert response.status_code == 201
+    assert response.json()["message"] == "ok \U0001f600"
+    row = asyncio.run(db.fetch_one("SELECT message FROM feedback"))
+    assert row is not None
+    assert row["message"] == "ok \U0001f600"

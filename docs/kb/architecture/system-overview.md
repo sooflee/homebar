@@ -17,7 +17,7 @@ Cloudflare Pages ── React SPA build (frontend/dist)
 Cloudflare Worker "homebar"  (https://homebar.priceguess.workers.dev)
    FastAPI app (src/main.py via src/worker.py, workers.asgi)
    ├── /api/* JSON routes
-   ├── /api/docs, /api/openapi.json
+   ├── /api/docs, /api/openapi.json (local-dev only: HOMEBAR_LOCAL_DB set; 404 in production)
    └── /{path:path} → env.ASSETS (SPA copy) or JSON 404 for unknown /api/*
    env.DB (D1 binding) → D1 database "homebar-db"
 ```
@@ -41,12 +41,22 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   endpoints here, never in `main.py`. `routes_public.py` serves
   `GET /api/bars/{slug}` (public menu, from issue #2), guest order routes, and
   `POST /api/bars/client-errors` (bounded client error reports stored in `client_errors` and
-  logged to `homebar.client_errors`, from issue #43); `routes_staff.py` serves shift sessions,
+  logged to `homebar.client_errors`, from issue #43; the four public write routes reject
+  lone-surrogate JSON strings in keys or values with a static `422{"detail":
+  "Invalid UTF-8 string"}` before Pydantic validation or any DB write, issue #104);
+  `routes_staff.py` serves shift sessions,
   the order queue, and `/api/staff/menu/categories` + `/api/staff/menu/drinks` CRUD
   (staff/admin, bar-scoped; issue #7).
 - **`src/menu.py`** — menu queries and serializers shared by public and staff routes:
   `fetch_public_menu` (bar, categories, drinks) plus category/drink fetch + validation helpers
   (`is_valid_image_url`); Worker-safe (no `sqlite3`/`local_db`).
+- **`src/security_headers.py`** — pure ASGI middleware installed in `create_app()` after error
+  logging (outermost), setting/replacing the canonical security headers (`Content-Security-Policy`
+  with `frame-ancestors 'none'`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`,
+  `Permissions-Policy`, `Strict-Transport-Security`) on every response including 404/500. The
+  same headers are applied by Pages Functions (`functions/_lib/security-headers.js`) and static
+  `frontend/public/_headers`. `/api/docs` + `/api/openapi.json` are enabled only when
+  `HOMEBAR_LOCAL_DB` is set (local dev); production returns JSON 404 (issue #82).
 - **`src/error_logging.py`** — pure ASGI middleware installed in `create_app()`. An unhandled
   exception on `/api` or `/api/*` emits one sorted-JSON line to `homebar.server_errors`, best-
   effort inserts a bounded, redacted row into `server_errors` (nullable `bar_id` resolved from
@@ -71,10 +81,17 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   `pages/GuestMenuPage.tsx` (`/b/:slug`) renders the read-only guest menu
   (`GuestMenu.tsx` + `GuestMenu.css`); its order confirmation card shows a human-readable
   status and links to live status (`/b/:slug/orders`), sharing `orderStatus.ts` status labels
-  with `pages/GuestOrdersPage.tsx`. `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
+  with `pages/GuestOrdersPage.tsx`. Each order card on My orders has an `Order again` link to
+  `/b/:slug?reorder=<order_id>`; GuestMenu reuses the guest-scoped
+  `GET /api/bars/{slug}/orders/{order_id}` endpoint to prefill available drinks at current
+  menu prices, opens the cart for confirmation without auto-submitting, and reports
+  unavailable items that were skipped. `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
   the staff/admin menu manager (`MenuManager.tsx` + `MenuManager.css`), with shared
-  `money.ts` price formatting; the admin dashboard (`pages/AdminPage.tsx`, `/admin`) links
-  to `/staff/menu` from its `Admin sections` nav.
+  `money.ts` price formatting; its signed-in header cross-links to `/staff/queue` (`Order
+  queue`) and offers `Sign out` (staff → `DELETE /api/staff/session` → `/staff`; admin →
+  `POST /api/auth/logout` → `/login`), matching the `/staff/queue` header's `Menu` link
+  (issue #63). The admin dashboard (`pages/AdminPage.tsx`, `/admin`) links to `/staff/menu`
+  from its `Admin sections` nav.
 - **`docs/kb/concurrency.json` + `.github/scripts/scheduler.py`** — WIP limit, conflict locks,
   hot paths, priorities; scheduler workflow dispatches builds.
 - **`frontend/e2e/`** — Playwright tests + `screenshot()` helper; config starts seeded API + Vite.

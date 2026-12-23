@@ -76,7 +76,7 @@ function hasActiveOrders(orders: Order[]): boolean {
   return orders.some((order) => ACTIVE_STATUSES.has(order.status))
 }
 
-function OrderCard({ order, currency }: { order: Order; currency: string }) {
+function OrderCard({ order, currency, slug }: { order: Order; currency: string; slug: string }) {
   return (
     <li className="order-card">
       <div className="order-card-header">
@@ -101,6 +101,14 @@ function OrderCard({ order, currency }: { order: Order; currency: string }) {
       </ul>
       {order.note && <p className="order-note">Note: {order.note}</p>}
       <p className="order-total">Total {formatPrice(order.total_cents, currency)}</p>
+      <div className="order-card-actions">
+        <Link
+          to={`/b/${encodeURIComponent(slug)}?reorder=${encodeURIComponent(order.id)}`}
+          className="order-again-link"
+        >
+          Order again
+        </Link>
+      </div>
       {order.status_history.length > 0 && (
         <ol className="order-history">
           {order.status_history.map((event) => (
@@ -257,7 +265,7 @@ export default function GuestOrdersPage() {
       ) : (
         <ul className="orders-list">
           {state.orders.map((order) => (
-            <OrderCard key={order.id} order={order} currency={state.currency} />
+            <OrderCard key={order.id} order={order} currency={state.currency} slug={slug} />
           ))}
         </ul>
       )}

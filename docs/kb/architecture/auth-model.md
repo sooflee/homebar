@@ -122,6 +122,10 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   header when signed in; it calls `DELETE /api/staff/session` and navigates to `/staff`
   regardless of the response/network outcome. If an admin cookie is also present, only the
   staff cookie is cleared and the admin stays signed in.
+- `/staff/queue` and `/staff/menu` cross-link in their signed-in headers (`Menu` ↔ `Order
+  queue`) and both expose a `Sign out` control: staff sessions call `DELETE
+  /api/staff/session` and land on `/staff`; admin sessions (role `admin` from `GET
+  /api/staff/me`) call `POST /api/auth/logout` and land on `/login` (issue #63).
 - `SESSION_SECRET` is a Worker secret (`npx wrangler secret put SESSION_SECRET`) and an env
   value locally/tests. Never commit it. In production the SPA and API share the `pages.dev`
   origin through the Pages `/api` proxy, so cookies are first-party with no CORS/SameSite

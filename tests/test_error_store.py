@@ -98,3 +98,67 @@ def test_prune_error_table_swallows_database_failures() -> None:
     broken = BrokenDb()
     asyncio.run(prune_error_table(broken, "client_errors", now=NOW))
     assert broken.calls == 2
+
+
+def _insert_funnel(db: LocalDatabase, row_id: str, created_at: str) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO funnel_events (id, bar_id, event, created_at) VALUES (?, ?, ?, ?)",
+            (row_id, None, "menu_viewed", created_at),
+        )
+    )
+
+
+def _insert_bar_for_feedback(db: LocalDatabase, bar_id: str) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (bar_id, f"slug-{bar_id}", "My Bar", "", "USD", 0, _ts(0), _ts(0)),
+        )
+    )
+
+
+def _insert_feedback(
+    db: LocalDatabase, row_id: str, bar_id: str, created_at: str
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO feedback (id, bar_id, source, kind, message, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (row_id, bar_id, "guest", "bug", "msg", created_at),
+        )
+    )
+
+
+def test_prune_error_table_handles_funnel_events(db: LocalDatabase) -> None:
+    _insert_funnel(db, "old", _ts(91))
+    _insert_funnel(db, "recent", _ts(1))
+
+    asyncio.run(prune_error_table(db, "funnel_events", now=NOW))
+
+    rows = asyncio.run(db.fetch_all("SELECT id FROM funnel_events"))
+    assert [row["id"] for row in rows] == ["recent"]
+
+
+def test_prune_error_table_handles_feedback(db: LocalDatabase) -> None:
+    _insert_bar_for_feedback(db, "bar-1")
+    _insert_feedback(db, "old", "bar-1", _ts(91))
+    _insert_feedback(db, "recent", "bar-1", _ts(1))
+
+    asyncio.run(prune_error_table(db, "feedback", now=NOW))
+
+    rows = asyncio.run(db.fetch_all("SELECT id FROM feedback"))
+    assert [row["id"] for row in rows] == ["recent"]
+
+
+def test_prune_error_table_caps_funnel_events_to_newest(db: LocalDatabase) -> None:
+    _insert_funnel(db, "a", _ts(4))
+    _insert_funnel(db, "b", _ts(3))
+    _insert_funnel(db, "c", _ts(2))
+    _insert_funnel(db, "d", _ts(1))
+
+    asyncio.run(prune_error_table(db, "funnel_events", max_rows=2, now=NOW))
+
+    rows = asyncio.run(db.fetch_all("SELECT id FROM funnel_events ORDER BY id"))
+    assert [row["id"] for row in rows] == ["c", "d"]

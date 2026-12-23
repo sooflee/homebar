@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
 import { screenshot } from './helpers'
@@ -89,13 +90,52 @@ test('staff works the order queue end to end and sees new orders via polling', a
 })
 
 test('signed-out visitor sees a sign-in prompt on the queue page', async ({ page }) => {
+  const staffRequests: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/api/staff/')) {
+      staffRequests.push(`${request.method()} ${url.pathname}`)
+    }
+  })
+
   await page.goto('/staff/queue')
 
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
+  ).toBeVisible()
   await expect(page.getByRole('alert')).toHaveText('Not signed in')
   const link = page.getByRole('link', { name: 'Staff sign in' })
   await expect(link).toBeVisible()
   await expect(link).toHaveAttribute('href', '/staff')
+  expect(staffRequests.length).toBeGreaterThan(0)
+  expect(staffRequests.every((request) => request === 'GET /api/staff/me')).toBe(true)
+  expect(staffRequests.some((request) => request.includes('/api/staff/orders'))).toBe(false)
+
+  const results = await new AxeBuilder({ page }).analyze()
+  const headingViolations = results.violations.filter(
+    (violation) => violation.id === 'page-has-heading-one',
+  )
+  expect(headingViolations).toEqual([])
+
   await screenshot(page, 'staff-queue-signed-out.png')
+})
+
+test('queue header links to the menu manager', async ({ page }) => {
+  await page.goto('/staff')
+  await page.getByLabel('Shift code').fill('DEMO-2345-6789')
+  await page.getByRole('button', { name: 'Start shift' }).click()
+  await page.waitForURL('**/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+  const menuLink = page.locator('.queue-header').getByRole('link', { name: 'Menu' })
+  await expect(menuLink).toBeVisible()
+  await expect(menuLink).toHaveAttribute('href', '/staff/menu')
+  const box = await menuLink.boundingBox()
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+
+  await menuLink.click()
+  await page.waitForURL('**/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
 })
 
 test('staff signs out from the queue and returns to the sign-in page', async ({ page }) => {

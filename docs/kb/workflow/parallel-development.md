@@ -82,7 +82,9 @@ instructed to do this.
      removed as too conservative).
 3. Otherwise dispatch if a WIP slot is free; slots are FIFO by priority (no label for plain
    capacity waits — they just stay `spec:approved`).
-4. On dispatch: add `agent:queued` (removed, then `agent:running` added when the build starts),
+4. On dispatch: add `agent:queued` (the build adds `agent:running` **before** removing
+   `agent:queued`, and the scheduler also treats active `Build #N` workflow runs as in-flight
+   so the same issue is never dispatched twice),
    `gh workflow run build.yml -f issue_number=<N>`.
 5. `blocked:conflict` is re-evaluated every run and removed once the conflict clears.
 

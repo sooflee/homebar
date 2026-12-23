@@ -15,7 +15,7 @@ waiting for the page heading / key content. One test per surface:
 
 | Surface | Path / setup |
 |---|---|
-| Landing | `/` — heading `Homebar` + API reachable message |
+| Landing | `/` — heading `Homebar` + `Open menu` button (no health-status copy) |
 | Guest menu + open cart dialog | `/b/demo-bar` — add Negroni, open `Cart (1)`, analyze menu and dialog |
 | My orders | `/b/demo-bar/orders` — `localStorage.homebar_guest_token = 'demo-guest-token'`, seeded orders visible |
 | Staff login | `/staff` — heading `Staff sign in` |

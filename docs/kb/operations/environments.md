@@ -9,8 +9,8 @@
 | App (production, share this) | https://homebar-8d5.pages.dev |
 | API Worker (upstream behind `/api` proxy) | https://homebar.priceguess.workers.dev |
 | API health check | https://homebar-8d5.pages.dev/api/health |
-| API docs (FastAPI Swagger) | https://homebar-8d5.pages.dev/api/docs |
-| Repo | https://github.com/sooflee/homebar (private) |
+| API docs (FastAPI Swagger) | local dev only: `/api/docs` + `/api/openapi.json` | enabled only when `HOMEBAR_LOCAL_DB` is set; 404 in production |
+| Repo | https://github.com/sooflee/homebar (public) |
 
 ## Cloudflare resources
 
@@ -39,15 +39,16 @@ Workflows in `.github/workflows/`:
 | `review.yml` | every non-draft PR (opened/synchronize/reopened/ready_for_review) or manual `pr_number` | fresh reviewer → inline PR review + `agent:reviewed` (clean) or `needs-revision` (must-fix findings, check fails); harness copied from main |
 | `idea-scout.yml` | daily 13:00 UTC cron or manual `max_ideas` (default 4) | read-only Idea Scout reads goals/graph/backlog/inbox/code + `scripts/idea_signals.py` signals (capability gaps, out-of-scope harvest, TODO ledger, failed runs) → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
 | `ux-sim.yml` | daily 15:00 UTC cron or manual `max_findings` (default 4) | 9 persona Playwright journeys (Chromium + WebKit) → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
+| `prod-audit.yml` | weekly Mon 16:00 UTC cron, successful Deploy `workflow_run`, or manual `max_findings` (default 4) | read-only production persona audit (`frontend/playwright.production.config.ts`, Chromium + WebKit, no local servers; route guard blocks mutations and stubs analytics/error beacons) → production critic → up to N deduped `idea` issues labeled `lane:*` + `source:prod-audit`; uploads `prod-audit-artifacts`; never writes to production |
 | `fix.yml` | `workflow_run` failure of CI or Review (pull_request) or manual `pr_number` (+`force`) | bounded Fixer agent (max 2 attempts/PR): fixes red CI / review must-fix findings, verifies `make check` + e2e, pushes with `AGENT_PUSH_TOKEN`; else comments + labels PR `agent:needs-human`; never auto-fixes Goal alignment |
 | `conflict-repair.yml` | push to main, 4-hourly cron, manual `pr_number` (+`force`) | detects open PRs conflicting with main (`CONFLICTING`/`DIRTY`), merges main into the branch, write-mode agent resolves conflict markers (keeping both sides), verifies `make check` + Playwright e2e, pushes merge commit with PAT; max 2 attempts/PR then comments + `agent:needs-human`; cheap detection short-circuits before checkout when no conflicts |
 | `error-monitor.yml` | every 6h cron, manual `window_hours`/`threshold` | fetches `GET /api/internal/error-digest` with `ERROR_MONITOR_TOKEN`; opens/updates/reopens deduped `bug` + `lane:bug` + `source:error-monitor` issues per error fingerprint (assigned to `sooflee`, `priority:p1` for server errors/count ≥5), with fingerprint/stats markers |
 | `security-audit.yml` | weekly Mon 05:00 UTC cron, manual `max_findings` | read-only Security audit agent reviews code, auth, isolation, headers, secrets and CI for concrete security gaps → up to N `idea` issues labeled `lane:*`, `security`, `source:security-audit` assigned to `sooflee`; dedupes; never probes production |
-| `live-smoke.yml` | every 2h cron, Deploy success, manual | read-only Playwright smoke against https://homebar-8d5.pages.dev (landing, /b/demo-bar from production D1, /staff, 404s, /api/health); asserts `/api/health.release` + SPA `<meta name="homebar-release">` match expected `main` short SHA (stale-deploy detection); opens/comments a deduped bug issue labeled `source:live-smoke` on failure |
+| `live-smoke.yml` | every 2h cron, Deploy success, manual | read-only Playwright smoke against https://homebar-8d5.pages.dev (landing, /b/demo-bar from production D1, /staff, signed-out /staff/queue and /staff/menu, /b/demo-bar/orders empty state, 404s, /api/health); asserts `/api/health.release` + SPA `<meta name="homebar-release">` match expected `main` short SHA (stale-deploy detection); opens/comments a deduped bug issue labeled `source:live-smoke` on failure |
 | `merge-gate.yml` | CI/Review/Goal-alignment completion, PR label/sync events, manual `pr_number` | low-risk auto-merge: `risk:low` + `goal:aligned` + `agent:reviewed`, no blocking labels, all checks (api, web, e2e, review, alignment) green → squash-merge with PAT; med/high stay human |
 | `flake-check.yml` | daily cron 07:00 UTC, manual | runs e2e suite twice with `--retries=0`; opens/comments a deduped bug issue labeled `source:flake-check` on failure |
 | `security.yml` | push/PR main, weekly cron, manual | free security scans: Bandit (high severity) on `src/` + `npm audit` (high+, production deps); failures outside PRs open/comment a deduped bug issue labeled `source:security`. CodeQL/Code scanning is unavailable on private Free repos |
-| `auto-assign.yml` | `issues: [opened, reopened]` | assigns every new/reopened issue to `sooflee` (`ISSUE_ASSIGNEE` repo variable fallback); workflow-created issues also pass `--assignee` because `GITHUB_TOKEN` issue events do not trigger workflows. Issue forms also default `assignees: ["sooflee"]` |
+| `auto-assign.yml` | trusted-author `issues: [opened, reopened]` | assigns each new/reopened trusted-author issue to `sooflee` (`ISSUE_ASSIGNEE` repo variable fallback); workflow-created issues also pass `--assignee` because `GITHUB_TOKEN` issue events do not trigger workflows. Issue forms also default `assignees: ["sooflee"]`; external issues are not assigned |
 | `deploy.yml` | push to main (only when `DEPLOY_ENABLED=true`) or manual | D1 migrations → build frontend with `VITE_RELEASE` → Worker deployed with `--var RELEASE:<short-sha>` → Pages;  |
 | `d1-backup.yml` | daily 03:30 UTC cron, manual | exports production `homebar-db` via `wrangler d1 export --remote` → dry-run restore check with `scripts/verify_d1_backup.py` → private artifact `d1-backup-<run_id>` with 14-day retention; opens/comments a deduped bug issue labeled `source:d1-backup` on failure; never commits or prints the dump |
 
@@ -74,18 +75,27 @@ as that token's identity and the runs start automatically.
 | `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
 | `AGENT` | variable | set: `deepseek` | default agent harness (`deepseek` \| `claude` \| `opencode` \| `codex`) |
 | `AGENT_MODEL` | variable | unset | default model override |
-| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX`, `AGENT_SECURITY` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; `AGENT_SECURITY` falls back to `AGENT_IDEAS` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`) |
+| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX`, `AGENT_PROD`, `AGENT_SECURITY` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; `AGENT_PROD` falls back to `AGENT_UX` → `AGENT`; `AGENT_SECURITY` falls back to `AGENT_IDEAS` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`) |
 | `DEPLOY_ENABLED` | variable | unset | enables `deploy.yml` on push |
 
 ## GitHub repository settings
 
-- **Plan limitation:** repo is private on GitHub Free → branch protection, required status
-  checks, and merge queue are **not available** (API 403). `allow_auto_merge` and
-  `allow_update_branch` are enabled; gating is done by the custom **Merge gate** workflow.
-  Upgrade to Pro or make the repo public to use native protection/merge queue.
+- **Public repo on GitHub Free:** standard GitHub-hosted Actions minutes are free for this
+  repo; branch protection, required status checks, merge queue, CodeQL code scanning and
+  secret scanning are available on public repos. The custom **Merge gate** workflow remains
+  until native protection is configured. `allow_auto_merge` and `allow_update_branch` are
+  enabled. `security.yml` still runs Bandit + npm audit alongside any future CodeQL setup.
+- **Trusted-author guard (public repo):** PR/issue-triggered agent and write-token workflows
+  (`alignment`, `review`, `fix`, `merge-gate`, `conflict-repair`, `scheduler`, `groom`,
+  `auto-assign`, `live-smoke`, `prod-audit`) only run for repo owner/member/collaborator
+  authors or `github-actions[bot]`, and only for same-repository PR heads / `workflow_run`
+  heads. External fork PRs and external issues never run agents or receive secrets.
+  `scheduler.py` also fetches open issues via REST and ignores issues whose
+  `author_association` is not OWNER/MEMBER/COLLABORATOR unless authored by
+  `github-actions[bot]`; external PRs are excluded from conflict locks. Manual
+  `workflow_dispatch` remains maintainer-only (GitHub requires write access).
 - Dependabot (`dependabot.yml`, weekly grouped actions/pip/npm, labels lane:deps + risk:low),
-  vulnerability alerts + automated security fixes enabled; CodeQL SARIF upload requires GitHub
-  Code Security (unavailable on private Free), so `security.yml` runs Bandit + npm audit instead.
+  vulnerability alerts + automated security fixes enabled.
 - Cloudflare Worker secret `SESSION_SECRET` is set (required by auth/staff APIs).
 - Production D1 has the seeded demo bar (`demo-bar`, shift code `DEMO-2345-6789`) via
   `bash scripts/seed_demo_d1.sh`; live smoke reads it read-only.
@@ -95,7 +105,8 @@ as that token's identity and the runs start automatically.
 - Issue/branch naming: build branch `agent/issue-<N>`, PR title `Implement #<N>: <issue title>`.
 - Issue ownership: every issue (past, present, and future) is assigned to `sooflee`
   via the auto-assign workflow + `--assignee` in every workflow issue creator
-  (`source:scout`, `source:ux-sim`, `source:live-smoke`, `source:flake-check`, `source:security`).
+  (`source:scout`, `source:ux-sim`, `source:live-smoke`, `source:flake-check`, `source:security`,
+  `source:error-monitor`).
 - Goal alignment labels: `goal:aligned`, `needs-goal-confirmation`. Goal questions are
   answered by a human on the PR, then the alignment workflow is re-run.
 - Review labels: `agent:reviewed` (fresh reviewer verdict clean), `needs-revision` (must_fix
@@ -111,6 +122,8 @@ as that token's identity and the runs start automatically.
   `source:security` (deduped security-scan failure issues); `docs/debriefs/TEMPLATE.md`
   captures post-party feedback.
 - UX simulation labels: `source:ux-sim`; artifacts uploaded as `ux-sim-artifacts`.
+- Production audit labels: `source:prod-audit`; artifacts uploaded as `prod-audit-artifacts`;
+  read-only (no production writes; mutation attempts fail the journey).
 - Backlog decision labels: `idea:declined` (declined via Agent Ops → comment + closed as not
   planned); `blocked:dependency` (scheduler waits for `depends_on` issues to close).
 - Auto-groom labels: `agent:grooming` (scheduler dispatched Groom spec; removed when the spec
