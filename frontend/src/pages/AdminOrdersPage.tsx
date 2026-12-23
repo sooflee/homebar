@@ -390,6 +390,11 @@ export default function AdminOrdersPage() {
                       {PAYMENT_LABELS[order.payment_status] ?? order.payment_status}
                     </span>
                     <time dateTime={order.created_at}>{formatTime(order.created_at)}</time>
+                    <span className="details-hint" aria-hidden="true">
+                      <span className="details-chevron">▸</span>
+                      <span className="details-hint-show">Show items</span>
+                      <span className="details-hint-hide">Hide items</span>
+                    </span>
                   </summary>
                   <div className="order-body">
                     <ul className="order-items">

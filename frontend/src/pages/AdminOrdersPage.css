@@ -161,6 +161,38 @@
   color: var(--ink-soft);
 }
 
+.details-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.details-chevron {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+
+.details-hint-hide {
+  display: none;
+}
+
+.order-details[open] .details-hint-show {
+  display: none;
+}
+
+.order-details[open] .details-hint-hide {
+  display: inline;
+}
+
+.order-details[open] .details-chevron {
+  transform: rotate(90deg);
+}
+
 .status-badge {
   padding: 0.15rem 0.55rem;
   border-radius: 999px;

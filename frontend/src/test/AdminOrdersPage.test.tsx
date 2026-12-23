@@ -74,6 +74,26 @@ function renderPage() {
   )
 }
 
+describe('AdminOrdersPage row disclosure', () => {
+  it('shows a visible expand affordance on each order row', async () => {
+    installFetch(() => ordersResponse([createOrder()], 1))
+
+    renderPage()
+    await screen.findByText('Recent Guest')
+
+    const showText = screen.getByText('Show items')
+    const hint = showText.closest('.details-hint')
+    expect(hint).not.toBeNull()
+    expect(hint?.getAttribute('aria-hidden')).toBe('true')
+    expect(hint?.contains(screen.getByText('▸'))).toBe(true)
+    expect(hint?.contains(screen.getByText('Hide items'))).toBe(true)
+
+    const summary = hint?.closest('summary')
+    expect(summary).not.toBeNull()
+    expect(summary?.contains(showText)).toBe(true)
+  })
+})
+
 describe('AdminOrdersPage date filters', () => {
   it('filters by date range with status, resets offset, and repeats filters on load more', async () => {
     const { calls } = installFetch((params) => {
