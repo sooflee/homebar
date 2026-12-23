@@ -5,6 +5,18 @@
   color: var(--ink);
 }
 
+.admin-settings .back-link {
+  margin: 0 0 1rem;
+}
+
+.admin-settings .back-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .admin-settings h1 {
   margin: 0 0 1.25rem;
   font-size: clamp(2rem, 8vw, 3rem);

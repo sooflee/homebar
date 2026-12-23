@@ -189,6 +189,20 @@
       ]
     },
     {
+      "id": "cap:admin-subpage-navigation",
+      "type": "capability",
+      "label": "Admin subpage navigation back to dashboard",
+      "status": "done",
+      "paths": [
+        "frontend/src/pages/AdminShiftCodesPage.tsx",
+        "frontend/src/pages/AdminShiftCodesPage.css",
+        "frontend/src/pages/AdminSettingsPage.tsx",
+        "frontend/src/pages/AdminSettingsPage.css",
+        "frontend/e2e/admin-shift-codes.spec.ts",
+        "frontend/e2e/admin-settings.spec.ts"
+      ]
+    },
+    {
       "id": "cap:order-history",
       "type": "capability",
       "label": "Admin order history",
@@ -1307,6 +1321,11 @@
     {
       "from": "goal:host-control",
       "to": "cap:order-history",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:admin-subpage-navigation",
       "rel": "requires"
     },
     {

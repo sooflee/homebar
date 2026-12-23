@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
 import './AdminShiftCodesPage.css'
 
@@ -190,6 +190,9 @@ export default function AdminShiftCodesPage() {
 
   return (
     <main className="admin-shift-codes">
+      <p className="back-link">
+        <Link to="/admin">Back to admin</Link>
+      </p>
       <h1>Shift codes</h1>
 
       {status === 'loading' && <p className="loading">Loading shift codes…</p>}
