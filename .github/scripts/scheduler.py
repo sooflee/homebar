@@ -279,6 +279,26 @@ def issue_priority(labels: set[str], number: int) -> tuple[int, int]:
     return (rank, number)
 
 
+def open_freeze_issue() -> dict[str, Any] | None:
+    """The open Actions budget guard issue, if an `ops:freeze` pause is active."""
+    issues = (
+        gh_json(
+            "issue",
+            "list",
+            "--state",
+            "open",
+            "--label",
+            "ops:freeze",
+            "--limit",
+            "1",
+            "--json",
+            "number,title,url",
+        )
+        or []
+    )
+    return issues[0] if issues else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="Plan only; no labels/dispatches")
@@ -288,6 +308,13 @@ def main() -> int:
     if not REPO and not dry:
         print("scheduler: GITHUB_REPOSITORY (or GH_REPO) must be set", file=sys.stderr)
         return 1
+    # Budget circuit breaker: ops-metrics opens an ops:freeze issue at the Actions cap
+    # threshold. While it is open, make no label/dispatch/groom mutations at all; a human
+    # can resume by closing the guard issue or removing ops:freeze.
+    freeze = open_freeze_issue()
+    if freeze:
+        print(f"scheduler: PAUSED — ops:freeze active (#{freeze['number']})")
+        return 0
     config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     wip_limit = int(os.environ.get("SCHEDULER_WIP_LIMIT") or config.get("wip_limit", 3))
     groom_wip_limit = int(
