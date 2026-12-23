@@ -185,7 +185,8 @@
       "paths": [
         "frontend/src/pages/AdminShiftCodesPage.tsx",
         "frontend/src/pages/AdminShiftCodesPage.css",
-        "frontend/e2e/admin-shift-codes.spec.ts"
+        "frontend/e2e/admin-shift-codes.spec.ts",
+        "frontend/src/test/AdminShiftCodesPage.test.tsx"
       ]
     },
     {

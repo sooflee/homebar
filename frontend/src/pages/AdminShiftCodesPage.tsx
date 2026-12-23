@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
@@ -59,6 +59,13 @@ export default function AdminShiftCodesPage() {
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [revokingId, setRevokingId] = useState<string | null>(null)
   const [revokeError, setRevokeError] = useState(false)
+  const newCodeHeadingRef = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    if (createdCode !== null) {
+      newCodeHeadingRef.current?.focus()
+    }
+  }, [createdCode])
 
   useEffect(() => {
     let active = true
@@ -209,9 +216,17 @@ export default function AdminShiftCodesPage() {
       {status === 'ready' && (
         <>
           {createdCode !== null && (
-            <section aria-label="New shift code" className="new-shift-code">
-              <code>{createdCode}</code>
-              <p className="helper">This code will not be shown again.</p>
+            <section
+              aria-labelledby="new-shift-code-heading"
+              className="new-shift-code"
+            >
+              <h2 id="new-shift-code-heading" tabIndex={-1} ref={newCodeHeadingRef}>
+                New shift code
+              </h2>
+              <div role="status" aria-live="polite" aria-atomic="true">
+                <code>{createdCode}</code>
+                <p className="helper">This code will not be shown again.</p>
+              </div>
               <button type="button" onClick={() => void handleCopy()}>
                 {copyStatus === 'copied'
                   ? 'Copied'
@@ -219,6 +234,13 @@ export default function AdminShiftCodesPage() {
                     ? 'Copy failed'
                     : 'Copy code'}
               </button>
+              {copyStatus !== 'idle' && (
+                <p role="status" aria-live="polite">
+                  {copyStatus === 'copied'
+                    ? 'Code copied to clipboard.'
+                    : 'Could not copy code. Copy it manually.'}
+                </p>
+              )}
             </section>
           )}
 
