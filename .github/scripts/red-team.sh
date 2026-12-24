@@ -955,7 +955,37 @@ if USE_AGENT:
             + json.dumps(context, ensure_ascii=False)
             + "\n```\n"
         )
-        agent_env = {key: val for key, val in os.environ.items() if key not in AGENT_ENV_STRIP}
+        # Keep only the model credential for the selected harness; never hand the read-only
+        # agent every provider key from the workflow env.
+        agent_name = os.environ.get("AGENT", "").strip().lower()
+        if not agent_name:
+            if os.environ.get("DEEPSEEK_API_KEY"):
+                agent_name = "deepseek"
+            elif os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+                agent_name = "claude"
+        provider_env = {
+            "deepseek": {"DEEPSEEK_API_KEY"},
+            "codex": {"DEEPSEEK_API_KEY"},
+            "opencode": {"DEEPSEEK_API_KEY"},
+            "claude": {"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"},
+        }
+        if agent_name not in provider_env:
+            if os.environ.get("DEEPSEEK_API_KEY"):
+                agent_name = "deepseek"
+            elif os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+                agent_name = "claude"
+        keep_model_keys = provider_env.get(agent_name, set())
+        unused_model_keys = {
+            "DEEPSEEK_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "OPENAI_API_KEY",
+        } - keep_model_keys
+        agent_env = {
+            key: val
+            for key, val in os.environ.items()
+            if key not in AGENT_ENV_STRIP and key not in unused_model_keys
+        }
         agent_env["AGENT_MODE"] = "read"
         agent_findings = None
         raw_agent = ""
