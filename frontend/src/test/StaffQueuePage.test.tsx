@@ -258,6 +258,119 @@ describe('StaffQueuePage auth and headings', () => {
     expect(screen.getByRole('alert').textContent).toBe('Could not load queue')
     expect(calls.some((call) => call.url === '/api/staff/orders')).toBe(false)
   })
+
+  it('retries the auth and queue load after a 500 load error', async () => {
+    let meCalls = 0
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') {
+        meCalls += 1
+        if (meCalls === 1) return jsonResponse({ detail: 'Server error' }, 500)
+        return jsonResponse(mePayload)
+      }
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Order queue' }),
+    ).toBeTruthy()
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Could not load queue')
+    const retry = screen.getByRole('button', { name: 'Retry' })
+    expect(calls.some((call) => call.url === '/api/staff/orders')).toBe(false)
+
+    fireEvent.click(retry)
+    expect(await screen.findByText('No active orders')).toBeTruthy()
+    expect(
+      calls.filter((call) => call.method === 'GET' && call.url === '/api/staff/me'),
+    ).toHaveLength(2)
+    expect(
+      calls.filter((call) => call.method === 'GET' && call.url === '/api/staff/orders'),
+    ).toHaveLength(1)
+  })
+
+  it('recovers after a network error on the queue load', async () => {
+    let meCalls = 0
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') {
+        meCalls += 1
+        if (meCalls === 1) throw new Error('network down')
+        return jsonResponse(mePayload)
+      }
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    fireEvent.click(retry)
+    expect(await screen.findByText('No active orders')).toBeTruthy()
+    expect(
+      calls.filter((call) => call.method === 'GET' && call.url === '/api/staff/me'),
+    ).toHaveLength(2)
+  })
+
+  it('retries both auth and orders when the orders request fails', async () => {
+    let orderCalls = 0
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        orderCalls += 1
+        if (orderCalls === 1) return jsonResponse({ detail: 'Server error' }, 500)
+        return jsonResponse({ orders: [] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Could not load queue')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('No active orders')).toBeTruthy()
+    expect(
+      calls.filter((call) => call.method === 'GET' && call.url === '/api/staff/me'),
+    ).toHaveLength(2)
+    expect(
+      calls.filter((call) => call.method === 'GET' && call.url === '/api/staff/orders'),
+    ).toHaveLength(2)
+  })
+
+  it('shows the signed-out state when retry auth returns 401', async () => {
+    let meCalls = 0
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') {
+        meCalls += 1
+        if (meCalls === 1) return jsonResponse({ detail: 'Server error' }, 500)
+        return jsonResponse({ detail: 'Not authenticated' }, 401)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Staff sign in required' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe('Not signed in')
+    expect(screen.getByRole('link', { name: 'Staff sign in' })).toBeTruthy()
+  })
+
+  it('keeps the Retry button visible when a retry fails again', async () => {
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse({ detail: 'Server error' }, 500)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    await waitFor(() => {
+      expect(
+        calls.filter((call) => call.method === 'GET' && call.url === '/api/staff/me'),
+      ).toHaveLength(2)
+    })
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Could not load queue')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    expect(calls.some((call) => call.url === '/api/staff/orders')).toBe(false)
+  })
 })
 
 describe('StaffQueuePage polling lifecycle', () => {
@@ -459,8 +572,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
 
     fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
@@ -518,8 +630,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
 
     fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
@@ -579,8 +690,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
 
     fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
@@ -635,8 +745,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
     fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
       target: { value: '1' },
@@ -666,8 +775,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
     fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
       target: { value: '1' },
@@ -743,8 +851,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Negroni')
 
     const nameInput = screen.getByLabelText('Guest name (optional)')
@@ -781,8 +888,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     renderPage()
-    await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Negroni')
     fireEvent.change(screen.getByLabelText('Quantity for Negroni'), {
       target: { value: '1' },
@@ -795,5 +901,50 @@ describe('StaffQueuePage walk-up order form', () => {
     expect(screen.queryByRole('status')).toBeNull()
     expect(scrolled).toHaveLength(0)
     expect(document.activeElement?.tagName).not.toBe('H2')
+  })
+
+  it('retries loading the walk-up menu after a 500 error', async () => {
+    let menuCalls = 0
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/bars/demo-bar') {
+        menuCalls += 1
+        if (menuCalls === 1) return jsonResponse({ detail: 'Server error' }, 500)
+        return jsonResponse(menuPayload)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Could not load menu')
+    expect(screen.getByRole('heading', { level: 2, name: 'New walk-up order' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Negroni')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Submit order' })).toBeTruthy()
+    expect(menuCalls).toBe(2)
+  })
+
+  it('retries loading the walk-up menu after a network error', async () => {
+    let menuCalls = 0
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/bars/demo-bar') {
+        menuCalls += 1
+        if (menuCalls === 1) throw new Error('network down')
+        return jsonResponse(menuPayload)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Could not load menu')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Margarita')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Submit order' })).toBeTruthy()
+    expect(menuCalls).toBe(2)
   })
 })
