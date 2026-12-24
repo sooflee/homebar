@@ -90,7 +90,8 @@ while true; do
   attempt=$((attempt + 1))
   echo "=== Auto-fix attempt ${attempt}/${MAX_ATTEMPTS} ==="
   prompt_file="$(mktemp)"
-  sed "s|\${PR_NUMBER}|n/a|g; s|\${ISSUE_NUMBER}|${ISSUE_NUMBER}|g; s|\${PHASE}|build verification, before the PR exists|g" \
+  verify_phase="${VERIFY_PHASE:-build verification, before the PR exists}"
+  sed "s|\${PR_NUMBER}|n/a|g; s|\${ISSUE_NUMBER}|${ISSUE_NUMBER}|g; s|\${PHASE}|${verify_phase}|g" \
     "$SCRIPT_DIR/../agent/fix-prompt.md" > "$prompt_file"
   if [ -n "$issue_context" ]; then
     printf '\n\n%s\n' "$issue_context" >> "$prompt_file"

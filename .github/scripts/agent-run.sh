@@ -93,7 +93,9 @@ case "$agent" in
 
     cli_args=(--output-format text)
     if [ "$mode" = "read" ]; then
-      cli_args+=(--allowedTools "$ALLOWED_TOOLS" --disallowedTools "$DISALLOWED_TOOLS")
+      # Ignore project/local Claude settings/hooks and MCP configs from the checkout: a
+      # prompt-injected workspace must not execute code in a token-bearing review job.
+      cli_args+=(--allowedTools "$ALLOWED_TOOLS" --disallowedTools "$DISALLOWED_TOOLS" --setting-sources user --strict-mcp-config)
     elif [ "$mode" = "write" ]; then
       cli_args+=(--dangerously-skip-permissions)
     fi
@@ -125,7 +127,11 @@ case "$agent" in
   }
 }
 JSON
+      # Ignore project/local configs/plugins/MCP and use a fresh config dir.
       export OPENCODE_CONFIG="$readonly_config"
+      export OPENCODE_CONFIG_DIR="$(mktemp -d)"
+      export OPENCODE_DISABLE_PROJECT_CONFIG=1
+      export OPENCODE_DISABLE_CLAUDE_CODE=1
       run_cmd=(opencode run --standalone --model "$model" "$@")
     elif [ "$mode" = "write" ]; then
       # --auto approves tool permissions not explicitly denied.
@@ -148,6 +154,11 @@ JSON
     fi
     model="${AGENT_MODEL:-deepseek-chat}"
     codex_home="${CODEX_HOME:-$HOME/.codex}"
+    if [ "$mode" = "read" ]; then
+      # Isolated CODEX_HOME so untrusted workspace/home config, plugins, or MCP cannot load.
+      codex_home="$(mktemp -d)"
+    fi
+    export CODEX_HOME="$codex_home"
     mkdir -p "$codex_home"
     if ! grep -q 'model_provider = "deepseek"' "$codex_home/config.toml" 2>/dev/null; then
       cat > "$codex_home/config.toml" <<EOF

@@ -116,6 +116,7 @@
         "frontend/src/pages/GuestOrdersPage.css",
         "frontend/src/test/GuestReorder.test.tsx",
         "frontend/src/test/GuestOrdersLiveRegion.test.tsx",
+        "frontend/src/test/GuestOrdersCard.test.tsx",
         "frontend/src/orderStatus.ts",
         "frontend/e2e/guest-orders.spec.ts"
       ]
@@ -308,7 +309,7 @@
     {
       "id": "cap:ux-sim",
       "type": "capability",
-      "label": "UX persona simulation agents (9 personas Chromium + WebKit + read-only critic \u2192 backlog ideas)",
+      "label": "UX persona simulation agents (9 personas Chromium + WebKit + read-only critic → backlog ideas)",
       "status": "current",
       "paths": [
         "frontend/personas/",
@@ -321,7 +322,7 @@
     {
       "id": "cap:prod-audit",
       "type": "capability",
-      "label": "Read-only production persona audit (Chromium + WebKit + critic \u2192 backlog ideas)",
+      "label": "Read-only production persona audit (Chromium + WebKit + critic → backlog ideas)",
       "status": "current",
       "paths": [
         "frontend/production/",
@@ -750,7 +751,7 @@
     {
       "id": "cap:golden-path-e2e",
       "type": "capability",
-      "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup \u2192 shift code \u2192 staff menu \u2192 guest order \u2192 staff serves \u2192 guest status \u2192 admin history)",
+      "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup → shift code → staff menu → guest order → staff serves → guest status → admin history)",
       "status": "current",
       "paths": [
         "frontend/e2e/golden-path.spec.ts",
@@ -770,7 +771,7 @@
     {
       "id": "cap:error-monitoring",
       "type": "capability",
-      "label": "Frontend error recovery + Worker/API logging + deduped error\u2192issue pipeline (#43, #53, #54)",
+      "label": "Frontend error recovery + Worker/API logging + deduped error→issue pipeline (#43, #53, #54)",
       "status": "done",
       "paths": [
         "src/routes_public.py",
@@ -788,7 +789,7 @@
     {
       "id": "cap:analytics-funnel",
       "type": "capability",
-      "label": "Privacy-friendly guest funnel analytics (menu \u2192 cart \u2192 order \u2192 status)",
+      "label": "Privacy-friendly guest funnel analytics (menu → cart → order → status)",
       "status": "done",
       "doc": "docs/kb/operations/funnel-analytics.md",
       "paths": [
@@ -967,7 +968,7 @@
     {
       "id": "issue:52",
       "type": "issue",
-      "label": "Privacy-friendly guest funnel analytics (menu \u2192 cart \u2192 order \u2192 status)",
+      "label": "Privacy-friendly guest funnel analytics (menu → cart → order → status)",
       "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/52"
     },
@@ -1056,7 +1057,7 @@
     {
       "id": "cap:error-issue-pipeline",
       "type": "capability",
-      "label": "Deduped error\u2192issue pipeline (frontend + Worker errors)",
+      "label": "Deduped error→issue pipeline (frontend + Worker errors)",
       "status": "current",
       "paths": [
         ".github/workflows/error-monitor.yml",
@@ -1188,7 +1189,7 @@
     {
       "id": "cap:security-audit",
       "type": "capability",
-      "label": "Security audit agent (weekly read-only security review \u2192 source:security-audit issues)",
+      "label": "Security audit agent (weekly read-only security review → source:security-audit issues)",
       "status": "done",
       "paths": [
         ".github/workflows/security-audit.yml",
@@ -1378,11 +1379,32 @@
       "url": "https://github.com/sooflee/homebar/issues/155"
     },
     {
+      "id": "cap:user-sim",
+      "type": "capability",
+      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas)",
+      "status": "current",
+      "doc": "docs/kb/workflow/user-sim.md",
+      "paths": [
+        ".github/workflows/user-sim.yml",
+        ".github/scripts/user-sim.sh",
+        ".github/agent/user-sim-prompt.md",
+        "tests/test_user_sim.py",
+        "docs/kb/workflow/user-sim.md"
+      ]
+    },
+    {
       "id": "issue:166",
       "type": "issue",
       "label": "Label order and item notes on staff queue cards",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/166"
+    },
+    {
+      "id": "issue:173",
+      "type": "issue",
+      "label": "LLM task-based user simulation agents (preview/demo)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/173"
     },
     {
       "id": "cap:red-team",
@@ -1400,25 +1422,11 @@
       ]
     },
     {
-      "id": "cap:user-sim",
-      "type": "capability",
-      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic \u2192 deduped backlog ideas)",
-      "status": "current",
-      "doc": "docs/kb/workflow/user-sim.md",
-      "paths": [
-        ".github/workflows/user-sim.yml",
-        ".github/scripts/user-sim.sh",
-        ".github/agent/user-sim-prompt.md",
-        "tests/test_user_sim.py",
-        "docs/kb/workflow/user-sim.md"
-      ]
-    },
-    {
-      "id": "issue:173",
+      "id": "issue:161",
       "type": "issue",
-      "label": "LLM task-based user simulation agents (preview/demo)",
+      "label": "Isolate write-mode agents in tokenless jobs (build + review revision)",
       "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/173"
+      "url": "https://github.com/sooflee/homebar/issues/161"
     },
     {
       "id": "issue:174",
@@ -3120,23 +3128,8 @@
       "rel": "serves"
     },
     {
-      "from": "issue:166",
-      "to": "goal:staff-operations",
-      "rel": "serves"
-    },
-    {
       "from": "cap:order-queue",
       "to": "issue:166",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:red-team",
-      "to": "comp:agent-workflow",
-      "rel": "implemented_in"
-    },
-    {
-      "from": "cap:red-team",
-      "to": "issue:174",
       "rel": "tracked_by"
     },
     {
@@ -3156,11 +3149,6 @@
     },
     {
       "from": "goal:agent-workflow",
-      "to": "cap:red-team",
-      "rel": "requires"
-    },
-    {
-      "from": "goal:agent-workflow",
       "to": "cap:user-sim",
       "rel": "requires"
     },
@@ -3170,9 +3158,9 @@
       "rel": "requires"
     },
     {
-      "from": "goal:quality-operability",
-      "to": "cap:red-team",
-      "rel": "requires"
+      "from": "issue:166",
+      "to": "goal:staff-operations",
+      "rel": "serves"
     },
     {
       "from": "issue:173",
@@ -3182,6 +3170,51 @@
     {
       "from": "issue:173",
       "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:build-pipeline",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:fixer-agent",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:red-team",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:red-team",
+      "to": "issue:174",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:review-loop",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:red-team",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:red-team",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:161",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:161",
+      "to": "goal:quality-operability",
       "rel": "serves"
     },
     {

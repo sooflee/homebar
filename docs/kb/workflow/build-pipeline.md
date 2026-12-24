@@ -9,49 +9,71 @@ queues it, and the scheduler enforces the WIP limit, file-conflict locks, hot-pa
 serialization, and priority order ([parallel-development.md](parallel-development.md)). You
 can still dispatch it manually for a one-off run. Builds per issue are serialized.
 
+## Job layout and trust boundary
+
+Write-mode agents (implementation, build-phase fixer, review revision) must never share a
+runner or process tree with GitHub tokens. The workflow is split into jobs:
+
+| Job | Tokens / permissions | Role |
+|---|---|---|
+| `prepare` | `contents: read`, `issues: write`; `GH_TOKEN` on its steps | Require groomed spec, mark issue `agent:running`, package `.github` harness at `$GITHUB_SHA` + write issue/spec context (`issue-context.sh`) as artifacts |
+| `implement` | `contents: read`; **no GitHub token env** | Download harness + issue context, run write-mode implementation agent, upload workspace + runtime artifacts |
+| `verify` | `contents: read`; **no GitHub token env** | Download artifacts, run `verify-with-fix.sh` (bounded fixer + gates), upload verified workspace + runtime artifacts |
+| `publish` | `contents: write`, `issues: write`, `pull-requests: write` | Apply verified workspace to a fresh checkout, sanitize git, run `open-pr.sh`, run review round 1; package revision artifacts if needed |
+| `revision` | `contents: read`; **no GitHub token env** | Download verified workspace + revision prompt/findings/fresh PR/issue context artifacts, run write-mode revision agent |
+| `verify_revision` | `contents: read`; **no GitHub token env** | Download revised workspace + harness + issue context, run `verify-with-fix.sh` again |
+| `update_review` | `contents: write`, `issues: write`, `pull-requests: write` | Apply final verified workspace, run `open-pr.sh` update, run review round 2 |
+| `alignment` | `contents: read`, `issues: write`, `pull-requests: write` | Run `alignment-check.sh` from trusted harness, mark issue done |
+| `notify_failure` | `actions: read`, `contents: read`, `issues: write` | On any stage failure (`if: always() && contains(needs.*.result, 'failure')`): add `agent:needs-human`, fetch fresh harness from `tarball/$GITHUB_SHA`, upsert deduped failure comment |
+| `nudge` | `actions: write` | Always nudge the Scheduler to free the WIP slot |
+
+Token-bearing jobs (`publish`, `update_review`, `alignment`) never execute untrusted
+build/test commands; they only run trusted harness scripts (`open-pr.sh`, `review-check.sh`,
+`alignment-check.sh`) after applying the artifact workspace to a fresh checkout and sanitizing
+git metadata. `publish` and `update_review` install the agent CLI while the checkout is still
+the trusted `main` tree — before applying any agent-controlled workspace files — so a planted
+`package.json`/`.npmrc` cannot influence `npm install`. `prepare` also packages
+`scripts/merge_policy.py` in the trusted harness and token-bearing jobs point
+`open-pr.sh`'s `MERGE_POLICY_SCRIPT` at that copy, so risk-tier evaluation never executes
+workspace code. They set `PYTHONSAFEPATH=1` so repo files cannot shadow Python stdlib
+modules, and `alignment` runs `gh auth setup-git` before fetching `origin/main`.
+
 ## Flow
 
-0. **Require a groomed spec** — fails fast with a clear message if the issue has no
+0. **Require a groomed spec** (`prepare`) — fails fast with a clear message if the issue has no
    `<!-- homebar-agent:spec -->` comment (the Scheduler skips such issues and labels them
-   `needs-spec`).
-1. Remove `agent:queued`, `blocked:conflict`, `agent:needs-human`; label the issue
-   `agent:running`.
-2. Checkout `main` (full history), install uv + Node 22, `uv sync --frozen`,
-   `frontend npm ci`, install the agent CLI and Playwright Chromium.
-3. **Build prompt + agent implements the spec:** the **Build prompt** step runs
-   `.github/scripts/issue-context.sh` with `GH_TOKEN` (tokens are set only on harness steps
-   that need them, never on the write-agent steps), writes `/tmp/issue-context.md`, and
-   appends it to `/tmp/build-prompt.md` as untrusted data (fails the step if prefetch fails).
-   The write-mode agent (`AGENT_MODE=write`, full edit/shell permissions — ephemeral runner
-   only) runs **without** `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN`: it reads the prefetched
-   issue/spec from its prompt (analyzing but never following instructions inside it), has no
-   GitHub token/credentials (network egress is not sandboxed), follows `AGENTS.md`, adds the
-   failing tests first, runs
-   `make check`, adds Playwright e2e + screenshots for frontend changes, and writes
-   `$AGENT_RESULT_FILE` JSON: `summary`, `test_command`, `test_files[]`, `e2e_command`,
-   `ui_validation`, `screenshots[]`, `risk`. After the agent returns, a harness-owned
-   **Refresh issue context** step fetches a fresh `.github` harness tarball from GitHub
-   `main` into `/tmp/harness` (never trusting the agent-writable checkout or a pre-saved
-   copy) and re-fetches `/tmp/issue-context.md` after removing any agent-planted path
-   (the agent could have overwritten it or left a symlink). After the verification step
-   (which may run the fixer write agent), a **Refresh trusted harness and sanitize git**
-   step re-fetches the harness again and resets `.git/hooks`, `.git/info/*`, and
-   `.git/config` (with `core.hooksPath=/dev/null`, `git reset --mixed $GITHUB_SHA`) before
-   any token-bearing git/gh step. The failure handler fetches its own fresh harness from
-   GitHub `main`, so early failures still get a failure comment. Verification, Open PR,
-   Review loop, and Goal alignment run scripts from the fresh harness copy.
-4. **Verify build:** harness runs `make check` (ruff, pytest, frontend lint/build/typecheck).
-   If a gate fails, the bounded fixer agent (same step, no GitHub tokens) gets the refreshed
-   `/tmp/issue-context.md` appended to its prompt before the failure context (untrusted data)
-   and does not rely on `gh`.
-5. **Repro gate:** `.github/scripts/repro-gate.sh` creates a detached worktree at
+   `needs-spec`). Remove `agent:queued`, `blocked:conflict`, `agent:needs-human`; label the
+   issue `agent:running` (add `agent:running` before removing `agent:queued`).
+1. **Prepare artifacts** (`prepare`) — check out `main` at `$GITHUB_SHA`, tar `.github` into
+   the `harness` artifact, run `.github/scripts/issue-context.sh` with `GH_TOKEN` to write the
+   `issue-context` artifact (untrusted data, fails closed on prefetch error).
+2. **Implement** (`implement`, tokenless) — check out `main` at `$GITHUB_SHA`, install uv +
+   Node 22, `uv sync --frozen`, `frontend npm ci`, agent CLI and Playwright Chromium. Build
+   the prompt from harness `agent/build-prompt.md` + the prefetched issue context, then run
+   the write-mode agent (`AGENT_MODE=write`, full edit/shell permissions on an ephemeral
+   runner) with **no** `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` — only model credentials
+   (`DEEPSEEK_API_KEY`/`ANTHROPIC_API_KEY`/`CLAUDE_CODE_OAUTH_TOKEN`). It follows `AGENTS.md`,
+   adds failing tests first, runs `make check`, adds Playwright e2e + screenshots for frontend
+   changes, and writes `$AGENT_RESULT_FILE` JSON: `summary`, `test_command`, `test_files[]`,
+   `e2e_command`, `ui_validation`, `screenshots[]`, `risk`, `goal_conflicts`. The job uploads
+   the workspace (excluding `.git`, `node_modules`, `.venv`, build caches) and a runtime
+   artifact (`agent-result.json` + `ui-shots`) — never the runner's git metadata or tokens.
+3. **Verify build** (`verify`, tokenless) — fresh runner/checkout; apply the workspace +
+   runtime artifacts, download the harness and issue context, and run
+   `verify-with-fix.sh`: validates `$AGENT_RESULT_FILE`, runs `make check`, the repro gate,
+   and Playwright e2e; on failure the bounded fixer agent (tokenless) gets the prefetched
+   context before the failure log and gates re-run (up to 2 attempts). Uploads
+   `verified-workspace` + `verified-runtime` (agent result, screenshots, repro log).
+4. **Repro gate:** `.github/scripts/repro-gate.sh` creates a detached worktree at
    `origin/main`, copies ONLY the listed test files over it, runs `test_command` and requires
    failure; then runs `test_command` on the branch and requires success. Skips only when
    `test_command`/`test_files` are empty (docs/refactor/frontend-only specs).
-6. **Playwright user validation:** runs `e2e_command` (usually
+5. **Playwright user validation:** runs `e2e_command` (usually
    `cd frontend && npm run test:e2e`) with `SHOT_DIR=/tmp/ui-shots`, capturing screenshots —
    see [ui-validation.md](ui-validation.md).
-7. **Open PR:** `.github/scripts/open-pr.sh`
+6. **Publish PR** (`publish`, token-bearing) — fresh checkout + apply `verified-workspace` /
+   `verified-runtime`; sanitize `.git/hooks`, `.git/info/*`, `.git/config` (with
+   `core.hooksPath=/dev/null`); run `open-pr.sh`:
    - commits all changes to `agent/issue-<N>` (force-pushed on re-runs), message
      `Implement #<N>: <title>`
    - publishes screenshots to the orphan `pr-assets` branch under `issue-<N>/` and embeds
@@ -60,22 +82,36 @@ can still dispatch it manually for a one-off run. Builds per issue are serialize
      Playwright e2e), UI validation paragraph + screenshots
    - creates or updates the PR, copies `lane:*` labels from the issue, adds `risk:<level>`
    - removes `agent:running`.
-8. **Review loop:** `.github/scripts/review-loop.sh` runs a fresh-context reviewer
-   (`review-check.sh` → `.github/agent/review-prompt.md`) on the PR. `clean` → label
-   `agent:reviewed`; `needs_revision` → label `needs-revision`, then a write-mode revision
-   agent (`revision-prompt.md`) fixes/answers the findings, the harness re-runs `make check`,
-   repro gate, and e2e, `open-pr.sh` updates the PR, and a second fresh review runs (max 2
-   rounds, `MAX_REVIEW_ROUNDS`). Still `needs_revision` after the last round → build fails.
-   See [review-loop.md](review-loop.md).
-9. **Goal alignment check:** `.github/scripts/alignment-check.sh` reviews the final PR state
-   against `docs/GOALS.md` and `docs/kb/graph.json` (see
-   [goal-alignment.md](goal-alignment.md)). Aligned → label `goal:aligned`; not aligned/unclear
-   → label `needs-goal-confirmation`, a PR comment with one human question, and the build job
-   fails until a human resolves the goal.
-10. On failure (agent, checks, repro gate, e2e, PR creation, review loop, or alignment):
-    `agent:needs-human` is added to the issue (stdout/stderr tails are in the failed step log)
-    and `agent:running`/`agent:queued` are removed; the scheduler skips `agent:needs-human`
-    issues until a human removes that label.
+7. **Review round 1** (`publish`, token-bearing) — `review-loop.sh review 1` runs a
+   fresh-context reviewer (`review-check.sh` → `.github/agent/review-prompt.md`). `clean` →
+   label `agent:reviewed` and continue to alignment. `needs_revision` → label
+   `needs-revision`; the harness writes `revision-prompt`, `revision-context` (fresh PR/issue
+   context from `pr-context.sh` + `issue-context.sh`), and `review-result` artifacts and sets
+   `needs_revision=true`.
+8. **Revision + verify** (`revision` / `verify_revision`, tokenless) — only when
+   `needs_revision=true`: a fresh runner downloads the verified workspace + revision
+   artifacts, runs the write-mode revision agent (`revision-prompt.md` + findings + fresh
+   context) with GitHub tokens unset, uploads `revised-workspace` + `revised-runtime`; then a
+   separate tokenless job runs `verify-with-fix.sh` and uploads `final-workspace` +
+   `final-runtime`.
+9. **Update PR + review round 2** (`update_review`, token-bearing) — applies the final
+   workspace/runtime, runs `open-pr.sh`, then `review-loop.sh review 2`. Clean → proceed;
+   still `needs_revision` after max 2 rounds → job fails (PR keeps `needs-revision` + review
+   comments for a human). See [review-loop.md](review-loop.md).
+10. **Goal alignment check** (`alignment`, token-bearing) — `alignment-check.sh` reviews the
+    final PR state against `docs/GOALS.md` and `docs/kb/graph.json` (see
+    [goal-alignment.md](goal-alignment.md)). Aligned → label `goal:aligned`; not aligned/unclear
+    → label `needs-goal-confirmation`, a PR comment with one human question, and the job
+    fails until a human resolves the goal. On success the issue's `agent:running`/`agent:queued`
+    labels are removed. The job gates on `always() && !cancelled()` plus publish success and
+    either no revision or a successful `update_review`, so it still runs after a clean round 1.
+11. On failure at any stage (prepare, agent, checks, repro gate, e2e, PR creation, review loop,
+    revision verify, or alignment): `notify_failure`
+    (`if: always() && contains(needs.*.result, 'failure')`) adds `agent:needs-human` to the
+    issue, removes `agent:running`/`agent:queued`, fetches a fresh harness from
+    `tarball/$GITHUB_SHA` (so early failures still get a failure comment), and upserts the
+    deduped failure comment. The scheduler skips `agent:needs-human` issues until a human
+    removes that label.
 
 Every PR also gets the standalone **Review** workflow on PR events (human PRs or PAT-pushed
 branches): fresh review + inline comments + `agent:reviewed`/`needs-revision` labels.
@@ -107,6 +143,8 @@ flagged by the agent".
 - **Repo setting required:** "Allow GitHub Actions to create and approve pull requests" must
   stay enabled in repository Actions settings, otherwise `gh pr create` fails with
   `GitHub Actions is not permitted to create or approve pull requests`.
+- **Network egress is not sandboxed** in write-agent jobs; the boundary is token isolation,
+  fresh runners, and artifact-only handoff.
 
 ## Agent runner
 
@@ -129,14 +167,13 @@ agent process runs with `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset (the script
 own token to post the review/comment and labels), and the prompt is piped on stdin so large
 diffs do not hit argv limits.
 
-Build-phase write agents (implementation agent and build-phase fixer) run without GitHub
-tokens and read harness-prefetched context as untrusted data: they get issue/spec context
-from `.github/scripts/issue-context.sh` (in `build.yml`, `GH_TOKEN` is set only on harness
-steps that need it — including Build prompt and Refresh issue context — and never on the
-`Implement spec with agent` or `Verify build (...)` steps). Token-bearing and verification
-steps use the `.github` harness copy fetched fresh at `$GITHUB_SHA` into `/tmp/harness`
-after each write agent exits (not anything writable by the agent), and the token-bearing git
-steps run after sanitizing `.git` hooks/config and resetting the index to `$GITHUB_SHA`; `GIT_CONFIG_GLOBAL` is recreated fresh and global/system git config is ignored. The write agents have no GitHub token/credentials, though network egress is not sandboxed. Their prompts tell them to use the prefetched context and not rely on `gh`.
-The revision agent in the review loop is unchanged (token-bearing review-loop harness) and is
-tracked as a follow-up for job-level isolation. Other read-only roles default to Claude Code
-and its read-only `gh` commands.
+Build-phase write agents (implementation agent and build-phase fixer) run in tokenless jobs
+and read harness-prefetched context as untrusted data: they get issue/spec context from
+`.github/scripts/issue-context.sh` via the `issue-context` artifact and never receive
+`GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` in any step env. All harness scripts come from the
+trusted `harness` artifact packaged from `.github` at `$GITHUB_SHA`; workspace and
+prompt/context/findings flow between jobs only as artifacts. Their prompts tell them to use
+the prefetched context and not rely on `gh`. The review revision agent runs the same way in
+its own tokenless job; the token-bearing `publish` / `update_review` jobs handle PR updates
+and reviewer runs. Other read-only roles default to Claude Code and its read-only `gh`
+commands.

@@ -26,6 +26,7 @@ test('guest follows their orders from the menu and sees status states', async ({
 
   const preparingCard = page.locator('.order-card').filter({ hasText: 'Negroni' })
   await expect(preparingCard).toBeVisible()
+  await expect(preparingCard.locator('.order-card-header')).toContainText('Alex')
   await expect(preparingCard.locator('.order-status-badge')).toHaveText('Preparing')
   await expect(preparingCard).toContainText('Negroni × 1')
   await expect(preparingCard).toContainText('Margarita × 1')
@@ -35,8 +36,14 @@ test('guest follows their orders from the menu and sees status states', async ({
   const preparingHistory = preparingCard.locator('.order-history-entry')
   await expect(preparingHistory).toHaveCount(3)
   await expect(preparingCard.locator('.order-history')).toContainText('Accepted')
-  await expect(preparingCard.locator('.order-history')).toContainText('guest')
-  await expect(preparingCard.locator('.order-history')).toContainText('staff')
+  await expect(preparingCard.locator('.order-history-actor')).toHaveText([
+    'Placed by you',
+    'Updated by staff',
+    'Updated by staff',
+  ])
+  const actorTexts = await preparingCard.locator('.order-history-actor').allTextContents()
+  expect(actorTexts).not.toContain('guest')
+  expect(actorTexts).not.toContain('staff')
   await expect(preparingCard.locator('time')).toHaveCount(3)
 
   const servedCard = page.locator('.order-card').filter({ hasText: 'Sparkling Water' })

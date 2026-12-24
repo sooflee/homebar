@@ -333,16 +333,16 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
     build = env_for("build.yml")
     assert build.get("PUSH_TOKEN") == {
         "Open pull request (with screenshots)",
-        "Review loop (fresh reviewer + revision rounds)",
+        "Open pull request (update after revision, with screenshots)",
     }
     assert build.get("GH_TOKEN") == {
         "Require groomed spec",
         "Mark issue running",
-        "Build prompt",
-        "Refresh issue context (after write agent)",
-        "Refresh trusted harness and sanitize git (after write agents)",
+        "Write issue context",
         "Open pull request (with screenshots)",
-        "Review loop (fresh reviewer + revision rounds)",
+        "Review loop round 1 (fresh reviewer)",
+        "Open pull request (update after revision, with screenshots)",
+        "Review loop round 2 (fresh reviewer)",
         "Goal alignment check (goals + knowledge graph)",
         "Mark issue done",
         "Mark issue needs human (on failure)",
