@@ -6,6 +6,11 @@ run-name: "Build #${{ inputs.issue_number }}"
 # locks. Can also be run manually. The agent implements the spec, the harness proves the
 # fail-before/pass-after repro gate, runs Playwright user validation (capturing screenshots),
 # opens a PR, and runs the goal alignment check. Auto-merge is deliberately NOT enabled yet.
+#
+# Security boundary: prompt-injected write agents run in separate tokenless jobs on fresh
+# runners (implement / verify / revision / verify_revision). GitHub tokens exist only in the
+# prepare / publish / update_review / alignment / notify_failure / nudge jobs, which never run
+# untrusted build/test commands. Workspace and context cross job boundaries only as artifacts.
 on:
   workflow_dispatch:
     inputs:
@@ -14,34 +19,32 @@ on:
         required: true
         type: string
 
-permissions:
-  actions: read
-  contents: write
-  issues: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: build-${{ github.event.issue.number || inputs.issue_number }}
   cancel-in-progress: false
 
+env:
+  ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+  # Optional: fine-grained PAT / GitHub App token used to push & open the PR as a writer,
+  # so pull_request workflows (CI, Review, Goal alignment) run without approval.
+  AGENT: ${{ vars.AGENT_BUILD || vars.AGENT || 'deepseek' }}
+  AGENT_MODEL: ${{ vars.AGENT_MODEL_BUILD || vars.AGENT_MODEL }}
+  AGENT_RESULT_FILE: /tmp/agent-result.json
+  SHOT_DIR: /tmp/ui-shots
+  REPRO_LOG: /tmp/repro-gate.log
+  # Ignore agent-writable global/system git config.
+  GIT_CONFIG_GLOBAL: /tmp/homebar-gitconfig
+  GIT_CONFIG_SYSTEM: /dev/null
+  GIT_ATTR_NOSYSTEM: "1"
+
 jobs:
-  build:
+  prepare:
     runs-on: ubuntu-latest
-    env:
-      ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
-      # Optional: fine-grained PAT / GitHub App token used to push & open the PR as a writer,
-      # so pull_request workflows (CI, Review, Goal alignment) run without approval.
-      AGENT: ${{ vars.AGENT_BUILD || vars.AGENT || 'deepseek' }}
-      AGENT_MODEL: ${{ vars.AGENT_MODEL_BUILD || vars.AGENT_MODEL }}
-      AGENT_MODE: write
-      AGENT_RESULT_FILE: /tmp/agent-result.json
-      SHOT_DIR: /tmp/ui-shots
-      REPRO_LOG: /tmp/repro-gate.log
-      # Ignore agent-writable global/system git config; the sanitize step recreates a fresh
-      # trusted global credential config before token-bearing git operations.
-      GIT_CONFIG_GLOBAL: /tmp/homebar-gitconfig
-      GIT_CONFIG_SYSTEM: /dev/null
-      GIT_ATTR_NOSYSTEM: "1"
+    permissions:
+      contents: read
+      issues: write
     steps:
       - name: Require groomed spec
         env:
@@ -68,10 +71,56 @@ jobs:
             -f "labels[]=agent:running" >/dev/null
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/agent:queued" >/dev/null 2>&1 || true
 
-      # open-pr.sh switches git auth to PUSH_TOKEN; checkout v7 persists its token in a
-      # separate includeIf file that local `git config --unset` cannot clear.
+      # Check out main, then pin to the dispatched workflow commit ($GITHUB_SHA) so the
+      # harness tarball is taken from exactly the commit this run was started from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pin checkout to dispatched commit
+        run: git checkout -q "$GITHUB_SHA"
+
+      - name: Package trusted harness tarball
+        run: |
+          rm -f /tmp/harness.tar.gz
+          tar -czf /tmp/harness.tar.gz -C .github .
+
+      - name: Upload harness artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: harness
+          path: /tmp/harness.tar.gz
+          if-no-files-found: error
+
+      - name: Write issue context
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -f /tmp/issue-context.md
+          if ! bash .github/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md; then
+            echo "Failed to pre-fetch issue + spec context for #$ISSUE_NUMBER" >&2
+            exit 1
+          fi
+          test -s /tmp/issue-context.md
+
+      - name: Upload issue context artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: issue-context
+          path: /tmp/issue-context.md
+          if-no-files-found: error
+
+  implement:
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -82,6 +131,24 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Extract harness
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+
+      - name: Download issue context artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: issue-context
+          path: /tmp
 
       - name: Install dependencies
         run: |
@@ -97,30 +164,25 @@ jobs:
 
       - name: Install agent CLI and Playwright Chromium
         run: |
-          bash .github/scripts/install-agent-cli.sh
+          bash /tmp/harness/scripts/install-agent-cli.sh
           (cd frontend && npx playwright install --with-deps chromium)
 
       - name: Build prompt
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' .github/agent/build-prompt.md > /tmp/build-prompt.md
-          rm -f /tmp/issue-context.md
-          if ! bash .github/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md; then
-            echo "Failed to pre-fetch issue + spec context for #$ISSUE_NUMBER" >&2
-            exit 1
-          fi
+          sed 's/${ISSUE_NUMBER}/'"$ISSUE_NUMBER"'/g' /tmp/harness/agent/build-prompt.md > /tmp/build-prompt.md
+          test -s /tmp/issue-context.md
           cat /tmp/issue-context.md >> /tmp/build-prompt.md
 
       - name: Implement spec with agent
         env:
+          AGENT_MODE: write
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           mkdir -p "$SHOT_DIR"
           set +e
-          .github/scripts/agent-run.sh /tmp/build-prompt.md > /tmp/agent-stdout.log 2> /tmp/agent-stderr.log
+          bash /tmp/harness/scripts/agent-run.sh /tmp/build-prompt.md > /tmp/agent-stdout.log 2> /tmp/agent-stderr.log
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then
@@ -136,21 +198,124 @@ jobs:
             exit 1
           fi
 
-      # The write agent had full file access (including /tmp/harness and /tmp/issue-context.md).
-      # Fetch a fresh harness tarball from GitHub main after the agent exits, never trust
-      # anything the agent could have edited, and re-fetch the issue/spec context safely.
-      - name: Refresh issue context (after write agent)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Package workspace artifact
         run: |
-          rm -rf /tmp/harness /tmp/harness-src
-          mkdir -p /tmp/harness /tmp/harness-src
-          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz -C /tmp/harness-src --strip-components=1
-          cp -r /tmp/harness-src/.github/. /tmp/harness/
-          rm -rf /tmp/harness-src
-          rm -f /tmp/issue-context.md
-          bash /tmp/harness/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md
-          test -s /tmp/issue-context.md
+          rm -f /tmp/workspace.tar.gz
+          tar -czf /tmp/workspace.tar.gz \
+            --exclude=./.git \
+            --exclude=./.venv \
+            --exclude=./node_modules \
+            --exclude=./frontend/node_modules \
+            --exclude=./frontend/dist \
+            --exclude=./frontend/test-results \
+            --exclude=./frontend/playwright-report \
+            --exclude='__pycache__' \
+            --exclude='.pytest_cache' \
+            --exclude='.ruff_cache' \
+            --exclude='.mypy_cache' \
+            --exclude=./coverage \
+            -C . .
+
+      - name: Package runtime artifact
+        run: |
+          rm -rf /tmp/runtime-pkg
+          mkdir -p /tmp/runtime-pkg/ui-shots
+          cp "$AGENT_RESULT_FILE" /tmp/runtime-pkg/agent-result.json
+          if [ -d "$SHOT_DIR" ]; then cp -a "$SHOT_DIR/." /tmp/runtime-pkg/ui-shots/; fi
+          tar -czf /tmp/runtime.tar.gz -C /tmp/runtime-pkg .
+
+      - name: Upload workspace artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: workspace
+          path: /tmp/workspace.tar.gz
+          if-no-files-found: error
+
+      - name: Upload runtime artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: runtime
+          path: /tmp/runtime.tar.gz
+          if-no-files-found: error
+
+  verify:
+    needs: implement
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Extract harness
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+
+      - name: Download issue context artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: issue-context
+          path: /tmp
+
+      - name: Download workspace artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: workspace
+          path: /tmp/workspace-download
+
+      - name: Download runtime artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: runtime
+          path: /tmp/runtime-download
+
+      - name: Apply workspace and runtime artifacts
+        run: |
+          rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
+          tar -xzf /tmp/workspace-download/workspace.tar.gz -C /tmp/apply-workspace
+          git ls-files -z | xargs -0 rm -f
+          cp -a /tmp/apply-workspace/. .
+          rm -rf /tmp/runtime && mkdir -p /tmp/runtime
+          tar -xzf /tmp/runtime-download/runtime.tar.gz -C /tmp/runtime
+          cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
+          rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
+          if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
+
+      - name: Install dependencies
+        run: |
+          uv sync --frozen
+          (cd frontend && npm ci)
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-
+
+      - name: Install agent CLI and Playwright Chromium
+        run: |
+          bash /tmp/harness/scripts/install-agent-cli.sh
+          (cd frontend && npx playwright install --with-deps chromium)
 
       - name: Verify build (make check + repro gate + Playwright; auto-fix up to 2)
         env:
@@ -160,22 +325,117 @@ jobs:
           FIX_MAX_ATTEMPTS: "2"
         run: |
           mkdir -p "$SHOT_DIR"
+          test -s /tmp/issue-context.md
           bash /tmp/harness/scripts/verify-with-fix.sh
 
-      # The fixer write agent could have modified /tmp/harness or .git hooks/config too.
-      # Re-fetch a fresh harness at this workflow SHA and reset git metadata to a clean,
-      # hook-free state before any token-bearing git/gh step (Open PR / Review loop).
-      # Residual same-job risk: a malicious agent could leave background processes or read
-      # /proc/<pid>/environ; full isolation requires running write agents in a separate job.
-      - name: Refresh trusted harness and sanitize git (after write agents)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Package verified workspace artifact
         run: |
-          rm -rf /tmp/harness /tmp/harness-src
-          mkdir -p /tmp/harness /tmp/harness-src
-          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz -C /tmp/harness-src --strip-components=1
-          cp -r /tmp/harness-src/.github/. /tmp/harness/
-          rm -rf /tmp/harness-src
+          rm -f /tmp/verified-workspace.tar.gz
+          tar -czf /tmp/verified-workspace.tar.gz \
+            --exclude=./.git \
+            --exclude=./.venv \
+            --exclude=./node_modules \
+            --exclude=./frontend/node_modules \
+            --exclude=./frontend/dist \
+            --exclude=./frontend/test-results \
+            --exclude=./frontend/playwright-report \
+            --exclude='__pycache__' \
+            --exclude='.pytest_cache' \
+            --exclude='.ruff_cache' \
+            --exclude='.mypy_cache' \
+            --exclude=./coverage \
+            -C . .
+
+      - name: Package verified runtime artifact
+        run: |
+          rm -rf /tmp/runtime-pkg
+          mkdir -p /tmp/runtime-pkg/ui-shots
+          cp "$AGENT_RESULT_FILE" /tmp/runtime-pkg/agent-result.json
+          if [ -d "$SHOT_DIR" ]; then cp -a "$SHOT_DIR/." /tmp/runtime-pkg/ui-shots/; fi
+          if [ -f "$REPRO_LOG" ]; then cp "$REPRO_LOG" /tmp/runtime-pkg/repro-gate.log; fi
+          tar -czf /tmp/verified-runtime.tar.gz -C /tmp/runtime-pkg .
+
+      - name: Upload verified workspace artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified-workspace
+          path: /tmp/verified-workspace.tar.gz
+          if-no-files-found: error
+
+      - name: Upload verified runtime artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified-runtime
+          path: /tmp/verified-runtime.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      needs_revision: ${{ steps.review.outputs.needs_revision }}
+    env:
+      # Token-bearing job: never import modules/shadow binaries from the untrusted workspace.
+      PYTHONSAFEPATH: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Extract harness
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+
+      - name: Download verified workspace artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verified-workspace
+          path: /tmp/workspace-download
+
+      - name: Download verified runtime artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verified-runtime
+          path: /tmp/runtime-download
+
+      - name: Apply verified workspace and runtime
+        run: |
+          rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
+          tar -xzf /tmp/workspace-download/verified-workspace.tar.gz -C /tmp/apply-workspace
+          git ls-files -z | xargs -0 rm -f
+          cp -a /tmp/apply-workspace/. .
+          rm -rf /tmp/runtime && mkdir -p /tmp/runtime
+          tar -xzf /tmp/runtime-download/verified-runtime.tar.gz -C /tmp/runtime
+          cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
+          rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
+          if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
+          if [ -f /tmp/runtime/repro-gate.log ]; then cp /tmp/runtime/repro-gate.log "$REPRO_LOG"; fi
+
+      - name: Install agent CLI
+        run: bash /tmp/harness/scripts/install-agent-cli.sh
+
+      - name: Sanitize git metadata before token-bearing steps
+        run: |
           rm -rf .git/hooks
           mkdir -p .git/hooks
           rm -f .git/info/attributes .git/info/exclude
@@ -192,11 +452,6 @@ jobs:
           	url = https://github.com/${GITHUB_REPOSITORY}.git
           	fetch = +refs/heads/*:refs/remotes/origin/*
           EOF
-          gh auth setup-git >/dev/null 2>&1 || true
-          git fetch -q origin main
-          # Reset to the workflow's original base commit, not latest origin/main, so the
-          # working tree diff still represents all of this build's changes.
-          git reset --mixed -q "$GITHUB_SHA"
 
       - name: Open pull request (with screenshots)
         shell: bash -euo pipefail {0}
@@ -205,17 +460,448 @@ jobs:
           PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
         run: bash /tmp/harness/scripts/open-pr.sh | tee /tmp/pr-url.txt
 
-      # Fresh reviewer -> inline PR review -> up to 2 revision rounds (write agent fixes
-      # findings, checks + repro gate + e2e re-run, PR updated) -> re-review.
-      - name: Review loop (fresh reviewer + revision rounds)
+      - name: Review loop round 1 (fresh reviewer)
+        id: review
         env:
           GH_TOKEN: ${{ github.token }}
-          PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
+          AGENT_MODE: read
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          MAX_REVIEW_ROUNDS: "2"
-        run: bash /tmp/harness/scripts/review-loop.sh
+        run: |
+          rm -f /tmp/review-needs-revision
+          bash /tmp/harness/scripts/review-loop.sh review 1
+          if [ -f /tmp/review-needs-revision ]; then
+            echo "needs_revision=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needs_revision=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload revision prompt artifact
+        if: steps.review.outputs.needs_revision == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: revision-prompt
+          path: /tmp/revision-prompt.md
+          if-no-files-found: error
+
+      - name: Upload revision context artifact
+        if: steps.review.outputs.needs_revision == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: revision-context
+          path: /tmp/revision-context.md
+          if-no-files-found: error
+
+      - name: Upload review result artifact
+        if: steps.review.outputs.needs_revision == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: review-result
+          path: /tmp/review-result.json
+          if-no-files-found: error
+
+  revision:
+    needs: publish
+    if: needs.publish.outputs.needs_revision == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Download verified workspace artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verified-workspace
+          path: /tmp/workspace-download
+
+      - name: Download verified runtime artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verified-runtime
+          path: /tmp/runtime-download
+
+      - name: Download revision prompt artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: revision-prompt
+          path: /tmp
+
+      - name: Download revision context artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: revision-context
+          path: /tmp
+
+      - name: Download review result artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: review-result
+          path: /tmp
+
+      - name: Extract harness and apply workspace
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+          rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
+          tar -xzf /tmp/workspace-download/verified-workspace.tar.gz -C /tmp/apply-workspace
+          git ls-files -z | xargs -0 rm -f
+          cp -a /tmp/apply-workspace/. .
+          rm -rf /tmp/runtime && mkdir -p /tmp/runtime
+          tar -xzf /tmp/runtime-download/verified-runtime.tar.gz -C /tmp/runtime
+          cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
+          rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
+          if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
+
+      - name: Install dependencies
+        run: |
+          uv sync --frozen
+          (cd frontend && npm ci)
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-
+
+      - name: Install agent CLI and Playwright Chromium
+        run: |
+          bash /tmp/harness/scripts/install-agent-cli.sh
+          (cd frontend && npx playwright install --with-deps chromium)
+
+      - name: Run revision agent
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          mkdir -p "$SHOT_DIR"
+          bash /tmp/harness/scripts/review-loop.sh revise
+
+      - name: Package revised workspace artifact
+        run: |
+          rm -f /tmp/revised-workspace.tar.gz
+          tar -czf /tmp/revised-workspace.tar.gz \
+            --exclude=./.git \
+            --exclude=./.venv \
+            --exclude=./node_modules \
+            --exclude=./frontend/node_modules \
+            --exclude=./frontend/dist \
+            --exclude=./frontend/test-results \
+            --exclude=./frontend/playwright-report \
+            --exclude='__pycache__' \
+            --exclude='.pytest_cache' \
+            --exclude='.ruff_cache' \
+            --exclude='.mypy_cache' \
+            --exclude=./coverage \
+            -C . .
+
+      - name: Package revised runtime artifact
+        run: |
+          rm -rf /tmp/runtime-pkg
+          mkdir -p /tmp/runtime-pkg/ui-shots
+          cp "$AGENT_RESULT_FILE" /tmp/runtime-pkg/agent-result.json
+          if [ -d "$SHOT_DIR" ]; then cp -a "$SHOT_DIR/." /tmp/runtime-pkg/ui-shots/; fi
+          tar -czf /tmp/revised-runtime.tar.gz -C /tmp/runtime-pkg .
+
+      - name: Upload revised workspace artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: revised-workspace
+          path: /tmp/revised-workspace.tar.gz
+          if-no-files-found: error
+
+      - name: Upload revised runtime artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: revised-runtime
+          path: /tmp/revised-runtime.tar.gz
+          if-no-files-found: error
+
+  verify_revision:
+    needs: revision
+    if: needs.publish.outputs.needs_revision == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Download issue context artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: issue-context
+          path: /tmp
+
+      - name: Download revised workspace artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: revised-workspace
+          path: /tmp/workspace-download
+
+      - name: Download revised runtime artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: revised-runtime
+          path: /tmp/runtime-download
+
+      - name: Extract harness and apply workspace
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+          rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
+          tar -xzf /tmp/workspace-download/revised-workspace.tar.gz -C /tmp/apply-workspace
+          git ls-files -z | xargs -0 rm -f
+          cp -a /tmp/apply-workspace/. .
+          rm -rf /tmp/runtime && mkdir -p /tmp/runtime
+          tar -xzf /tmp/runtime-download/revised-runtime.tar.gz -C /tmp/runtime
+          cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
+          rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
+          if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
+
+      - name: Install dependencies
+        run: |
+          uv sync --frozen
+          (cd frontend && npm ci)
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-
+
+      - name: Install agent CLI and Playwright Chromium
+        run: |
+          bash /tmp/harness/scripts/install-agent-cli.sh
+          (cd frontend && npx playwright install --with-deps chromium)
+
+      - name: Verify build (after revision) (make check + repro gate + Playwright; auto-fix up to 2)
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          FIX_MAX_ATTEMPTS: "2"
+        run: |
+          mkdir -p "$SHOT_DIR"
+          test -s /tmp/issue-context.md
+          bash /tmp/harness/scripts/verify-with-fix.sh
+
+      - name: Package final workspace artifact
+        run: |
+          rm -f /tmp/final-workspace.tar.gz
+          tar -czf /tmp/final-workspace.tar.gz \
+            --exclude=./.git \
+            --exclude=./.venv \
+            --exclude=./node_modules \
+            --exclude=./frontend/node_modules \
+            --exclude=./frontend/dist \
+            --exclude=./frontend/test-results \
+            --exclude=./frontend/playwright-report \
+            --exclude='__pycache__' \
+            --exclude='.pytest_cache' \
+            --exclude='.ruff_cache' \
+            --exclude='.mypy_cache' \
+            --exclude=./coverage \
+            -C . .
+
+      - name: Package final runtime artifact
+        run: |
+          rm -rf /tmp/runtime-pkg
+          mkdir -p /tmp/runtime-pkg/ui-shots
+          cp "$AGENT_RESULT_FILE" /tmp/runtime-pkg/agent-result.json
+          if [ -d "$SHOT_DIR" ]; then cp -a "$SHOT_DIR/." /tmp/runtime-pkg/ui-shots/; fi
+          if [ -f "$REPRO_LOG" ]; then cp "$REPRO_LOG" /tmp/runtime-pkg/repro-gate.log; fi
+          tar -czf /tmp/final-runtime.tar.gz -C /tmp/runtime-pkg .
+
+      - name: Upload final workspace artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: final-workspace
+          path: /tmp/final-workspace.tar.gz
+          if-no-files-found: error
+
+      - name: Upload final runtime artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: final-runtime
+          path: /tmp/final-runtime.tar.gz
+          if-no-files-found: error
+
+  update_review:
+    needs: [publish, verify_revision]
+    if: needs.publish.outputs.needs_revision == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    env:
+      PYTHONSAFEPATH: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Download final workspace artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: final-workspace
+          path: /tmp/workspace-download
+
+      - name: Download final runtime artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: final-runtime
+          path: /tmp/runtime-download
+
+      - name: Apply final workspace and runtime
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+          rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
+          tar -xzf /tmp/workspace-download/final-workspace.tar.gz -C /tmp/apply-workspace
+          git ls-files -z | xargs -0 rm -f
+          cp -a /tmp/apply-workspace/. .
+          rm -rf /tmp/runtime && mkdir -p /tmp/runtime
+          tar -xzf /tmp/runtime-download/final-runtime.tar.gz -C /tmp/runtime
+          cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
+          rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
+          if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
+          if [ -f /tmp/runtime/repro-gate.log ]; then cp /tmp/runtime/repro-gate.log "$REPRO_LOG"; fi
+
+      - name: Install agent CLI
+        run: bash /tmp/harness/scripts/install-agent-cli.sh
+
+      - name: Sanitize git metadata before token-bearing steps
+        run: |
+          rm -rf .git/hooks
+          mkdir -p .git/hooks
+          rm -f .git/info/attributes .git/info/exclude
+          rm -f "$GIT_CONFIG_GLOBAL"
+          : > "$GIT_CONFIG_GLOBAL"
+          cat > .git/config <<EOF
+          [core]
+          	repositoryformatversion = 0
+          	filemode = true
+          	bare = false
+          	logallrefupdates = true
+          	hooksPath = /dev/null
+          [remote "origin"]
+          	url = https://github.com/${GITHUB_REPOSITORY}.git
+          	fetch = +refs/heads/*:refs/remotes/origin/*
+          EOF
+
+      - name: Open pull request (update after revision, with screenshots)
+        shell: bash -euo pipefail {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
+        run: bash /tmp/harness/scripts/open-pr.sh | tee /tmp/pr-url.txt
+
+      - name: Review loop round 2 (fresh reviewer)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_MODE: read
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          bash /tmp/harness/scripts/review-loop.sh review 2
+
+  alignment:
+    needs: [publish, revision, verify_revision, update_review]
+    if: >-
+      always() && !cancelled() &&
+      needs.publish.result == 'success' &&
+      (needs.publish.outputs.needs_revision != 'true' || needs.update_review.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      PYTHONSAFEPATH: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Extract harness
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+
+      - name: Install agent CLI
+        run: bash /tmp/harness/scripts/install-agent-cli.sh
 
       # GITHUB_TOKEN-created PRs do not trigger pull_request workflows, so run the goal
       # alignment gate here too. A human must confirm the goal if the PR is off-goal/unclear.
@@ -227,7 +913,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
-          # Judge against main's human-owned goals/graph, even if the agent edited them.
+          # Judge against main's human-owned goals/graph, even if the PR edited them.
           git fetch -q origin main
           git checkout -q origin/main -- docs/GOALS.md docs/kb/graph.json
           pr_number="$(gh pr view "agent/issue-${ISSUE_NUMBER}" --json number -q .number)"
@@ -241,8 +927,18 @@ jobs:
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/$label" >/dev/null 2>&1 || true
           done
 
+  notify_failure:
+    needs: [prepare, implement, verify, publish, revision, verify_revision, update_review, alignment]
+    if: always() && contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      # Fetch a fresh harness from GitHub main: early failures happen before any harness is
+      # staged, and write agents may have tampered with artifacts / workspace files.
       - name: Mark issue needs human (on failure)
-        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -251,17 +947,21 @@ jobs:
           done
           gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels" \
             -f "labels[]=agent:needs-human" >/dev/null || true
-          # Always fetch the failure commenter fresh from GitHub main: early failures
-          # happen before any harness is staged, and write agents may have tampered /tmp.
           rm -rf /tmp/harness-failure
           mkdir -p /tmp/harness-failure
           gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz -C /tmp/harness-failure --strip-components=1
           bash /tmp/harness-failure/.github/scripts/comment-failure.sh || true
 
+  nudge:
+    needs: [prepare, implement, verify, publish, revision, verify_revision, update_review, alignment, notify_failure]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
       # workflow_run completion events are suppressed for GITHUB_TOKEN-dispatched runs, so
       # explicitly nudge the Scheduler to free the WIP slot and dispatch the next issue.
       - name: Nudge scheduler
-        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run scheduler.yml -R "$GITHUB_REPOSITORY" || true

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -1376,6 +1376,13 @@
       "label": "Strip GitHub tokens from write-agent steps and prefetch issue/spec context",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/155"
+    },
+    {
+      "id": "issue:161",
+      "type": "issue",
+      "label": "Isolate write-mode agents in tokenless jobs (build + review revision)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/161"
     }
   ],
   "edges": [
@@ -3068,6 +3075,31 @@
       "from": "issue:155",
       "to": "goal:quality-operability",
       "rel": "serves"
+    },
+    {
+      "from": "issue:161",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:161",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:build-pipeline",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:review-loop",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:fixer-agent",
+      "to": "issue:161",
+      "rel": "tracked_by"
     }
   ]
 }

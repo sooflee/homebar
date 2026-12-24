@@ -139,3 +139,17 @@ def test_build_workflow_defers_result_json_validation_to_verify_autofix() -> Non
     workflow = BUILD_WORKFLOW.read_text(encoding="utf-8")
     assert 'jq . "$AGENT_RESULT_FILE"' not in workflow
     assert "/tmp/harness/scripts/verify-with-fix.sh" in workflow
+
+
+def test_verify_with_fix_runs_in_tokenless_jobs_with_artifact_context() -> None:
+    from test_workflow_agent_safety import _jobs
+
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    for name in ("verify", "verify_revision"):
+        job = jobs[name]
+        assert "GH_TOKEN" not in job
+        assert "GITHUB_TOKEN" not in job
+        assert "PUSH_TOKEN" not in job
+        assert "bash /tmp/harness/scripts/verify-with-fix.sh" in job
+        assert "name: issue-context" in job
+        assert "name: harness" in job

@@ -14,7 +14,7 @@ the "second pair of eyes" a senior dev gives before a PR reaches a human.
 | Reviewer prompt | `.github/agent/review-prompt.md` | Fresh reviewer: reads PR diff + surrounding files + spec + rules; outputs strict JSON verdict + findings |
 | Reviewer script | `.github/scripts/review-check.sh` | Runs the reviewer read-only, validates/retries JSON, posts a GitHub PR review (inline comments on diff lines + summary), saves result JSON, sets labels, exits 0/1/2 |
 | Revision prompt | `.github/agent/revision-prompt.md` | Write-mode agent that fixes must_fix / addresses should_fix from the reviewer's findings |
-| Review loop | `.github/scripts/review-loop.sh` | Used by `build.yml`: review → (if needs_revision) revision agent → `make check` + repro gate + Playwright e2e → update PR → re-review, up to `MAX_REVIEW_ROUNDS` (2) |
+| Review loop | `.github/scripts/review-loop.sh` | Used by `build.yml`: `review <round>` runs a fresh reviewer and (when needs_revision and rounds remain) writes revision prompt/context artifacts; `revise` runs the tokenless write-mode revision agent from those artifacts |
 | Standalone workflow | `.github/workflows/review.yml` | Fresh review on every PR (`opened/synchronize/reopened/ready_for_review`) or `workflow_dispatch` with `pr_number`; runs harness from main against the PR head |
 
 ## What the reviewer checks
@@ -59,18 +59,31 @@ creep/new dependency/dead code. `should_fix`/`nit` never block.
 
 ## Revision loop in `build.yml`
 
-Order after PR creation: **review loop → goal alignment check → mark issue done**.
+Order after PR creation: **review loop → goal alignment check → mark issue done**. Each stage
+runs in its own job so no write agent shares a runner with GitHub tokens:
 
-1. Review round 1 on the PR.
-2. If clean → done.
-3. If `needs_revision` and rounds remain: write-mode revision agent gets
-   `revision-prompt.md` + the findings JSON; it fixes findings, updates e2e/screenshots and
-   the result JSON (`### Review round fixes` in `summary`), then the harness re-runs
-   `make check`, the **repro gate**, and Playwright e2e, and `open-pr.sh` commits/pushes/updates
-   the PR body and screenshots.
-4. Review round 2 on the updated PR. Clean → done. Still `needs_revision` → build job fails,
-   issue gets `agent:needs-human`, PR keeps `needs-revision` + review comments for a human.
-5. Then the goal alignment check runs against the final PR state (main's goals + graph).
+1. `publish` (token-bearing) opens the PR with `open-pr.sh` and runs `review-loop.sh review 1`
+   (`review-check.sh` → fresh reviewer).
+2. Clean → label `agent:reviewed` and continue to alignment.
+3. If `needs_revision` and rounds remain: `publish` writes the revision prompt
+   (`revision-prompt.md` + findings JSON) and fresh PR/issue context (`pr-context.sh` +
+   `issue-context.sh`) as artifacts, plus `review-result`, and sets `needs_revision=true`.
+4. `revision` (separate tokenless job, `contents: read`, fresh runner, no
+   `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN`) downloads the verified workspace + prompt/context
+   artifacts, runs the write-mode revision agent (`review-loop.sh revise`), and uploads
+   `revised-workspace` + `revised-runtime`.
+5. `verify_revision` (separate tokenless job) downloads the revised workspace + harness +
+   issue context and runs `verify-with-fix.sh` (`make check`, repro gate, Playwright e2e,
+   bounded fixer), uploading `final-workspace` + `final-runtime`.
+6. `update_review` (token-bearing) applies the final workspace, runs `open-pr.sh` to
+   commit/push/update the PR body and screenshots, then runs `review-loop.sh review 2`.
+   Clean → done. Still `needs_revision` after `MAX_REVIEW_ROUNDS` (2) → job fails, issue gets
+   `agent:needs-human`, PR keeps `needs-revision` + review comments for a human.
+7. Then `alignment` (token-bearing) runs the goal alignment check against the final PR state
+   (main's goals + graph) and marks the issue done.
+
+The standalone `.github/workflows/review.yml` on PR events is unchanged; it still runs a
+fresh reviewer only.
 
 ## Changing the prompts
 
