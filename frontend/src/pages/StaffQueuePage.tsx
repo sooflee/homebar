@@ -157,6 +157,7 @@ function WalkUpOrderForm({
   onSubmitStart: () => void
 }) {
   const [menuState, setMenuState] = useState<MenuState>({ kind: 'loading' })
+  const [menuAttempt, setMenuAttempt] = useState(0)
   const [quantities, setQuantities] = useState<Record<string, string>>({})
   const [itemNotes, setItemNotes] = useState<Record<string, string>>({})
   const [guestName, setGuestName] = useState('')
@@ -194,7 +195,7 @@ function WalkUpOrderForm({
       cancelled = true
       aliveRef.current = false
     }
-  }, [slug])
+  }, [slug, menuAttempt])
 
   if (menuState.kind === 'loading') {
     return (
@@ -217,9 +218,20 @@ function WalkUpOrderForm({
         aria-labelledby="walkup-heading"
       >
         <h2 id="walkup-heading">New walk-up order</h2>
-        <p className="queue-alert" role="alert">
-          Could not load menu
-        </p>
+        <div className="load-error">
+          <p className="queue-alert" role="alert">
+            Could not load menu
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setMenuState({ kind: 'loading' })
+              setMenuAttempt((n) => n + 1)
+            }}
+          >
+            Retry
+          </button>
+        </div>
       </section>
     )
   }
@@ -400,6 +412,7 @@ export const path = '/staff/queue'
 export default function StaffQueuePage() {
   const navigate = useNavigate()
   const [state, setState] = useState<QueueState>({ kind: 'loading' })
+  const [loadAttempt, setLoadAttempt] = useState(0)
   usePageTitle(state.kind === 'signed-out' ? 'Staff sign in required' : 'Order queue')
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
@@ -509,7 +522,7 @@ export default function StaffQueuePage() {
         intervalRef.current = undefined
       }
     }
-  }, [])
+  }, [loadAttempt])
 
   function clearCreated() {
     setCreatedMessage(null)
@@ -648,9 +661,20 @@ export default function StaffQueuePage() {
             <h1>Order queue</h1>
           </div>
         </header>
-        <p className="queue-alert" role="alert">
-          Could not load queue
-        </p>
+        <div className="load-error">
+          <p className="queue-alert" role="alert">
+            Could not load queue
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setState({ kind: 'loading' })
+              setLoadAttempt((n) => n + 1)
+            }}
+          >
+            Retry
+          </button>
+        </div>
       </main>
     )
   }
@@ -742,12 +766,14 @@ export default function StaffQueuePage() {
                         <span>
                           {item.quantity} × {item.drink_name}
                         </span>
-                        {item.note && <span className="queue-item-note">{item.note}</span>}
+                        {item.note && (
+                          <span className="queue-item-note">Note: {item.note}</span>
+                        )}
                       </li>
                     ))}
                   </ul>
                 )}
-                {order.note && <p className="queue-note">{order.note}</p>}
+                {order.note && <p className="queue-note">Note: {order.note}</p>}
                 <p className="queue-total">
                   Total: {formatPrice(order.total_cents, state.currency)}
                 </p>

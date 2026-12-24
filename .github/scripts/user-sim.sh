@@ -753,9 +753,21 @@ if not dry_run:
         text=True,
     )
 
-existing = json.loads(
-    gh("issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state").stdout or "[]"
+existing_proc = gh(
+    "issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state"
 )
+if existing_proc.returncode != 0:
+    print(
+        "user-sim: failed to list existing issues for dedupe; refusing to file duplicates: "
+        + (existing_proc.stderr or existing_proc.stdout or "").strip()[:500],
+        file=sys.stderr,
+    )
+    sys.exit(1)
+try:
+    existing = json.loads(existing_proc.stdout or "[]")
+except json.JSONDecodeError as exc:
+    print(f"user-sim: invalid issue list JSON for dedupe: {exc}", file=sys.stderr)
+    sys.exit(1)
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
 
 created = []
