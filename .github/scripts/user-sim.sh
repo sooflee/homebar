@@ -112,7 +112,15 @@ def clean_step(step):
     action = str(step.get("action") or "").strip()
     if action == "goto":
         url = str(step.get("url") or "").strip()
-        if not url.startswith("/") or url.startswith("//") or "\\" in url or " " in url:
+        # Relative-path only: reject scheme-relative URLs, backslashes, and any
+        # whitespace/control characters (WHATWG URL parsing strips tabs/newlines, so
+        # "/\t/evil.com" would otherwise resolve to http://evil.com/).
+        if (
+            not url.startswith("/")
+            or url.startswith("//")
+            or "\\" in url
+            or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url)
+        ):
             return None
         return {"action": "goto", "url": url[:200]}
     if action == "click":
@@ -157,7 +165,8 @@ for i, item in enumerate(obj["scenarios"]):
     if not isinstance(item, dict):
         dropped.append(f"scenarios[{i}] is not an object")
         continue
-    sid = str(item.get("id") or "").strip()
+    sid = re.sub(r"[^a-zA-Z0-9_-]+", "-", str(item.get("id") or "").strip())
+    sid = sid.strip("-")[:48].strip("-")
     persona = str(item.get("persona") or "").strip().lower()
     goal = str(item.get("goal") or "").strip()
     steps_raw = item.get("steps")
@@ -373,6 +382,20 @@ start_server() { # workdir logfile cmd...
   STARTED_PID=$!
 }
 
+stop_backend() {
+  if [ -n "${BACKEND_PID:-}" ]; then
+    kill -- "-$BACKEND_PID" 2>/dev/null || kill "$BACKEND_PID" 2>/dev/null || true
+    wait "$BACKEND_PID" 2>/dev/null || true
+    BACKEND_PID=""
+    # Wait briefly for the port to close so the next scenario's backend can bind.
+    local i
+    for i in $(seq 1 25); do
+      curl -fsS "http://127.0.0.1:8100/api/health" >/dev/null 2>&1 || return 0
+      sleep 0.2
+    done
+  fi
+}
+
 wait_for_url() { # url label
   local url="$1" label="$2" i
   for i in $(seq 1 90); do
@@ -412,7 +435,11 @@ const isLocal = localHosts.has(parsedBase.hostname)
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 
 const safe = (value) =>
-  String(value).replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'screen'
+  String(value)
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '') || 'screen'
 
 async function digest(page) {
   return page.evaluate(() => {
@@ -477,6 +504,15 @@ async function installGuard(page, readOnly) {
 async function perform(page, step) {
   const timeout = 4000
   if (step.action === 'goto') {
+    if (
+      typeof step.url !== 'string' ||
+      !step.url.startsWith('/') ||
+      step.url.startsWith('//') ||
+      step.url.includes('\\') ||
+      /[\s\u0000-\u001f\u007f]/.test(step.url)
+    ) {
+      throw new Error(`blocked unsafe goto url: ${step.url}`)
+    }
     await page.goto(step.url, { waitUntil: 'domcontentloaded', timeout: 10000 })
     await page.waitForTimeout(250)
   } else if (step.action === 'click') {
@@ -594,18 +630,50 @@ main().catch((error) => {
 })
 JS
 
-  start_server "$ROOT" "$SIM_TMP/backend.log" bash scripts/e2e-backend.sh
-  BACKEND_PID="$STARTED_PID"
+  local scenarios_dir="$SIM_TMP/scenarios"
+  mkdir -p "$scenarios_dir"
+  local count
+  count="$(python3 - "$scenarios" "$scenarios_dir" <<'PY'
+import json
+import pathlib
+import sys
+
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+out = pathlib.Path(sys.argv[2])
+items = data.get("scenarios", [])
+for index, scenario in enumerate(items):
+    (out / f"scenario-{index}.json").write_text(
+        json.dumps({"scenarios": [scenario]}, ensure_ascii=False), encoding="utf-8"
+    )
+print(len(items))
+PY
+)"
   start_server "$ROOT/frontend" "$SIM_TMP/vite.log" npm run dev -- --host 127.0.0.1 --port 4173
   VITE_PID="$STARTED_PID"
-  if ! wait_for_url "http://127.0.0.1:4173" "Vite dev server" || ! wait_for_url "http://127.0.0.1:8100/api/health" "seeded API"; then
-    tail -n 30 "$SIM_TMP/backend.log" >&2 || true
+  if ! wait_for_url "http://127.0.0.1:4173" "Vite dev server"; then
     tail -n 30 "$SIM_TMP/vite.log" >&2 || true
     exit 2
   fi
-  PLAYWRIGHT_MODULE="${PLAYWRIGHT_MODULE:-$ROOT/frontend/node_modules/playwright}" \
-    USER_SIM_BASE_URL="$USER_SIM_BASE_URL" \
-    node "$SIM_TMP/runner.cjs" "$scenarios" "$artifacts"
+  local i
+  for ((i = 0; i < count; i += 1)); do
+    # Restart the seeded backend per scenario so mutations from one task (orders,
+    # shift codes, menu/settings edits) never leak into the next scenario.
+    start_server "$ROOT" "$SIM_TMP/backend-$i.log" bash scripts/e2e-backend.sh
+    BACKEND_PID="$STARTED_PID"
+    if ! wait_for_url "http://127.0.0.1:8100/api/health" "seeded API"; then
+      tail -n 30 "$SIM_TMP/backend-$i.log" >&2 || true
+      stop_backend
+      exit 2
+    fi
+    if ! PLAYWRIGHT_MODULE="${PLAYWRIGHT_MODULE:-$ROOT/frontend/node_modules/playwright}" \
+      USER_SIM_BASE_URL="$USER_SIM_BASE_URL" \
+      node "$SIM_TMP/runner.cjs" "$scenarios_dir/scenario-$i.json" "$artifacts"; then
+      echo "user-sim: scenario runner failed" >&2
+      stop_backend
+      exit 2
+    fi
+    stop_backend
+  done
 }
 
 # 1. Read-only planner proposes concrete task scenarios.

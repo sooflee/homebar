@@ -15,7 +15,7 @@ backlog issues for human triage.
 | Prompt | `.github/agent/user-sim-prompt.md` | Two marked phases (`phase:propose` / `phase:critic`): planner proposes bounded scenarios + allowed action DSL; critic turns artifacts into evidence-backed findings with reproduction steps |
 | Simulation script | `.github/scripts/user-sim.sh` | Runs the planner via `agent-run.sh` `AGENT_MODE=read` (repair retry on invalid JSON), executes scenarios via Playwright against `scripts/e2e-backend.sh` + Vite on :4173, then runs the read-only critic, validates/dedupes findings and opens `idea` + `lane:*` + **`source:user-sim`** issues; `--dry-run` prints without creating |
 | Workflow | `.github/workflows/user-sim.yml` | Daily 17:00 UTC cron + manual `max_scenarios` (default 4, max 5) / `max_findings` (default 4); installs deps + Chromium, ensures the `source:user-sim` label, uploads `user-sim-artifacts` |
-| Tests | `tests/test_user_sim.py` | Prompt/workflow safety checks, scenario/findings JSON validation and bounds, dedupe, and closed-loop issue filing with fake agent/runner/`gh` |
+| Tests | `tests/test_user_sim.py` | Prompt/workflow safety checks, scenario/findings JSON validation and bounds, embedded Playwright runner + read-only guard behavior (fake Playwright module), dedupe, and closed-loop issue filing with fake agent/runner/`gh` |
 
 ## Flow
 
@@ -23,14 +23,19 @@ backlog issues for human triage.
    `scripts/seed_demo.py` and shipped pages, then returns strict JSON with 3-5 scenarios
    covering **host**, **guest**, **staff**, and **admin**, each with a goal, constraints, a
    viewport and 1-12 steps in a small allowlisted DSL (`goto`, `click`, `fill`, `press`,
-   `expect_text`, `expect_role`, `wait`, `screenshot`). `goto` is restricted to relative
-   paths, scenarios are capped by `MAX_SCENARIOS` (5), and invalid personas/steps are dropped.
+   `expect_text`, `expect_role`, `wait`, `screenshot`). `goto` is restricted to single-slash
+   relative paths (rejecting `//`, backslashes, and any whitespace/control characters so
+   tab/newline URL stripping cannot redirect off-origin); scenario ids are sanitized to
+   `[a-zA-Z0-9_-]` and capped at 48 chars for artifact filenames; scenarios are capped by
+   `MAX_SCENARIOS` (5), and invalid personas/steps are dropped.
 2. **Run** — a `node` Playwright runner (embedded in `user-sim.sh`, using the frontend's
-   installed `playwright` package) starts the seeded backend + Vite, runs each scenario in
-   Chromium, and writes `scenario-<id>.json` artifacts to `USER_SIM_ARTIFACT_DIR` with
-   per-step DOM digests (headings/buttons/links/text/overflow), console errors, page errors,
-   failed network requests, any blocked mutation attempts, and screenshots. Scenario steps
-   record errors instead of aborting the run.
+   installed `playwright` package) starts Vite once and a freshly seeded backend
+   (`scripts/e2e-backend.sh`) per scenario, runs each scenario in Chromium, and writes
+   `scenario-<id>.json` artifacts to `USER_SIM_ARTIFACT_DIR` with per-step DOM digests
+   (headings/buttons/links/text/overflow), console errors, page errors, failed network
+   requests, any blocked mutation attempts, and screenshots. Restarting the backend per
+   scenario keeps mutating tasks (orders, shift codes, menu/settings edits) from leaking
+   into later scenarios. Scenario steps record errors instead of aborting the run.
 3. **Critic** — the read-only critic reads every artifact plus goals/graph/PRD and existing
    issues, and returns strict JSON with `summary`, per-scenario outcomes, and at most
    `MAX_FINDINGS` findings. Each finding needs `title` (lane prefix), `lane`

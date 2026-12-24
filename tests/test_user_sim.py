@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -429,6 +430,11 @@ def test_scenarios_are_validated_bounded_and_capture_is_used(tmp_path: Path) -> 
             _scenario("s5", "admin"),
             _scenario("s6", "host"),
             _scenario("s7"),
+            _scenario("s8", steps=[{"action": "goto", "url": "/\t/evil.com"}]),
+            _scenario("s9", steps=[{"action": "goto", "url": "/\n/evil.com"}]),
+            _scenario("s10", steps=[{"action": "goto", "url": "/\r/evil.com"}]),
+            _scenario("s11", steps=[{"action": "goto", "url": "//evil.com"}]),
+            _scenario("s12", steps=[{"action": "goto", "url": "/\\evil.com"}]),
         ]
     }
     env = _setup(tmp_path, scenarios=scenarios, MAX_SCENARIOS="3")
@@ -437,6 +443,28 @@ def test_scenarios_are_validated_bounded_and_capture_is_used(tmp_path: Path) -> 
     captured = json.loads((tmp_path / "captured-scenarios.json").read_text(encoding="utf-8"))
     assert [item["id"] for item in captured["scenarios"]] == ["s1", "s2", "s5"]
     assert "dropped scenario" in result.stderr.lower()
+    for scenario in captured["scenarios"]:
+        for step in scenario["steps"]:
+            if step["action"] == "goto":
+                assert step["url"].startswith("/") and not step["url"].startswith("//")
+                assert not any(ch.isspace() or ord(ch) < 0x20 for ch in step["url"])
+
+
+def test_scenario_ids_are_sanitized_and_bounded(tmp_path: Path) -> None:
+    scenarios = {
+        "scenarios": [
+            _scenario("a" * 200),
+            _scenario("../bad id/"),
+            _scenario("staff-serves", "staff"),
+        ]
+    }
+    env = _setup(tmp_path, scenarios=scenarios, MAX_SCENARIOS="3")
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    captured = json.loads((tmp_path / "captured-scenarios.json").read_text(encoding="utf-8"))
+    ids = [item["id"] for item in captured["scenarios"]]
+    assert ids == ["a" * 48, "bad-id", "staff-serves"]
+    assert all(re.fullmatch(r"[a-zA-Z0-9_-]{1,48}", sid) for sid in ids)
 
 
 def test_findings_are_validated_and_clamped(tmp_path: Path) -> None:
@@ -488,3 +516,297 @@ def test_script_requires_gh_token_and_repository(tmp_path: Path) -> None:
     result = _run(env)
     assert result.returncode != 0
     assert "GH_TOKEN" in result.stderr
+
+
+FAKE_PLAYWRIGHT = r"""
+const fs = require('node:fs')
+
+const state = {
+  baseURL: '',
+  gotoCalls: [],
+  actions: [],
+  routePatterns: [],
+  routeResults: [],
+  emitErrors: process.env.FAKE_EMIT_ERRORS === '1',
+  failRole: process.env.FAKE_FAIL_ROLE || '',
+}
+
+class FakeRoute {
+  constructor(method, url) {
+    this.method = method
+    this.url = url
+    this.continued = false
+    this.fulfilled = null
+  }
+  request() {
+    return { method: () => this.method, url: () => this.url }
+  }
+  async continue() {
+    this.continued = true
+  }
+  async fulfill(response) {
+    this.fulfilled = response
+  }
+}
+
+class FakePage {
+  constructor() {
+    this.routes = []
+    this.handlers = {}
+    this.keyboard = { press: async (key) => { state.actions.push(`press:${key}`) } }
+  }
+  on(event, callback) {
+    ;(this.handlers[event] ||= []).push(callback)
+  }
+  async route(pattern, handler) {
+    state.routePatterns.push(pattern)
+    this.routes.push(handler)
+  }
+  setDefaultTimeout() {}
+  setDefaultNavigationTimeout() {}
+  async goto(url) {
+    state.gotoCalls.push(url)
+    const probes = [
+      ['GET', '/api/bars/demo-bar'],
+      ['HEAD', '/api/bars/demo-bar'],
+      ['OPTIONS', '/api/bars/demo-bar'],
+      ['POST', '/api/bars/demo-bar/orders'],
+      ['PUT', '/api/admin/bar'],
+      ['PATCH', '/api/admin/bar'],
+      ['DELETE', '/api/admin/drinks/d1'],
+    ]
+    for (const handler of this.routes) {
+      for (const [method, pathname] of probes) {
+        const route = new FakeRoute(method, state.baseURL.replace(/\/$/, '') + pathname)
+        await handler(route)
+        state.routeResults.push({
+          method,
+          pathname,
+          continued: route.continued,
+          status: route.fulfilled ? route.fulfilled.status : null,
+          body: route.fulfilled ? route.fulfilled.body : null,
+        })
+      }
+    }
+    if (state.emitErrors) {
+      for (const callback of this.handlers.response || []) {
+        callback({
+          status: () => 500,
+          url: () => `${state.baseURL.replace(/\/$/, '')}/api/broken`,
+          request: () => ({ method: () => 'GET' }),
+        })
+      }
+      for (const callback of this.handlers.requestfailed || []) {
+        callback({
+          method: () => 'POST',
+          url: () => `${state.baseURL.replace(/\/$/, '')}/api/fail`,
+          failure: () => ({ errorText: 'net::ERR_FAILED' }),
+        })
+      }
+      for (const callback of this.handlers.console || []) {
+        callback({ type: () => 'error', text: () => 'console boom' })
+      }
+      for (const callback of this.handlers.pageerror || []) {
+        callback(new Error('page boom'))
+      }
+    }
+    return { status: () => 200 }
+  }
+  async waitForTimeout() {}
+  getByRole(role, options = {}) {
+    const name = options.name || ''
+    return {
+      first: () => ({
+        click: async () => {
+          if (state.failRole === role) throw new Error('click failed')
+          state.actions.push(`click:${role}:${name}`)
+        },
+        waitFor: async () => { state.actions.push(`expect_role:${role}:${name}`) },
+      }),
+    }
+  }
+  getByLabel(label) {
+    return {
+      first: () => ({
+        fill: async (value) => { state.actions.push(`fill:${label}:${value}`) },
+      }),
+    }
+  }
+  getByText(text) {
+    return {
+      first: () => ({
+        waitFor: async () => { state.actions.push(`expect_text:${text}`) },
+      }),
+    }
+  }
+  async evaluate() {
+    return {
+      url: '/b/demo-bar',
+      title: 'Homebar',
+      lang: 'en',
+      headings: ['h1: The Home Bar'],
+      buttons: [],
+      links: [],
+      text: 'ok',
+      horizontalOverflow: false,
+    }
+  }
+  async screenshot({ path }) {
+    fs.writeFileSync(path, 'png')
+  }
+}
+
+function saveState() {
+  if (process.env.FAKE_STATE_FILE) {
+    fs.writeFileSync(process.env.FAKE_STATE_FILE, JSON.stringify(state))
+  }
+}
+
+exports.chromium = {
+  launch: async () => ({
+    newContext: async (options) => {
+      state.baseURL = options.baseURL
+      const page = new FakePage()
+      return {
+        newPage: async () => page,
+        close: async () => { saveState() },
+      }
+    },
+    close: async () => { saveState() },
+  }),
+}
+"""
+
+
+def _run_embedded_runner(
+    tmp_path: Path,
+    scenarios: list[dict],
+    *,
+    base_url: str,
+    extra_env: dict[str, str] | None = None,
+) -> tuple[dict, dict]:
+    text = SCRIPT.read_text(encoding="utf-8")
+    match = re.search(
+        r"cat > \"\$SIM_TMP/runner\.cjs\" <<'JS'\n(.*?)\nJS\n",
+        text,
+        re.DOTALL,
+    )
+    assert match, "embedded Playwright runner not found in user-sim.sh"
+    runner = tmp_path / "runner.cjs"
+    runner.write_text(match.group(1) + "\n", encoding="utf-8")
+    fake = tmp_path / "fake-playwright.cjs"
+    fake.write_text(FAKE_PLAYWRIGHT, encoding="utf-8")
+    scenarios_file = tmp_path / "runner-scenarios.json"
+    scenarios_file.write_text(json.dumps({"scenarios": scenarios}), encoding="utf-8")
+    artifacts = tmp_path / "runner-artifacts"
+    artifacts.mkdir()
+    state_file = tmp_path / "runner-state.json"
+    env = os.environ.copy()
+    for key in ("FAKE_EMIT_ERRORS", "FAKE_FAIL_ROLE"):
+        env.pop(key, None)
+    env.update(
+        {
+            "PLAYWRIGHT_MODULE": str(fake),
+            "USER_SIM_BASE_URL": base_url,
+            "FAKE_STATE_FILE": str(state_file),
+        }
+    )
+    env.update(extra_env or {})
+    result = subprocess.run(
+        ["node", str(runner), str(scenarios_file), str(artifacts)],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    artifact = json.loads(
+        (artifacts / f"scenario-{scenarios[0]['id']}.json").read_text(encoding="utf-8")
+    )
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    return artifact, state
+
+
+def test_playwright_runner_executes_steps_and_records_errors(tmp_path: Path) -> None:
+    scenario = _scenario(
+        "guest-local",
+        steps=[
+            {"action": "goto", "url": "/b/demo-bar"},
+            {"action": "click", "role": "button", "name": "Add Negroni"},
+            {"action": "fill", "label": "Guest name", "value": "Alex"},
+            {"action": "press", "key": "Enter"},
+            {"action": "expect_text", "text": "Order placed"},
+            {"action": "expect_role", "role": "heading", "name": "Order queue"},
+            {"action": "wait", "ms": 5},
+            {"action": "screenshot", "name": "cart"},
+        ],
+    )
+    artifact, state = _run_embedded_runner(
+        tmp_path,
+        [scenario],
+        base_url="http://127.0.0.1:4173",
+        extra_env={"FAKE_EMIT_ERRORS": "1", "FAKE_FAIL_ROLE": "button"},
+    )
+    assert artifact["id"] == "guest-local"
+    assert artifact["screenshots"] == ["guest-local-cart.png", "guest-local-final.png"]
+    assert all(
+        (tmp_path / "runner-artifacts" / name).is_file() for name in artifact["screenshots"]
+    )
+    assert [step["status"] for step in artifact["steps"]] == [
+        "ok", "error", "ok", "ok", "ok", "ok", "ok", "ok"
+    ]
+    assert "click failed" in artifact["steps"][1]["error"]
+    assert artifact["steps"][0]["digest"]["url"] == "/b/demo-bar"
+    assert artifact["consoleErrors"] == ["console boom"]
+    assert artifact["pageErrors"] == ["Error: page boom"]
+    assert artifact["networkErrors"] == [
+        "500 GET /api/broken",
+        "FAILED POST /api/fail net::ERR_FAILED",
+    ]
+    assert artifact["readOnlyViolations"] == []
+    assert state["routePatterns"] == []
+    assert state["gotoCalls"] == ["/b/demo-bar"]
+    assert "fill:Guest name:Alex" in state["actions"]
+    assert "press:Enter" in state["actions"]
+    assert "expect_text:Order placed" in state["actions"]
+    assert "expect_role:heading:Order queue" in state["actions"]
+
+
+def test_playwright_runner_blocks_mutations_on_non_local_targets(tmp_path: Path) -> None:
+    scenario = _scenario("guest-prod", steps=[{"action": "goto", "url": "/b/demo-bar"}])
+    artifact, state = _run_embedded_runner(
+        tmp_path, [scenario], base_url="https://homebar-8d5.pages.dev"
+    )
+    assert artifact["steps"][0]["status"] == "ok"
+    assert state["routePatterns"] == ["**/api/**"]
+    by_method = {item["method"]: item for item in state["routeResults"]}
+    for method in ("GET", "HEAD", "OPTIONS"):
+        assert by_method[method]["continued"] is True
+        assert by_method[method]["status"] is None
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        item = by_method[method]
+        assert item["continued"] is False
+        assert item["status"] == 403
+        assert "user-sim read-only production guard" in item["body"]
+    assert artifact["readOnlyViolations"] == [
+        "POST /api/bars/demo-bar/orders",
+        "PUT /api/admin/bar",
+        "PATCH /api/admin/bar",
+        "DELETE /api/admin/drinks/d1",
+    ]
+
+
+def test_playwright_runner_rejects_unsafe_goto_bypass(tmp_path: Path) -> None:
+    scenario = _scenario(
+        "bypass",
+        steps=[
+            {"action": "goto", "url": "/\t/evil.com"},
+            {"action": "goto", "url": "/b/demo-bar"},
+        ],
+    )
+    artifact, state = _run_embedded_runner(
+        tmp_path, [scenario], base_url="http://127.0.0.1:4173"
+    )
+    assert artifact["steps"][0]["status"] == "error"
+    assert "blocked unsafe goto url" in artifact["steps"][0]["error"]
+    assert state["gotoCalls"] == ["/b/demo-bar"]
