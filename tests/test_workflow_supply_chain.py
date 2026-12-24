@@ -28,6 +28,7 @@ AGENT_WORKFLOWS = [
     "review.yml",
     "security-audit.yml",
     "ux-sim.yml",
+    "user-sim.yml",
 ]
 
 USES_RE = re.compile(r"^\s*(?:-\s+)?uses:\s*(.*)$")
@@ -387,6 +388,10 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
     }
     assert env_for("ux-sim.yml").get("GH_TOKEN") == {
         "Run persona simulations and file findings"
+    }
+    assert env_for("user-sim.yml").get("GH_TOKEN") == {
+        "Ensure user simulation label exists",
+        "Run task-based user simulation and file findings",
     }
     assert env_for("groom.yml").get("GH_TOKEN") == {
         "Draft spec with agent",
