@@ -78,6 +78,46 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
   await expect(card.locator('.queue-status')).toHaveText('accepted')
 })
 
+test('staff recovers from a walk-up menu load error with Retry', async ({ page }) => {
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  let allowLoad = false
+  await page.route(
+    (url) => url.pathname === '/api/bars/demo-bar',
+    async (route) => {
+      if (!allowLoad) {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Server error' }),
+        })
+        return
+      }
+      await route.continue()
+    },
+  )
+
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  await page.getByRole('button', { name: 'New walk-up order' }).click()
+
+  const form = page.getByRole('region', { name: 'New walk-up order' })
+  await expect(form.getByRole('heading', { name: 'New walk-up order' })).toBeVisible()
+  await expect(form.getByRole('alert')).toHaveText('Could not load menu')
+  const retry = form.getByRole('button', { name: 'Retry' })
+  await expect(retry).toBeVisible()
+  await screenshot(page, 'staff-walkup-menu-error.png')
+
+  allowLoad = true
+  await retry.click()
+  await expect(form.getByText('Margarita', { exact: true })).toBeVisible()
+  await expect(form.getByRole('button', { name: 'Submit order' })).toBeVisible()
+  await screenshot(page, 'staff-walkup-menu-recovered.png')
+})
+
 test('staff sees an inline error when order creation fails', async ({ page }) => {
   const login = await page.request.post('/api/staff/session', {
     data: { code: 'DEMO-2345-6789' },
