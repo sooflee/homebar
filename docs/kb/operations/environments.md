@@ -39,6 +39,7 @@ Workflows in `.github/workflows/`:
 | `review.yml` | every non-draft PR (opened/synchronize/reopened/ready_for_review) or manual `pr_number` | fresh reviewer → inline PR review + `agent:reviewed` (clean) or `needs-revision` (must-fix findings, check fails); harness copied from main |
 | `idea-scout.yml` | daily 13:00 UTC cron or manual `max_ideas` (default 4) | read-only Idea Scout reads goals/graph/backlog/inbox/code + `scripts/idea_signals.py` signals (capability gaps, out-of-scope harvest, TODO ledger, failed runs) → opens up to N `idea` issues labeled `source:scout`; dedupes; zero ideas is fine |
 | `ux-sim.yml` | daily 15:00 UTC cron or manual `max_findings` (default 4) | 9 persona Playwright journeys (Chromium + WebKit) → read-only UX critic → up to N `idea` issues labeled `lane:*` + `source:ux-sim`; uploads `ux-sim-artifacts` |
+| `user-sim.yml` | daily 17:00 UTC cron or manual `max_scenarios` (default 4, max 5) / `max_findings` (default 4) | read-only planner proposes 3-5 host/guest/staff/admin tasks → Playwright runner against the local seeded demo bar (DOM/console/network errors + screenshots; non-local targets read-only guarded) → read-only critic → up to N deduped `idea` issues labeled `lane:*` + `source:user-sim` with reproduction steps/evidence; uploads `user-sim-artifacts`; never mutates production |
 | `prod-audit.yml` | weekly Mon 16:00 UTC cron, successful Deploy `workflow_run`, or manual `max_findings` (default 4) | read-only production persona audit (`frontend/playwright.production.config.ts`, Chromium + WebKit, no local servers; route guard blocks mutations and stubs analytics/error beacons) → production critic → up to N deduped `idea` issues labeled `lane:*` + `source:prod-audit`; uploads `prod-audit-artifacts`; never writes to production |
 | `fix.yml` | `workflow_run` failure of CI or Review (pull_request) or manual `pr_number` (+`force`) | bounded Fixer agent (max 2 attempts/PR): fixes red CI / review must-fix findings, verifies `make check` + e2e, pushes with `AGENT_PUSH_TOKEN`; else comments + labels PR `agent:needs-human`; never auto-fixes Goal alignment |
 | `conflict-repair.yml` | push to main, PR events, 4-hourly cron, manual `pr_number` (+`force`, default true) | detects open PRs conflicting with main (`CONFLICTING`/`DIRTY`), merges main into the branch, write-mode agent resolves conflict markers (keeping both sides), verifies `make check` + Playwright e2e, pushes merge commit with PAT; automatic runs force (ignore failed-attempt cap / `agent:needs-human`), so it always retries; cheap detection short-circuits before checkout when no conflicts |
@@ -80,7 +81,7 @@ as that token's identity and the runs start automatically.
 | `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
 | `AGENT` | variable | set: `deepseek` | default agent harness (`deepseek` \| `claude` \| `opencode` \| `codex`) |
 | `AGENT_MODEL` | variable | unset | default model override |
-| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX`, `AGENT_PROD`, `AGENT_SECURITY` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; `AGENT_PROD` falls back to `AGENT_UX` → `AGENT`; `AGENT_SECURITY` falls back to `AGENT_IDEAS` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`). OpenCode read mode is enforced via a private `OPENCODE_CONFIG` permission deny config with no `--auto`, and review/alignment work with pre-fetched PR/diff/issue context and no `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` (see decision 0013). |
+| `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX`, `AGENT_PROD`, `AGENT_SECURITY`, `AGENT_USER_SIM` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; `AGENT_PROD` falls back to `AGENT_UX` → `AGENT`; `AGENT_USER_SIM` falls back to `AGENT_UX` → `AGENT`; `AGENT_SECURITY` falls back to `AGENT_IDEAS` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`). OpenCode read mode is enforced via a private `OPENCODE_CONFIG` permission deny config with no `--auto`, and review/alignment work with pre-fetched PR/diff/issue context and no `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` (see decision 0013). |
 | `DEPLOY_EVERY_N_PRS` | variable | `10` (default) | batched deploy threshold at a natural stopping point |
 | `DEPLOY_MAX_PENDING` | variable | `15` (default) | force a deploy candidate even while the pipeline is active |
 | `DEPLOYED_SHA` | variable | set after manual deploys | fallback expected release for live smoke before the first automated `deploy-release` artifact exists |
@@ -113,8 +114,8 @@ as that token's identity and the runs start automatically.
 - Issue/branch naming: build branch `agent/issue-<N>`, PR title `Implement #<N>: <issue title>`.
 - Issue ownership: every issue (past, present, and future) is assigned to `sooflee`
   via the auto-assign workflow + `--assignee` in every workflow issue creator
-  (`source:scout`, `source:ux-sim`, `source:live-smoke`, `source:flake-check`, `source:security`,
-  `source:error-monitor`, `source:ops-metrics`).
+  (`source:scout`, `source:ux-sim`, `source:user-sim`, `source:prod-audit`, `source:live-smoke`,
+  `source:flake-check`, `source:security`, `source:error-monitor`, `source:ops-metrics`).
 - Goal alignment labels: `goal:aligned`, `needs-goal-confirmation`. Goal questions are
   answered by a human on the PR, then the alignment workflow is re-run.
 - Review labels: `agent:reviewed` (fresh reviewer verdict clean), `needs-revision` (must_fix
@@ -143,6 +144,9 @@ as that token's identity and the runs start automatically.
   `source:security` (deduped security-scan failure issues); `docs/debriefs/TEMPLATE.md`
   captures post-party feedback.
 - UX simulation labels: `source:ux-sim`; artifacts uploaded as `ux-sim-artifacts`.
+- Task-based user simulation labels: `source:user-sim`; artifacts uploaded as
+  `user-sim-artifacts`; workflow runs only against the local seeded demo bar (non-local
+  targets are forced read-only by the runner guard).
 - Production audit labels: `source:prod-audit`; artifacts uploaded as `prod-audit-artifacts`;
   read-only (no production writes; mutation attempts fail the journey).
 - Backlog decision labels: `idea:declined` (declined via Agent Ops → comment + closed as not
