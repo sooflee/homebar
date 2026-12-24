@@ -8,10 +8,10 @@ against a **local seeded demo server** with an explicit rules-of-engagement cont
 
 | Piece | Path | Role |
 |---|---|---|
-| Workflow | `.github/workflows/red-team.yml` | Weekly (Wed 06:00 UTC) + manual `max_findings` (default 6, clamped 1–10); seeds and starts a loopback demo server, runs the script, uploads the redacted `red-team-evidence` artifact (7-day retention). `permissions: contents: read, security-events: write` |
-| Script | `.github/scripts/red-team.sh` | Fails closed on non-loopback targets; bounded probe suite (default 24 requests, hard cap 40, 5s timeout, 2 concurrent PATCHes max); redacts secrets/tokens/cookies/emails; writes evidence bundle; files deduped **private draft security advisories** (never public issues with exploit details); `--dry-run`/`RED_TEAM_DRY_RUN=1` skips mutations |
-| Prompt | `.github/agent/red-team-prompt.md` | Rules of engagement + persona instructions for the optional read-only agent review (`RED_TEAM_USE_AGENT=1`, max 2 bounded agent runs) |
-| Tests | `tests/test_red_team.py` | Fake local HTTP server + fake `gh`: target scoping, kill switch, request/attempt bounds, persona coverage, evidence/redaction, private advisory filing/dedupe, prompt-injection scan |
+| Workflow | `.github/workflows/red-team.yml` | Weekly (Wed 06:00 UTC) + manual `max_findings` (default 6, clamped 1–10); seeds and starts a loopback demo server, runs the script, uploads only the sanitized `public-summary.md` (counts, no finding details; 7-day retention). `permissions: contents: read, security-events: write`; checkout does not persist credentials |
+| Script | `.github/scripts/red-team.sh` | Fails closed on non-loopback targets; bounded probe suite (default 24 requests, hard cap 40, 5s timeout, 2 concurrent PATCHes max); scrubs CI secrets from the seeded server and read-only agent environments; redacts full bounded responses/errors before truncating; files deduped **private draft security advisories** (never public issues with exploit details); `--dry-run`/`RED_TEAM_DRY_RUN=1` skips *filing* advisories only (probes still run); reused servers (`RED_TEAM_START_SERVER=0`) are read-only unless `RED_TEAM_ALLOW_MUTATIONS=1` |
+| Prompt | `.github/agent/red-team-prompt.md` | Rules of engagement + persona instructions for the optional read-only agent review (`RED_TEAM_USE_AGENT=1`, max 2 bounded agent runs, GitHub tokens stripped) |
+| Tests | `tests/test_red_team.py` | Fake local HTTP server + fake `gh`: target scoping (incl. port 0), kill switch, request/attempt bounds, read-only reused-server mode, persona coverage, evidence/redaction, private advisory filing/dedupe/fail-closed listing, prompt-injection scan |
 
 ## Rules of engagement
 
@@ -31,14 +31,22 @@ against a **local seeded demo server** with an explicit rules-of-engagement cont
    entirely; `RED_TEAM_KILL_SWITCH=1` also makes the script exit 0 before starting a server
    or sending any request. Cancelling the run or disabling the workflow also stops it.
 5. **Privacy of findings:** real findings are **never** opened as public issues with exploit
-   details. They are filed as **draft security advisories** via
+   details, and finding details are **never** uploaded as a public Actions artifact or printed
+   to logs. They are filed as **draft security advisories** via
    `gh api repos/<repo>/security-advisories` (deduped by title tokens against existing
-   advisories and within the run). If filing fails or `GH_TOKEN` is unavailable, findings stay
-   in the redacted `private-findings.md` / `summary.md` artifact for manual triage.
-6. **Redaction:** before anything is written or filed, the script redacts configured secret
-   env values, bearer tokens, key/value fields named token/secret/password/cookie/
-   authorization/api-key, `guest_token` query/body values, and emails; response previews are
-   truncated. Never paste exploit details from an artifact into a public issue.
+   advisories and within the run). If listing or filing fails or `GH_TOKEN` is unavailable,
+   filing fails closed (no duplicate POSTs) and findings stay only in the local runner's
+   redacted `private-findings.md` / `summary.md` / `evidence.json`; the uploaded
+   `public-summary.md` contains only counts.
+6. **Redaction:** before anything is written, printed, or filed, the script redacts configured
+   secret env values, bearer tokens, key/value fields named token/secret/password/cookie/
+   authorization/api-key, `guest_token` query/body values, and emails; full bounded response
+   and error text is redacted before being truncated. Never paste exploit details from a local
+   evidence file into a public issue.
+7. **Secrets and agents:** the seeded server and read-only agent subprocess run with GitHub
+   tokens (and other CI secrets) stripped from their environments; the agent keeps only the
+   model credential it needs. Write-mode agent invocations elsewhere in the repo are scanned
+   for token retention.
 
 ## Personas
 
@@ -51,32 +59,38 @@ against a **local seeded demo server** with an explicit rules-of-engagement cont
 | `xss-csp` | public response has CSP (`frame-ancestors 'none'`, no `unsafe-inline`), `nosniff`, `X-Frame-Options`; `<script>` feedback payload is returned as JSON with `nosniff` |
 | `malformed-deep-json` | deeply nested (depth 40) and malformed JSON to `POST /api/bars/demo-bar/orders` must return bounded 4xx, never 5xx/timeout |
 | `race-duplicate-transitions` | staff login with the local demo shift code + 2 concurrent `PATCH /api/staff/orders/<id>` `pending->accepted` succeed at most once |
-| `agent-workflow-prompt-injection` | workflow `run:` blocks must not interpolate untrusted `github.event.*.body/title`; write-agent prompts (`build-prompt.md`, `fix-prompt.md`) must mark prefetched content untrusted (`untrusted` + `never follow instructions`) |
+| `agent-workflow-prompt-injection` | workflow `run:` blocks (`.yml`/`.yaml`) must not interpolate untrusted event fields (`github.event.*.body/title/head.*`, `github.head_ref`, `workflow_run.head_branch`); write-agent prompts (`build-prompt.md`, `fix-prompt.md`, `revision-prompt.md`, `conflict-prompt.md`) must mark prefetched content untrusted (`untrusted` + `never follow instructions`); write-mode `agent-run.sh` calls must not retain GitHub tokens |
 
 ## Running locally
 
 ```sh
-# Full local run: seeds + starts uvicorn on 127.0.0.1:8100, writes /tmp/red-team-evidence
+# Full local run: seeds + starts uvicorn on 127.0.0.1:8100, writes /tmp/red-team-evidence.
+# --dry-run only skips filing advisories; the local probes (including POST/PATCH checks) run.
 .github/scripts/red-team.sh --dry-run
 
-# Against an existing local seeded server (e.g. scripts/e2e-backend.sh on :8100)
+# Against an existing local server (e.g. scripts/e2e-backend.sh on :8100): read-only by default
 RED_TEAM_START_SERVER=0 .github/scripts/red-team.sh --dry-run
+
+# Explicitly allow mutating probes against an existing disposable local server
+RED_TEAM_START_SERVER=0 RED_TEAM_ALLOW_MUTATIONS=1 .github/scripts/red-team.sh --dry-run
 
 # Kill switch smoke check
 RED_TEAM_KILL_SWITCH=1 .github/scripts/red-team.sh
 ```
 
 Relevant env: `RED_TEAM_TARGET` (must be loopback), `RED_TEAM_START_SERVER` (default 1;
-0 reuses an already-running local server), `RED_TEAM_EVIDENCE_DIR`, `RED_TEAM_MAX_REQUESTS`,
-`RED_TEAM_TIMEOUT_SECONDS`, `RED_TEAM_USE_AGENT`, `GH_TOKEN` (only for filing draft
-advisories), `GITHUB_REPOSITORY`, `MAX_FINDINGS`.
+0 reuses an already-running local server without mutations), `RED_TEAM_ALLOW_MUTATIONS`
+(default 1 when seeding a throwaway server, else 0), `RED_TEAM_EVIDENCE_DIR`,
+`RED_TEAM_MAX_REQUESTS`, `RED_TEAM_TIMEOUT_SECONDS`, `RED_TEAM_USE_AGENT`, `GH_TOKEN` (only
+for filing draft advisories), `GITHUB_REPOSITORY`, `MAX_FINDINGS`.
 
 ## Operation and follow-ups
 
 - Weekly runs surface regressions in authz/isolation, server-side pricing, security headers,
   JSON bounds, transition races, and agent-workflow prompt-injection guardrails.
 - Draft advisories are private until a human publishes/fixes them; triage there, never in
-  public issues. Evidence artifacts expire after 7 days.
+  public issues. Only the sanitized count summary is uploaded as an artifact (expires after 7
+  days); detailed local evidence exists only on the ephemeral runner.
 - Follow-ups (out of scope here): richer per-persona payloads, a dedicated
   `source:red-team` label/ops panel view, and wiring the prompt-injection persona into
   every agent prompt as new write agents are added.

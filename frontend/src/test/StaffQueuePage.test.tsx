@@ -460,7 +460,7 @@ describe('StaffQueuePage walk-up order form', () => {
 
     renderPage()
     await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
 
     fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
@@ -519,7 +519,7 @@ describe('StaffQueuePage walk-up order form', () => {
 
     renderPage()
     await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
 
     fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
@@ -580,7 +580,7 @@ describe('StaffQueuePage walk-up order form', () => {
 
     renderPage()
     await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
 
     fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
@@ -636,7 +636,7 @@ describe('StaffQueuePage walk-up order form', () => {
 
     renderPage()
     await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
     fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
       target: { value: '1' },
@@ -667,7 +667,7 @@ describe('StaffQueuePage walk-up order form', () => {
 
     renderPage()
     await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Margarita')
     fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
       target: { value: '1' },
@@ -744,7 +744,7 @@ describe('StaffQueuePage walk-up order form', () => {
 
     renderPage()
     await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Negroni')
 
     const nameInput = screen.getByLabelText('Guest name (optional)')
@@ -782,7 +782,7 @@ describe('StaffQueuePage walk-up order form', () => {
 
     renderPage()
     await screen.findByRole('heading', { level: 1, name: 'Order queue' })
-    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
     await screen.findByText('Negroni')
     fireEvent.change(screen.getByLabelText('Quantity for Negroni'), {
       target: { value: '1' },
