@@ -93,7 +93,7 @@ test('staff manages categories, drinks, and availability from the menu manager',
   await drinksSection.getByLabel('Category').selectOption({ label: categoryName })
   await drinksSection.getByLabel('Description').fill('E2E sparkling spritz')
   await drinksSection.getByLabel('Price').fill('9.50')
-  await expect(drinksSection.getByLabel('Available')).toBeChecked()
+  await expect(drinksSection.getByRole('checkbox', { name: 'Available' })).toBeChecked()
   await drinksSection.getByRole('button', { name: 'Add drink' }).click()
 
   let createdDrink = drinksSection.getByRole('listitem').filter({ hasText: drinkName })
@@ -103,14 +103,16 @@ test('staff manages categories, drinks, and availability from the menu manager',
   await expect(createdDrink).toContainText(categoryName)
   await screenshot(page, 'menu-manager-drink-created.png')
 
-  await createdDrink.getByRole('button', { name: 'Mark sold out' }).click()
+  await drinksSection
+    .getByRole('button', { name: `Mark sold out ${drinkName}`, exact: true })
+    .click()
   await expect(createdDrink.getByText('Sold out', { exact: true })).toBeVisible()
   await expect(
-    createdDrink.getByRole('button', { name: 'Mark available' }),
+    drinksSection.getByRole('button', { name: `Mark available ${drinkName}`, exact: true }),
   ).toBeVisible()
   await screenshot(page, 'menu-manager-soldout.png')
 
-  await createdDrink.getByRole('button', { name: 'Edit' }).click()
+  await drinksSection.getByRole('button', { name: `Edit drink ${drinkName}`, exact: true }).click()
   await drinksSection.getByLabel('Drink name').fill(updatedDrinkName)
   await drinksSection.getByLabel('Price').fill('11.00')
   await drinksSection.getByRole('button', { name: 'Save drink' }).click()
@@ -135,24 +137,26 @@ test('staff manages categories, drinks, and availability from the menu manager',
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'Drinks' }) })
 
-  const drinkToDelete = managerDrinks
-    .getByRole('listitem')
-    .filter({ hasText: updatedDrinkName })
+  const drinkToDelete = managerDrinks.getByRole('button', {
+    name: `Delete drink ${updatedDrinkName}`,
+    exact: true,
+  })
   page.once('dialog', async (dialog) => {
     await dialog.accept()
   })
-  await drinkToDelete.getByRole('button', { name: 'Delete' }).click()
+  await drinkToDelete.click()
   await expect(
     managerDrinks.getByRole('listitem').filter({ hasText: updatedDrinkName }),
   ).toHaveCount(0)
 
-  const categoryToDelete = managerCategories
-    .getByRole('listitem')
-    .filter({ hasText: categoryName })
+  const categoryToDelete = managerCategories.getByRole('button', {
+    name: `Delete category ${categoryName}`,
+    exact: true,
+  })
   page.once('dialog', async (dialog) => {
     await dialog.accept()
   })
-  await categoryToDelete.getByRole('button', { name: 'Delete' }).click()
+  await categoryToDelete.click()
   await expect(
     managerCategories.getByRole('listitem').filter({ hasText: categoryName }),
   ).toHaveCount(0)
@@ -162,6 +166,60 @@ test('staff manages categories, drinks, and availability from the menu manager',
   }).click()
   await page.waitForURL('**/staff/queue')
   await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+})
+
+test('repeated menu-manager row actions have distinct accessible names', async ({ page }) => {
+  await page.goto('/staff')
+  await page.getByLabel('Shift code').fill('DEMO-2345-6789')
+  await page.getByRole('button', { name: 'Start shift' }).click()
+  await page.waitForURL('**/staff/queue')
+  await page.locator('.queue-header').getByRole('link', { name: 'Menu' }).click()
+  await page.waitForURL('**/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+
+  const editCategory = page.getByRole('button', {
+    name: 'Edit category Classics',
+    exact: true,
+  })
+  const deleteCategory = page.getByRole('button', {
+    name: 'Delete category Beer & Wine',
+    exact: true,
+  })
+  const markSoldOut = page.getByRole('button', {
+    name: 'Mark sold out Negroni',
+    exact: true,
+  })
+  const markAvailable = page.getByRole('button', {
+    name: 'Mark available House Lager',
+    exact: true,
+  })
+  const editDrink = page.getByRole('button', { name: 'Edit drink Negroni', exact: true })
+  const deleteDrink = page.getByRole('button', { name: 'Delete drink Negroni', exact: true })
+
+  await expect(editCategory).toBeVisible()
+  await expect(editCategory).toHaveText('Edit')
+  await expect(deleteCategory).toBeVisible()
+  await expect(deleteCategory).toHaveText('Delete')
+  await expect(markSoldOut).toBeVisible()
+  await expect(markSoldOut).toHaveText('Mark sold out')
+  await expect(markAvailable).toBeVisible()
+  await expect(markAvailable).toHaveText('Mark available')
+  await expect(editDrink).toBeVisible()
+  await expect(editDrink).toHaveText('Edit')
+  await expect(deleteDrink).toBeVisible()
+  await expect(deleteDrink).toHaveText('Delete')
+
+  for (const heading of ['Categories', 'Drinks']) {
+    const section = page.locator('section').filter({
+      has: page.getByRole('heading', { name: heading }),
+    })
+    const labels = await section.locator('.item-actions button').evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute('aria-label')),
+    )
+    expect(labels.length).toBeGreaterThan(0)
+    expect(new Set(labels).size).toBe(labels.length)
+  }
+  await screenshot(page, 'menu-manager-accessible-row-names.png')
 })
 
 test('staff signs out from the menu manager and returns to the sign-in page', async ({ page }) => {

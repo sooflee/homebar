@@ -10,6 +10,10 @@ const FRESH_TOKEN_SCRIPT = () => {
   localStorage.setItem('homebar_guest_token', 'fresh-guest-token')
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 test('guest follows their orders from the menu and sees status states', async ({ page }) => {
   await page.addInitScript(DEMO_TOKEN_SCRIPT)
   await page.goto('/b/demo-bar')
@@ -197,7 +201,7 @@ test('guest repeats an available order from My orders without auto-submitting', 
   const orderCards = page.locator('.order-card')
   await expect(orderCards).toHaveCount(3)
   for (const card of await orderCards.all()) {
-    const link = card.getByRole('link', { name: 'Order again' })
+    const link = card.getByRole('link', { name: /^Order again: / })
     await expect(link).toBeVisible()
     const href = await link.getAttribute('href')
     expect(href).toMatch(/^\/b\/demo-bar\?reorder=/)
@@ -206,7 +210,9 @@ test('guest repeats an available order from My orders without auto-submitting', 
   await screenshot(page, 'guest-orders-reorder-link.png')
 
   const preparingCard = page.locator('.order-card').filter({ hasText: 'Negroni' })
-  const orderAgain = preparingCard.getByRole('link', { name: 'Order again' })
+  const orderAgain = preparingCard.getByRole('link', {
+    name: /^Order again: Order for Alex \(Negroni × 1, Margarita × 1\) placed /,
+  })
   await expect(orderAgain).toHaveAttribute('href', '/b/demo-bar?reorder=order-preparing')
   await orderAgain.click()
 
@@ -221,6 +227,30 @@ test('guest repeats an available order from My orders without auto-submitting', 
   await expect(page.getByRole('button', { name: 'Cart (2)' })).toBeVisible()
   expect(orderPosts).toEqual([])
   await screenshot(page, 'guest-reorder-cart.png')
+})
+
+test('repeated Order again links have distinct accessible names', async ({ page }) => {
+  await page.addInitScript(DEMO_TOKEN_SCRIPT)
+  await page.goto('/b/demo-bar/orders')
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+
+  const expectedOrders = [
+    { items: 'Negroni × 1, Margarita × 1', id: 'order-preparing' },
+    { items: 'Sparkling Water × 2', id: 'order-served' },
+    { items: 'Old Fashioned × 2, House Lager × 1', id: 'order-mixed' },
+  ]
+  const labels: string[] = []
+  for (const order of expectedOrders) {
+    const link = page.locator(`.order-again-link[href="/b/demo-bar?reorder=${order.id}"]`)
+    await expect(link).toBeVisible()
+    await expect(link).toHaveText('Order again')
+    await expect(link).toHaveAccessibleName(
+      new RegExp(`^Order again: Order for Alex \\(${escapeRegExp(order.items)}\\) placed `),
+    )
+    labels.push((await link.getAttribute('aria-label')) ?? '')
+  }
+  expect(new Set(labels).size).toBe(3)
+  await screenshot(page, 'guest-orders-distinct-reorder-labels.png')
 })
 
 test('guest reorder skips unavailable drinks and explains what was skipped', async ({
@@ -240,7 +270,9 @@ test('guest reorder skips unavailable drinks and explains what was skipped', asy
 
   const mixedCard = page.locator('.order-card').filter({ hasText: 'Old Fashioned' })
   await expect(mixedCard).toBeVisible()
-  const orderAgain = mixedCard.getByRole('link', { name: 'Order again' })
+  const orderAgain = mixedCard.getByRole('link', {
+    name: /^Order again: Order for Alex \(Old Fashioned × 2, House Lager × 1\) placed /,
+  })
   await expect(orderAgain).toHaveAttribute('href', '/b/demo-bar?reorder=order-mixed')
   await orderAgain.click()
 

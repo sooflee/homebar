@@ -119,6 +119,83 @@ describe('MenuManager header navigation and sign out', () => {
   })
 })
 
+describe('MenuManager repeated row action names', () => {
+  it('repeated row actions have target-specific accessible names', async () => {
+    const categories: CategoryFixture[] = [
+      { id: 'cat-classics', name: 'Classics', sort_order: 0 },
+      { id: 'cat-beer', name: 'Beer & Wine', sort_order: 1 },
+    ]
+    const drinks: DrinkFixture[] = [
+      {
+        id: 'd-negroni',
+        category_id: 'cat-classics',
+        name: 'Negroni',
+        description: '',
+        price_cents: 1200,
+        image_url: null,
+        is_available: true,
+        sort_order: 0,
+      },
+      {
+        id: 'd-lager',
+        category_id: 'cat-beer',
+        name: 'House Lager',
+        description: '',
+        price_cents: 600,
+        image_url: null,
+        is_available: false,
+        sort_order: 0,
+      },
+    ]
+    installFetch(
+      { bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' },
+      { categories, drinks },
+    )
+    renderPage()
+
+    const categoriesSection = (
+      await screen.findByRole('heading', { name: 'Categories' })
+    ).closest('section') as HTMLElement
+    const drinksSection = (
+      await screen.findByRole('heading', { name: 'Drinks' })
+    ).closest('section') as HTMLElement
+    await within(drinksSection).findAllByRole('heading', { level: 3 })
+
+    const editCategory = within(categoriesSection).getByRole('button', {
+      name: 'Edit category Classics',
+    })
+    expect(editCategory.textContent).toBe('Edit')
+    const deleteCategory = within(categoriesSection).getByRole('button', {
+      name: 'Delete category Beer & Wine',
+    })
+    expect(deleteCategory.textContent).toBe('Delete')
+
+    const markSoldOut = within(drinksSection).getByRole('button', {
+      name: 'Mark sold out Negroni',
+    })
+    expect(markSoldOut.textContent).toBe('Mark sold out')
+    const markAvailable = within(drinksSection).getByRole('button', {
+      name: 'Mark available House Lager',
+    })
+    expect(markAvailable.textContent).toBe('Mark available')
+    const editDrink = within(drinksSection).getByRole('button', { name: 'Edit drink Negroni' })
+    expect(editDrink.textContent).toBe('Edit')
+    const deleteDrink = within(drinksSection).getByRole('button', {
+      name: 'Delete drink Negroni',
+    })
+    expect(deleteDrink.textContent).toBe('Delete')
+
+    const categoryLabels = Array.from(
+      categoriesSection.querySelectorAll('.item-actions button'),
+    ).map((button) => button.getAttribute('aria-label'))
+    expect(new Set(categoryLabels).size).toBe(categoryLabels.length)
+    const drinkLabels = Array.from(drinksSection.querySelectorAll('.item-actions button')).map(
+      (button) => button.getAttribute('aria-label'),
+    )
+    expect(new Set(drinkLabels).size).toBe(drinkLabels.length)
+  })
+})
+
 describe('MenuManager drinks grouping', () => {
   it('groups drinks by category order and drink sort order with uncategorized last', async () => {
     function drink(

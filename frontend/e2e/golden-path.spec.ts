@@ -96,7 +96,7 @@ test('golden path: single-bar party rehearsal from signup and menu to served and
     await drinksSection.getByLabel('Drink name').fill(drinkName)
     await drinksSection.getByLabel('Category').selectOption({ label: categoryName })
     await drinksSection.getByLabel('Price').fill('9.50')
-    await expect(drinksSection.getByLabel('Available')).toBeChecked()
+    await expect(drinksSection.getByRole('checkbox', { name: 'Available' })).toBeChecked()
     await drinksSection.getByRole('button', { name: 'Add drink' }).click()
     const createdDrink = drinksSection.getByRole('listitem').filter({ hasText: drinkName })
     await expect(createdDrink).toBeVisible()

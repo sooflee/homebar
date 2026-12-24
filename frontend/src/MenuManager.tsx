@@ -487,12 +487,17 @@ export default function MenuManager() {
                       <span className="item-meta">Sort order {category.sort_order}</span>
                     </div>
                     <div className="item-actions">
-                      <button type="button" onClick={() => startEditCategory(category)}>
+                      <button
+                        type="button"
+                        aria-label={`Edit category ${category.name}`}
+                        onClick={() => startEditCategory(category)}
+                      >
                         Edit
                       </button>
                       <button
                         type="button"
                         className="danger"
+                        aria-label={`Delete category ${category.name}`}
                         onClick={() => void deleteCategory(category.id)}
                       >
                         Delete
@@ -636,15 +641,26 @@ export default function MenuManager() {
                             <p className="item-description">{drink.description}</p>
                           )}
                           <div className="item-actions">
-                            <button type="button" onClick={() => void toggleDrink(drink)}>
+                            <button
+                              type="button"
+                              aria-label={`${
+                                drink.is_available ? 'Mark sold out' : 'Mark available'
+                              } ${drink.name}`}
+                              onClick={() => void toggleDrink(drink)}
+                            >
                               {drink.is_available ? 'Mark sold out' : 'Mark available'}
                             </button>
-                            <button type="button" onClick={() => startEditDrink(drink)}>
+                            <button
+                              type="button"
+                              aria-label={`Edit drink ${drink.name}`}
+                              onClick={() => startEditDrink(drink)}
+                            >
                               Edit
                             </button>
                             <button
                               type="button"
                               className="danger"
+                              aria-label={`Delete drink ${drink.name}`}
                               onClick={() => void deleteDrink(drink.id)}
                             >
                               Delete
