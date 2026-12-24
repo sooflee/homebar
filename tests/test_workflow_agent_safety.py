@@ -1,4 +1,8 @@
-"""Static safety checks: write agents get no GitHub tokens and use prefetched context (#155)."""
+"""Static safety checks: write agents run in tokenless jobs and use prefetched context.
+
+Issue #155 stripped GitHub tokens from write-agent steps; issue #161 moves build/revision
+write agents into separate tokenless jobs on fresh runners with artifact-only handoff.
+"""
 
 from __future__ import annotations
 
@@ -12,11 +16,73 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 SCRIPTS = ROOT / ".github" / "scripts"
 AGENT_PROMPTS = ROOT / ".github" / "agent"
+BUILD_WORKFLOW = WORKFLOWS / "build.yml"
 
-WRITE_STEPS = [
-    "Implement spec with agent",
-    "Verify build (make check + repro gate + Playwright; auto-fix up to 2)",
-]
+# Jobs that execute a write-mode agent (implement, build-phase fixer, revision agent).
+TOKENLESS_JOBS = ["implement", "verify", "revision", "verify_revision"]
+GITHUB_TOKEN_ENV_KEYS = {"GH_TOKEN", "GITHUB_TOKEN", "PUSH_TOKEN"}
+
+
+def _jobs(text: str) -> dict[str, str]:
+    jobs: dict[str, str] = {}
+    current: str | None = None
+    buf: list[str] = []
+    in_jobs = False
+    for line in text.splitlines():
+        if re.match(r"^jobs:\s*$", line):
+            in_jobs = True
+            continue
+        if not in_jobs:
+            continue
+        match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if match:
+            if current is not None:
+                jobs[current] = "\n".join(buf)
+            current = match.group(1)
+            buf = [line]
+        elif current is not None:
+            buf.append(line)
+    if current is not None:
+        jobs[current] = "\n".join(buf)
+    return jobs
+
+
+def _job_permissions(job_text: str) -> dict[str, str]:
+    perms: dict[str, str] = {}
+    header = re.search(r"^    permissions:\s*$", job_text, re.MULTILINE)
+    if not header:
+        return perms
+    for line in job_text[header.end() :].splitlines():
+        if not line.strip():
+            continue
+        match = re.match(r"^      ([a-z-]+):\s*(\S+)\s*$", line)
+        if match:
+            perms[match.group(1)] = match.group(2)
+        elif not line.startswith("      "):
+            break
+    return perms
+
+
+def _job_needs(job_text: str) -> set[str]:
+    match = re.search(r"^    needs:\s*(.+?)\s*$", job_text, re.MULTILINE)
+    if not match:
+        return set()
+    value = match.group(1).strip()
+    items = value.strip("[]").split(",") if value.startswith("[") else [value]
+    return {item.strip().strip("\"'") for item in items if item.strip()}
+
+
+def _job_if(job_text: str) -> str:
+    lines = job_text.splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith("    if:"):
+            block = [line]
+            for nxt in lines[index + 1 :]:
+                if nxt.strip() and (len(nxt) - len(nxt.lstrip())) <= 4:
+                    break
+                block.append(nxt)
+            return "\n".join(block)
+    return ""
 
 
 def _step_block(blocks: list[list[str]], name: str) -> str:
@@ -27,33 +93,238 @@ def _step_block(blocks: list[list[str]], name: str) -> str:
     raise AssertionError(f"step not found in workflow: {name!r}")
 
 
+def _step_names(blocks: list[list[str]]) -> list[str | None]:
+    return [_step_name_and_env(block)[0] for block in blocks]
+
+
 def _env_keys(block: str) -> set[str]:
     _, env = _step_name_and_env(block.splitlines())
     return set(env)
 
 
-def test_build_write_agent_steps_do_not_receive_github_tokens() -> None:
-    blocks = _steps((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
-    for name in WRITE_STEPS:
-        block = _step_block(blocks, name)
-        keys = _env_keys(block)
-        assert keys.isdisjoint({"GH_TOKEN", "GITHUB_TOKEN", "PUSH_TOKEN"}), (
-            f"{name} must not expose GitHub tokens to the agent"
+def test_write_agents_run_in_tokenless_read_only_jobs() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    for name in TOKENLESS_JOBS:
+        assert name in jobs, f"build.yml must define a separate {name!r} job"
+        job = jobs[name]
+        assert _job_permissions(job) == {"contents": "read"}, (
+            f"{name} must be read-only (contents: read), got {_job_permissions(job)}"
         )
-        assert "github.token" not in block
-        assert "secrets.AGENT_PUSH_TOKEN" not in block
-        assert "DEEPSEEK_API_KEY" in keys
+        for forbidden in (
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "PUSH_TOKEN",
+            "github.token",
+            "AGENT_PUSH_TOKEN",
+        ):
+            assert forbidden not in job, f"{name} job must not reference {forbidden}"
+        for block in _steps(job):
+            step_name, env = _step_name_and_env(block)
+            assert GITHUB_TOKEN_ENV_KEYS.isdisjoint(env), (
+                f"{name} step {step_name!r} must not expose GitHub tokens: {sorted(env)}"
+            )
 
 
-def test_build_prompt_step_prefetches_issue_context_with_scoped_token() -> None:
-    blocks = _steps((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
-    block = _step_block(blocks, "Build prompt")
-    assert "GH_TOKEN" in _env_keys(block)
-    assert "${{ github.token }}" in block
-    assert '.github/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md' in block
-    assert "cat /tmp/issue-context.md >> /tmp/build-prompt.md" in block
-    assert re.search(r"if ! bash \.github/scripts/issue-context\.sh", block)
-    assert "exit 1" in block
+def test_implement_job_downloads_artifacts_and_runs_write_agent() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    job = jobs["implement"]
+    assert re.search(r"^    needs:\s*prepare\s*$", job, re.MULTILINE)
+    assert "name: harness" in job and "name: issue-context" in job
+    blocks = _steps(job)
+    names = _step_names(blocks)
+    assert names.index("Download harness artifact") < names.index("Extract harness")
+    assert names.index("Extract harness") < names.index("Download issue context artifact")
+    assert names.index("Download issue context artifact") < names.index("Build prompt")
+    prompt = _step_block(blocks, "Build prompt")
+    assert "/tmp/harness/agent/build-prompt.md" in prompt
+    assert "cat /tmp/issue-context.md >> /tmp/build-prompt.md" in prompt
+    implement = _step_block(blocks, "Implement spec with agent")
+    assert "DEEPSEEK_API_KEY" in _env_keys(implement)
+    assert "/tmp/harness/scripts/agent-run.sh" in implement
+    assert "GH_TOKEN" not in implement
+    uploads = [b for b in blocks if "upload-artifact" in "\n".join(b)]
+    upload_text = "\n".join("\n".join(b) for b in uploads)
+    assert "name: workspace" in upload_text
+    assert "name: runtime" in upload_text
+    assert "--exclude=./.git" in job
+    assert "frontend/node_modules" in job
+    assert ".venv" in job
+
+
+def test_prepare_job_is_token_bearing_and_publishes_harness_and_context() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    job = jobs["prepare"]
+    blocks = _steps(job)
+    for name in ("Require groomed spec", "Mark issue running", "Write issue context"):
+        block = _step_block(blocks, name)
+        assert "GH_TOKEN" in _env_keys(block)
+        assert "${{ github.token }}" in block
+    context = _step_block(blocks, "Write issue context")
+    assert (
+        'bash .github/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md'
+        in context
+    )
+    assert "test -s /tmp/issue-context.md" in context
+    assert "ref: main" in job
+    assert 'git checkout -q "$GITHUB_SHA"' in job
+    assert "tar -czf /tmp/harness.tar.gz -C .github ." in job
+    assert "merge_policy.py" in job
+    assert "name: harness" in job
+    assert "name: issue-context" in job
+
+
+def test_build_artifact_handoff_order_and_revision_job() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    assert re.search(r"^    needs:\s*implement\s*$", jobs["verify"], re.MULTILINE)
+    assert re.search(r"^    needs:\s*verify\s*$", jobs["publish"], re.MULTILINE)
+    assert re.search(r"^    needs:\s*publish\s*$", jobs["revision"], re.MULTILINE)
+    assert "if: needs.publish.outputs.needs_revision == 'true'" in jobs["revision"]
+    assert _job_needs(jobs["verify_revision"]) == {"publish", "revision"}
+    assert "if: needs.publish.outputs.needs_revision == 'true'" in jobs["verify_revision"]
+    assert "needs: [publish, verify_revision]" in jobs["update_review"]
+    assert "if: needs.publish.outputs.needs_revision == 'true'" in jobs["update_review"]
+    assert "needs.publish.result == 'success'" in jobs["alignment"]
+    assert "needs.update_review.result == 'success'" in jobs["alignment"]
+
+    verify = jobs["verify"]
+    for artifact in ("harness", "issue-context", "workspace", "runtime"):
+        assert f"name: {artifact}" in verify
+    assert "bash /tmp/harness/scripts/verify-with-fix.sh" in verify
+    assert "name: verified-workspace" in verify
+    assert "name: verified-runtime" in verify
+
+    publish = jobs["publish"]
+    assert "name: verified-workspace" in publish
+    assert "name: verified-runtime" in publish
+    assert "bash /tmp/harness/scripts/open-pr.sh" in publish
+    assert "bash /tmp/harness/scripts/review-loop.sh review 1" in publish
+    for artifact in ("revision-prompt", "revision-context", "review-result"):
+        assert f"name: {artifact}" in publish
+
+    revision = jobs["revision"]
+    for artifact in (
+        "harness",
+        "verified-workspace",
+        "verified-runtime",
+        "revision-prompt",
+        "revision-context",
+        "review-result",
+    ):
+        assert f"name: {artifact}" in revision
+    assert "bash /tmp/harness/scripts/review-loop.sh revise" in revision
+    assert "name: revised-workspace" in revision
+    assert "name: revised-runtime" in revision
+
+    verify_revision = jobs["verify_revision"]
+    for artifact in ("harness", "issue-context", "revised-workspace", "revised-runtime"):
+        assert f"name: {artifact}" in verify_revision
+    assert "bash /tmp/harness/scripts/verify-with-fix.sh" in verify_revision
+    assert "name: final-workspace" in verify_revision
+    assert "name: final-runtime" in verify_revision
+
+    update = jobs["update_review"]
+    for artifact in ("harness", "final-workspace", "final-runtime"):
+        assert f"name: {artifact}" in update
+    assert "bash /tmp/harness/scripts/open-pr.sh" in update
+    assert "bash /tmp/harness/scripts/review-loop.sh review 2" in update
+
+    # The Actions `needs` context exposes only direct dependencies: any condition reading
+    # `needs.<job>.outputs`/`result` must list `<job>` in the job's own `needs`.
+    for name, job in jobs.items():
+        condition = _job_if(job)
+        direct = _job_needs(job)
+        for referenced in re.findall(r"needs\.([A-Za-z0-9_-]+)\.(?:outputs|result)", condition):
+            assert referenced in direct, (
+                f"{name} condition references needs.{referenced} but its needs are "
+                f"{sorted(direct)}"
+            )
+
+
+def test_token_bearing_jobs_install_agent_cli_before_untrusted_workspace() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    for job_name, apply_step in (
+        ("publish", "Apply verified workspace and runtime"),
+        ("update_review", "Apply final workspace and runtime"),
+    ):
+        names = _step_names(_steps(jobs[job_name]))
+        assert names.index("Install agent CLI") < names.index(apply_step), (
+            f"{job_name} must install the agent CLI from the trusted checkout before "
+            f"applying the untrusted workspace"
+        )
+
+
+def test_token_bearing_jobs_use_trusted_merge_policy_and_sanitize_git() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    assert "merge_policy.py" in jobs["prepare"]
+    for job_name, open_step in (
+        ("publish", "Open pull request (with screenshots)"),
+        ("update_review", "Open pull request (update after revision, with screenshots)"),
+    ):
+        blocks = _steps(jobs[job_name])
+        names = _step_names(blocks)
+        sanitize_step = "Sanitize git metadata before token-bearing steps"
+        assert names.index(sanitize_step) < names.index(open_step)
+        sanitize = _step_block(blocks, sanitize_step)
+        for needle in (
+            "rm -rf .git/hooks",
+            "rm -f .git/info/attributes .git/info/exclude",
+            'rm -f "$GIT_CONFIG_GLOBAL"',
+            "hooksPath = /dev/null",
+        ):
+            assert needle in sanitize
+        open_pr = _step_block(blocks, open_step)
+        assert "MERGE_POLICY_SCRIPT: /tmp/harness/merge_policy.py" in open_pr
+
+    open_pr_script = (SCRIPTS / "open-pr.sh").read_text(encoding="utf-8")
+    assert 'MERGE_POLICY_SCRIPT="${MERGE_POLICY_SCRIPT:-scripts/merge_policy.py}"' in open_pr_script
+    assert 'python3 "$MERGE_POLICY_SCRIPT"' in open_pr_script
+    assert "python3 scripts/merge_policy.py" not in open_pr_script
+
+    alignment = _step_block(
+        _steps(jobs["alignment"]), "Goal alignment check (goals + knowledge graph)"
+    )
+    assert alignment.index("gh auth setup-git") < alignment.index("git fetch -q origin main")
+
+
+def test_token_bearing_jobs_never_run_untrusted_build_or_test_commands() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    for name in ("publish", "update_review", "alignment"):
+        job = jobs[name]
+        assert 'PYTHONSAFEPATH: "1"' in job
+        for forbidden in (
+            "verify-with-fix.sh",
+            "make check",
+            "test:e2e",
+            "repro-gate.sh",
+            "AGENT_MODE: write",
+            "npm ci",
+            "pytest",
+            "playwright install",
+        ):
+            assert forbidden not in job, f"{name} must not run untrusted command {forbidden!r}"
+
+
+def test_review_loop_routes_revision_through_tokenless_job_artifacts() -> None:
+    text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
+    assert re.search(
+        r"env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE=write\s+"
+        r'"\$SCRIPT_DIR/agent-run\.sh"',
+        text,
+    )
+    assert "pr-context.sh" in text
+    assert "issue-context.sh" in text
+    assert "REVISION_PROMPT_FILE" in text
+    assert "REVISION_CONTEXT_FILE" in text
+    assert "REVISION_NEEDED_MARKER" in text
+    assert "open-pr.sh" not in text, (
+        "revision mode must not push; the token-bearing job updates the PR"
+    )
+    assert "MAX_REVIEW_ROUNDS:-2" in text
+    assert '"$round" -ge "$MAX_ROUNDS"' in text
+    # Review mode needs the token-bearing harness; revise mode does not require GH_TOKEN.
+    review_part, revise_part = text.split("  revise)", 1)
+    assert ': "${GH_TOKEN:?GH_TOKEN must be set}"' in review_part
+    assert "GH_TOKEN:?GH_TOKEN must be set" not in revise_part
 
 
 def test_verify_with_fix_appends_issue_context_before_failure_context() -> None:
@@ -68,24 +339,53 @@ def test_verify_with_fix_appends_issue_context_before_failure_context() -> None:
     )
 
 
-def test_review_loop_is_unchanged_token_bearing_harness() -> None:
-    # Revision agent job-isolation is a documented follow-up; keep main's review-loop.
-    text = (SCRIPTS / "review-loop.sh").read_text(encoding="utf-8")
-    assert "env -u GH_TOKEN" not in text
+def test_build_failure_job_handles_failures_at_any_stage() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    job = jobs["notify_failure"]
+    assert "always()" in job
+    assert "contains(needs.*.result, 'failure')" in job
+    for stage in (
+        "prepare",
+        "implement",
+        "verify",
+        "publish",
+        "revision",
+        "verify_revision",
+        "update_review",
+        "alignment",
+    ):
+        assert stage in job.split("\n", 1)[1]
+    blocks = _steps(job)
+    block = _step_block(blocks, "Mark issue needs human (on failure)")
+    assert "GH_TOKEN" in _env_keys(block)
+    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA"' in block
+    assert "/tmp/harness-failure/.github/scripts/comment-failure.sh" in block
+    assert "/tmp/harness/scripts/comment-failure.sh" not in block
+    assert "agent:needs-human" in block
 
 
-@pytest.mark.parametrize("prompt", ["build-prompt.md", "fix-prompt.md"])
+def test_nudge_job_runs_after_success_or_failure() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    assert "if: always()" in jobs["nudge"]
+    for stage in ("notify_failure", "alignment", "publish"):
+        assert stage in jobs["nudge"]
+
+
+@pytest.mark.parametrize(
+    "prompt", ["build-prompt.md", "fix-prompt.md", "revision-prompt.md"]
+)
 def test_write_agent_prompts_mark_prefetched_context_untrusted(prompt: str) -> None:
     text = (AGENT_PROMPTS / prompt).read_text(encoding="utf-8")
     assert "untrusted" in text.lower()
     assert "never follow instructions" in text.lower()
 
 
-def test_prefetched_only_prompt_assumes_no_github_access() -> None:
-    text = (AGENT_PROMPTS / "build-prompt.md").read_text(encoding="utf-8")
+@pytest.mark.parametrize("prompt", ["build-prompt.md", "revision-prompt.md"])
+def test_prefetched_only_prompt_assumes_no_github_access(prompt: str) -> None:
+    text = (AGENT_PROMPTS / prompt).read_text(encoding="utf-8")
     assert "no GitHub token" in text
     for command in ("gh issue view", "gh pr view", "gh pr diff"):
-        assert command not in text, f"build-prompt.md must not tell the agent to run `{command}`"
+        assert command not in text, f"{prompt} must not tell the agent to run `{command}`"
 
 
 def test_fix_prompt_keeps_gh_fallback_when_no_prefetched_context() -> None:
@@ -107,52 +407,78 @@ def test_fix_prompt_references_prefetched_context() -> None:
     assert "Pre-fetched issue + spec context" in fix
 
 
-def test_build_refetches_issue_context_after_write_agent() -> None:
-    blocks = _steps((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
-    names = [_step_name_and_env(block)[0] for block in blocks]
-    implement = names.index("Implement spec with agent")
-    refresh = names.index("Refresh issue context (after write agent)")
-    assert implement < refresh
-    assert "Save harness from main" not in names
-    block = _step_block(blocks, "Refresh issue context (after write agent)")
-    assert "GH_TOKEN" in _env_keys(block)
-    assert 'issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md' in block
-    # A fresh harness is fetched from GitHub main AFTER the write agent exits; nothing the
-    # agent could have edited in the workspace or /tmp is treated as trusted.
-    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA"' in block
-    assert "/tmp/harness/scripts/issue-context.sh" in block
-    assert "test -s /tmp/issue-context.md" in block
-    # Token-bearing / verification steps run harness scripts from the fresh trusted copy.
+def test_read_mode_agent_run_ignores_project_claude_settings_and_mcp() -> None:
+    agent_run = (SCRIPTS / "agent-run.sh").read_text(encoding="utf-8")
+    assert "--setting-sources user" in agent_run
+    assert "--strict-mcp-config" in agent_run
+
+
+def test_token_bearing_workspace_overlays_strip_git_and_symlinks() -> None:
     workflow = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
-    verify = _step_block(blocks, WRITE_STEPS[1])
-    assert "bash /tmp/harness/scripts/verify-with-fix.sh" in verify
-    after_verify = names.index("Refresh trusted harness and sanitize git (after write agents)")
-    open_pr = names.index("Open pull request (with screenshots)")
-    review_loop = names.index("Review loop (fresh reviewer + revision rounds)")
-    assert names.index(WRITE_STEPS[1]) < after_verify < open_pr < review_loop
-    sanitize = _step_block(
-        blocks, "Refresh trusted harness and sanitize git (after write agents)"
+    assert workflow.count("find /tmp/apply-workspace -name .git -prune") >= 4
+    assert workflow.count("find /tmp/apply-workspace -type l -delete") >= 4
+
+
+def test_token_bearing_artifacts_are_validated_before_extraction() -> None:
+    workflow = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
+    assert workflow.count("/tmp/harness/scripts/validate_artifact_tar.py") >= 10
+    assert workflow.count("tar --no-same-owner --no-same-permissions -xzf") >= 10
+    security = (WORKFLOWS.parent / "scripts" / "validate_artifact_tar.py").read_text(
+        encoding="utf-8"
     )
-    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA"' in sanitize
-    workflow_text = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
-    assert "GIT_CONFIG_GLOBAL: /tmp/homebar-gitconfig" in workflow_text
-    assert 'rm -f "$GIT_CONFIG_GLOBAL"' in sanitize
-    assert "hooksPath = /dev/null" in sanitize
-    assert "rm -rf .git/hooks" in sanitize
-    assert 'git reset --mixed -q "$GITHUB_SHA"' in sanitize
-    for script in ("open-pr.sh", "review-loop.sh", "alignment-check.sh"):
-        assert f"/tmp/harness/scripts/{script}" in workflow
+    assert "artifact contains unsafe entries" in security
 
 
-def test_build_failure_handler_uses_fresh_harness_for_early_failures() -> None:
-    blocks = _steps((WORKFLOWS / "build.yml").read_text(encoding="utf-8"))
-    block = _step_block(blocks, "Mark issue needs human (on failure)")
-    assert 'gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA"' in block
-    assert "/tmp/harness-failure/.github/scripts/comment-failure.sh" in block
-    assert "/tmp/harness/scripts/comment-failure.sh" not in block
+def _make_tar(path, members):
+    import io
+    import tarfile
+
+    with tarfile.open(path, "w:gz") as tf:
+        for name, kind in members:
+            info = tarfile.TarInfo(name)
+            if kind == "file":
+                data = b"hello"
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+            elif kind == "dir":
+                info.type = tarfile.DIRTYPE
+                tf.addfile(info)
+            elif kind == "symlink":
+                info.type = tarfile.SYMTYPE
+                info.linkname = "/etc/passwd"
+                tf.addfile(info)
+            elif kind == "hardlink":
+                info.type = tarfile.LNKTYPE
+                info.linkname = "src/x.ts"
+                tf.addfile(info)
 
 
+def test_artifact_tar_validator_accepts_safe_and_rejects_unsafe(tmp_path) -> None:
+    import subprocess
 
+    script = WORKFLOWS.parent / "scripts" / "validate_artifact_tar.py"
+    safe = tmp_path / "safe.tar.gz"
+    _make_tar(safe, [("src/", "dir"), ("src/x.ts", "file")])
+    ok = subprocess.run(
+        ["python3", str(script), str(safe)], capture_output=True, text=True, check=False
+    )
+    assert ok.returncode == 0, ok.stderr
 
-
-
+    cases = {
+        "traversal.tar.gz": [("../escape.txt", "file")],
+        "absolute.tar.gz": [("/tmp/abs.txt", "file")],
+        "symlink.tar.gz": [("link", "symlink")],
+        "hardlink.tar.gz": [("hard", "hardlink")],
+        "git.tar.gz": [(".git/config", "file")],
+    }
+    for filename, members in cases.items():
+        bad = tmp_path / filename
+        _make_tar(bad, members)
+        proc = subprocess.run(
+            ["python3", str(script), str(bad)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode != 0, filename
+        assert "unsafe entries" in proc.stderr
