@@ -96,7 +96,7 @@ async def _check_json_body(request: Request, *, reject_non_utf8: bool) -> None:
     if len(body) > MAX_JSON_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Request body too large")
     if not body:
-        return
+        return None
     try:
         payload = json.loads(body)
         if _json_too_deep(payload):
@@ -106,7 +106,7 @@ async def _check_json_body(request: Request, *, reject_non_utf8: bool) -> None:
     except HTTPException:
         raise
     except (ValueError, RecursionError):
-        return
+        return None
 
 
 async def reject_non_utf8_json(request: Request) -> None:

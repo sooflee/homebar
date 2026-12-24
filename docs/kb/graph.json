@@ -1378,11 +1378,32 @@
       "url": "https://github.com/sooflee/homebar/issues/155"
     },
     {
+      "id": "cap:user-sim",
+      "type": "capability",
+      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas)",
+      "status": "current",
+      "doc": "docs/kb/workflow/user-sim.md",
+      "paths": [
+        ".github/workflows/user-sim.yml",
+        ".github/scripts/user-sim.sh",
+        ".github/agent/user-sim-prompt.md",
+        "tests/test_user_sim.py",
+        "docs/kb/workflow/user-sim.md"
+      ]
+    },
+    {
       "id": "issue:166",
       "type": "issue",
       "label": "Label order and item notes on staff queue cards",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/166"
+    },
+    {
+      "id": "issue:173",
+      "type": "issue",
+      "label": "LLM task-based user simulation agents (preview/demo)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/173"
     }
   ],
   "edges": [
@@ -3077,14 +3098,49 @@
       "rel": "serves"
     },
     {
+      "from": "cap:order-queue",
+      "to": "issue:166",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:user-sim",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:user-sim",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:user-sim",
+      "to": "issue:173",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:user-sim",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:user-sim",
+      "rel": "requires"
+    },
+    {
       "from": "issue:166",
       "to": "goal:staff-operations",
       "rel": "serves"
     },
     {
-      "from": "cap:order-queue",
-      "to": "issue:166",
-      "rel": "tracked_by"
+      "from": "issue:173",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:173",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
     }
   ]
 }
