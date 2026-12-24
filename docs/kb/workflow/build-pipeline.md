@@ -24,13 +24,16 @@ runner or process tree with GitHub tokens. The workflow is split into jobs:
 | `verify_revision` | `contents: read`; **no GitHub token env** | Download revised workspace + harness + issue context, run `verify-with-fix.sh` again |
 | `update_review` | `contents: write`, `issues: write`, `pull-requests: write` | Apply final verified workspace, run `open-pr.sh` update, run review round 2 |
 | `alignment` | `contents: read`, `issues: write`, `pull-requests: write` | Run `alignment-check.sh` from trusted harness, mark issue done |
-| `notify_failure` | `actions: read`, `contents: read`, `issues: write` | On any failure (`if: failure()`): add `agent:needs-human`, fetch fresh harness from `tarball/$GITHUB_SHA`, upsert deduped failure comment |
+| `notify_failure` | `actions: read`, `contents: read`, `issues: write` | On any stage failure (`if: always() && contains(needs.*.result, 'failure')`): add `agent:needs-human`, fetch fresh harness from `tarball/$GITHUB_SHA`, upsert deduped failure comment |
 | `nudge` | `actions: write` | Always nudge the Scheduler to free the WIP slot |
 
 Token-bearing jobs (`publish`, `update_review`, `alignment`) never execute untrusted
 build/test commands; they only run trusted harness scripts (`open-pr.sh`, `review-check.sh`,
 `alignment-check.sh`) after applying the artifact workspace to a fresh checkout and sanitizing
-git metadata. They set `PYTHONSAFEPATH=1` so repo files cannot shadow Python stdlib modules.
+git metadata. `publish` and `update_review` install the agent CLI while the checkout is still
+the trusted `main` tree — before applying any agent-controlled workspace files — so a planted
+`package.json`/`.npmrc` cannot influence `npm install`. They set `PYTHONSAFEPATH=1` so repo
+files cannot shadow Python stdlib modules.
 
 ## Flow
 
@@ -97,13 +100,15 @@ git metadata. They set `PYTHONSAFEPATH=1` so repo files cannot shadow Python std
     [goal-alignment.md](goal-alignment.md)). Aligned → label `goal:aligned`; not aligned/unclear
     → label `needs-goal-confirmation`, a PR comment with one human question, and the job
     fails until a human resolves the goal. On success the issue's `agent:running`/`agent:queued`
-    labels are removed.
+    labels are removed. The job gates on `always() && !cancelled()` plus publish success and
+    either no revision or a successful `update_review`, so it still runs after a clean round 1.
 11. On failure at any stage (prepare, agent, checks, repro gate, e2e, PR creation, review loop,
-    revision verify, or alignment): `notify_failure` (`if: failure()`) adds
-    `agent:needs-human` to the issue, removes `agent:running`/`agent:queued`, fetches a fresh
-    harness from `tarball/$GITHUB_SHA` (so early failures still get a failure comment), and
-    upserts the deduped failure comment. The scheduler skips `agent:needs-human` issues until a
-    human removes that label.
+    revision verify, or alignment): `notify_failure`
+    (`if: always() && contains(needs.*.result, 'failure')`) adds `agent:needs-human` to the
+    issue, removes `agent:running`/`agent:queued`, fetches a fresh harness from
+    `tarball/$GITHUB_SHA` (so early failures still get a failure comment), and upserts the
+    deduped failure comment. The scheduler skips `agent:needs-human` issues until a human
+    removes that label.
 
 Every PR also gets the standalone **Review** workflow on PR events (human PRs or PAT-pushed
 branches): fresh review + inline comments + `agent:reviewed`/`needs-revision` labels.

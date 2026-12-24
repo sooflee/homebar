@@ -406,6 +406,11 @@ jobs:
           mkdir -p /tmp/harness
           tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
 
+      # Install before applying the untrusted workspace: npm reads project config
+      # (package.json/.npmrc) from the repo root, so cwd must still be the trusted checkout.
+      - name: Install agent CLI
+        run: bash /tmp/harness/scripts/install-agent-cli.sh
+
       - name: Download verified workspace artifact
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -430,9 +435,6 @@ jobs:
           rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
           if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
           if [ -f /tmp/runtime/repro-gate.log ]; then cp /tmp/runtime/repro-gate.log "$REPRO_LOG"; fi
-
-      - name: Install agent CLI
-        run: bash /tmp/harness/scripts/install-agent-cli.sh
 
       - name: Sanitize git metadata before token-bearing steps
         run: |
@@ -640,7 +642,7 @@ jobs:
           if-no-files-found: error
 
   verify_revision:
-    needs: revision
+    needs: [publish, revision]
     if: needs.publish.outputs.needs_revision == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -797,6 +799,17 @@ jobs:
           name: harness
           path: /tmp/harness-download
 
+      - name: Extract harness
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+
+      # Install before applying the untrusted workspace: npm reads project config
+      # (package.json/.npmrc) from the repo root, so cwd must still be the trusted checkout.
+      - name: Install agent CLI
+        run: bash /tmp/harness/scripts/install-agent-cli.sh
+
       - name: Download final workspace artifact
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -811,9 +824,6 @@ jobs:
 
       - name: Apply final workspace and runtime
         run: |
-          rm -rf /tmp/harness
-          mkdir -p /tmp/harness
-          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
           rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
           tar -xzf /tmp/workspace-download/final-workspace.tar.gz -C /tmp/apply-workspace
           git ls-files -z | xargs -0 rm -f
@@ -824,9 +834,6 @@ jobs:
           rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
           if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
           if [ -f /tmp/runtime/repro-gate.log ]; then cp /tmp/runtime/repro-gate.log "$REPRO_LOG"; fi
-
-      - name: Install agent CLI
-        run: bash /tmp/harness/scripts/install-agent-cli.sh
 
       - name: Sanitize git metadata before token-bearing steps
         run: |

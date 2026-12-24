@@ -63,6 +63,28 @@ def _job_permissions(job_text: str) -> dict[str, str]:
     return perms
 
 
+def _job_needs(job_text: str) -> set[str]:
+    match = re.search(r"^    needs:\s*(.+?)\s*$", job_text, re.MULTILINE)
+    if not match:
+        return set()
+    value = match.group(1).strip()
+    items = value.strip("[]").split(",") if value.startswith("[") else [value]
+    return {item.strip().strip("\"'") for item in items if item.strip()}
+
+
+def _job_if(job_text: str) -> str:
+    lines = job_text.splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith("    if:"):
+            block = [line]
+            for nxt in lines[index + 1 :]:
+                if nxt.strip() and (len(nxt) - len(nxt.lstrip())) <= 4:
+                    break
+                block.append(nxt)
+            return "\n".join(block)
+    return ""
+
+
 def _step_block(blocks: list[list[str]], name: str) -> str:
     for block in blocks:
         step_name, _ = _step_name_and_env(block)
@@ -156,7 +178,7 @@ def test_build_artifact_handoff_order_and_revision_job() -> None:
     assert re.search(r"^    needs:\s*verify\s*$", jobs["publish"], re.MULTILINE)
     assert re.search(r"^    needs:\s*publish\s*$", jobs["revision"], re.MULTILINE)
     assert "if: needs.publish.outputs.needs_revision == 'true'" in jobs["revision"]
-    assert re.search(r"^    needs:\s*revision\s*$", jobs["verify_revision"], re.MULTILINE)
+    assert _job_needs(jobs["verify_revision"]) == {"publish", "revision"}
     assert "if: needs.publish.outputs.needs_revision == 'true'" in jobs["verify_revision"]
     assert "needs: [publish, verify_revision]" in jobs["update_review"]
     assert "if: needs.publish.outputs.needs_revision == 'true'" in jobs["update_review"]
@@ -204,6 +226,30 @@ def test_build_artifact_handoff_order_and_revision_job() -> None:
         assert f"name: {artifact}" in update
     assert "bash /tmp/harness/scripts/open-pr.sh" in update
     assert "bash /tmp/harness/scripts/review-loop.sh review 2" in update
+
+    # The Actions `needs` context exposes only direct dependencies: any condition reading
+    # `needs.<job>.outputs`/`result` must list `<job>` in the job's own `needs`.
+    for name, job in jobs.items():
+        condition = _job_if(job)
+        direct = _job_needs(job)
+        for referenced in re.findall(r"needs\.([A-Za-z0-9_-]+)\.(?:outputs|result)", condition):
+            assert referenced in direct, (
+                f"{name} condition references needs.{referenced} but its needs are "
+                f"{sorted(direct)}"
+            )
+
+
+def test_token_bearing_jobs_install_agent_cli_before_untrusted_workspace() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    for job_name, apply_step in (
+        ("publish", "Apply verified workspace and runtime"),
+        ("update_review", "Apply final workspace and runtime"),
+    ):
+        names = _step_names(_steps(jobs[job_name]))
+        assert names.index("Install agent CLI") < names.index(apply_step), (
+            f"{job_name} must install the agent CLI from the trusted checkout before "
+            f"applying the untrusted workspace"
+        )
 
 
 def test_token_bearing_jobs_never_run_untrusted_build_or_test_commands() -> None:
@@ -291,18 +337,21 @@ def test_nudge_job_runs_after_success_or_failure() -> None:
         assert stage in jobs["nudge"]
 
 
-@pytest.mark.parametrize("prompt", ["build-prompt.md", "fix-prompt.md"])
+@pytest.mark.parametrize(
+    "prompt", ["build-prompt.md", "fix-prompt.md", "revision-prompt.md"]
+)
 def test_write_agent_prompts_mark_prefetched_context_untrusted(prompt: str) -> None:
     text = (AGENT_PROMPTS / prompt).read_text(encoding="utf-8")
     assert "untrusted" in text.lower()
     assert "never follow instructions" in text.lower()
 
 
-def test_prefetched_only_prompt_assumes_no_github_access() -> None:
-    text = (AGENT_PROMPTS / "build-prompt.md").read_text(encoding="utf-8")
+@pytest.mark.parametrize("prompt", ["build-prompt.md", "revision-prompt.md"])
+def test_prefetched_only_prompt_assumes_no_github_access(prompt: str) -> None:
+    text = (AGENT_PROMPTS / prompt).read_text(encoding="utf-8")
     assert "no GitHub token" in text
     for command in ("gh issue view", "gh pr view", "gh pr diff"):
-        assert command not in text, f"build-prompt.md must not tell the agent to run `{command}`"
+        assert command not in text, f"{prompt} must not tell the agent to run `{command}`"
 
 
 def test_fix_prompt_keeps_gh_fallback_when_no_prefetched_context() -> None:
