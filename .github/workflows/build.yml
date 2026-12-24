@@ -291,14 +291,62 @@ jobs:
       - name: Apply workspace and runtime artifacts
         run: |
           rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
-          tar -xzf /tmp/workspace-download/workspace.tar.gz -C /tmp/apply-workspace
+          python3 - "/tmp/workspace-download/workspace.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/workspace-download/workspace.tar.gz -C /tmp/apply-workspace
           # Artifact content is untrusted: strip any .git internals and symlinks.
           find /tmp/apply-workspace -name .git -prune -exec rm -rf {} + 2>/dev/null || true
           find /tmp/apply-workspace -type l -delete
           git ls-files -z | xargs -0 rm -f
           cp -a /tmp/apply-workspace/. .
           rm -rf /tmp/runtime && mkdir -p /tmp/runtime
-          tar -xzf /tmp/runtime-download/runtime.tar.gz -C /tmp/runtime
+          python3 - "/tmp/runtime-download/runtime.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/runtime-download/runtime.tar.gz -C /tmp/runtime
           cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
           rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
           if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
@@ -429,14 +477,62 @@ jobs:
       - name: Apply verified workspace and runtime
         run: |
           rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
-          tar -xzf /tmp/workspace-download/verified-workspace.tar.gz -C /tmp/apply-workspace
+          python3 - "/tmp/workspace-download/verified-workspace.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/workspace-download/verified-workspace.tar.gz -C /tmp/apply-workspace
           # Artifact content is untrusted: strip any .git internals and symlinks.
           find /tmp/apply-workspace -name .git -prune -exec rm -rf {} + 2>/dev/null || true
           find /tmp/apply-workspace -type l -delete
           git ls-files -z | xargs -0 rm -f
           cp -a /tmp/apply-workspace/. .
           rm -rf /tmp/runtime && mkdir -p /tmp/runtime
-          tar -xzf /tmp/runtime-download/verified-runtime.tar.gz -C /tmp/runtime
+          python3 - "/tmp/runtime-download/verified-runtime.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/runtime-download/verified-runtime.tar.gz -C /tmp/runtime
           cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
           rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
           if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
@@ -573,14 +669,62 @@ jobs:
           mkdir -p /tmp/harness
           tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
           rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
-          tar -xzf /tmp/workspace-download/verified-workspace.tar.gz -C /tmp/apply-workspace
+          python3 - "/tmp/workspace-download/verified-workspace.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/workspace-download/verified-workspace.tar.gz -C /tmp/apply-workspace
           # Artifact content is untrusted: strip any .git internals and symlinks.
           find /tmp/apply-workspace -name .git -prune -exec rm -rf {} + 2>/dev/null || true
           find /tmp/apply-workspace -type l -delete
           git ls-files -z | xargs -0 rm -f
           cp -a /tmp/apply-workspace/. .
           rm -rf /tmp/runtime && mkdir -p /tmp/runtime
-          tar -xzf /tmp/runtime-download/verified-runtime.tar.gz -C /tmp/runtime
+          python3 - "/tmp/runtime-download/verified-runtime.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/runtime-download/verified-runtime.tar.gz -C /tmp/runtime
           cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
           rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
           if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
@@ -702,14 +846,62 @@ jobs:
           mkdir -p /tmp/harness
           tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
           rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
-          tar -xzf /tmp/workspace-download/revised-workspace.tar.gz -C /tmp/apply-workspace
+          python3 - "/tmp/workspace-download/revised-workspace.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/workspace-download/revised-workspace.tar.gz -C /tmp/apply-workspace
           # Artifact content is untrusted: strip any .git internals and symlinks.
           find /tmp/apply-workspace -name .git -prune -exec rm -rf {} + 2>/dev/null || true
           find /tmp/apply-workspace -type l -delete
           git ls-files -z | xargs -0 rm -f
           cp -a /tmp/apply-workspace/. .
           rm -rf /tmp/runtime && mkdir -p /tmp/runtime
-          tar -xzf /tmp/runtime-download/revised-runtime.tar.gz -C /tmp/runtime
+          python3 - "/tmp/runtime-download/revised-runtime.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/runtime-download/revised-runtime.tar.gz -C /tmp/runtime
           cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
           rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
           if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi
@@ -839,14 +1031,62 @@ jobs:
       - name: Apply final workspace and runtime
         run: |
           rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
-          tar -xzf /tmp/workspace-download/final-workspace.tar.gz -C /tmp/apply-workspace
+          python3 - "/tmp/workspace-download/final-workspace.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/workspace-download/final-workspace.tar.gz -C /tmp/apply-workspace
           # Artifact content is untrusted: strip any .git internals and symlinks.
           find /tmp/apply-workspace -name .git -prune -exec rm -rf {} + 2>/dev/null || true
           find /tmp/apply-workspace -type l -delete
           git ls-files -z | xargs -0 rm -f
           cp -a /tmp/apply-workspace/. .
           rm -rf /tmp/runtime && mkdir -p /tmp/runtime
-          tar -xzf /tmp/runtime-download/final-runtime.tar.gz -C /tmp/runtime
+          python3 - "/tmp/runtime-download/final-runtime.tar.gz" <<'PY'
+          import os
+          import sys
+          import tarfile
+          bad = []
+          try:
+              with tarfile.open(sys.argv[1], "r:gz") as tf:
+                  for member in tf.getmembers():
+                      name = member.name
+                      norm = os.path.normpath(name)
+                      if not (member.isdir() or member.isfile()):
+                          bad.append("special:" + name)
+                          continue
+                      if name.startswith("/") or norm == ".." or norm.startswith("../"):
+                          bad.append("path:" + name)
+                      elif ".git" in norm.split("/"):
+                          bad.append("git:" + name)
+          except Exception as exc:
+              print(f"artifact validation failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          if bad:
+              print("artifact contains unsafe entries: " + "; ".join(bad[:10]), file=sys.stderr)
+              sys.exit(1)
+          PY
+          tar --no-same-owner --no-same-permissions -xzf /tmp/runtime-download/final-runtime.tar.gz -C /tmp/runtime
           cp /tmp/runtime/agent-result.json "$AGENT_RESULT_FILE"
           rm -rf "$SHOT_DIR" && mkdir -p "$SHOT_DIR"
           if [ -d /tmp/runtime/ui-shots ]; then cp -a /tmp/runtime/ui-shots/. "$SHOT_DIR/"; fi

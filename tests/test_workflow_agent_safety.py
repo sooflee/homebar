@@ -417,3 +417,9 @@ def test_token_bearing_workspace_overlays_strip_git_and_symlinks() -> None:
     workflow = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
     assert workflow.count("find /tmp/apply-workspace -name .git -prune") >= 4
     assert workflow.count("find /tmp/apply-workspace -type l -delete") >= 4
+
+
+def test_token_bearing_artifacts_are_validated_before_extraction() -> None:
+    workflow = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
+    assert workflow.count("artifact contains unsafe entries") >= 10
+    assert workflow.count("tar --no-same-owner --no-same-permissions -xzf") >= 10
