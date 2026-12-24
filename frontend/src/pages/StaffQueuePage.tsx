@@ -766,12 +766,14 @@ export default function StaffQueuePage() {
                         <span>
                           {item.quantity} × {item.drink_name}
                         </span>
-                        {item.note && <span className="queue-item-note">{item.note}</span>}
+                        {item.note && (
+                          <span className="queue-item-note">Note: {item.note}</span>
+                        )}
                       </li>
                     ))}
                   </ul>
                 )}
-                {order.note && <p className="queue-note">{order.note}</p>}
+                {order.note && <p className="queue-note">Note: {order.note}</p>}
                 <p className="queue-total">
                   Total: {formatPrice(order.total_cents, state.currency)}
                 </p>

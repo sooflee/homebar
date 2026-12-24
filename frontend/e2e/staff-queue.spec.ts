@@ -40,8 +40,10 @@ test('staff works the order queue end to end and sees new orders via polling', a
   const cardA = page.getByRole('listitem').filter({ hasText: guestAName }).last()
   await expect(cardA).toBeVisible()
   await expect(cardA).toContainText('1 × Negroni')
-  await expect(cardA).toContainText('extra orange')
-  await expect(cardA).toContainText('No ice')
+  const negroniItem = cardA.locator('.queue-item').filter({ hasText: '1 × Negroni' })
+  await expect(negroniItem.locator('.queue-item-note')).toHaveText('Note: extra orange')
+  await expect(cardA.locator('.queue-note')).toHaveText('Note: No ice')
+  await expect(cardA.locator('.queue-item .queue-note')).toHaveCount(0)
   await expect(cardA.locator('.queue-status')).toHaveText('pending')
   await expect(cardA.getByRole('button', { name: 'Accept' })).toBeVisible()
   await expect(cardA.getByRole('button', { name: 'Cancel' })).toBeVisible()
@@ -87,6 +89,58 @@ test('staff works the order queue end to end and sees new orders via polling', a
   await expect(cardC).toBeVisible({ timeout: 10000 })
   await expect(cardC).toContainText('2 × Negroni')
   await screenshot(page, 'staff-queue-polled.png')
+})
+
+test('queue cards label order and item notes so they cannot be misattributed', async ({
+  page,
+}) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const guestName = `Note Labels Guest ${suffix}`
+
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  const created = await page.request.post('/api/bars/demo-bar/orders', {
+    data: {
+      guest_token: `queue-notes-${suffix}`,
+      guest_name: guestName,
+      note: 'No ice on the Negroni',
+      items: [
+        { drink_id: 'drink-negroni', quantity: 1, note: 'extra orange' },
+        { drink_id: 'drink-margarita', quantity: 1 },
+        { drink_id: 'drink-old-fashioned', quantity: 1 },
+      ],
+    },
+  })
+  expect(created.status()).toBe(201)
+  const createdOrder = (await created.json()) as { id: string }
+
+  try {
+    await page.goto('/staff/queue')
+    await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+    const card = page.getByRole('listitem').filter({ hasText: guestName }).last()
+    await expect(card).toBeVisible()
+
+    const negroniItem = card.locator('.queue-item').filter({ hasText: 'Negroni' })
+    const margaritaItem = card.locator('.queue-item').filter({ hasText: 'Margarita' })
+    const oldFashionedItem = card.locator('.queue-item').filter({ hasText: 'Old Fashioned' })
+
+    await expect(negroniItem.locator('.queue-item-note')).toHaveText('Note: extra orange')
+    await expect(margaritaItem.locator('.queue-item-note')).toHaveCount(0)
+    await expect(oldFashionedItem.locator('.queue-item-note')).toHaveCount(0)
+    await expect(card.locator('.queue-note')).toHaveText('Note: No ice on the Negroni')
+    await expect(card.locator('.queue-item .queue-note')).toHaveCount(0)
+    await expect(card.locator('.queue-item-note')).toHaveCount(1)
+
+    await screenshot(page, 'staff-queue-note-labels.png')
+  } finally {
+    await page.request.patch(`/api/staff/orders/${createdOrder.id}`, {
+      data: { status: 'cancelled' },
+    })
+  }
 })
 
 test('repeated order actions have distinct accessible names', async ({ page }) => {
