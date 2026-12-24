@@ -405,3 +405,9 @@ def test_fix_prompt_references_prefetched_context() -> None:
     fix = (AGENT_PROMPTS / "fix-prompt.md").read_text(encoding="utf-8")
     assert "pre-fetched" in fix.lower() or "prefetched" in fix.lower()
     assert "Pre-fetched issue + spec context" in fix
+
+
+def test_read_mode_agent_run_ignores_project_claude_settings_and_mcp() -> None:
+    agent_run = (SCRIPTS / "agent-run.sh").read_text(encoding="utf-8")
+    assert "--setting-sources user" in agent_run
+    assert "--strict-mcp-config" in agent_run

@@ -93,7 +93,9 @@ case "$agent" in
 
     cli_args=(--output-format text)
     if [ "$mode" = "read" ]; then
-      cli_args+=(--allowedTools "$ALLOWED_TOOLS" --disallowedTools "$DISALLOWED_TOOLS")
+      # Ignore project/local Claude settings/hooks and MCP configs from the checkout: a
+      # prompt-injected workspace must not execute code in a token-bearing review job.
+      cli_args+=(--allowedTools "$ALLOWED_TOOLS" --disallowedTools "$DISALLOWED_TOOLS" --setting-sources user --strict-mcp-config)
     elif [ "$mode" = "write" ]; then
       cli_args+=(--dangerously-skip-permissions)
     fi
