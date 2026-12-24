@@ -421,5 +421,64 @@ def test_token_bearing_workspace_overlays_strip_git_and_symlinks() -> None:
 
 def test_token_bearing_artifacts_are_validated_before_extraction() -> None:
     workflow = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
-    assert workflow.count("artifact contains unsafe entries") >= 10
+    assert workflow.count("/tmp/harness/scripts/validate_artifact_tar.py") >= 10
     assert workflow.count("tar --no-same-owner --no-same-permissions -xzf") >= 10
+    security = (WORKFLOWS.parent / "scripts" / "validate_artifact_tar.py").read_text(
+        encoding="utf-8"
+    )
+    assert "artifact contains unsafe entries" in security
+
+
+def _make_tar(path, members):
+    import io
+    import tarfile
+
+    with tarfile.open(path, "w:gz") as tf:
+        for name, kind in members:
+            info = tarfile.TarInfo(name)
+            if kind == "file":
+                data = b"hello"
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+            elif kind == "dir":
+                info.type = tarfile.DIRTYPE
+                tf.addfile(info)
+            elif kind == "symlink":
+                info.type = tarfile.SYMTYPE
+                info.linkname = "/etc/passwd"
+                tf.addfile(info)
+            elif kind == "hardlink":
+                info.type = tarfile.LNKTYPE
+                info.linkname = "src/x.ts"
+                tf.addfile(info)
+
+
+def test_artifact_tar_validator_accepts_safe_and_rejects_unsafe(tmp_path) -> None:
+    import subprocess
+
+    script = WORKFLOWS.parent / "scripts" / "validate_artifact_tar.py"
+    safe = tmp_path / "safe.tar.gz"
+    _make_tar(safe, [("src/", "dir"), ("src/x.ts", "file")])
+    ok = subprocess.run(
+        ["python3", str(script), str(safe)], capture_output=True, text=True, check=False
+    )
+    assert ok.returncode == 0, ok.stderr
+
+    cases = {
+        "traversal.tar.gz": [("../escape.txt", "file")],
+        "absolute.tar.gz": [("/tmp/abs.txt", "file")],
+        "symlink.tar.gz": [("link", "symlink")],
+        "hardlink.tar.gz": [("hard", "hardlink")],
+        "git.tar.gz": [(".git/config", "file")],
+    }
+    for filename, members in cases.items():
+        bad = tmp_path / filename
+        _make_tar(bad, members)
+        proc = subprocess.run(
+            ["python3", str(script), str(bad)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode != 0, filename
+        assert "unsafe entries" in proc.stderr
