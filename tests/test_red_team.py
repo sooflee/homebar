@@ -1033,4 +1033,6 @@ def test_workflow_preserves_private_findings_encrypted_on_filing_failure() -> No
     script = (ROOT / ".github" / "scripts" / "red-team.sh").read_text()
     assert "needs-private-upload" in script
     # Cap check must happen after the dedupe/duplicate check.
-    assert script.index("if duplicate_of:") < script.index("if len(selected_findings) >= MAX_FINDINGS:")
+    assert script.index("if duplicate_of:") < script.index(
+        "if len(selected_findings) >= MAX_FINDINGS:"
+    )
