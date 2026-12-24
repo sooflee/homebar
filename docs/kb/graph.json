@@ -1383,6 +1383,13 @@
       "label": "Isolate write-mode agents in tokenless jobs (build + review revision)",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/161"
+    },
+    {
+      "id": "issue:166",
+      "type": "issue",
+      "label": "Label order and item notes on staff queue cards",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/166"
     }
   ],
   "edges": [
@@ -3077,6 +3084,26 @@
       "rel": "serves"
     },
     {
+      "from": "cap:build-pipeline",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:fixer-agent",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:166",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:review-loop",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
       "from": "issue:161",
       "to": "goal:agent-workflow",
       "rel": "serves"
@@ -3087,19 +3114,9 @@
       "rel": "serves"
     },
     {
-      "from": "cap:build-pipeline",
-      "to": "issue:161",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:review-loop",
-      "to": "issue:161",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:fixer-agent",
-      "to": "issue:161",
-      "rel": "tracked_by"
+      "from": "issue:166",
+      "to": "goal:staff-operations",
+      "rel": "serves"
     }
   ]
 }

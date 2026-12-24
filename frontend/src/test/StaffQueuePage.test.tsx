@@ -373,6 +373,62 @@ describe('StaffQueuePage auth and headings', () => {
   })
 })
 
+describe('StaffQueuePage note labels', () => {
+  it('labels order and item notes so they cannot be misattributed', async () => {
+    const order = createOrder({
+      id: 'order-group',
+      guest_name: 'Group Guest',
+      note: 'No ice on the Negroni',
+      items: [
+        {
+          id: 'item-negroni',
+          drink_id: 'drink-negroni',
+          drink_name: 'Negroni',
+          unit_price_cents: 1200,
+          quantity: 1,
+          note: 'extra orange',
+        },
+        {
+          id: 'item-margarita',
+          drink_id: 'drink-margarita',
+          drink_name: 'Margarita',
+          unit_price_cents: 1100,
+          quantity: 1,
+          note: '',
+        },
+        {
+          id: 'item-old-fashioned',
+          drink_id: 'drink-old-fashioned',
+          drink_name: 'Old Fashioned',
+          unit_price_cents: 1300,
+          quantity: 1,
+          note: '',
+        },
+      ],
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [order] })
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const card = (await screen.findByText('Group Guest')).closest('li')
+    expect(card).toBeTruthy()
+
+    const items = Array.from(card?.querySelectorAll<HTMLElement>('.queue-item') ?? [])
+    const negroni = items.find((item) => item.textContent?.includes('Negroni'))
+    const margarita = items.find((item) => item.textContent?.includes('Margarita'))
+    const oldFashioned = items.find((item) => item.textContent?.includes('Old Fashioned'))
+
+    expect(negroni?.querySelector('.queue-item-note')?.textContent).toBe('Note: extra orange')
+    expect(margarita?.querySelector('.queue-item-note')).toBeNull()
+    expect(oldFashioned?.querySelector('.queue-item-note')).toBeNull()
+    expect(card?.querySelector('.queue-note')?.textContent).toBe('Note: No ice on the Negroni')
+    expect(card?.querySelector('.queue-item .queue-note')).toBeNull()
+  })
+})
+
 describe('StaffQueuePage polling lifecycle', () => {
   afterEach(() => {
     vi.useRealTimers()
@@ -660,8 +716,8 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     const card = (await screen.findByText('Note Guest')).closest('li')
-    expect(card?.querySelector('.queue-note')?.textContent).toBe('Table 3')
-    expect(card?.querySelector('.queue-item-note')?.textContent).toBe('No ice, extra lime')
+    expect(card?.querySelector('.queue-note')?.textContent).toBe('Note: Table 3')
+    expect(card?.querySelector('.queue-item-note')?.textContent).toBe('Note: No ice, extra lime')
   })
 
   it('confirms and reveals a newly created walk-up order', async () => {
