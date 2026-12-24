@@ -1,10 +1,11 @@
 name: Merge gate
 
-# Low-risk auto-merge on GitHub Free (no branch protection/auto-merge available on private
-# repos): when a PR has risk:low + goal:aligned + agent:reviewed, none of the blocking labels,
-# a MERGEABLE state and ALL required checks green (api, web, e2e, review, alignment), it is
-# squash-merged with the writer PAT so post-merge workflows run. Risk med/high or any
-# needs-* label always stays for a human.
+# Risk-tier auto-merge on GitHub Free (no branch protection/auto-merge available on private
+# repos): risk:low, or small risk:med (<=300 changed lines, no protected auth/db/migrations/
+# .github/deploy/lockfile paths per scripts/merge_policy.py), with goal:aligned +
+# agent:reviewed, none of the blocking labels, a MERGEABLE state and ALL required checks green
+# (api, web, e2e, review, alignment), is squash-merged with the writer PAT so post-merge
+# workflows run. risk:high, large/protected risk:med, or any needs-* label stays for a human.
 on:
   workflow_run:
     workflows: ["CI", "Review", "Goal alignment"]

@@ -56,7 +56,8 @@ Agent role variables: `AGENT_CONFLICT` / `AGENT_MODEL_CONFLICT` (fallback `AGENT
 - **Fix checks** (`fix-checks.sh`) repairs red CI/Review on an open PR; **Conflict repair**
   fixes branch conflicts first (merge `main` + resolve markers + verify) and pushes so the
   normal checks run on the merged branch.
-- **Merge gate** auto-merges only `risk:low` PRs that are `MERGEABLE` with green checks; it
-  no longer has to wait on a human for conflict resolution.
+- **Merge gate** auto-merges `risk:low` PRs and small safe `risk:med` PRs (per
+  `scripts/merge_policy.py`: ≤300 changed lines, no protected paths) that are `MERGEABLE` with
+  green checks; it no longer has to wait on a human for conflict resolution.
 - **Scheduler** still blocks *unbuilt* approved issues whose predicted files overlap open
   PRs; conflict repair only updates already-open PR branches.

@@ -17,7 +17,7 @@
 | **Spec** | Agent-drafted, human-reviewed implementation contract posted as an issue comment (`<!-- homebar-agent:spec -->`); the issue is the source of truth. |
 | **`spec:ready-for-review` / `spec:approved`** | Labels: draft awaiting human review; approved and eligible for the build workflow. |
 | **Lane** | Work category label: `lane:bug`, `lane:test`, `lane:docs`, `lane:deps`, `lane:feature`, `lane:refactor`. |
-| **Risk tier** | `risk:low`, `risk:med`, `risk:high` — set from the spec header; future auto-merge eligibility input. |
+| **Risk tier** | `risk:low`, `risk:med`, `risk:high` — set from the spec header; drives merge-gate auto-merge eligibility (`low` always, `med` only when ≤300 lines and no protected paths, `high` human-only). |
 | **Repro gate** | Harness step proving the PR's primary tests fail on `origin/main` (with only test files overlaid) and pass on the branch. |
 | **Demo bar** | Seeded local bar (`demo-bar`, "The Home Bar") from `scripts/seed_demo.py` used by Playwright tests and screenshots. |
 | **`SHOT_DIR`** | Env var pointing to where Playwright's `screenshot()` helper writes PNGs during the build workflow (`/tmp/ui-shots`). |

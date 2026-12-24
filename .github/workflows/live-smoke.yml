@@ -106,6 +106,20 @@ jobs:
           set -o pipefail
           npm run test:live 2>&1 | tee /tmp/live-smoke.log
 
+      - name: Close resolved live-smoke issue on success
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:live-smoke --limit 1 --json number -q '.[0].number // ""')"
+          if [ -n "$existing" ]; then
+            run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "✅ Live smoke passed (${run_url}) — closing this issue."
+            gh issue close "$existing" --repo "$GITHUB_REPOSITORY" --reason completed
+            echo "Closed resolved live-smoke issue #$existing"
+          fi
+
       - name: Open or update a deduped bug issue on failure
         if: failure()
         env:

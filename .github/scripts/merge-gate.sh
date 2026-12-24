@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Low-risk merge gate: when a PR has risk:low + goal:aligned + agent:reviewed, none of the
-# blocking labels, MERGEABLE state and ALL required checks green, squash-merge it (deleting
-# the branch) using the writer PAT so push workflows on main run.
+# Risk-tier merge gate: risk:low and small risk:med PRs (<=300 changed lines, no protected
+# paths per scripts/merge_policy.py) with goal:aligned + agent:reviewed, no blocking labels,
+# MERGEABLE state and ALL required checks green are squash-merged (deleting the branch) using
+# the writer PAT so push workflows on main run. risk:high, large med diffs, and med PRs
+# touching auth/db/migrations/workflows/deploy/lockfiles stay for a human.
 #
 # Replaces native GitHub auto-merge + branch protection, which are unavailable on this
 # private repo under GitHub Free. Run from the Merge gate workflow on check completions,
@@ -11,6 +13,7 @@
 #      HEAD_BRANCH (workflow_run); REQUIRED_CHECKS (default "api web e2e review alignment").
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 : "${GH_TOKEN:?GH_TOKEN must be set}"
 REQUIRED_CHECKS="${REQUIRED_CHECKS:-api web e2e review alignment}"
@@ -34,13 +37,17 @@ if [ -z "$PR_NUMBER" ]; then
 fi
 
 info="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
-  --json state,isDraft,labels,mergeable,mergeStateStatus,headRefName,headRefOid)"
+  --json state,isDraft,labels,mergeable,mergeStateStatus,headRefName,headRefOid,additions,deletions,files)"
 state="$(printf '%s' "$info" | jq -r '.state')"
 head_sha="$(printf '%s' "$info" | jq -r '.headRefOid')"
 draft="$(printf '%s' "$info" | jq -r '.isDraft')"
 branch="$(printf '%s' "$info" | jq -r '.headRefName')"
 mergeable="$(printf '%s' "$info" | jq -r '.mergeable')"
 labels="$(printf '%s' "$info" | jq -r '[.labels[].name] | join(" ")')"
+additions="$(printf '%s' "$info" | jq -r '.additions // 0')"
+deletions="$(printf '%s' "$info" | jq -r '.deletions // 0')"
+files_file="$(mktemp)"
+printf '%s' "$info" | jq -r '.files[]?.path // empty' > "$files_file"
 
 if [ "$state" != "OPEN" ] || [ "$draft" = "true" ]; then
   echo "merge-gate: PR #$PR_NUMBER is $state$( [ "$draft" = "true" ] && echo ' (draft)') — skipping"
@@ -51,20 +58,40 @@ is_dependabot=0
 case "$branch" in
   dependabot/*) is_dependabot=1 ;;
 esac
-if [ "$is_dependabot" -eq 1 ]; then
-  # Dependabot PR workflows get no repository secrets, so AI review/alignment cannot run.
-  # For grouped dependency bumps, CI checks + risk:low + no blocking labels are enough.
-  echo "merge-gate: dependabot PR — requiring CI checks (api web e2e) + risk:low only"
-  REQUIRED_LABELS="risk:low"
-  REQUIRED_CHECKS="api web e2e"
-fi
-
 echo "merge-gate: PR #$PR_NUMBER branch=$branch mergeable=$mergeable labels=$labels dependabot=$is_dependabot"
 
 skip() {
   echo "merge-gate: not merging yet — $1"
   exit 0
 }
+
+policy_mode="$(python3 "$SCRIPT_DIR/../../scripts/merge_policy.py" \
+  --labels "$labels" \
+  --files-file "$files_file" \
+  --additions "$additions" \
+  --deletions "$deletions" \
+  --dependabot "$is_dependabot" 2>&1)" || {
+  skip "$policy_mode"
+}
+case "$policy_mode" in
+  low)
+    REQUIRED_LABELS="risk:low goal:aligned agent:reviewed"
+    ;;
+  med)
+    REQUIRED_LABELS="risk:med goal:aligned agent:reviewed"
+    echo "merge-gate: risk:med auto-merge policy satisfied (${additions}+${deletions} lines, no protected paths)"
+    ;;
+  dependabot)
+    # Dependabot PR workflows get no repository secrets, so AI review/alignment cannot run.
+    # For grouped dependency bumps, CI checks + risk:low + no blocking labels are enough.
+    echo "merge-gate: dependabot PR — requiring CI checks (api web e2e) + risk:low only"
+    REQUIRED_LABELS="risk:low"
+    REQUIRED_CHECKS="api web e2e"
+    ;;
+  *)
+    skip "unexpected merge policy mode '$policy_mode'"
+    ;;
+esac
 
 for label in $REQUIRED_LABELS; do
   case " $labels " in *" $label "*) ;; *) skip "missing label $label" ;; esac
