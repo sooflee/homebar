@@ -43,10 +43,10 @@ if (
     parts.scheme != "http"
     or parts.username
     or parts.password
-    or parts.hostname not in {"127.0.0.1", "localhost", "::1"}
+    or parts.hostname not in {"127.0.0.1", "localhost"}
 ):
     print(
-        "red-team: refusing target: only plain http loopback (127.0.0.1/localhost/::1) "
+        "red-team: refusing target: only plain http loopback (127.0.0.1/localhost) "
         "seeded demo targets are in scope",
         file=sys.stderr,
     )
@@ -79,10 +79,6 @@ cleanup() {
 trap cleanup EXIT
 
 if [ "$START_SERVER" = "1" ]; then
-  if [ "$target_host" = "::1" ]; then
-    echo "red-team: RED_TEAM_START_SERVER=1 binds 127.0.0.1; use a 127.0.0.1/localhost target" >&2
-    exit 2
-  fi
   db_path="$(mktemp /tmp/homebar-red-team-XXXXXX.db)"
   rm -f "$db_path"
   server_log="$(mktemp /tmp/homebar-red-team-server-XXXXXX.log)"
@@ -179,7 +175,7 @@ if (
     parts.scheme != "http"
     or parts.username
     or parts.password
-    or parts.hostname not in {"127.0.0.1", "localhost", "::1"}
+    or parts.hostname not in {"127.0.0.1", "localhost"}
 ):
     print("red-team: refusing non-loopback target", file=sys.stderr)
     sys.exit(2)

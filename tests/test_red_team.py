@@ -411,6 +411,7 @@ def test_target_scope_rejects_production_and_non_loopback_targets(tmp_path: Path
         "http://127.0.0.1:99999",
         "http://127.0.0.1:0",
         "http://localhost:0",
+        "http://[::1]:8100",
         "http://127.0.0.1:notaport",
         "ftp://127.0.0.1:8100",
     ]
