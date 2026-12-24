@@ -118,6 +118,7 @@ function OrderCard({ order, currency, slug }: { order: Order; currency: string; 
         <Link
           to={`/b/${encodeURIComponent(slug)}?reorder=${encodeURIComponent(order.id)}`}
           className="order-again-link"
+          aria-label={`Order again: ${describeOrder(order)} placed ${formatTime(order.created_at)}`}
         >
           Order again
         </Link>

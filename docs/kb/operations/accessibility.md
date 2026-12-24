@@ -127,15 +127,34 @@ the visible text, styling, disabled state, and click behavior unchanged:
 - `frontend/src/pages/AdminShiftCodesPage.tsx` revoke actions:
   `aria-label={`Revoke shift code ${code.label || 'Unlabeled'} created ${formatTime(code.created_at)}`}`
   — the visible text stays `Revoke`.
+- `frontend/src/MenuManager.tsx` category actions:
+  `aria-label={`Edit category ${category.name}`}` and
+  `aria-label={`Delete category ${category.name}`}` — e.g. `Edit category Classics`,
+  `Delete category Beer & Wine`; visible text stays `Edit` / `Delete`.
+- `frontend/src/MenuManager.tsx` drink actions:
+  `aria-label={`${drink.is_available ? 'Mark sold out' : 'Mark available'} ${drink.name}`}`,
+  `aria-label={`Edit drink ${drink.name}`}`, and
+  `aria-label={`Delete drink ${drink.name}`}` — e.g. `Mark sold out Negroni`,
+  `Mark available House Lager`, `Edit drink Negroni`, `Delete drink Negroni`; visible text
+  stays `Mark sold out` / `Mark available` / `Edit` / `Delete`.
+- `frontend/src/pages/GuestOrdersPage.tsx` reorder links:
+  `aria-label={`Order again: ${describeOrder(order)} placed ${formatTime(order.created_at)}`}`
+  — e.g. `Order again: Order for Alex (Negroni × 1, Margarita × 1) placed …`; visible text
+  stays `Order again` and the `?reorder=<order.id>` URL is unchanged.
 
 Screen-reader and voice-control users can then target the right row instead of hearing
-repeated bare `Accept` / `Cancel` / `Revoke` names. Covered by
-`frontend/src/test/StaffQueuePage.test.tsx`,
-`frontend/src/test/AdminShiftCodesPage.test.tsx`, `frontend/e2e/staff-queue.spec.ts`
-(`repeated order actions have distinct accessible names`), and
-`frontend/e2e/admin-shift-codes.spec.ts` (`repeated revoke buttons have distinct accessible
-names`). Two rows with the same guest name (or two unnamed `Guest` orders) still share a name
-by design; disambiguating those is a possible follow-up.
+repeated bare `Accept` / `Cancel` / `Revoke` / `Edit` / `Delete` / `Order again` names.
+Covered by `frontend/src/test/StaffQueuePage.test.tsx`,
+`frontend/src/test/AdminShiftCodesPage.test.tsx`,
+`frontend/src/test/MenuManager.test.tsx`, `frontend/src/test/GuestReorder.test.tsx`,
+`frontend/e2e/staff-queue.spec.ts` (`repeated order actions have distinct accessible
+names`), `frontend/e2e/admin-shift-codes.spec.ts` (`repeated revoke buttons have distinct
+accessible names`), `frontend/e2e/menu-manager.spec.ts` (`repeated menu-manager row actions
+have distinct accessible names`), and `frontend/e2e/guest-orders.spec.ts` (`repeated Order
+again links have distinct accessible names`). Two rows with the same guest name (or two
+unnamed `Guest` orders), two menu rows with the same name, or two orders with identical
+guest name, items, and creation time still share a name by design; disambiguating those is a
+possible follow-up.
 
 ## Local commands
 

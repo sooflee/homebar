@@ -234,11 +234,62 @@ describe('guest reorder', () => {
     expect(cards).toHaveLength(2)
     const expectedIds = ['order-preparing', 'order-served']
     cards.forEach((card, index) => {
-      const link = within(card).getByRole('link', { name: 'Order again' })
+      const link = within(card).getByRole('link', {
+        name: /^Order again: Order for Alex \(Negroni × 1\) placed /,
+      })
+      expect(link.textContent).toBe('Order again')
       const href = link.getAttribute('href') ?? ''
       expect(href).toBe(`/b/demo-bar?reorder=${expectedIds[index]}`)
       expect(href).not.toContain('guest_token')
     })
+  })
+
+  it('repeated Order again links have distinct accessible names', async () => {
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+    const orders = [
+      {
+        ...makeOrder('order-negroni', 'preparing', 'Negroni'),
+        created_at: '2026-12-20T22:50:00Z',
+      },
+      {
+        ...makeOrder('order-margarita', 'preparing', 'Margarita'),
+        created_at: '2026-12-20T22:51:00Z',
+      },
+      {
+        ...makeOrder('order-water', 'served', 'Sparkling Water'),
+        created_at: '2026-12-20T22:52:00Z',
+      },
+      {
+        ...makeOrder('order-negroni-2', 'preparing', 'Negroni'),
+        created_at: '2026-12-20T22:53:00Z',
+      },
+    ]
+    installFetch({ orders })
+    render(
+      <MemoryRouter initialEntries={['/b/demo-bar/orders']}>
+        <Routes>
+          <Route path="/b/:slug/orders" element={<GuestOrdersPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { name: 'Your orders' })
+    const links = screen.getAllByRole('link', { name: /^Order again: / })
+    expect(links).toHaveLength(4)
+    const expectedItems = ['Negroni × 1', 'Margarita × 1', 'Sparkling Water × 1', 'Negroni × 1']
+    links.forEach((link, index) => {
+      expect(link.textContent).toBe('Order again')
+      expect(link.getAttribute('aria-label')).toMatch(
+        new RegExp(`^Order again: Order for Alex \\(${expectedItems[index]}\\) placed `),
+      )
+      expect(link.getAttribute('href')).toBe(`/b/demo-bar?reorder=${orders[index].id}`)
+    })
+    const labels = links.map((link) => link.getAttribute('aria-label'))
+    expect(new Set(labels).size).toBe(4)
+    // Identical item sets are disambiguated by the placed timestamp in the aria-label.
+    const negroniLabels = labels.filter((label) => label?.includes('(Negroni × 1)'))
+    expect(negroniLabels).toHaveLength(2)
+    expect(negroniLabels[0]).not.toBe(negroniLabels[1])
   })
 
   it('GuestMenu prefills the cart from the reorder param and opens it without submitting', async () => {
