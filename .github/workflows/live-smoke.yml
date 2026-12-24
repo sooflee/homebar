@@ -112,6 +112,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
+          gh label create source:live-smoke --repo "$GITHUB_REPOSITORY" --color d73a4a --description "Failure issue for the Live smoke workflow" --force || true
           existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:live-smoke --limit 1 --json number -q '.[0].number // ""')"
           if [ -n "$existing" ]; then
             run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
