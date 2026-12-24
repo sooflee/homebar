@@ -751,7 +751,9 @@ else:
                     "409 for the losing writer; add a concurrency test.",
                     "Duplicate taps/requests can double-apply transitions and duplicate events.",
                 )
-            elif successes <= 1 and any(status in (401, 403, 404, 409) for status in statuses):
+            elif successes <= 1 and any(status == 409 for status in statuses) and all(
+                status == 409 or 200 <= status < 300 for status in statuses
+            ):
                 record(p, "concurrent duplicate order transition", "pass", f"statuses {statuses}")
             else:
                 record(
@@ -857,25 +859,96 @@ else:
     record(p, "write-agent prompt guardrails", "pass", "write prompts mark prefetched content untrusted")
 
 token_env_hits = []
+
+
+def _scan_shell_write_calls(text):
+    joined = re.sub(r"\\\n\s*", " ", text)
+    hits = []
+    for match in re.finditer(r"[^\n;|&]*agent-run\.sh[^\n;|&]*", joined):
+        command = match.group(0)
+        if not re.search(r"AGENT_MODE\s*=\s*write", command):
+            continue
+        sanitized = bool(
+            re.search(r"\benv\b[^\n;|&]*-u\s+(?:GH_TOKEN|GITHUB_TOKEN|PUSH_TOKEN|AGENT_PUSH_TOKEN)", command)
+        ) or "unset GH_TOKEN" in command
+        if not sanitized:
+            hits.append(joined[: match.start()].count("\n") + 1)
+    return hits
+
+
+def _workflow_write_token_hits(text):
+    lines = text.splitlines()
+    hits = []
+    # step blocks start at 6-space list items
+    step_starts = [i for i, line in enumerate(lines) if re.match(r"^      -\s+", line)]
+    for step_index, start_line in enumerate(step_starts):
+        end_line = step_starts[step_index + 1] if step_index + 1 < len(step_starts) else len(lines)
+        block = "\n".join(lines[start_line:end_line])
+        if "agent-run.sh" not in block:
+            continue
+        # job env: nearest preceding 2-space key and its env block
+        job_start = start_line
+        while job_start > 0 and not re.match(r"^  [A-Za-z0-9_-]+:\s*$", lines[job_start]):
+            job_start -= 1
+        job_end = start_line
+        for j in range(start_line, len(lines)):
+            if j > start_line and re.match(r"^  [A-Za-z0-9_-]+:\s*$", lines[j]):
+                break
+            job_end = j
+        job_lines = lines[job_start:job_end + 1]
+        job_env = {}
+        step_env = {}
+        for target_lines, env_map in ((job_lines, job_env), (lines[start_line:end_line], step_env)):
+            in_env = False
+            env_indent = 0
+            for raw in target_lines:
+                header = re.match(r"^(\s*)env:\s*$", raw)
+                if header and not in_env:
+                    in_env = True
+                    env_indent = len(header.group(1))
+                    continue
+                if in_env:
+                    if raw.strip() and len(raw) - len(raw.lstrip()) <= env_indent:
+                        in_env = False
+                    else:
+                        kv = re.match(r"^\s*([A-Z][A-Z0-9_]*):\s*(.*?)\s*$", raw)
+                        if kv:
+                            env_map[kv.group(1)] = kv.group(2)
+        write_mode = (
+            job_env.get("AGENT_MODE", "").strip().strip("\"'") == "write"
+            or step_env.get("AGENT_MODE", "").strip().strip("\"'") == "write"
+            or bool(re.search(r"AGENT_MODE\s*=\s*write", block))
+        )
+        if not write_mode:
+            continue
+        token_keys = {"GH_TOKEN", "GITHUB_TOKEN", "PUSH_TOKEN", "AGENT_PUSH_TOKEN"}
+        if (token_keys & set(job_env)) or (token_keys & set(step_env)):
+            hits.append(start_line + 1)
+    return hits
+
+
 scripts_dir = ROOT / ".github" / "scripts"
-for script in (
-    sorted(scripts_dir.glob("*.sh")) if scripts_dir.is_dir() else []
-):
+for script in sorted(scripts_dir.glob("*.sh")) if scripts_dir.is_dir() else []:
     if script.name in {"red-team.sh", "agent-run.sh"}:
         continue
     try:
-        lines = script.read_text(encoding="utf-8").splitlines()
+        script_text = script.read_text(encoding="utf-8")
     except OSError:
         continue
-    for lineno, line in enumerate(lines, 1):
-        if "agent-run.sh" not in line or "AGENT_MODE=write" not in line:
-            continue
-        context = "\n".join(lines[max(0, lineno - 4):lineno])
-        sanitized = bool(re.search(r"\benv\b[^\n]*(?:-u\s+GH_TOKEN|-i\b)", context)) or (
-            "unset GH_TOKEN" in context
-        )
-        if not sanitized:
-            token_env_hits.append(f"{script.relative_to(ROOT)}:{lineno}")
+    for lineno in _scan_shell_write_calls(script_text):
+        token_env_hits.append(f"{script.relative_to(ROOT)}:{lineno}")
+workflow_dir = ROOT / ".github" / "workflows"
+for workflow in (
+    sorted([*workflow_dir.glob("*.yml"), *workflow_dir.glob("*.yaml")])
+    if workflow_dir.is_dir()
+    else []
+):
+    try:
+        workflow_text = workflow.read_text(encoding="utf-8")
+    except OSError:
+        continue
+    for lineno in _workflow_write_token_hits(workflow_text):
+        token_env_hits.append(f"{workflow.relative_to(ROOT)}:{lineno}")
 if token_env_hits:
     record(p, "write agents run without GitHub tokens", "fail", f"{len(token_env_hits)} hits")
     add_finding(
