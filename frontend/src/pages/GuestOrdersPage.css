@@ -114,6 +114,11 @@
   gap: 0.5rem;
 }
 
+.order-guest-name {
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .order-status-badge {
   display: inline-block;
   padding: 0.25rem 0.7rem;
@@ -205,10 +210,6 @@
 .order-history-status {
   font-weight: 600;
   color: var(--ink);
-}
-
-.order-history-actor {
-  text-transform: capitalize;
 }
 
 .order-card-actions {
