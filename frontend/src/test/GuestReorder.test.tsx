@@ -259,6 +259,10 @@ describe('guest reorder', () => {
         ...makeOrder('order-water', 'served', 'Sparkling Water'),
         created_at: '2026-12-20T22:52:00Z',
       },
+      {
+        ...makeOrder('order-negroni-2', 'preparing', 'Negroni'),
+        created_at: '2026-12-20T22:53:00Z',
+      },
     ]
     installFetch({ orders })
     render(
@@ -271,8 +275,8 @@ describe('guest reorder', () => {
 
     await screen.findByRole('heading', { name: 'Your orders' })
     const links = screen.getAllByRole('link', { name: /^Order again: / })
-    expect(links).toHaveLength(3)
-    const expectedItems = ['Negroni × 1', 'Margarita × 1', 'Sparkling Water × 1']
+    expect(links).toHaveLength(4)
+    const expectedItems = ['Negroni × 1', 'Margarita × 1', 'Sparkling Water × 1', 'Negroni × 1']
     links.forEach((link, index) => {
       expect(link.textContent).toBe('Order again')
       expect(link.getAttribute('aria-label')).toMatch(
@@ -281,7 +285,11 @@ describe('guest reorder', () => {
       expect(link.getAttribute('href')).toBe(`/b/demo-bar?reorder=${orders[index].id}`)
     })
     const labels = links.map((link) => link.getAttribute('aria-label'))
-    expect(new Set(labels).size).toBe(3)
+    expect(new Set(labels).size).toBe(4)
+    // Identical item sets are disambiguated by the placed timestamp in the aria-label.
+    const negroniLabels = labels.filter((label) => label?.includes('(Negroni × 1)'))
+    expect(negroniLabels).toHaveLength(2)
+    expect(negroniLabels[0]).not.toBe(negroniLabels[1])
   })
 
   it('GuestMenu prefills the cart from the reorder param and opens it without submitting', async () => {

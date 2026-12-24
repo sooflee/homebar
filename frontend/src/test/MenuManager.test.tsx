@@ -169,6 +169,10 @@ describe('MenuManager repeated row action names', () => {
       name: 'Delete category Beer & Wine',
     })
     expect(deleteCategory.textContent).toBe('Delete')
+    const deleteCategoryClassics = within(categoriesSection).getByRole('button', {
+      name: 'Delete category Classics',
+    })
+    expect(deleteCategoryClassics.textContent).toBe('Delete')
 
     const markSoldOut = within(drinksSection).getByRole('button', {
       name: 'Mark sold out Negroni',
@@ -188,10 +192,15 @@ describe('MenuManager repeated row action names', () => {
     const categoryLabels = Array.from(
       categoriesSection.querySelectorAll('.item-actions button'),
     ).map((button) => button.getAttribute('aria-label'))
+    expect(categoryLabels).toHaveLength(categories.length * 2)
+    expect(categoryLabels.every((label) => typeof label === 'string' && label.length > 0)).toBe(
+      true,
+    )
     expect(new Set(categoryLabels).size).toBe(categoryLabels.length)
     const drinkLabels = Array.from(drinksSection.querySelectorAll('.item-actions button')).map(
       (button) => button.getAttribute('aria-label'),
     )
+    expect(drinkLabels.every((label) => typeof label === 'string' && label.length > 0)).toBe(true)
     expect(new Set(drinkLabels).size).toBe(drinkLabels.length)
   })
 })

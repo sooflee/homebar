@@ -217,6 +217,7 @@ test('repeated menu-manager row actions have distinct accessible names', async (
       buttons.map((button) => button.getAttribute('aria-label')),
     )
     expect(labels.length).toBeGreaterThan(0)
+    expect(labels.every((label) => typeof label === 'string' && label.length > 0)).toBe(true)
     expect(new Set(labels).size).toBe(labels.length)
   }
   await screenshot(page, 'menu-manager-accessible-row-names.png')
