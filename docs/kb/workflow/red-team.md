@@ -16,7 +16,7 @@ against a **local seeded demo server** with an explicit rules-of-engagement cont
 
 ## Rules of engagement
 
-1. **Targets:** plain-HTTP loopback only (`http://127.0.0.1`, `localhost`, `[::1]`). The
+1. **Targets:** plain-HTTP loopback only (`http://127.0.0.1`, `localhost`, `127.0.0.1`/`localhost`). The
    workflow hardcodes `RED_TEAM_TARGET=http://127.0.0.1:8100` and seeds the local demo bar
    (`scripts/seed_demo.py`, local SQLite + local-only `SESSION_SECRET`). Production
    (`homebar-8d5.pages.dev`, `*.workers.dev`), staging, third-party hosts, `https` URLs, and

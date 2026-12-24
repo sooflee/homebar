@@ -79,6 +79,22 @@ cleanup() {
 trap cleanup EXIT
 
 if [ "$START_SERVER" = "1" ]; then
+  # Fail closed if anything already listens on the loopback target port: never probe or
+  # mutate an unrelated server whose /api/health happens to answer.
+  if ! python3 - "$target_port" <<'PY' 2>/dev/null
+import socket
+import sys
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+try:
+    sock.bind(("127.0.0.1", int(sys.argv[1])))
+finally:
+    sock.close()
+PY
+  then
+    echo "red-team: refusing to start: loopback port $target_port is already in use" >&2
+    exit 2
+  fi
   db_path="$(mktemp /tmp/homebar-red-team-XXXXXX.db)"
   rm -f "$db_path"
   server_log="$(mktemp /tmp/homebar-red-team-server-XXXXXX.log)"
@@ -100,6 +116,9 @@ if [ "$START_SERVER" = "1" ]; then
   server_pid=$!
   ready=0
   for _ in $(seq 1 60); do
+    if ! kill -0 "$server_pid" 2>/dev/null; then
+      break
+    fi
     if python3 - "$target_host" "$target_port" <<'PY' 2>/dev/null
 import sys
 import urllib.request
@@ -107,10 +126,9 @@ import urllib.request
 urllib.request.urlopen(f"http://{sys.argv[1]}:{sys.argv[2]}/api/health", timeout=1).read()
 PY
     then
-      ready=1
-      break
-    fi
-    if ! kill -0 "$server_pid" 2>/dev/null; then
+      if kill -0 "$server_pid" 2>/dev/null; then
+        ready=1
+      fi
       break
     fi
     sleep 0.5

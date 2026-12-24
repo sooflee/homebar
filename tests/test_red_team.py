@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -984,6 +985,7 @@ def test_graph_docs_prompt_and_kb_reference_red_team() -> None:
         ".github/agent/red-team-prompt.md",
         "docs/kb/workflow/red-team.md",
         "tests/test_red_team.py",
+        ".github/scripts/encrypt_red_team_evidence.sh",
     }
     assert nodes["issue:174"]["url"] == "https://github.com/sooflee/homebar/issues/174"
     edges = {(edge["from"], edge["to"], edge["rel"]) for edge in graph["edges"]}
@@ -1112,3 +1114,20 @@ def test_dedupe_runs_before_max_findings_cap(tmp_path: Path, fake_server: Any) -
     assert "duplicate" in statuses
     assert statuses.count("created") == 2
     assert "capped" in statuses
+
+
+def test_start_server_fails_closed_when_target_port_already_in_use(tmp_path: Path) -> None:
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+    try:
+        harness = Harness(tmp_path)
+        proc = harness.run(
+            target=f"http://127.0.0.1:{port}",
+            env_extra={"RED_TEAM_START_SERVER": "1"},
+        )
+        assert proc.returncode == 2
+        assert "already in use" in proc.stderr
+    finally:
+        listener.close()
