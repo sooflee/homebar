@@ -233,6 +233,9 @@
 }
 
 .queue-item-note {
+  margin-left: 0.75rem;
+  padding-left: 0.5rem;
+  border-left: 2px solid #d8c8b2;
   font-size: 0.85rem;
   font-weight: 400;
   color: var(--ink-soft);
@@ -240,8 +243,11 @@
 
 .queue-note {
   margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.5rem;
+  background: #f4ecdf;
   font-size: 0.9rem;
-  color: var(--ink-soft);
+  color: var(--ink);
 }
 
 .queue-total {

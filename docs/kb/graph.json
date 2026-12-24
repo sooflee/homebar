@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -1376,6 +1376,13 @@
       "label": "Strip GitHub tokens from write-agent steps and prefetch issue/spec context",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/155"
+    },
+    {
+      "id": "issue:166",
+      "type": "issue",
+      "label": "Label order and item notes on staff queue cards",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/166"
     }
   ],
   "edges": [
@@ -3068,6 +3075,16 @@
       "from": "issue:155",
       "to": "goal:quality-operability",
       "rel": "serves"
+    },
+    {
+      "from": "issue:166",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:166",
+      "rel": "tracked_by"
     }
   ]
 }

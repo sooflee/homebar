@@ -25,7 +25,9 @@ deployment — bars are isolated by slug and staff sessions.
    per-drink notes such as table numbers or "no ice"). After a walk-up order is created, the
    queue shows a `role="status"` confirmation (`Order added for <name>` or `Guest`), scrolls
    the new card into view once and focuses/highlights its heading, while keeping the
-   oldest-first serving order.
+   oldest-first serving order. Queue cards label both per-drink notes (`Note: ...`, indented
+   under the drink) and order-level notes (`Note: ...` in a card-level block after the item
+   list) so notes cannot be misattributed to the wrong drink.
 3. Staff advance `pending → accepted → preparing → ready → served` (or `cancelled` before
    served). Each transition is recorded in `order_events`.
 4. Guests track their own orders on the same device.
