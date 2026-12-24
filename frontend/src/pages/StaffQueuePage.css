@@ -55,6 +55,34 @@
   font-size: 0.9rem;
 }
 
+.staff-queue .load-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.staff-queue .load-error .queue-alert {
+  margin: 0;
+}
+
+.staff-queue .load-error button {
+  min-height: 44px;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.staff-queue .load-error button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .queue-status-message {
   margin: 1rem 0 0;
   padding: 0.65rem 0.8rem;
@@ -205,6 +233,9 @@
 }
 
 .queue-item-note {
+  margin-left: 0.75rem;
+  padding-left: 0.5rem;
+  border-left: 2px solid #d8c8b2;
   font-size: 0.85rem;
   font-weight: 400;
   color: var(--ink-soft);
@@ -212,8 +243,11 @@
 
 .queue-note {
   margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.5rem;
+  background: #f4ecdf;
   font-size: 0.9rem;
-  color: var(--ink-soft);
+  color: var(--ink);
 }
 
 .queue-total {
