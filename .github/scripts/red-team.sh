@@ -1001,9 +1001,7 @@ if USE_AGENT:
 
 # 10. Redact, cap, dedupe, and file findings privately (draft security advisories).
 raw_finding_count = len(findings)
-findings = redact_obj(findings)[:MAX_FINDINGS]
-if raw_finding_count > len(findings):
-    warnings.append(f"capped findings at {len(findings)} (from {raw_finding_count})")
+findings = redact_obj(findings)
 
 
 STOPWORDS = {
@@ -1141,6 +1139,7 @@ if findings:
             )
 if findings and not listing_failed:
     seen = []
+    selected_findings = []
     for finding in findings:
         candidate_tokens = title_tokens(finding["title"])
         duplicate_of = None
@@ -1164,7 +1163,18 @@ if findings and not listing_failed:
             )
             print("red-team: skipped a duplicate private finding")
             continue
+        # Cap only AFTER dedupe so duplicate findings cannot consume the budget (#174).
+        if len(selected_findings) >= MAX_FINDINGS:
+            private_reports.append(
+                {
+                    "title": finding["title"],
+                    "status": "capped",
+                    "url": f"(MAX_FINDINGS={MAX_FINDINGS})",
+                }
+            )
+            continue
         seen.append((finding["title"], candidate_tokens))
+        selected_findings.append(finding)
         body = advisory_body(finding, run_url)
         payload = {
             "summary": finding["title"][:200],
@@ -1215,11 +1225,19 @@ if findings and not listing_failed:
             {"title": finding["title"], "status": "created", "url": redact(url)}
         )
         print("red-team: filed a private draft advisory")
+    if raw_finding_count > len(selected_findings):
+        warnings.append(
+            f"capped findings at {len(selected_findings)} (from {raw_finding_count} after dedupe)"
+        )
+    findings = selected_findings
 
 
 # 11. Write the redacted evidence bundle (local runner only; the workflow publishes only the
 # sanitized public-summary.md, never finding details).
 EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+if any(report.get("status") == "artifact-only" for report in private_reports):
+    # Workflow must preserve these findings privately (encrypted upload) or fail loudly.
+    (EVIDENCE_DIR / "needs-private-upload").write_text("1\n", encoding="utf-8")
 generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 evidence = redact_obj(
     {

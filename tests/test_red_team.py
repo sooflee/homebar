@@ -1022,3 +1022,15 @@ def test_graph_docs_prompt_and_kb_reference_red_team() -> None:
         check=False,
     )
     assert graph_check.returncode == 0, graph_check.stderr
+
+
+def test_workflow_preserves_private_findings_encrypted_on_filing_failure() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "red-team.yml").read_text()
+    assert "RED_TEAM_EVIDENCE_PASSPHRASE" in workflow
+    assert "needs-private-upload" in workflow
+    assert "openssl enc -aes-256-cbc -pbkdf2 -salt" in workflow
+    assert "red-team-private-evidence" in workflow
+    script = (ROOT / ".github" / "scripts" / "red-team.sh").read_text()
+    assert "needs-private-upload" in script
+    # Cap check must happen after the dedupe/duplicate check.
+    assert script.index("if duplicate_of:") < script.index("if len(selected_findings) >= MAX_FINDINGS:")

@@ -60,6 +60,29 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: .github/scripts/red-team.sh
 
+      - name: Encrypt private evidence when advisory filing did not complete
+        if: always()
+        env:
+          RED_TEAM_EVIDENCE_PASSPHRASE: ${{ secrets.RED_TEAM_EVIDENCE_PASSPHRASE }}
+        run: |
+          marker=/tmp/red-team-evidence/needs-private-upload
+          if [ ! -f "$marker" ]; then exit 0; fi
+          if [ -z "${RED_TEAM_EVIDENCE_PASSPHRASE:-}" ]; then
+            echo "::error::Private red-team findings could not be filed as advisories and RED_TEAM_EVIDENCE_PASSPHRASE is unset; refusing to drop them silently."
+            exit 1
+          fi
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/red-team-evidence/evidence.json -out /tmp/red-team-evidence/evidence.json.enc -pass env:RED_TEAM_EVIDENCE_PASSPHRASE
+          rm -f /tmp/red-team-evidence/evidence.json "$marker"
+
+      - name: Upload encrypted private red-team evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: red-team-private-evidence
+          path: /tmp/red-team-evidence/evidence.json.enc
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload sanitized red-team summary
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

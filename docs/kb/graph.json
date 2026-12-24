@@ -1378,13 +1378,6 @@
       "url": "https://github.com/sooflee/homebar/issues/155"
     },
     {
-      "id": "issue:174",
-      "type": "issue",
-      "label": "Scoped red-team adversarial testing workflow",
-      "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/174"
-    },
-    {
       "id": "cap:red-team",
       "type": "capability",
       "label": "Scoped red-team adversarial testing workflow (bounded local loopback probes, 8 personas, redacted evidence, deduped private draft advisories, kill switch)",
@@ -1397,6 +1390,20 @@
         "docs/kb/workflow/red-team.md",
         "tests/test_red_team.py"
       ]
+    },
+    {
+      "id": "issue:166",
+      "type": "issue",
+      "label": "Label order and item notes on staff queue cards",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/166"
+    },
+    {
+      "id": "issue:174",
+      "type": "issue",
+      "label": "Scoped red-team adversarial testing workflow",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/174"
     }
   ],
   "edges": [
@@ -3091,6 +3098,21 @@
       "rel": "serves"
     },
     {
+      "from": "cap:order-queue",
+      "to": "issue:166",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:red-team",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:red-team",
+      "to": "issue:174",
+      "rel": "tracked_by"
+    },
+    {
       "from": "goal:agent-workflow",
       "to": "cap:red-team",
       "rel": "requires"
@@ -3101,14 +3123,9 @@
       "rel": "requires"
     },
     {
-      "from": "cap:red-team",
-      "to": "issue:174",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:red-team",
-      "to": "comp:agent-workflow",
-      "rel": "implemented_in"
+      "from": "issue:166",
+      "to": "goal:staff-operations",
+      "rel": "serves"
     },
     {
       "from": "issue:174",
