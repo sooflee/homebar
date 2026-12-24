@@ -685,7 +685,7 @@ login = runner.request(
     persona=p,
 )
 if login.get("skipped"):
-    record(p, "concurrent duplicate order transition", "skipped", resp.get("skip_reason", "request budget exhausted"))
+    record(p, "concurrent duplicate order transition", "skipped", login.get("skip_reason", "request budget exhausted"))
 elif login["status"] != 200:
     record(p, "concurrent duplicate order transition", "inconclusive", f"login HTTP {login['status']}")
 else:
@@ -895,7 +895,7 @@ def parse_agent_output(text):
         obj = json.loads(raw[start : end + 1])
     except json.JSONDecodeError:
         return None
-    if not isinstance(obj.get("findings"), list):
+    if not isinstance(obj, dict) or not isinstance(obj.get("findings"), list):
         return None
     parsed = []
     for item in obj["findings"]:
@@ -1129,7 +1129,34 @@ if findings:
             "GH_TOKEN unset; findings kept in the redacted runner evidence only"
         )
     if listing_failed:
+        seen = []
+        selected_findings = []
         for finding in findings:
+            candidate_tokens = title_tokens(finding["title"])
+            duplicate_of = None
+            for previous_title, previous_tokens in seen:
+                if candidate_tokens and (
+                    candidate_tokens == previous_tokens
+                    or jaccard(candidate_tokens, previous_tokens) >= 0.7
+                ):
+                    duplicate_of = f"earlier finding '{previous_title}' in this run"
+                    break
+            if duplicate_of:
+                private_reports.append(
+                    {"title": finding["title"], "status": "duplicate", "url": duplicate_of}
+                )
+                continue
+            if len(selected_findings) >= MAX_FINDINGS:
+                private_reports.append(
+                    {
+                        "title": finding["title"],
+                        "status": "capped",
+                        "url": f"(MAX_FINDINGS={MAX_FINDINGS})",
+                    }
+                )
+                continue
+            seen.append((finding["title"], candidate_tokens))
+            selected_findings.append(finding)
             private_reports.append(
                 {
                     "title": finding["title"],
@@ -1137,6 +1164,11 @@ if findings:
                     "url": "(advisory list failed; filing skipped)",
                 }
             )
+        if raw_finding_count > len(selected_findings):
+            warnings.append(
+                f"capped findings at {len(selected_findings)} (from {raw_finding_count} after dedupe)"
+            )
+        findings = selected_findings
 if findings and not listing_failed:
     seen = []
     selected_findings = []
