@@ -32,6 +32,7 @@ it points to stay where they are.
 | Workflow | [workflow/agent-recovery.md](workflow/agent-recovery.md) | Agent recovery: auto-clear stale `agent:needs-human` labels when a PR is green, reviewed and aligned; deduped recovery comment; blocked states keep the label |
 | Workflow | [workflow/error-monitor.md](workflow/error-monitor.md) | Error capture → retention-pruned D1 tables → bearer-protected digest → deduped `source:error-monitor` issues; release metadata + stale-deploy live-smoke check |
 | Workflow | [workflow/security-audit.md](workflow/security-audit.md) | Security audit agent: weekly read-only code/CI/security review → deduped `security` + `source:security-audit` issues; deterministic Bandit/npm-audit scans |
+| Workflow | [workflow/red-team.md](workflow/red-team.md) | Scoped red-team adversarial testing: bounded local-loopback probes across 8 personas, rules of engagement + kill switch, sanitized count-only summary artifact, deduped private draft security advisories (never public exploit details) |
 | Workflow | [decisions/0013-multi-harness-per-role-agents.md](decisions/0013-multi-harness-per-role-agents.md) | Agent harnesses (Claude Code/DeepSeek, Claude, OpenCode, Codex) + per-role repo variables (`AGENT_BUILD`, `AGENT_REVIEW`, …) |
 | Workflow | [decisions/0014-observability-and-quality-automation.md](decisions/0014-observability-and-quality-automation.md) | Live smoke on production + demo bar in D1, 6 personas × Chromium/WebKit + axe, Dependabot/CodeQL/coverage/flake, G8 goals |
 | Workflow | [decisions/0015-merge-gate-pm-metrics.md](decisions/0015-merge-gate-pm-metrics.md) | Merge gate low-risk auto-merge (Free-plan workaround), golden-path e2e, PM plan + metrics panels |
@@ -144,6 +145,12 @@ Canonical documents (not duplicated here):
   `<meta name="homebar-release">` are checked by live smoke against `main` (stale deploy fails).
 - Security audit: weekly read-only agent audits auth/isolation/headers/secrets/CI and files
   up to 4 `idea` issues labeled `security` + `source:security-audit` (zero ok, deduped).
+- Scoped red team: weekly bounded adversarial workflow (`.github/workflows/red-team.yml`,
+  `.github/scripts/red-team.sh`) probes a local seeded demo server only (loopback enforced,
+  request/timeout/kill-switch limits, read-only reused servers), covers 8 personas including
+  agent-workflow prompt injection, uploads only a sanitized count summary, and files deduped
+  **private draft security advisories** instead of public issue details. See
+  [workflow/red-team.md](workflow/red-team.md).
 - Conflict repair: the **Conflict repair** workflow runs on main pushes, every 4h and
   manually; when an open PR branch conflicts with main, a write-mode agent merges main into
   the branch and resolves conflict markers (keeping both sides), verifies `make check` +

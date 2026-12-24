@@ -1379,13 +1379,6 @@
       "url": "https://github.com/sooflee/homebar/issues/155"
     },
     {
-      "id": "issue:166",
-      "type": "issue",
-      "label": "Label order and item notes on staff queue cards",
-      "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/166"
-    },
-    {
       "id": "cap:user-sim",
       "type": "capability",
       "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas)",
@@ -1400,11 +1393,11 @@
       ]
     },
     {
-      "id": "issue:161",
+      "id": "issue:166",
       "type": "issue",
-      "label": "Isolate write-mode agents in tokenless jobs (build + review revision)",
+      "label": "Label order and item notes on staff queue cards",
       "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/161"
+      "url": "https://github.com/sooflee/homebar/issues/166"
     },
     {
       "id": "issue:173",
@@ -1412,6 +1405,35 @@
       "label": "LLM task-based user simulation agents (preview/demo)",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/173"
+    },
+    {
+      "id": "cap:red-team",
+      "type": "capability",
+      "label": "Scoped red-team adversarial testing workflow (bounded local loopback probes, 8 personas, redacted evidence, deduped private draft advisories, kill switch)",
+      "status": "current",
+      "doc": "docs/kb/workflow/red-team.md",
+      "paths": [
+        ".github/workflows/red-team.yml",
+        ".github/scripts/red-team.sh",
+        ".github/agent/red-team-prompt.md",
+        "docs/kb/workflow/red-team.md",
+        "tests/test_red_team.py",
+        ".github/scripts/encrypt_red_team_evidence.sh"
+      ]
+    },
+    {
+      "id": "issue:161",
+      "type": "issue",
+      "label": "Isolate write-mode agents in tokenless jobs (build + review revision)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/161"
+    },
+    {
+      "id": "issue:174",
+      "type": "issue",
+      "label": "Scoped red-team adversarial testing workflow",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/174"
     }
   ],
   "edges": [
@@ -3106,28 +3128,8 @@
       "rel": "serves"
     },
     {
-      "from": "issue:166",
-      "to": "goal:staff-operations",
-      "rel": "serves"
-    },
-    {
       "from": "cap:order-queue",
       "to": "issue:166",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:build-pipeline",
-      "to": "issue:161",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:fixer-agent",
-      "to": "issue:161",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:review-loop",
-      "to": "issue:161",
       "rel": "tracked_by"
     },
     {
@@ -3156,13 +3158,8 @@
       "rel": "requires"
     },
     {
-      "from": "issue:161",
-      "to": "goal:agent-workflow",
-      "rel": "serves"
-    },
-    {
-      "from": "issue:161",
-      "to": "goal:quality-operability",
+      "from": "issue:166",
+      "to": "goal:staff-operations",
       "rel": "serves"
     },
     {
@@ -3173,6 +3170,61 @@
     {
       "from": "issue:173",
       "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:build-pipeline",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:fixer-agent",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:red-team",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:red-team",
+      "to": "issue:174",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:review-loop",
+      "to": "issue:161",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:red-team",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:red-team",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:161",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:161",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:174",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:174",
+      "to": "goal:quality-operability",
       "rel": "serves"
     }
   ]
