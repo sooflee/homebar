@@ -54,6 +54,21 @@ type OrdersState =
 
 const POLL_INTERVAL_MS = 3000
 const ACTIVE_STATUSES = new Set(['pending', 'accepted', 'preparing', 'ready'])
+const STAFF_ROLES = new Set(['staff', 'server', 'bartender', 'admin'])
+
+function actorLabel(role: string, status: string): string {
+  if (role === 'guest') {
+    return status === 'pending' ? 'Placed by you' : 'Updated by you'
+  }
+  if (STAFF_ROLES.has(role)) {
+    return status === 'pending' ? 'Placed by staff' : 'Updated by staff'
+  }
+  return 'Updated'
+}
+
+function guestName(order: Order): string {
+  return (order.guest_name ?? '').trim() || 'Guest'
+}
 
 function formatPrice(priceCents: number, currency: string): string {
   if (priceCents === 0) {
@@ -93,6 +108,7 @@ function OrderCard({ order, currency, slug }: { order: Order; currency: string; 
   return (
     <li className="order-card">
       <div className="order-card-header">
+        <span className="order-guest-name">{guestName(order)}</span>
         <span className="order-status-badge" data-status={order.status}>
           {statusLabel(order.status)}
         </span>
@@ -128,7 +144,9 @@ function OrderCard({ order, currency, slug }: { order: Order; currency: string; 
           {order.status_history.map((event) => (
             <li key={event.id} className="order-history-entry">
               <span className="order-history-status">{statusLabel(event.status)}</span>
-              <span className="order-history-actor">{event.actor_role}</span>
+              <span className="order-history-actor">
+                {actorLabel(event.actor_role, event.status)}
+              </span>
               <time dateTime={event.created_at}>{formatTime(event.created_at)}</time>
             </li>
           ))}
