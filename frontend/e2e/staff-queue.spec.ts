@@ -270,6 +270,58 @@ test('staff queue stops polling when the shift code is revoked mid-session', asy
   }
 })
 
+test('staff recovers from a queue load error with Retry', async ({ page }) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const guestName = `Retry Guest ${suffix}`
+
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  let allowLoad = false
+  await page.route('**/api/staff/me', async (route) => {
+    if (!allowLoad) {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Server error' }),
+      })
+      return
+    }
+    await route.continue()
+  })
+
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { level: 1, name: 'Order queue' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('Could not load queue')
+  const retry = page.getByRole('button', { name: 'Retry' })
+  await expect(retry).toBeVisible()
+  await screenshot(page, 'staff-queue-load-error.png')
+
+  const created = await page.request.post('/api/bars/demo-bar/orders', {
+    data: {
+      guest_token: `queue-retry-${suffix}`,
+      guest_name: guestName,
+      items: [{ drink_id: 'drink-negroni', quantity: 1 }],
+    },
+  })
+  expect(created.status()).toBe(201)
+  const createdOrder = (await created.json()) as { id: string }
+
+  allowLoad = true
+  await retry.click()
+  try {
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('listitem').filter({ hasText: guestName }).last()).toBeVisible()
+    await screenshot(page, 'staff-queue-retry-recovered.png')
+  } finally {
+    await page.request.patch(`/api/staff/orders/${createdOrder.id}`, {
+      data: { status: 'cancelled' },
+    })
+  }
+})
+
 test('staff signs out from the queue and returns to the sign-in page', async ({ page }) => {
   await page.goto('/staff')
   await page.getByLabel('Shift code').fill('DEMO-2345-6789')
