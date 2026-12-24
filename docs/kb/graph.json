@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -1376,6 +1376,27 @@
       "label": "Strip GitHub tokens from write-agent steps and prefetch issue/spec context",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/155"
+    },
+    {
+      "id": "issue:174",
+      "type": "issue",
+      "label": "Scoped red-team adversarial testing workflow",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/174"
+    },
+    {
+      "id": "cap:red-team",
+      "type": "capability",
+      "label": "Scoped red-team adversarial testing workflow (bounded local loopback probes, 8 personas, redacted evidence, deduped private draft advisories, kill switch)",
+      "status": "current",
+      "doc": "docs/kb/workflow/red-team.md",
+      "paths": [
+        ".github/workflows/red-team.yml",
+        ".github/scripts/red-team.sh",
+        ".github/agent/red-team-prompt.md",
+        "docs/kb/workflow/red-team.md",
+        "tests/test_red_team.py"
+      ]
     }
   ],
   "edges": [
@@ -3066,6 +3087,36 @@
     },
     {
       "from": "issue:155",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:red-team",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:red-team",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:red-team",
+      "to": "issue:174",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:red-team",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "issue:174",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:174",
       "to": "goal:quality-operability",
       "rel": "serves"
     }

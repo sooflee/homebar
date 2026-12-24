@@ -1,0 +1,67 @@
+name: Scoped red team
+
+# Bounded adversarial checks against a LOCAL seeded demo server only (never production or
+# third-party hosts, no DoS/high volume). Findings are filed privately as draft security
+# advisories (deduped, redacted) and a short-lived redacted evidence bundle is uploaded.
+# Weekly + manual. Kill switch: set repository variable RED_TEAM_KILL_SWITCH=true.
+on:
+  schedule:
+    - cron: "0 6 * * 3"
+  workflow_dispatch:
+    inputs:
+      max_findings:
+        description: Maximum findings to report this run (1-10)
+        required: false
+        default: "6"
+        type: string
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: red-team
+  cancel-in-progress: false
+
+jobs:
+  red-team:
+    if: vars.RED_TEAM_KILL_SWITCH != 'true'
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+      AGENT: ${{ vars.AGENT_SECURITY || vars.AGENT_IDEAS || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_SECURITY || vars.AGENT_MODEL_IDEAS || vars.AGENT_MODEL }}
+      MAX_FINDINGS: ${{ inputs.max_findings || '6' }}
+      RED_TEAM_TARGET: http://127.0.0.1:8100
+      RED_TEAM_START_SERVER: "1"
+      RED_TEAM_EVIDENCE_DIR: /tmp/red-team-evidence
+      RED_TEAM_USE_AGENT: "1"
+      RED_TEAM_KILL_SWITCH: ${{ vars.RED_TEAM_KILL_SWITCH || 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+
+      - name: Install Python dependencies
+        run: uv sync --frozen
+
+      - name: Install agent CLI
+        run: bash .github/scripts/install-agent-cli.sh
+
+      - name: Run bounded local red team and file private findings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: .github/scripts/red-team.sh
+
+      - name: Upload redacted red-team evidence bundle
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: red-team-evidence
+          path: /tmp/red-team-evidence
+          retention-days: 7
+          if-no-files-found: ignore

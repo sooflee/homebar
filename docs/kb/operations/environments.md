@@ -44,6 +44,7 @@ Workflows in `.github/workflows/`:
 | `conflict-repair.yml` | push to main, PR events, 4-hourly cron, manual `pr_number` (+`force`, default true) | detects open PRs conflicting with main (`CONFLICTING`/`DIRTY`), merges main into the branch, write-mode agent resolves conflict markers (keeping both sides), verifies `make check` + Playwright e2e, pushes merge commit with PAT; automatic runs force (ignore failed-attempt cap / `agent:needs-human`), so it always retries; cheap detection short-circuits before checkout when no conflicts |
 | `error-monitor.yml` | every 6h cron, manual `window_hours`/`threshold` | fetches `GET /api/internal/error-digest` with `ERROR_MONITOR_TOKEN`; opens/updates/reopens deduped `bug` + `lane:bug` + `source:error-monitor` issues per error fingerprint (assigned to `sooflee`, `priority:p1` for server errors/count ≥5), with fingerprint/stats markers |
 | `security-audit.yml` | weekly Mon 05:00 UTC cron, manual `max_findings` | read-only Security audit agent reviews code, auth, isolation, headers, secrets and CI for concrete security gaps → up to N `idea` issues labeled `lane:*`, `security`, `source:security-audit` assigned to `sooflee`; dedupes; never probes production |
+| `red-team.yml` | weekly Wed 06:00 UTC cron, manual `max_findings` (default 6) | bounded scoped red-team probes against a **local loopback seeded demo server only** (`http://127.0.0.1:8100`; never production/third-party, default 24 requests, 2-request race cap, kill switch); 8 personas (authz/IDOR, guest token, price/quantity, CSRF/Origin/Host, XSS/CSP, malformed/deep JSON, race/duplicate transitions, agent-workflow prompt injection); writes redacted `red-team-evidence` artifact (7d) and files deduped **private draft security advisories** (`security-events: write`), never public exploit details |
 | `live-smoke.yml` | every 2h cron, successful Deploy `workflow_run`, manual | read-only Playwright smoke against https://homebar-8d5.pages.dev (landing, /b/demo-bar from production D1, /staff, signed-out /staff/queue and /staff/menu, /b/demo-bar/orders empty state, 404s, /api/health); stdlib-only preflight drift guard (`scripts/check_release_drift.py`) asserts `/api/health.release` + SPA `<meta name="homebar-release">` match the last successful Deploy's recorded `deploy-release` artifact (fallback `DEPLOYED_SHA` variable) — batched CD lets main run ahead between approved deploys; opens/comments a deduped bug issue labeled `source:live-smoke` on failure; ensures labels before filing; supports manual `force_failure=true` dispatch |
 | `merge-gate.yml` | CI/Review/Goal-alignment completion, PR label/sync events, manual `pr_number` | tiered auto-merge via `scripts/merge_policy.py`: `risk:low` or small `risk:med` (≤300 changed lines, no protected paths like auth/db/migrations/`.github`/deploy/lockfiles/goals) + `goal:aligned` + `agent:reviewed`, no blocking labels, all checks (api, web, e2e, review, alignment) green → squash-merge with PAT; `risk:high`, large med, protected-path med stay human |
 | `recover.yml` | CI/Review/Goal-alignment/Conflict-repair/Fix-checks completion, hourly cron (`17 * * * *`), manual | auto-recovers stale `agent:needs-human` labels: open non-draft `MERGEABLE` PRs with `agent:reviewed` + `goal:aligned`, no blocking labels, and green required checks on the current head SHA lose `agent:needs-human` on the PR and linked open issue + get one deduped recovery comment; blocked states keep the label; label mutations use `AGENT_PUSH_TOKEN` when set so unlabeled events trigger Merge gate/Scheduler |
@@ -83,6 +84,7 @@ as that token's identity and the runs start automatically.
 | `DEPLOY_EVERY_N_PRS` | variable | `10` (default) | batched deploy threshold at a natural stopping point |
 | `DEPLOY_MAX_PENDING` | variable | `15` (default) | force a deploy candidate even while the pipeline is active |
 | `DEPLOYED_SHA` | variable | set after manual deploys | fallback expected release for live smoke before the first automated `deploy-release` artifact exists |
+| `RED_TEAM_KILL_SWITCH` | variable | unset (false) | set to `true` to skip the `red-team.yml` job entirely; `RED_TEAM_KILL_SWITCH=1` also makes `.github/scripts/red-team.sh` exit 0 before any server/request |
 
 ## GitHub repository settings
 
@@ -130,6 +132,12 @@ as that token's identity and the runs start automatically.
 - D1 backup labels: `source:d1-backup` (deduped scheduled/manual backup failures; created with `bug` + `lane:bug`).
 - Security audit labels: `security`, `source:security-audit` (Security audit agent findings;
   distinct from `source:security` CI scan failures).
+- Scoped red-team: `.github/scripts/red-team.sh` only accepts plain-HTTP loopback targets,
+  writes redacted evidence to `/tmp/red-team-evidence` (uploaded as `red-team-evidence` for 7
+  days), and files findings privately as **draft security advisories** via the GitHub API
+  (deduped; fallback is the redacted artifact, never a public issue with exploit details).
+  Set repo variable `RED_TEAM_KILL_SWITCH=true` to disable; see
+  [workflow/red-team.md](../workflow/red-team.md).
 - G8 gap / telemetry labels: `source:goal-gap` (goal/capability gap issues, e.g. #52–#56),
   `source:security` (deduped security-scan failure issues); `docs/debriefs/TEMPLATE.md`
   captures post-party feedback.
