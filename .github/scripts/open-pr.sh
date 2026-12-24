@@ -183,6 +183,7 @@ else
 fi
 
 # 5. Carry lane labels from the issue and add the risk tier
+MERGE_POLICY_SCRIPT="${MERGE_POLICY_SCRIPT:-scripts/merge_policy.py}"
 label_args=()
 while IFS= read -r label; do
   [ -n "$label" ] && label_args+=("$label")
@@ -195,7 +196,7 @@ risk_files="$(mktemp)"
 git diff --name-only "origin/${BASE_BRANCH}...HEAD" > "$risk_files" 2>/dev/null || true
 read -r risk_adds risk_dels < <(git diff --numstat "origin/${BASE_BRANCH}...HEAD" 2>/dev/null \
   | awk '{a+=$1; d+=$2} END {print a+0, d+0}')
-risk="$(python3 scripts/merge_policy.py --effective-risk --declared-risk "$risk" \
+risk="$(python3 "$MERGE_POLICY_SCRIPT" --effective-risk --declared-risk "$risk" \
   --files-file "$risk_files" --additions "${risk_adds:-0}" --deletions "${risk_dels:-0}" 2>/dev/null || echo high)"
 case "$risk" in
   low | med | high) label_args+=("risk:${risk}") ;;

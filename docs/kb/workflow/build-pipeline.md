@@ -32,8 +32,11 @@ build/test commands; they only run trusted harness scripts (`open-pr.sh`, `revie
 `alignment-check.sh`) after applying the artifact workspace to a fresh checkout and sanitizing
 git metadata. `publish` and `update_review` install the agent CLI while the checkout is still
 the trusted `main` tree — before applying any agent-controlled workspace files — so a planted
-`package.json`/`.npmrc` cannot influence `npm install`. They set `PYTHONSAFEPATH=1` so repo
-files cannot shadow Python stdlib modules.
+`package.json`/`.npmrc` cannot influence `npm install`. `prepare` also packages
+`scripts/merge_policy.py` in the trusted harness and token-bearing jobs point
+`open-pr.sh`'s `MERGE_POLICY_SCRIPT` at that copy, so risk-tier evaluation never executes
+workspace code. They set `PYTHONSAFEPATH=1` so repo files cannot shadow Python stdlib
+modules, and `alignment` runs `gh auth setup-git` before fetching `origin/main`.
 
 ## Flow
 

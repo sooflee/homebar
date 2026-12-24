@@ -153,3 +153,138 @@ def test_verify_with_fix_runs_in_tokenless_jobs_with_artifact_context() -> None:
         assert "bash /tmp/harness/scripts/verify-with-fix.sh" in job
         assert "name: issue-context" in job
         assert "name: harness" in job
+
+
+REVIEW_LOOP = ROOT / ".github" / "scripts" / "review-loop.sh"
+REVISION_PROMPT = ROOT / ".github" / "agent" / "revision-prompt.md"
+
+
+def _review_loop_repo(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    repo = tmp_path / "repo"
+    scripts = repo / ".github" / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy2(REVIEW_LOOP, scripts / "review-loop.sh")
+    (repo / ".github" / "agent").mkdir(parents=True)
+    (repo / ".github" / "agent" / "revision-prompt.md").write_text(
+        "PR ${PR_NUMBER} issue ${ISSUE_NUMBER}\n", encoding="utf-8"
+    )
+    paths = {
+        "REVIEW_RESULT_FILE": str(tmp_path / "review-result.json"),
+        "REVISION_PROMPT_FILE": str(tmp_path / "revision-prompt.md"),
+        "REVISION_CONTEXT_FILE": str(tmp_path / "revision-context.md"),
+        "REVISION_NEEDED_MARKER": str(tmp_path / "review-needs-revision"),
+        "AGENT_RESULT_FILE": str(tmp_path / "agent-result.json"),
+    }
+    env = os.environ.copy()
+    env.update(
+        {
+            "ISSUE_NUMBER": "161",
+            "GITHUB_REPOSITORY": "owner/repo",
+            "GH_TOKEN": "test-token",
+            "PR_NUMBER": "172",
+            "MAX_REVIEW_ROUNDS": "2",
+            **paths,
+        }
+    )
+    return scripts, env
+
+
+def test_review_loop_clean_round_stops_without_revision_marker(tmp_path: Path) -> None:
+    scripts, env = _review_loop_repo(tmp_path)
+    _write_executable(scripts / "review-check.sh", "#!/usr/bin/env bash\nexit 0\n")
+
+    proc = subprocess.run(
+        ["bash", str(scripts / "review-loop.sh"), "review", "1"],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "Review clean on round 1" in proc.stdout
+    assert not Path(env["REVISION_NEEDED_MARKER"]).exists()
+
+
+def test_review_loop_needs_revision_writes_artifacts_and_marker(tmp_path: Path) -> None:
+    scripts, env = _review_loop_repo(tmp_path)
+    _write_executable(
+        scripts / "review-check.sh",
+        "#!/usr/bin/env bash\n"
+        "printf '%s' '{\"verdict\":\"needs_revision\",\"findings\":[]}' "
+        "> \"$REVIEW_RESULT_FILE\"\nexit 1\n",
+    )
+    _write_executable(scripts / "pr-context.sh", "#!/usr/bin/env bash\necho 'PR context'\n")
+    _write_executable(scripts / "issue-context.sh", "#!/usr/bin/env bash\necho 'ISSUE context'\n")
+
+    proc = subprocess.run(
+        ["bash", str(scripts / "review-loop.sh"), "review", "1"],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    marker = Path(env["REVISION_NEEDED_MARKER"])
+    assert marker.read_text(encoding="utf-8") == "needs_revision\n"
+    prompt = Path(env["REVISION_PROMPT_FILE"]).read_text(encoding="utf-8")
+    assert "PR 172 issue 161" in prompt
+    assert "## Reviewer findings (JSON)" in prompt
+    assert '"needs_revision"' in prompt
+    context = Path(env["REVISION_CONTEXT_FILE"]).read_text(encoding="utf-8")
+    assert "PR context" in context and "ISSUE context" in context
+
+
+def test_review_loop_fails_at_max_rounds(tmp_path: Path) -> None:
+    scripts, env = _review_loop_repo(tmp_path)
+    _write_executable(scripts / "review-check.sh", "#!/usr/bin/env bash\nexit 1\n")
+
+    proc = subprocess.run(
+        ["bash", str(scripts / "review-loop.sh"), "review", "2"],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 1
+    assert "still needs revision after 2 rounds" in proc.stderr
+    assert not Path(env["REVISION_NEEDED_MARKER"]).exists()
+
+
+def test_review_loop_revise_unsets_github_tokens_and_checks_result(tmp_path: Path) -> None:
+    scripts, env = _review_loop_repo(tmp_path)
+    Path(env["REVISION_PROMPT_FILE"]).write_text("fix the bug\n", encoding="utf-8")
+    Path(env["REVISION_CONTEXT_FILE"]).write_text("fresh context\n", encoding="utf-8")
+    capture = tmp_path / "captured-prompt.txt"
+    env_capture = tmp_path / "captured-env.txt"
+    _write_executable(
+        scripts / "agent-run.sh",
+        f"""#!/usr/bin/env bash
+cat "$1" > "{capture}"
+printf 'GH_TOKEN=%s\\nGITHUB_TOKEN=%s\\nPUSH_TOKEN=%s\\n' \\
+  "${{GH_TOKEN:-unset}}" "${{GITHUB_TOKEN:-unset}}" "${{PUSH_TOKEN:-unset}}" > "{env_capture}"
+printf '{{}}' > "$AGENT_RESULT_FILE"
+""",
+    )
+    env.update({"GH_TOKEN": "secret", "GITHUB_TOKEN": "secret", "PUSH_TOKEN": "secret"})
+
+    proc = subprocess.run(
+        ["bash", str(scripts / "review-loop.sh"), "revise"],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "fix the bug" in capture.read_text(encoding="utf-8")
+    assert "fresh context" in capture.read_text(encoding="utf-8")
+    env_text = env_capture.read_text(encoding="utf-8")
+    assert "GH_TOKEN=unset" in env_text
+    assert "GITHUB_TOKEN=unset" in env_text
+    assert "PUSH_TOKEN=unset" in env_text
+
+    _write_executable(scripts / "agent-run.sh", "#!/usr/bin/env bash\nexit 0\n")
+    Path(env["AGENT_RESULT_FILE"]).unlink()
+    proc = subprocess.run(
+        ["bash", str(scripts / "review-loop.sh"), "revise"],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 1
+    assert "did not write" in proc.stderr

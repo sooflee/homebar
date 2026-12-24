@@ -168,6 +168,7 @@ def test_prepare_job_is_token_bearing_and_publishes_harness_and_context() -> Non
     assert "ref: main" in job
     assert 'git checkout -q "$GITHUB_SHA"' in job
     assert "tar -czf /tmp/harness.tar.gz -C .github ." in job
+    assert "merge_policy.py" in job
     assert "name: harness" in job
     assert "name: issue-context" in job
 
@@ -250,6 +251,39 @@ def test_token_bearing_jobs_install_agent_cli_before_untrusted_workspace() -> No
             f"{job_name} must install the agent CLI from the trusted checkout before "
             f"applying the untrusted workspace"
         )
+
+
+def test_token_bearing_jobs_use_trusted_merge_policy_and_sanitize_git() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    assert "merge_policy.py" in jobs["prepare"]
+    for job_name, open_step in (
+        ("publish", "Open pull request (with screenshots)"),
+        ("update_review", "Open pull request (update after revision, with screenshots)"),
+    ):
+        blocks = _steps(jobs[job_name])
+        names = _step_names(blocks)
+        sanitize_step = "Sanitize git metadata before token-bearing steps"
+        assert names.index(sanitize_step) < names.index(open_step)
+        sanitize = _step_block(blocks, sanitize_step)
+        for needle in (
+            "rm -rf .git/hooks",
+            "rm -f .git/info/attributes .git/info/exclude",
+            'rm -f "$GIT_CONFIG_GLOBAL"',
+            "hooksPath = /dev/null",
+        ):
+            assert needle in sanitize
+        open_pr = _step_block(blocks, open_step)
+        assert "MERGE_POLICY_SCRIPT: /tmp/harness/merge_policy.py" in open_pr
+
+    open_pr_script = (SCRIPTS / "open-pr.sh").read_text(encoding="utf-8")
+    assert 'MERGE_POLICY_SCRIPT="${MERGE_POLICY_SCRIPT:-scripts/merge_policy.py}"' in open_pr_script
+    assert 'python3 "$MERGE_POLICY_SCRIPT"' in open_pr_script
+    assert "python3 scripts/merge_policy.py" not in open_pr_script
+
+    alignment = _step_block(
+        _steps(jobs["alignment"]), "Goal alignment check (goals + knowledge graph)"
+    )
+    assert alignment.index("gh auth setup-git") < alignment.index("git fetch -q origin main")
 
 
 def test_token_bearing_jobs_never_run_untrusted_build_or_test_commands() -> None:

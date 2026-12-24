@@ -85,7 +85,7 @@ def _json_too_deep(value: Any) -> bool:
     return False
 
 
-async def reject_non_utf8_json(request: Request) -> None:
+async def _json_body_for_validation(request: Request) -> Any:
     content_length = request.headers.get("content-length")
     if content_length and content_length.isdigit() and int(content_length) > MAX_JSON_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Request body too large")
@@ -96,17 +96,25 @@ async def reject_non_utf8_json(request: Request) -> None:
     if len(body) > MAX_JSON_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Request body too large")
     if not body:
-        return
+        return None
     try:
         payload = json.loads(body)
-        if _json_too_deep(payload):
-            raise HTTPException(status_code=400, detail="JSON nesting too deep")
-        if _contains_non_utf8(payload):
-            raise HTTPException(status_code=422, detail="Invalid UTF-8 string")
-    except HTTPException:
-        raise
     except (ValueError, RecursionError):
-        return
+        return None
+    if _json_too_deep(payload):
+        raise HTTPException(status_code=400, detail="JSON nesting too deep")
+    return payload
+
+
+async def enforce_json_body_limits(request: Request) -> None:
+    """Enforce body size/nesting limits without rejecting lone surrogates."""
+    await _json_body_for_validation(request)
+
+
+async def reject_non_utf8_json(request: Request) -> None:
+    payload = await _json_body_for_validation(request)
+    if payload is not None and _contains_non_utf8(payload):
+        raise HTTPException(status_code=422, detail="Invalid UTF-8 string")
 
 
 def _clean_error_message(value: str) -> str:

@@ -85,7 +85,7 @@ jobs:
       - name: Package trusted harness tarball
         run: |
           rm -f /tmp/harness.tar.gz
-          tar -czf /tmp/harness.tar.gz -C .github .
+          tar -czf /tmp/harness.tar.gz -C .github . -C ../scripts merge_policy.py
 
       - name: Upload harness artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -460,6 +460,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
+          MERGE_POLICY_SCRIPT: /tmp/harness/merge_policy.py
         run: bash /tmp/harness/scripts/open-pr.sh | tee /tmp/pr-url.txt
 
       - name: Review loop round 1 (fresh reviewer)
@@ -859,6 +860,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
+          MERGE_POLICY_SCRIPT: /tmp/harness/merge_policy.py
         run: bash /tmp/harness/scripts/open-pr.sh | tee /tmp/pr-url.txt
 
       - name: Review loop round 2 (fresh reviewer)
@@ -921,6 +923,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           # Judge against main's human-owned goals/graph, even if the PR edited them.
+          gh auth setup-git >/dev/null 2>&1 || true
           git fetch -q origin main
           git checkout -q origin/main -- docs/GOALS.md docs/kb/graph.json
           pr_number="$(gh pr view "agent/issue-${ISSUE_NUMBER}" --json number -q .number)"
