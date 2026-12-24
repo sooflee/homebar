@@ -398,7 +398,7 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
         "Open or update a deduped security issue on failure"
     }
     assert env_for("live-smoke.yml").get("GH_TOKEN") == {
-        "Resolve expected main release",
+        "Resolve expected deployed release",
         "Open or update a deduped bug issue on failure",
     }
     assert env_for("flake-check.yml").get("GH_TOKEN") == {

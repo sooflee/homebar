@@ -2,9 +2,10 @@ name: Live smoke
 
 # Read-only smoke tests against the deployed production URL (https://homebar-8d5.pages.dev):
 # SPA routes, Pages Functions /api proxy, Worker health, and the seeded demo bar menu from
-# production D1. Runs every 2 hours, after any completed Deploy workflow (including
-# skipped/failed, so a skipped deploy cannot leave stale production undetected), or manually.
-# On failure it opens (or updates) a deduped bug issue labeled source:live-smoke.
+# production D1. Runs every 2 hours, after a successful Deploy workflow, or manually.
+# Batched CD intentionally lets main run ahead between approved deploys, so drift is checked
+# against the last successful Deploy's recorded release (artifact, fallback DEPLOYED_SHA), not
+# main HEAD. On failure it opens/updates a deduped bug issue labeled source:live-smoke.
 on:
   schedule:
     - cron: "0 */2 * * *"
@@ -22,6 +23,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read
 
 concurrency:
   group: live-smoke
@@ -31,7 +33,8 @@ jobs:
   smoke:
     if: >-
       github.event_name != 'workflow_run' ||
-      github.event.workflow_run.head_repository.full_name == github.repository
+      (github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     env:
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
@@ -59,14 +62,29 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
-      - name: Resolve expected main release
+      - name: Resolve expected deployed release
         id: expected_release
         env:
           GH_TOKEN: ${{ github.token }}
+          DEPLOYED_SHA: ${{ vars.DEPLOYED_SHA || '' }}
         run: |
-          expected="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq '.sha[0:7]')"
+          expected=""
+          run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow=deploy.yml --status=success --limit=1 --json databaseId -q '.[0].databaseId // ""' 2>/dev/null || true)"
+          if [ -n "$run_id" ]; then
+            rm -rf /tmp/deploy-release && mkdir -p /tmp/deploy-release
+            if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n deploy-release -D /tmp/deploy-release >/dev/null 2>&1; then
+              expected="$(tr -d '[:space:]' < /tmp/deploy-release/sha.txt 2>/dev/null || true)"
+            fi
+          fi
+          if [ -z "$expected" ]; then
+            expected="${DEPLOYED_SHA:-}"
+          fi
+          if [ -z "$expected" ]; then
+            echo "No deployed release baseline found (no deploy-release artifact and DEPLOYED_SHA unset)" >&2
+            exit 1
+          fi
           echo "release=${expected}" >> "$GITHUB_OUTPUT"
-          echo "Expected main release: ${expected}"
+          echo "Expected deployed release: ${expected}"
 
       - name: Preflight release drift check
         env:

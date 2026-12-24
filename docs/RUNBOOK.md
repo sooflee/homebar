@@ -173,18 +173,33 @@ make deploy              # deploy-worker + deploy-pages
 Individual targets: `make deploy-worker` (build frontend + `pywrangler deploy`) and
 `make deploy-pages` (build frontend + `wrangler pages deploy`).
 
-### GitHub Actions deploy
+### GitHub Actions deploy (batched, human-approved CD)
 
-`.github/workflows/deploy.yml` runs on push to `main` when repo variable
-`DEPLOY_ENABLED=true`, and on manual `workflow_dispatch` regardless of the variable. It needs
-repo secrets:
+`.github/workflows/deploy-candidate.yml` runs on push to `main` (plus a daily cron) and
+compares production's deployed release with `main`. After ~10 pending merged commits
+(`DEPLOY_EVERY_N_PRS`, default 10) **and** a natural stopping point (no open PRs and no
+active agent builds; forced at `DEPLOY_MAX_PENDING`, default 15), it creates/updates one
+issue titled `[deploy] Approve production deploy — N merged changes` with `deploy:ready` and
+`priority:p1`, assigned to `ISSUE_ASSIGNEE`, listing every pending commit and the exact
+target SHA.
+
+**To deploy:** review that issue and add the `deploy:approved` label. The `Deploy` workflow
+checks out the issue's recorded target SHA, builds the frontend (`npm ci && npm run build`
+with `VITE_RELEASE=<target>`), runs `uv sync --frozen`, applies D1 migrations
+(`wrangler d1 migrations apply homebar-db --remote`), deploys the Worker
+(`uv run pywrangler deploy --var RELEASE:<short>`), deploys Pages
+(`wrangler pages deploy frontend/dist --project-name homebar --branch main`), uploads the
+`deploy-release` artifact, and closes the approval issue with the run link. On failure it
+comments on the issue and removes `deploy:approved` so you can retry after fixing.
+
+Manual `workflow_dispatch` of `Deploy` deploys current `main` immediately. It needs repo
+secrets:
 
 - `CLOUDFLARE_API_TOKEN` — Cloudflare API token with Workers Scripts, Pages, and D1 edit
 - `CLOUDFLARE_ACCOUNT_ID`
 
-Steps: build frontend (`npm ci && npm run build`), `uv sync --frozen`, apply D1 migrations
-(`wrangler d1 migrations apply homebar-db --remote`), `uv run pywrangler deploy`, then
-`wrangler pages deploy frontend/dist --project-name homebar --branch main`.
+Until an automated deploy creates a `deploy-release` artifact, live smoke falls back to the
+`DEPLOYED_SHA` repo variable for its drift baseline (set it after manual deploys).
 
 ## Backup and restore (D1)
 

@@ -41,22 +41,24 @@ the scheduled **Error monitor** workflow.
 
 ## Release drift detection
 
-`frontend/live/smoke.spec.ts` asserts `/api/health.release` and the SPA
-`<meta name="homebar-release">` both equal the live-smoke workflow's expected `main` short SHA
-(`EXPECTED_RELEASE`, computed via `gh api .../commits/main`). A stale Worker or Pages deploy
-fails live smoke and triggers the deduped `source:live-smoke` issue. Deploy passes
-`--var RELEASE:<short-sha>` to the Worker and `VITE_RELEASE` to the Pages build.
+Batched CD (`deploy-candidate.yml` → human `deploy:approved` issue → `deploy.yml`)
+intentionally lets `main` run ahead of production between approved batches. Live smoke
+therefore checks drift against the last successful Deploy's recorded `deploy-release`
+artifact (target short SHA; fallback repo variable `DEPLOYED_SHA` for manual/local deploys),
+not `commits/main`: `frontend/live/smoke.spec.ts` asserts `/api/health.release` and the SPA
+`<meta name="homebar-release">` both equal that expected release (`EXPECTED_RELEASE`). A
+partially failed or stale Worker/Pages deploy still fails live smoke and triggers the deduped
+`source:live-smoke` issue. Deploy passes `--var RELEASE:<short-sha>` to the Worker and
+`VITE_RELEASE` to the Pages build.
 
-`.github/workflows/live-smoke.yml` runs the `smoke` job for **any** completed same-repository
-Deploy `workflow_run` (success, failure, skipped, cancelled) as well as the 2-hour cron and
-manual dispatch, so a skipped Deploy (e.g. `DEPLOY_ENABLED` unset) cannot leave stale
-production undetected until the next cron. Before Playwright runs, a stdlib-only preflight step
-runs `PYTHONPATH=src python3 scripts/check_release_drift.py`, which fetches `/api/health` and
-`/` and compares both release stamps with `EXPECTED_RELEASE` via `release_drift_errors` /
-`release_meta_from_html` in `src/release.py`; it fails fast with explicit expected vs deployed
-values, tees them to `/tmp/live-smoke.log`, and therefore feeds the existing failure step that
-opens/comments a deduped `source:live-smoke` issue. The Playwright drift assertion remains as
-defense-in-depth.
+`.github/workflows/live-smoke.yml` runs the `smoke` job after a successful same-repository
+Deploy `workflow_run` plus the 2-hour cron and manual dispatch. Before Playwright runs, a
+stdlib-only preflight step runs `PYTHONPATH=src python3 scripts/check_release_drift.py`, which
+fetches `/api/health` and `/` and compares both release stamps with `EXPECTED_RELEASE` via
+`release_drift_errors` / `release_meta_from_html` in `src/release.py`; it fails fast with
+explicit expected vs deployed values, tees them to `/tmp/live-smoke.log`, and therefore feeds
+the existing failure step that opens/comments a deduped `source:live-smoke` issue. The
+Playwright drift assertion remains as defense-in-depth.
 
 ## Secrets / migration notes
 

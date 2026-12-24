@@ -19,18 +19,18 @@ test('API health + database are reachable through the Pages proxy', async ({ req
   expect((body.release ?? '').length).toBeGreaterThan(0)
 })
 
-test('deployed release matches main HEAD (no stale deploy)', async ({ request }) => {
+test('deployed release matches the last approved deploy', async ({ request }) => {
   const expected = process.env.EXPECTED_RELEASE?.trim()
   test.skip(!expected, 'EXPECTED_RELEASE not set (set it to the main short SHA)')
   const healthResponse = await request.get('/api/health')
   expect(healthResponse.status()).toBe(200)
   const health = (await healthResponse.json()) as { release?: string }
-  expect(health.release, 'Worker/API release differs from main HEAD').toBe(expected)
+  expect(health.release, 'Worker/API release differs from last approved deploy').toBe(expected)
   const htmlResponse = await request.get('/')
   expect(htmlResponse.status()).toBe(200)
   const html = await htmlResponse.text()
   const match = /<meta name="homebar-release" content="([^"]+)"/.exec(html)
-  expect(match?.[1], 'Pages SPA build release meta is missing or differs from main HEAD').toBe(
+  expect(match?.[1], 'Pages SPA build release meta is missing or differs from last approved deploy').toBe(
     expected,
   )
 })

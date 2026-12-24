@@ -172,12 +172,16 @@ def test_check_release_drift_cli_fails_on_stale_or_missing_stamp() -> None:
     assert "release drift: FAIL" in result.stdout
 
 
-def test_live_smoke_workflow_runs_on_skipped_and_failed_deploy() -> None:
+def test_live_smoke_workflow_runs_after_successful_deploy_and_checks_recorded_release() -> None:
     text = WORKFLOW.read_text()
-    assert "conclusion ==" not in text
+    assert "workflow_run.conclusion == 'success'" in text
     assert "github.event.workflow_run.head_repository.full_name == github.repository" in text
     assert "scripts/check_release_drift.py" in text
     assert "/tmp/live-smoke.log" in text
+    # Batched CD expects the last approved deploy's release, not main HEAD.
+    assert "deploy-release" in text
+    assert "DEPLOYED_SHA" in text
+    assert "commits/main" not in text
 
     preflight_at = text.index("scripts/check_release_drift.py")
     live_at = text.index("npm run test:live")

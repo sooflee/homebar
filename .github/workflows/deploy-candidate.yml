@@ -1,0 +1,48 @@
+name: Deploy candidate
+
+# Batched CD gate: watches main and, after ~DEPLOY_EVERY_N_PRS (default 10) merged changes
+# at a natural stopping point (pipeline idle; forced at DEPLOY_MAX_PENDING=15), opens/updates
+# one approval issue labeled deploy:ready listing the pending PRs/commits and target SHA.
+# Nothing deploys until a human adds the deploy:approved label to that issue.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+  actions: read
+
+concurrency:
+  group: deploy-candidate
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+      LIVE_BASE_URL: ${{ vars.LIVE_BASE_URL || 'https://homebar-8d5.pages.dev' }}
+      DEPLOY_EVERY_N_PRS: ${{ vars.DEPLOY_EVERY_N_PRS || '10' }}
+      DEPLOY_MAX_PENDING: ${{ vars.DEPLOY_MAX_PENDING || '15' }}
+      DEPLOYED_SHA: ${{ vars.DEPLOYED_SHA || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Ensure deploy labels exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create deploy:ready --repo "$GITHUB_REPOSITORY" --color FBCA04 --description "Production deploy batch awaiting human approval" --force || true
+          gh label create deploy:approved --repo "$GITHUB_REPOSITORY" --color 0E8A16 --description "Human approval: deploy the target SHA on this issue" --force || true
+
+      - name: Decide whether a deploy batch is ready and open/update approval issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/deploy_gate.py --mode candidate
