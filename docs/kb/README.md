@@ -25,6 +25,7 @@ it points to stay where they are.
 | Workflow | [workflow/party-debrief.md](workflow/party-debrief.md) | Post-party debrief template + `scripts/debrief_to_inbox.py` converter → dated `docs/inbox/` note for Idea Scout; privacy rules, dedupe marker, HUMAN ritual |
 | Workflow | [workflow/auto-groom.md](workflow/auto-groom.md) | Auto-groom: `spec:approved` without spec → Groom spec auto-dispatched; approval cleared so spec returns for human review; `depends_on` dependency gate |
 | Workflow | [workflow/ux-sim.md](workflow/ux-sim.md) | UX persona simulation: 9 personas act as users in Chromium + WebKit → read-only critic → `idea`+`source:ux-sim` findings → Agent Ops Backlog yes/no; plus the read-only production persona audit (`frontend/production/`, `source:prod-audit`, `prod-audit-artifacts`) |
+| Workflow | [workflow/user-sim.md](workflow/user-sim.md) | Task-based user simulation: read-only planner proposes 3-5 host/guest/staff/admin tasks → Playwright runner against the local seeded demo bar → read-only critic → deduped `idea`+`source:user-sim` issues with repro steps/evidence; non-local targets are read-only guarded |
 | Workflow | [workflow/fixer-agent.md](workflow/fixer-agent.md) | Fixer agent: bounded auto-repair of build-phase and PR check failures (CI/Review), max 2 attempts → `agent:needs-human` |
 | Workflow | [workflow/conflict-repair.md](workflow/conflict-repair.md) | Conflict repair: auto-merge `main` into conflicting PR branches + agent resolves conflict markers, verifies, pushes; capped, flags `agent:needs-human` |
 | Workflow | [workflow/ops-metrics.md](workflow/ops-metrics.md) | Daily control-plane telemetry: 24h/7d failure rate + month-to-date Actions minutes, deduped `[ops] Workflow health digest` issue, stale `agent:needs-human` alerts, and the `ops:freeze` budget guard that pauses the Scheduler |
@@ -113,6 +114,11 @@ Canonical documents (not duplicated here):
   evidence-backed findings as `idea`+`source:ux-sim` issues; Agent Ops **Backlog — do we
   need it?** asks "Do we need this feature?" with Yes/Approve/Regenerate/Not now buttons
   (`POST /api/action`). See [workflow/ux-sim.md](workflow/ux-sim.md).
+- Task-based user simulation: daily/manual `user-sim.yml` has a read-only planner propose
+  3-5 host/guest/staff/admin tasks, runs them via Playwright against the local seeded demo
+  bar (DOM/console/network errors + screenshots), and a read-only critic files deduped
+  `idea`+`source:user-sim` issues with reproduction steps; non-local targets are guarded
+  read-only. See [workflow/user-sim.md](workflow/user-sim.md).
 - Production persona audit: read-only guest/staff/signed-out journeys run against
   production in Chromium + WebKit with a request guard that blocks mutations and stubs
   analytics/error beacons (`frontend/production/`, `.github/workflows/prod-audit.yml`,

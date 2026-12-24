@@ -33,7 +33,7 @@ from auth import (
 )
 from deps import DbSession
 from error_store import allow_auth_attempt, client_ip
-from routes_public import reject_non_utf8_json
+from routes_public import guard_json_body, reject_non_utf8_json
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -173,7 +173,7 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
     return response
 
 
-@router.post("/login", dependencies=[Depends(reject_non_utf8_json)])
+@router.post("/login", dependencies=[Depends(guard_json_body)])
 async def login(payload: LoginRequest, request: Request, db: DbSession) -> JSONResponse:
     allowed, retry_after = await allow_auth_attempt(db, "login", client_ip(request))
     if not allowed:

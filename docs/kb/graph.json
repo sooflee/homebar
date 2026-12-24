@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -1376,6 +1376,27 @@
       "label": "Strip GitHub tokens from write-agent steps and prefetch issue/spec context",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/155"
+    },
+    {
+      "id": "issue:173",
+      "type": "issue",
+      "label": "LLM task-based user simulation agents (preview/demo)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/173"
+    },
+    {
+      "id": "cap:user-sim",
+      "type": "capability",
+      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas)",
+      "status": "current",
+      "doc": "docs/kb/workflow/user-sim.md",
+      "paths": [
+        ".github/workflows/user-sim.yml",
+        ".github/scripts/user-sim.sh",
+        ".github/agent/user-sim-prompt.md",
+        "tests/test_user_sim.py",
+        "docs/kb/workflow/user-sim.md"
+      ]
     }
   ],
   "edges": [
@@ -3067,6 +3088,41 @@
     {
       "from": "issue:155",
       "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:user-sim",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:user-sim",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:user-sim",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:user-sim",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:user-sim",
+      "to": "issue:173",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:173",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:173",
+      "to": "goal:party-proof-reliability",
       "rel": "serves"
     }
   ]
