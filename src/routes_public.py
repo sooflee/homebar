@@ -68,16 +68,45 @@ def _contains_non_utf8(value: Any) -> bool:
     return False
 
 
+MAX_JSON_BODY_BYTES = 64 * 1024
+MAX_JSON_NESTING_DEPTH = 32
+
+
+def _json_too_deep(value: Any) -> bool:
+    stack: list[tuple[Any, int]] = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        if depth > MAX_JSON_NESTING_DEPTH:
+            return True
+        if isinstance(item, dict):
+            stack.extend((child, depth + 1) for child in item.values())
+        elif isinstance(item, list):
+            stack.extend((child, depth + 1) for child in item)
+    return False
+
+
 async def reject_non_utf8_json(request: Request) -> None:
-    body = await request.body()
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit() and int(content_length) > MAX_JSON_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Request body too large")
+    try:
+        body = await request.body()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid request body") from exc
+    if len(body) > MAX_JSON_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Request body too large")
     if not body:
         return
     try:
         payload = json.loads(body)
-    except ValueError:
+        if _json_too_deep(payload):
+            raise HTTPException(status_code=400, detail="JSON nesting too deep")
+        if _contains_non_utf8(payload):
+            raise HTTPException(status_code=422, detail="Invalid UTF-8 string")
+    except HTTPException:
+        raise
+    except (ValueError, RecursionError):
         return
-    if _contains_non_utf8(payload):
-        raise HTTPException(status_code=422, detail="Invalid UTF-8 string")
 
 
 def _clean_error_message(value: str) -> str:

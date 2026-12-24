@@ -10,7 +10,7 @@ import time
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -33,6 +33,7 @@ from auth import (
 )
 from deps import DbSession
 from error_store import allow_auth_attempt, client_ip
+from routes_public import reject_non_utf8_json
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -88,7 +89,7 @@ def _secret_error() -> JSONResponse:
     return JSONResponse({"detail": "SESSION_SECRET is not configured"}, status_code=500)
 
 
-@router.post("/signup")
+@router.post("/signup", dependencies=[Depends(reject_non_utf8_json)])
 async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSONResponse:
     allowed, retry_after = await allow_auth_attempt(db, "signup", client_ip(request))
     if not allowed:
@@ -172,7 +173,7 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
     return response
 
 
-@router.post("/login")
+@router.post("/login", dependencies=[Depends(reject_non_utf8_json)])
 async def login(payload: LoginRequest, request: Request, db: DbSession) -> JSONResponse:
     allowed, retry_after = await allow_auth_attempt(db, "login", client_ip(request))
     if not allowed:

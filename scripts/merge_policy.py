@@ -50,34 +50,50 @@ def evaluate(
     *,
     dependabot: bool = False,
 ) -> tuple[str | None, str]:
-    """Return (mode, reason); mode is None when a human must merge."""
+    """Return (mode, reason); mode is None when a human must merge.
+
+    Protected paths and the line budget apply to EVERY auto-merge tier, including
+    agent-declared risk:low and dependabot PRs (issue #171/#170).
+    """
     if dependabot:
-        if "risk:low" in labels:
-            return "dependabot", "dependabot risk:low"
-        return None, "dependabot PR must be risk:low"
+        if "risk:low" not in labels:
+            return None, "dependabot PR must be risk:low"
+        mode = "dependabot"
+    else:
+        has_low = "risk:low" in labels
+        has_med = "risk:med" in labels
+        has_high = "risk:high" in labels
+        if has_high:
+            return None, "risk:high requires a human merge"
+        if has_low and has_med:
+            return None, "ambiguous risk labels (risk:low + risk:med)"
+        if not has_low and not has_med:
+            return None, "missing risk label (risk:low/risk:med needed for auto-merge)"
+        mode = "low" if has_low else "med"
 
-    has_low = "risk:low" in labels
-    has_med = "risk:med" in labels
-    has_high = "risk:high" in labels
-    if has_high:
-        return None, "risk:high requires a human merge"
-    if has_low and has_med:
-        return None, "ambiguous risk labels (risk:low + risk:med)"
-    if not has_low and not has_med:
-        return None, "missing risk label (risk:low/risk:med needed for auto-merge)"
-
-    if has_low:
-        return "low", "risk:low"
     protected = sorted(path for path in files if is_protected_path(path))
     if protected:
         shown = ", ".join(protected[:4]) + (" …" if len(protected) > 4 else "")
-        return None, f"risk:med touches protected path(s): {shown}"
+        return None, f"{mode} touches protected path(s): {shown}"
     changed = max(0, additions) + max(0, deletions)
     if changed > MED_MAX_CHANGED_LINES:
         return None, (
-            f"risk:med diff is {changed} changed lines > budget {MED_MAX_CHANGED_LINES}"
+            f"{mode} diff is {changed} changed lines > budget {MED_MAX_CHANGED_LINES}"
         )
-    return "med", f"risk:med under budget ({changed} lines, no protected paths)"
+    return mode, f"{mode} under budget ({changed} lines, no protected paths)"
+
+
+def effective_risk(
+    declared: str, files: list[str], additions: int, deletions: int
+) -> str:
+    """Never let an agent-declared low/med tier hide protected paths or oversized diffs."""
+    if declared not in {"low", "med", "high"}:
+        declared = "med"
+    if any(is_protected_path(path) for path in files):
+        return "high"
+    if max(0, additions) + max(0, deletions) > MED_MAX_CHANGED_LINES and declared == "low":
+        return "med"
+    return declared
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -87,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--additions", type=int, default=0)
     parser.add_argument("--deletions", type=int, default=0)
     parser.add_argument("--dependabot", choices=("0", "1"), default="0")
+    parser.add_argument("--effective-risk", action="store_true")
+    parser.add_argument("--declared-risk", default="med")
     args = parser.parse_args(argv)
     try:
         with open(args.files_file, encoding="utf-8") as fh:
@@ -94,6 +112,13 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(f"merge-policy: cannot read files list: {exc}", file=sys.stderr)
         return 1
+    if args.effective_risk:
+        print(
+            effective_risk(
+                args.declared_risk, files, args.additions, args.deletions
+            )
+        )
+        return 0
     mode, reason = evaluate(
         set(args.labels.split()),
         files,

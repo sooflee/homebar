@@ -207,11 +207,19 @@ Until an automated deploy creates a `deploy-release` artifact, live smoke falls 
 
 `.github/workflows/d1-backup.yml` runs **daily at 03:30 UTC** and on manual
 `workflow_dispatch`. It exports production `homebar-db` with `wrangler d1 export`, runs the
-dry-run restore check, and uploads the SQL dump as a **private** artifact named
-`d1-backup-<run_id>` with **14-day retention**. Artifacts belong to this private repo and are
-never committed to git; never paste backup contents into issues or PRs. Failures open or
-comment on a deduped bug issue labeled `source:d1-backup` with the run URL, commit SHA, and
-the tail of the backup log only.
+dry-run restore check, encrypts the dump with AES-256-CBC/PBKDF2 using the
+`D1_BACKUP_PASSPHRASE` repo secret, deletes the plaintext, and uploads only the encrypted
+artifact `d1-backup-<run_id>` with **14-day retention**. The repo is public, so the passphrase
+secret is required (the workflow fails closed without it) and plaintext dumps are never
+uploaded. Decrypt locally with:
+
+```sh
+openssl enc -d -aes-256-cbc -pbkdf2 -in d1-backup-<run>.sql.enc -out d1-backup.sql
+```
+
+Artifacts are never committed to git; never paste backup contents or passphrases into issues
+or PRs. Failures open or comment on a deduped bug issue labeled `source:d1-backup` with the
+run URL, commit SHA, and the tail of the backup log only.
 
 Manual trigger:
 

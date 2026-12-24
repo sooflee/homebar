@@ -19,10 +19,16 @@ def _load() -> ModuleType:
     return module
 
 
-def test_risk_low_allows_auto_merge() -> None:
+def test_risk_low_allows_auto_merge_only_for_small_safe_changes() -> None:
     mp = _load()
     mode, _ = mp.evaluate({"risk:low", "goal:aligned"}, ["src/menu.py"], 120, 30)
     assert mode == "low"
+    # Agent-declared risk:low cannot bypass protected paths or size limits (#171).
+    for path in ("src/auth.py", "migrations/202612231200_x.sql", ".github/workflows/ci.yml"):
+        mode, why = mp.evaluate({"risk:low"}, ["src/menu.py", path], 10, 5)
+        assert mode is None and "protected path" in why
+    mode, why = mp.evaluate({"risk:low"}, ["src/menu.py"], 301, 0)
+    assert mode is None and "301" in why
 
 
 def test_small_safe_risk_med_allows_auto_merge() -> None:
@@ -67,21 +73,39 @@ def test_risk_med_protected_paths_and_high_stay_human() -> None:
     assert mode is None and "ambiguous" in why
 
 
-def test_dependabot_requires_risk_low() -> None:
+def test_dependabot_requires_risk_low_and_respects_protected_and_size() -> None:
     mp = _load()
-    low = mp.evaluate(
-        {"risk:low"}, ["frontend/package-lock.json"], 5000, 5000, dependabot=True
+    # Real dependency manifests/lockfiles are protected, so grouped bumps stay human (#170).
+    lock = mp.evaluate(
+        {"risk:low"}, ["frontend/package-lock.json"], 50, 50, dependabot=True
     )
-    assert low[0] == "dependabot"
-    med = mp.evaluate(
-        {"risk:med"}, ["frontend/package-lock.json"], 5000, 5000, dependabot=True
-    )
+    assert lock[0] is None and "protected path" in lock[1]
+    med = mp.evaluate({"risk:med"}, ["frontend/package-lock.json"], 50, 50, dependabot=True)
     assert med[0] is None
+    protected = mp.evaluate(
+        {"risk:low"}, [".github/workflows/ci.yml"], 10, 5, dependabot=True
+    )
+    assert protected[0] is None and "protected path" in protected[1]
+    large = mp.evaluate({"risk:low"}, ["frontend/src/x.ts"], 5000, 5000, dependabot=True)
+    assert large[0] is None and "budget" in large[1]
 
 
-def test_merge_gate_uses_merge_policy_and_stays_pinned() -> None:
+def test_effective_risk_escalates_protected_paths_and_large_low_diffs() -> None:
+    mp = _load()
+    assert mp.effective_risk("low", ["src/menu.py"], 100, 50) == "low"
+    assert mp.effective_risk("low", ["src/auth.py"], 1, 1) == "high"
+    assert mp.effective_risk("med", [".github/workflows/ci.yml"], 1, 1) == "high"
+    assert mp.effective_risk("low", ["src/menu.py"], 200, 101) == "med"
+    assert mp.effective_risk("high", ["src/menu.py"], 1, 1) == "high"
+    assert mp.effective_risk("bogus", ["src/menu.py"], 1, 1) == "med"
+
+
+def test_merge_gate_and_open_pr_use_merge_policy() -> None:
     text = GATE.read_text(encoding="utf-8")
     assert "../../scripts/merge_policy.py" in text
     assert "--additions" in text and "--deletions" in text and "--files-file" in text
     assert "additions,deletions,files" in text
     assert "risk:med goal:aligned agent:reviewed" in text
+    open_pr = (ROOT / ".github" / "scripts" / "open-pr.sh").read_text(encoding="utf-8")
+    assert "--effective-risk --declared-risk" in open_pr
+    assert 'git diff --name-only "origin/${BASE_BRANCH}...HEAD"' in open_pr

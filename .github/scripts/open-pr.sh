@@ -188,9 +188,18 @@ while IFS= read -r label; do
   [ -n "$label" ] && label_args+=("$label")
 done < <(gh issue view "$ISSUE_NUMBER" --json labels -q '.labels[].name | select(startswith("lane:"))')
 risk="$(jq -r '.risk // "med"' "$AGENT_RESULT_FILE")"
+# Never trust the write agent's risk tier blindly: escalate when the actual diff touches a
+# protected path (auth/db/migrations/workflows/deploy/lockfiles/goals) or a low-tier diff is
+# over the 300-line auto-merge budget (#171).
+risk_files="$(mktemp)"
+git diff --name-only "origin/${BASE_BRANCH}...HEAD" > "$risk_files" 2>/dev/null || true
+read -r risk_adds risk_dels < <(git diff --numstat "origin/${BASE_BRANCH}...HEAD" 2>/dev/null \
+  | awk '{a+=$1; d+=$2} END {print a+0, d+0}')
+risk="$(python3 scripts/merge_policy.py --effective-risk --declared-risk "$risk" \
+  --files-file "$risk_files" --additions "${risk_adds:-0}" --deletions "${risk_dels:-0}" 2>/dev/null || echo high)"
 case "$risk" in
   low | med | high) label_args+=("risk:${risk}") ;;
-  *) label_args+=("risk:med") ;;
+  *) label_args+=("risk:high") ;;
 esac
 for label in "${label_args[@]}"; do
   gh pr edit "$pr_url" --add-label "$label" >/dev/null
