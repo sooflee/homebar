@@ -411,3 +411,9 @@ def test_read_mode_agent_run_ignores_project_claude_settings_and_mcp() -> None:
     agent_run = (SCRIPTS / "agent-run.sh").read_text(encoding="utf-8")
     assert "--setting-sources user" in agent_run
     assert "--strict-mcp-config" in agent_run
+
+
+def test_token_bearing_workspace_overlays_strip_git_and_symlinks() -> None:
+    workflow = (WORKFLOWS / "build.yml").read_text(encoding="utf-8")
+    assert workflow.count("find /tmp/apply-workspace -name .git -prune") >= 4
+    assert workflow.count("find /tmp/apply-workspace -type l -delete") >= 4
