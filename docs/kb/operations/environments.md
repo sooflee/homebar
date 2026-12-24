@@ -67,6 +67,7 @@ Repo secrets / variables:
 | `CLOUDFLARE_ACCOUNT_ID` | secret | needed for CI deploy and backups | `deploy.yml`; `d1-backup.yml` |
 | `D1_BACKUP_PASSPHRASE` | secret | required | `d1-backup.yml` encrypts the backup artifact (public repo — plaintext never uploaded) |
 | `ERROR_MONITOR_TOKEN` | secret | set on Worker + GitHub Actions | bearer auth for `GET /api/internal/error-digest`; used by `error-monitor.yml` (Worker returns 503 if unset, 401 for wrong token) |
+| `RED_TEAM_EVIDENCE_PASSPHRASE` | secret | optional fallback | `red-team.yml` encrypts unfiled private findings before artifact upload |
 | `AGENT_PUSH_TOKEN` | secret | optional, recommended | fine-grained PAT (Contents / Pull requests / Issues / **Workflows** R/W) used by `open-pr.sh` and `fix-checks.sh` to push/open PRs as a writer so pull_request workflows run without approval, and by `recover_stale.py` for label/comment mutations so unlabeled events trigger Merge gate/Scheduler; Workflows R/W is required when a branch touches `.github/workflows/*`. Without it GITHUB_TOKEN-created PRs' runs sit in `action_required` |
 
 ### "Workflows will not run until approved by a user with write permissions"

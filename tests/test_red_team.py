@@ -741,6 +741,7 @@ def test_advisory_listing_failure_fails_closed_without_filing(
     assert evidence["findings"]
     assert all(item["status"] == "artifact-only" for item in evidence["private_reports"])
     assert any("listing failed" in warning for warning in evidence["warnings"])
+    assert (harness.evidence_dir / "needs-private-upload").is_file()
     assert not any(
         "--method" in call["args"] and "POST" in call["args"] for call in harness.calls()
     )
@@ -1027,8 +1028,7 @@ def test_graph_docs_prompt_and_kb_reference_red_team() -> None:
 def test_workflow_preserves_private_findings_encrypted_on_filing_failure() -> None:
     workflow = (ROOT / ".github" / "workflows" / "red-team.yml").read_text()
     assert "RED_TEAM_EVIDENCE_PASSPHRASE" in workflow
-    assert "needs-private-upload" in workflow
-    assert "openssl enc -aes-256-cbc -pbkdf2 -salt" in workflow
+    assert "encrypt_red_team_evidence.sh" in workflow
     assert "red-team-private-evidence" in workflow
     script = (ROOT / ".github" / "scripts" / "red-team.sh").read_text()
     assert "needs-private-upload" in script
@@ -1036,3 +1036,78 @@ def test_workflow_preserves_private_findings_encrypted_on_filing_failure() -> No
     assert script.index("if duplicate_of:") < script.index(
         "if len(selected_findings) >= MAX_FINDINGS:"
     )
+    helper = (ROOT / ".github" / "scripts" / "encrypt_red_team_evidence.sh").read_text()
+    assert "openssl enc -aes-256-cbc -pbkdf2 -salt" in helper
+    assert "needs-private-upload" in helper
+
+
+def test_private_evidence_encryption_helper_roundtrip_and_fail_closed(tmp_path: Path) -> None:
+    helper = ROOT / ".github" / "scripts" / "encrypt_red_team_evidence.sh"
+    evidence_dir = tmp_path / "evidence"
+    evidence_dir.mkdir()
+    evidence = evidence_dir / "evidence.json"
+    evidence.write_text('{"findings": [{"title": "private detail"}]}\n', encoding="utf-8")
+    marker = evidence_dir / "needs-private-upload"
+    marker.write_text("1\n", encoding="utf-8")
+
+    base_env = os.environ.copy()
+    base_env["RED_TEAM_EVIDENCE_DIR"] = str(evidence_dir)
+    base_env.pop("RED_TEAM_EVIDENCE_PASSPHRASE", None)
+    missing = subprocess.run(
+        ["bash", str(helper)], env=base_env, capture_output=True, text=True, check=False
+    )
+    assert missing.returncode == 1
+    assert "RED_TEAM_EVIDENCE_PASSPHRASE is unset" in missing.stderr
+    assert evidence.is_file() and marker.is_file()
+
+    encrypted = subprocess.run(
+        ["bash", str(helper)],
+        env={**base_env, "RED_TEAM_EVIDENCE_PASSPHRASE": "test-passphrase"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert encrypted.returncode == 0, encrypted.stderr
+    assert not evidence.exists() and not marker.exists()
+    enc_file = evidence_dir / "evidence.json.enc"
+    assert enc_file.is_file()
+    assert b"private detail" not in enc_file.read_bytes()
+    decrypted = subprocess.run(
+        [
+            "openssl",
+            "enc",
+            "-d",
+            "-aes-256-cbc",
+            "-pbkdf2",
+            "-in",
+            str(enc_file),
+            "-pass",
+            "env:RED_TEAM_EVIDENCE_PASSPHRASE",
+        ],
+        env={**base_env, "RED_TEAM_EVIDENCE_PASSPHRASE": "test-passphrase"},
+        capture_output=True,
+        check=False,
+    )
+    assert decrypted.returncode == 0, decrypted.stderr
+    assert b"private detail" in decrypted.stdout
+
+
+def test_dedupe_runs_before_max_findings_cap(tmp_path: Path, fake_server: Any) -> None:
+    server = fake_server(
+        {"idor", "guest_idor", "price_tamper", "csrf", "csp_missing", "deep_json_500"}
+    )
+    existing = {
+        "ghsa_id": "GHSA-existing-0001",
+        "summary": "[red-team] Unauthenticated access to /api/admin/bar",
+        "state": "draft",
+    }
+    harness = Harness(tmp_path, advisories=[existing])
+    proc = harness.run(server=server, env_extra={"MAX_FINDINGS": "2", "GH_TOKEN": "ghp_x"})
+    assert proc.returncode == 0, proc.stderr
+    evidence = _evidence(harness)
+    # The duplicate is skipped for free, so two NEW findings are still filed.
+    assert len(harness.read_state().get("created", [])) == 2
+    statuses = [item["status"] for item in evidence["private_reports"]]
+    assert "duplicate" in statuses
+    assert statuses.count("created") == 2
+    assert "capped" in statuses

@@ -64,15 +64,7 @@ jobs:
         if: always()
         env:
           RED_TEAM_EVIDENCE_PASSPHRASE: ${{ secrets.RED_TEAM_EVIDENCE_PASSPHRASE }}
-        run: |
-          marker=/tmp/red-team-evidence/needs-private-upload
-          if [ ! -f "$marker" ]; then exit 0; fi
-          if [ -z "${RED_TEAM_EVIDENCE_PASSPHRASE:-}" ]; then
-            echo "::error::Private red-team findings could not be filed as advisories and RED_TEAM_EVIDENCE_PASSPHRASE is unset; refusing to drop them silently."
-            exit 1
-          fi
-          openssl enc -aes-256-cbc -pbkdf2 -salt -in /tmp/red-team-evidence/evidence.json -out /tmp/red-team-evidence/evidence.json.enc -pass env:RED_TEAM_EVIDENCE_PASSPHRASE
-          rm -f /tmp/red-team-evidence/evidence.json "$marker"
+        run: bash .github/scripts/encrypt_red_team_evidence.sh
 
       - name: Upload encrypted private red-team evidence
         if: always()
