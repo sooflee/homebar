@@ -21,9 +21,12 @@ printf 'BASE=%s\\n' "${ANTHROPIC_BASE_URL:-<unset>}"
 OPENCODE_STUB = """#!/usr/bin/env bash
 printf 'ARGS=%s\\n' "$*"
 printf 'OPENCODE_CONFIG=%s\\n' "${OPENCODE_CONFIG:-<unset>}"
+printf 'OPENCODE_CONFIG_DIR=%s\\n' "${OPENCODE_CONFIG_DIR:-<unset>}"
+printf 'OPENCODE_DISABLE_PROJECT_CONFIG=%s\\n' "${OPENCODE_DISABLE_PROJECT_CONFIG:-<unset>}"
 """
 CODEX_STUB = """#!/usr/bin/env bash
 printf 'ARGS=%s\\n' "$*"
+printf 'CODEX_HOME=%s\\n' "${CODEX_HOME:-<unset>}"
 """
 MARKER_STUB = """#!/usr/bin/env bash
 touch "{marker}"
@@ -275,6 +278,9 @@ def test_opencode_read_mode_enforces_read_only_config(tmp_path: Path) -> None:
     assert config["$schema"] == "https://opencode.ai/config.json"
     for tool in ("bash", "edit", "webfetch", "task", "external_directory"):
         assert config["permission"][tool] == "deny"
+    assert _stdout_value(result.stdout, "OPENCODE_DISABLE_PROJECT_CONFIG=") == "1"
+    config_dir = _stdout_value(result.stdout, "OPENCODE_CONFIG_DIR=")
+    assert config_dir != "<unset>" and str(tmp_path) not in config_dir
 
 
 def test_opencode_write_mode_keeps_auto_without_read_only_config(tmp_path: Path) -> None:
@@ -302,6 +308,8 @@ def test_codex_read_mode_uses_read_only_sandbox(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "-s read-only" in result.stdout
     assert "danger-full-access" not in result.stdout
+    isolated_home = _stdout_value(result.stdout, "CODEX_HOME=")
+    assert isolated_home != "<unset>" and isolated_home != str(tmp_path / "codex-home")
 
 
 def test_codex_write_mode_uses_danger_full_access(tmp_path: Path) -> None:
