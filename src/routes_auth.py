@@ -10,7 +10,7 @@ import time
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -33,7 +33,7 @@ from auth import (
 )
 from deps import DbSession
 from error_store import allow_auth_attempt, client_ip
-from routes_public import reject_non_utf8_json
+from routes_public import reject_non_utf8_json, reject_unsafe_json
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -87,18 +87,6 @@ def _new_token(user_id: str, bar_id: str, secret: str) -> str:
 
 def _secret_error() -> JSONResponse:
     return JSONResponse({"detail": "SESSION_SECRET is not configured"}, status_code=500)
-
-
-async def _reject_invalid_login_json(request: Request) -> None:
-    """Keep body guards for login, but report non-UTF-8 credentials as a normal 401."""
-    try:
-        await reject_non_utf8_json(request)
-    except HTTPException as exc:
-        if exc.status_code == 422 and exc.detail == "Invalid UTF-8 string":
-            raise HTTPException(
-                status_code=401, detail="Invalid email or password"
-            ) from exc
-        raise
 
 
 @router.post("/signup", dependencies=[Depends(reject_non_utf8_json)])
@@ -185,7 +173,7 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
     return response
 
 
-@router.post("/login", dependencies=[Depends(_reject_invalid_login_json)])
+@router.post("/login", dependencies=[Depends(reject_unsafe_json)])
 async def login(payload: LoginRequest, request: Request, db: DbSession) -> JSONResponse:
     allowed, retry_after = await allow_auth_attempt(db, "login", client_ip(request))
     if not allowed:
