@@ -158,6 +158,7 @@
         "tests/test_staff_queue.py",
         "frontend/src/pages/StaffQueuePage.tsx",
         "frontend/src/pages/StaffQueuePage.css",
+        "frontend/src/pages/AdminPage.tsx",
         "frontend/src/test/StaffQueuePage.test.tsx",
         "frontend/e2e/staff-queue.spec.ts",
         "frontend/e2e/staff-walkup-order.spec.ts"
