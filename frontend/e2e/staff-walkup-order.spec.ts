@@ -3,6 +3,9 @@ import { expect, test } from '@playwright/test'
 import { screenshot } from './helpers'
 
 test.use({ viewport: { width: 768, height: 1024 } })
+// These tests share the seeded demo bar's live queue; run them in one worker so orders
+// created by one test do not show up in another test's queue assertions.
+test.describe.configure({ mode: 'serial' })
 
 test('staff creates a walk-up order from the queue UI', async ({ page }) => {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -134,6 +137,112 @@ test('walk-up confirmation banner clears once the created order is served or can
   await expect(cancelledCard).toHaveCount(0)
   await expect(page.getByRole('status')).toHaveCount(0)
   await screenshot(page, 'staff-walkup-cancelled-banner-cleared.png')
+})
+
+test('walk-up confirmation banner clears when another device serves or cancels the order', async ({
+  page,
+  browser,
+}, testInfo) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const servedGuest = `Cross Device Guest ${suffix}`
+  const cancelledGuest = `Cross Device Cancel ${suffix}`
+  const trackedGuests = new Set([servedGuest, cancelledGuest])
+  const baseURL =
+    (testInfo.project.use.baseURL as string | undefined) || 'http://127.0.0.1:4173'
+  const secondContext = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+  })
+  const secondPage = await secondContext.newPage()
+
+  async function login(target: typeof page) {
+    const loginRes = await target.request.post('/api/staff/session', {
+      data: { code: 'DEMO-2345-6789' },
+    })
+    expect(loginRes.status()).toBe(200)
+  }
+
+  async function createWalkUp(guestName: string) {
+    await page.getByRole('button', { name: 'New walk-up order' }).click()
+    const form = page.getByRole('region', { name: 'New walk-up order' })
+    await form.getByLabel('Guest name (optional)').fill(guestName)
+    await form.getByLabel('Quantity for Margarita').fill('1')
+    await form.getByRole('button', { name: 'Submit order' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(page.getByRole('status')).toHaveText(`Order added for ${guestName}`)
+    const card = page.locator('.queue-list .queue-card').filter({ hasText: guestName })
+    await expect(card).toBeVisible()
+    await expect(card).toHaveClass(/queue-card-new/)
+    await expect(card).toHaveAttribute('data-new', 'true')
+    return card
+  }
+
+  try {
+    await login(page)
+    await login(secondPage)
+
+    await page.goto('/staff/queue')
+    await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+    await secondPage.goto('/staff/queue')
+    await expect(secondPage.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+    const servedCardOnA = await createWalkUp(servedGuest)
+    await screenshot(page, 'staff-walkup-cross-device-confirmed.png')
+
+    const servedCardOnB = secondPage
+      .locator('.queue-list .queue-card')
+      .filter({ hasText: servedGuest })
+    await expect(servedCardOnB).toBeVisible({ timeout: 10000 })
+    for (const [button, status] of [
+      ['Accept', 'accepted'],
+      ['Start preparing', 'preparing'],
+      ['Mark ready', 'ready'],
+      ['Mark served', 'served'],
+    ] as const) {
+      await servedCardOnB
+        .getByRole('button', { name: `${button} order for ${servedGuest}` })
+        .click()
+      if (button === 'Mark served') {
+        await expect(servedCardOnB).toHaveCount(0)
+      } else {
+        await expect(servedCardOnB.locator('.queue-status')).toHaveText(status)
+      }
+    }
+    await expect(servedCardOnA).toHaveCount(0, { timeout: 10000 })
+    await expect(page.getByRole('status')).toHaveCount(0, { timeout: 10000 })
+    await screenshot(page, 'staff-walkup-cross-device-served.png')
+
+    const cancelledCardOnA = await createWalkUp(cancelledGuest)
+    const cancelledCardOnB = secondPage
+      .locator('.queue-list .queue-card')
+      .filter({ hasText: cancelledGuest })
+    await expect(cancelledCardOnB).toBeVisible({ timeout: 10000 })
+    await cancelledCardOnB
+      .getByRole('button', { name: `Cancel order for ${cancelledGuest}` })
+      .click()
+    await expect(cancelledCardOnB).toHaveCount(0)
+    await expect(cancelledCardOnA).toHaveCount(0, { timeout: 10000 })
+    await expect(page.getByRole('status')).toHaveCount(0, { timeout: 10000 })
+    await screenshot(page, 'staff-walkup-cross-device-cancelled.png')
+  } finally {
+    try {
+      const ordersRes = await page.request.get('/api/staff/orders')
+      if (ordersRes.ok()) {
+        const { orders } = (await ordersRes.json()) as {
+          orders: Array<{ id: string; guest_name: string }>
+        }
+        for (const order of orders) {
+          if (!trackedGuests.has(order.guest_name)) continue
+          await page.request.patch(`/api/staff/orders/${order.id}`, {
+            data: { status: 'cancelled' },
+          })
+        }
+      }
+    } catch {
+      // Best-effort cleanup of test orders.
+    }
+    await secondContext.close()
+  }
 })
 
 test('staff recovers from a walk-up menu load error with Retry', async ({ page }) => {

@@ -1469,6 +1469,13 @@
       "label": "Clear the stale walk-up order confirmation banner",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/189"
+    },
+    {
+      "id": "issue:206",
+      "type": "issue",
+      "label": "Clear walk-up confirmation banner when another device serves or cancels the order",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/206"
     }
   ],
   "edges": [
@@ -3294,6 +3301,16 @@
     },
     {
       "from": "issue:189",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:206",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:206",
       "to": "goal:staff-operations",
       "rel": "serves"
     }
