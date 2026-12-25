@@ -12,7 +12,11 @@ what the user sees.
 - **`webServer`** starts two servers automatically:
   1. `bash ../scripts/e2e-backend.sh` → seeds `/tmp/homebar-e2e.db` with the demo bar via
      `scripts/seed_demo.py`, exports a local-only fake `SESSION_SECRET` so auth works
-     in tests, and runs uvicorn on `127.0.0.1:8100` (`HOMEBAR_LOCAL_DB`).
+     in tests, sets `HOMEBAR_E2E_DISABLE_RATE_LIMITS=1` alongside `HOMEBAR_LOCAL_DB` so
+     the repeated parallel suite sharing one client IP does not trip abuse throttles, and
+     runs uvicorn on `127.0.0.1:8100` (`HOMEBAR_LOCAL_DB`). The bypass only activates when
+     **both** env vars are set — production never sets either, and `make api-dev` does not
+     set the flag, so rate limits stay active outside Playwright.
   2. Vite dev server on `127.0.0.1:4173` (proxies `/api` → `127.0.0.1:8100`).
 - **Demo bar** (`scripts/seed_demo.py`, idempotent): slug `demo-bar`, "The Home Bar":
   - Classics: Negroni $12, Margarita $11, Old Fashioned $13
