@@ -287,3 +287,35 @@
     grid-column: 1 / -1;
   }
 }
+
+@media (min-width: 1024px) {
+  .menu-manager {
+    max-width: 72rem;
+    padding: 2rem 2rem 3rem;
+    display: grid;
+    grid-template-columns: minmax(16rem, 20rem) minmax(0, 1fr);
+    column-gap: 2rem;
+    align-items: start;
+  }
+
+  .menu-manager > * {
+    min-width: 0;
+  }
+
+  .menu-manager-header,
+  .menu-manager > .loading,
+  .menu-manager > .load-error {
+    grid-column: 1 / -1;
+  }
+
+  .menu-manager .menu-section {
+    margin-top: 1.5rem;
+  }
+
+  .menu-section-drinks .menu-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 0.75rem;
+  }
+}

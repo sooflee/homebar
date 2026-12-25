@@ -131,3 +131,14 @@
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
+
+@media (min-width: 1024px) {
+  .landing {
+    max-width: 72rem;
+    padding: 4rem 2rem;
+  }
+
+  .landing .lede {
+    max-width: 44rem;
+  }
+}

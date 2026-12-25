@@ -85,3 +85,28 @@
   max-width: 220px;
   height: auto;
 }
+
+@media (min-width: 1024px) {
+  .admin-dashboard {
+    max-width: 72rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+    column-gap: 2rem;
+    align-content: start;
+    align-items: start;
+    justify-content: normal;
+    padding: 2.5rem 2rem 3rem;
+  }
+
+  .admin-guest-share {
+    grid-column: 2;
+    grid-row: 1 / span 5;
+    align-self: start;
+    margin-top: 0;
+  }
+
+  .admin-logout {
+    grid-column: 1;
+    justify-self: start;
+  }
+}

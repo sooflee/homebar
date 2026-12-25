@@ -146,3 +146,30 @@
   color: var(--accent);
   font-weight: 600;
 }
+
+@media (min-width: 1024px) {
+  .admin-settings {
+    max-width: 72rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem);
+    column-gap: 2rem;
+    align-items: start;
+    padding: 2rem 2rem 3rem;
+  }
+
+  .admin-settings .back-link,
+  .admin-settings h1,
+  .admin-settings .loading,
+  .admin-settings .load-error {
+    grid-column: 1 / -1;
+  }
+
+  .settings-form {
+    grid-column: 1;
+    margin-bottom: 0;
+  }
+
+  .guest-link {
+    grid-column: 2;
+  }
+}
