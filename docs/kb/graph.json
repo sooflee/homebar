@@ -202,8 +202,11 @@
         "frontend/src/pages/AdminShiftCodesPage.css",
         "frontend/src/pages/AdminSettingsPage.tsx",
         "frontend/src/pages/AdminSettingsPage.css",
+        "frontend/src/MenuManager.tsx",
+        "frontend/src/pages/StaffQueuePage.tsx",
         "frontend/e2e/admin-shift-codes.spec.ts",
-        "frontend/e2e/admin-settings.spec.ts"
+        "frontend/e2e/admin-settings.spec.ts",
+        "frontend/e2e/menu-manager.spec.ts"
       ]
     },
     {

@@ -690,6 +690,11 @@ export default function StaffQueuePage() {
           {state.barName && <p className="queue-bar-name">{state.barName}</p>}
         </div>
         <div className="queue-header-actions">
+          {state.role === 'admin' && (
+            <Link to="/admin" className="queue-menu-link">
+              Back to admin
+            </Link>
+          )}
           <Link to="/staff/menu" className="queue-menu-link">
             Menu
           </Link>

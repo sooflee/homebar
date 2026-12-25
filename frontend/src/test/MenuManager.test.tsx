@@ -105,6 +105,27 @@ describe('MenuManager header navigation and sign out', () => {
     expect(calls.some((call) => call.url === '/api/staff/session')).toBe(false)
   })
 
+  it('shows a Back to admin link for admin sessions', async () => {
+    installFetch({ bar: { name: 'Admin Bar', currency: 'USD' }, role: 'admin' })
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Menu manager' })
+    const adminLink = screen.getByRole('link', { name: 'Back to admin' })
+    expect(adminLink.getAttribute('href')).toBe('/admin')
+    const nav = screen.getByRole('navigation', { name: 'Staff navigation' })
+    expect(nav.contains(adminLink)).toBe(true)
+    expect(screen.getByRole('link', { name: 'Order queue' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+  })
+
+  it('does not show Back to admin for a staff session', async () => {
+    installFetch({ bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' })
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Menu manager' })
+    expect(screen.queryByRole('link', { name: 'Back to admin' })).toBeNull()
+  })
+
   it('still navigates when the sign-out request fails', async () => {
     installFetch({ bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' }, {
       signOutRejects: true,

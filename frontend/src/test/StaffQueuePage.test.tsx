@@ -153,6 +153,35 @@ describe('StaffQueuePage header navigation', () => {
     const header = document.querySelector('.queue-header')
     expect(header?.contains(link)).toBe(true)
   })
+
+  it('shows a Back to admin link for admin sessions in the queue header', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse({ ...mePayload, role: 'admin' })
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const adminLink = await screen.findByRole('link', { name: 'Back to admin' })
+    expect(adminLink.getAttribute('href')).toBe('/admin')
+    const header = document.querySelector('.queue-header')
+    expect(header?.contains(adminLink)).toBe(true)
+    expect(screen.getByRole('link', { name: 'Menu' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New walk-up order' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+  })
+
+  it('does not show Back to admin for a staff session', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByRole('link', { name: 'Menu' })
+    expect(screen.queryByRole('link', { name: 'Back to admin' })).toBeNull()
+  })
 })
 
 function renderSignOutPage() {
