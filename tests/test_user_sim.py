@@ -527,6 +527,7 @@ const state = {
   actions: [],
   routePatterns: [],
   routeResults: [],
+  expectTextResolved: [],
   emitErrors: process.env.FAKE_EMIT_ERRORS === '1',
   failRole: process.env.FAKE_FAIL_ROLE || '',
 }
@@ -633,11 +634,46 @@ class FakePage {
     }
   }
   getByText(text) {
-    return {
-      first: () => ({
-        waitFor: async () => { state.actions.push(`expect_text:${text}`) },
-      }),
-    }
+    const all =
+      text === 'Served'
+        ? [
+            {
+              visible: false,
+              tag: 'hidden <option value="served">Served</option>',
+              kind: 'option',
+            },
+            { visible: true, tag: 'visible <span>Served</span>', kind: 'span' },
+          ]
+        : text === 'HiddenOnly'
+          ? [{ visible: false, tag: 'hidden <option>HiddenOnly</option>', kind: 'option' }]
+          : [{ visible: true, tag: `visible <span>${text}</span>`, kind: 'span' }]
+    const makeLocator = (matches) => ({
+      filter: (options = {}) =>
+        makeLocator(options.visible ? matches.filter((item) => item.visible) : matches),
+      first: () => {
+        const item = matches[0]
+        return {
+          waitFor: async ({ state: wantState = 'visible' } = {}) => {
+            if (!item) {
+              const hidden = all.find((entry) => !entry.visible)
+              throw new Error(
+                `TimeoutError: locator.waitFor: Timeout 4000ms exceeded. ` +
+                  `locator resolved to ${hidden ? hidden.tag : 'hidden element'}`
+              )
+            }
+            if (wantState === 'visible' && !item.visible) {
+              throw new Error(
+                `TimeoutError: locator.waitFor: Timeout 4000ms exceeded. ` +
+                  `locator resolved to ${item.tag}`
+              )
+            }
+            state.actions.push(`expect_text:${text}`)
+            state.expectTextResolved.push(`${text}:${item.kind}`)
+          },
+        }
+      },
+    })
+    return makeLocator(all)
   }
   async evaluate() {
     return {
@@ -770,6 +806,30 @@ def test_playwright_runner_executes_steps_and_records_errors(tmp_path: Path) -> 
     assert "press:Enter" in state["actions"]
     assert "expect_text:Order placed" in state["actions"]
     assert "expect_role:heading:Order queue" in state["actions"]
+
+
+def test_playwright_runner_expect_text_ignores_hidden_option_before_visible_text(
+    tmp_path: Path,
+) -> None:
+    scenario = _scenario(
+        "admin-orders",
+        persona="admin",
+        steps=[
+            {"action": "goto", "url": "/admin/orders"},
+            {"action": "expect_text", "text": "Served"},
+            {"action": "expect_text", "text": "HiddenOnly"},
+        ],
+    )
+    artifact, state = _run_embedded_runner(
+        tmp_path, [scenario], base_url="http://127.0.0.1:4173"
+    )
+    assert [step["status"] for step in artifact["steps"]] == ["ok", "ok", "error"]
+    assert "hidden <option" in artifact["steps"][2]["error"]
+    assert "Served:span" in state["expectTextResolved"]
+    assert artifact["screenshots"] == ["admin-orders-final.png"]
+    assert all(
+        (tmp_path / "runner-artifacts" / name).is_file() for name in artifact["screenshots"]
+    )
 
 
 def test_playwright_runner_blocks_mutations_on_non_local_targets(tmp_path: Path) -> None:
