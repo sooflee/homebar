@@ -128,6 +128,9 @@ describe('GuestMenu', () => {
 
     const status = await screen.findByRole('status')
     expect(status.textContent).toContain('Status: Pending')
+    expect(status.querySelector('.order-success-guest')).toBeNull()
+    expect(status.querySelector('.order-success-items')).toBeNull()
+    expect(status.querySelector('.order-success-note')).toBeNull()
     const track = within(status).getByRole('link', { name: 'Track order' })
     expect(track.getAttribute('href')).toBe('/b/demo-bar/orders')
 
@@ -135,6 +138,165 @@ describe('GuestMenu', () => {
     await waitFor(() => {
       expect(screen.queryByRole('status')).toBeNull()
     })
+  })
+
+  it('shows guest name, ordered drinks, per-item notes, and order note on the confirmation card', async () => {
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => menuPayload,
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            id: 'order-1',
+            guest_name: 'Riley',
+            status: 'pending',
+            total_cents: 3600,
+            note: 'For the patio',
+            items: [
+              {
+                id: 'i1',
+                drink_id: 'drink-negroni',
+                drink_name: 'Negroni',
+                unit_price_cents: 1200,
+                quantity: 1,
+                note: 'no ice',
+              },
+              {
+                id: 'i2',
+                drink_id: 'drink-margarita',
+                drink_name: 'Margarita',
+                unit_price_cents: 1200,
+                quantity: 2,
+                note: '',
+              },
+            ],
+          }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Margarita' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (2)' }))
+    fireEvent.change(screen.getByLabelText('Note for Negroni (optional)'), {
+      target: { value: 'no ice' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Margarita' }))
+    fireEvent.change(screen.getByLabelText('Name (optional)'), {
+      target: { value: 'Riley' },
+    })
+    fireEvent.change(screen.getByLabelText('Order note (optional)'), {
+      target: { value: 'For the patio' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toContain('Guest: Riley')
+    expect(status.textContent).toContain('Status: Pending')
+    expect(status.textContent).toContain('Total: $36.00')
+    expect(status.textContent).toContain('Note: For the patio')
+
+    const negroniItem = within(status).getByText('1 × Negroni').closest('li')
+    expect(negroniItem?.textContent).toContain('Note: no ice')
+    const margaritaItem = within(status).getByText('2 × Margarita').closest('li')
+    expect(margaritaItem?.textContent).not.toContain('Note: no ice')
+    expect(within(status).getAllByText('Note: no ice')).toHaveLength(1)
+
+    const track = within(status).getByRole('link', { name: 'Track order' })
+    expect(track.getAttribute('href')).toBe('/b/demo-bar/orders')
+    expect(within(status).getByRole('button', { name: 'Back to menu' })).toBeTruthy()
+  })
+
+  it.each([
+    {
+      label: 'non-array items',
+      body: {
+        id: 'order-1',
+        status: 'pending',
+        total_cents: 1200,
+        guest_name: 42,
+        note: null,
+        items: 'bad',
+      },
+      expectedItems: [] as string[],
+    },
+    {
+      label: 'invalid entries mixed with valid ones',
+      body: {
+        id: 'order-1',
+        status: 'pending',
+        total_cents: 1200,
+        items: [
+          'bad',
+          { drink_name: 'Negroni', quantity: 1, note: 7 },
+          { drink_name: 'Ghost', quantity: 0, note: '' },
+          { drink_name: 'No note', quantity: 2 },
+        ],
+      },
+      expectedItems: ['1 × Negroni', '2 × No note'],
+    },
+  ])('ignores malformed confirmation fields ($label)', async ({ body, expectedItems }) => {
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => menuPayload,
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => body,
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const status = await screen.findByRole('status')
+    expect(status.textContent).toContain('Status: Pending')
+    expect(status.querySelector('.order-success-guest')).toBeNull()
+    expect(status.querySelector('.order-success-note')).toBeNull()
+    for (const expected of expectedItems) {
+      expect(status.textContent).toContain(expected)
+    }
+    if (expectedItems.length === 0) {
+      expect(status.querySelector('.order-success-items')).toBeNull()
+    } else {
+      expect(within(status).getByText('1 × Negroni').closest('li')?.textContent).not.toContain(
+        'Note:',
+      )
+      expect(status.textContent).not.toContain('Ghost')
+    }
   })
 
   it('sends a trimmed per-item note on each cart line and resets notes after ordering', async () => {

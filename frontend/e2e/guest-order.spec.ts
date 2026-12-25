@@ -42,6 +42,11 @@ test('guest builds a cart, submits an order, and sees the success state', async 
   await expect(success.getByRole('heading', { name: 'Order placed' })).toBeVisible()
   await expect(success).toContainText('Status: Pending')
   await expect(success).toContainText('Total: $24.00')
+  await expect(success).toContainText('Guest: Alex')
+  await expect(success).toContainText('2 × Negroni')
+  await expect(success).toContainText('Note: no ice')
+  await expect(success).toContainText('Note: No ice please')
+  await expect(success).not.toContainText('Margarita')
   await expect(page.getByRole('button', { name: 'Cart', exact: true })).toBeDisabled()
 
   const token = await page.evaluate(() => localStorage.getItem('homebar_guest_token'))
