@@ -234,6 +234,30 @@
   margin: 0.2rem 0;
 }
 
+.order-success-guest {
+  font-weight: 600;
+}
+
+.order-success-items {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.order-success-item {
+  line-height: 1.35;
+}
+
+.order-success-item-note,
+.order-success-note {
+  margin: 0.1rem 0 0;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+
 .order-success-actions {
   display: flex;
   flex-wrap: wrap;

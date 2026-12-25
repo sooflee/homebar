@@ -46,10 +46,19 @@ type MenuState =
   | { status: 'error' }
   | { status: 'ready'; menu: Menu }
 
+type PlacedOrderItem = {
+  drink_name: string
+  quantity: number
+  note: string
+}
+
 type PlacedOrder = {
   id: string
   status: string
   total_cents: number
+  guest_name: string
+  note: string
+  items: PlacedOrderItem[]
 }
 
 type CartLine = {
@@ -90,6 +99,44 @@ function parseReorderOrder(data: unknown): ReorderOrder | null {
     parsed.push({ drink_id: drinkId, drink_name: drinkName, quantity, note })
   }
   return { items: parsed }
+}
+
+function parsePlacedOrder(data: unknown): PlacedOrder {
+  if (typeof data !== 'object' || data === null) {
+    return { id: '', status: '', total_cents: 0, guest_name: '', note: '', items: [] }
+  }
+  const order = data as Record<string, unknown>
+  const items: PlacedOrderItem[] = []
+  if (Array.isArray(order.items)) {
+    for (const raw of order.items) {
+      if (typeof raw !== 'object' || raw === null) continue
+      const item = raw as Record<string, unknown>
+      if (typeof item.drink_name !== 'string') continue
+      if (
+        typeof item.quantity !== 'number' ||
+        !Number.isFinite(item.quantity) ||
+        item.quantity <= 0
+      ) {
+        continue
+      }
+      items.push({
+        drink_name: item.drink_name,
+        quantity: item.quantity,
+        note: typeof item.note === 'string' ? item.note : '',
+      })
+    }
+  }
+  return {
+    id: typeof order.id === 'string' ? order.id : '',
+    status: typeof order.status === 'string' ? order.status : '',
+    total_cents:
+      typeof order.total_cents === 'number' && Number.isFinite(order.total_cents)
+        ? order.total_cents
+        : 0,
+    guest_name: typeof order.guest_name === 'string' ? order.guest_name : '',
+    note: typeof order.note === 'string' ? order.note : '',
+    items,
+  }
 }
 
 function buildReorderCart(
@@ -396,7 +443,7 @@ function GuestMenu({ slug }: { slug: string }) {
         }),
       })
       if (res.status === 201) {
-        const order = (await res.json()) as PlacedOrder
+        const order = parsePlacedOrder(await res.json())
         trackFunnelEvent('order_placed', slug)
         setCart({})
         setGuestName('')
@@ -449,6 +496,24 @@ function GuestMenu({ slug }: { slug: string }) {
           <h2>Order placed</h2>
           <p>Status: {statusLabel(placedOrder.status)}</p>
           <p>Total: {formatMoney(placedOrder.total_cents, menu.bar.currency)}</p>
+          {placedOrder.guest_name && (
+            <p className="order-success-guest">Guest: {placedOrder.guest_name}</p>
+          )}
+          {placedOrder.items.length > 0 && (
+            <ul className="order-success-items">
+              {placedOrder.items.map((item, index) => (
+                <li key={`${item.drink_name}-${index}`} className="order-success-item">
+                  <span>
+                    {item.quantity} × {item.drink_name}
+                  </span>
+                  {item.note && (
+                    <p className="order-success-item-note">Note: {item.note}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {placedOrder.note && <p className="order-success-note">Note: {placedOrder.note}</p>}
           <div className="order-success-actions">
             <Link
               to={`/b/${encodeURIComponent(slug)}/orders`}
