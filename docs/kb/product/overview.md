@@ -49,11 +49,13 @@ No payment provider code exists yet — see `docs/PRD.md` "Payments (designed no
 
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
 cents + currency as `$12.50` (or `Free` for 0) and `formatPaymentStatus` maps the stored
-status codes to human labels (`No payment`, `Unpaid`, `Paid`, `Comp`, `Void`). The guest menu
-renders prices with `formatMoney`; the guest cart/order, staff queue, and admin history views
-should reuse these helpers as they grow. The only payment seam is the documented comment in
-that module — no provider code, pay button, or secrets belong in the frontend until
-`payments_enabled` is turned on in Phase 3.
+status codes to human labels (`No payment`, `Unpaid`, `Paid`, `Comp`, `Void`). Admin order
+history renders order/item totals with `formatMoney` and each row's payment status with
+`formatPaymentStatus` behind a visible `Payment:` label (e.g. `Payment: No payment`), falling
+back to the raw status for unrecognized codes. The guest menu renders prices with
+`formatMoney`; the guest cart/order and staff queue views should reuse these helpers as they
+grow. The only payment seam is the documented comment in that module — no provider code, pay
+button, or secrets belong in the frontend until `payments_enabled` is turned on in Phase 3.
 
 ## Non-goals (MVP)
 
