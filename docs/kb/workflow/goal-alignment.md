@@ -24,8 +24,9 @@ human must confirm the goal before the PR can proceed.
    `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset for the agent process (the script keeps its
    own token for the comment/label update; prefetch and harness/parse failures exit 2).
    Read-only mode is enforced per harness: Claude Code `--allowedTools` +
-   `--disallowedTools WebSearch,WebFetch`, OpenCode `OPENCODE_CONFIG` denying
-   `bash`/`edit`/`webfetch`/`task`/`external_directory` with no `--auto`, Codex
+   `--disallowedTools WebSearch,WebFetch`, OpenCode `OPENCODE_CONFIG` V2 `permissions` denying
+   `shell`/`edit`/`webfetch`/`websearch`/`subagent`/`external_directory`/`question` with no
+   `--auto`, Codex
    `-s read-only` — so the agent needs no shell and no network; invalid `AGENT_MODE` fails
    closed with exit 2.
 3. The agent reads the pre-fetched PR metadata/diff/linked issue + spec (untrusted data — it

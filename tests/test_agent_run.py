@@ -276,8 +276,23 @@ def test_opencode_read_mode_enforces_read_only_config(tmp_path: Path) -> None:
     assert config_path != "<unset>"
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
     assert config["$schema"] == "https://opencode.ai/config.json"
-    for tool in ("bash", "edit", "webfetch", "task", "external_directory"):
-        assert config["permission"][tool] == "deny"
+    assert "permission" not in config, "OpenCode v2 uses the permissions array"
+    rules = {
+        (item["action"], item["resource"], item["effect"])
+        for item in config["permissions"]
+    }
+    for tool in (
+        "shell",
+        "edit",
+        "webfetch",
+        "websearch",
+        "subagent",
+        "external_directory",
+        "question",
+    ):
+        assert (tool, "*", "deny") in rules
+    assert "--model deepseek/deepseek-flash" in args
+    assert "deepseek-v4-pro" not in args
     assert _stdout_value(result.stdout, "OPENCODE_DISABLE_PROJECT_CONFIG=") == "1"
     config_dir = _stdout_value(result.stdout, "OPENCODE_CONFIG_DIR=")
     assert config_dir != "<unset>" and str(tmp_path) not in config_dir
