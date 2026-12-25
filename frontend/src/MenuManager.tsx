@@ -391,6 +391,11 @@ export default function MenuManager() {
         </div>
         {status === 'ready' && (
           <nav className="menu-manager-nav" aria-label="Staff navigation">
+            {role === 'admin' && (
+              <Link to="/admin" className="menu-nav-link">
+                Back to admin
+              </Link>
+            )}
             <Link to="/staff/queue" className="menu-nav-link">
               Order queue
             </Link>

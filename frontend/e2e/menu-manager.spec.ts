@@ -26,6 +26,7 @@ test('staff manages categories, drinks, and availability from the menu manager',
   await page.waitForURL('**/staff/menu')
   await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
   await expect(page.getByText('The Home Bar')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to admin' })).toHaveCount(0)
 
   const queueLink = page.getByRole('navigation', { name: 'Staff navigation' }).getByRole('link', {
     name: 'Order queue',
@@ -166,6 +167,54 @@ test('staff manages categories, drinks, and availability from the menu manager',
   }).click()
   await page.waitForURL('**/staff/queue')
   await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to admin' })).toHaveCount(0)
+})
+
+test('admin returns to the admin dashboard from staff pages and opens order history', async ({
+  page,
+}) => {
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('demo@example.com')
+  await page.getByLabel('Password').fill('demo-password')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await page.waitForURL('**/admin')
+
+  const adminNav = page.getByRole('navigation', { name: 'Admin sections' })
+  await adminNav.getByRole('link', { name: 'Menu management' }).click()
+  await page.waitForURL('**/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+
+  const staffNav = page.getByRole('navigation', { name: 'Staff navigation' })
+  const menuBack = staffNav.getByRole('link', { name: 'Back to admin' })
+  await expect(menuBack).toBeVisible()
+  await expect(menuBack).toHaveAttribute('href', '/admin')
+  const menuBackBox = await menuBack.boundingBox()
+  expect(menuBackBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'admin-menu-back-to-admin.png')
+
+  await staffNav.getByRole('link', { name: 'Order queue' }).click()
+  await page.waitForURL('**/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  const queueHeader = page.locator('.queue-header')
+  const queueBack = queueHeader.getByRole('link', { name: 'Back to admin' })
+  await expect(queueBack).toBeVisible()
+  await expect(queueBack).toHaveAttribute('href', '/admin')
+  const queueBackBox = await queueBack.boundingBox()
+  expect(queueBackBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await expect(queueHeader.getByRole('link', { name: 'Menu' })).toBeVisible()
+  await expect(queueHeader.getByRole('button', { name: 'New walk-up order' })).toBeVisible()
+  await expect(queueHeader.getByRole('button', { name: 'Send feedback' })).toBeVisible()
+  await expect(queueHeader.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await screenshot(page, 'admin-queue-back-to-admin.png')
+
+  await queueBack.click()
+  await page.waitForURL('**/admin')
+  await adminNav.getByRole('link', { name: 'Order history' }).click()
+  await page.waitForURL('**/admin/orders')
+  await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
+  await expect(page.getByText('Alex').first()).toBeVisible()
+  await expect(page.getByText('Sam').first()).toBeVisible()
+  await screenshot(page, 'admin-orders-after-back.png')
 })
 
 test('repeated menu-manager row actions have distinct accessible names', async ({ page }) => {
