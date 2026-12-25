@@ -36,9 +36,12 @@ deployment — bars are isolated by slug and staff sessions.
    mistaken for a drink description.
 
 Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
-status and an optional UTC `From`/`To` date range (`start`/`end`, inclusive UTC days).
-History rows expand via an explicit "Show items"/"Hide items" disclosure to reveal items,
-notes, and timestamps.
+status and an optional `From`/`To` date range. The UI's date inputs pick local calendar days
+in the browser's timezone and convert them to UTC timestamp bounds (`start`/`end`) for the
+selected local days; the API accepts both bare `YYYY-MM-DD` UTC days and
+`YYYY-MM-DDTHH:MM:SSZ` timestamps. History rows expand via an explicit "Show items"/"Hide
+items" disclosure to reveal items, notes, and timestamps, which are displayed in the browser's
+local time.
 
 ## Payments
 

@@ -2,6 +2,8 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 
 import { screenshot } from './helpers'
 
+test.use({ timezoneId: 'UTC' })
+
 async function loginHistoryHost(page: Page): Promise<void> {
   await page.goto('/login')
   await page.getByLabel('Email').fill('history-host@example.com')
@@ -168,7 +170,7 @@ test('host filters order history by date range, combines status, handles invalid
   const rows = list.locator(':scope > li')
   const from = page.getByLabel('From', { exact: true })
   const to = page.getByLabel('To', { exact: true })
-  await expect(page.getByText('Dates use UTC days.')).toBeVisible()
+  await expect(page.getByText('Dates use your local time.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Clear dates' })).toHaveCount(0)
 
   await from.fill('2026-12-01')
@@ -202,4 +204,39 @@ test('host filters order history by date range, combines status, handles invalid
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByText('Showing 20 of 24 orders')).toBeVisible()
   await screenshot(page, 'admin-orders-date-cleared.png')
+})
+
+test.describe('local-timezone date filtering', () => {
+  test.use({ timezoneId: 'America/Los_Angeles', locale: 'en-US' })
+
+  test('host filtering by local dates sees orders from that local day', async ({ page }) => {
+    await loginHistoryHost(page)
+    await page.getByRole('link', { name: 'Order history' }).click()
+    await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
+    await expect(page.getByText('Dates use your local time.')).toBeVisible()
+
+    const list = page.getByRole('list', { name: 'Orders' })
+    const rows = list.locator(':scope > li')
+    const from = page.getByLabel('From', { exact: true })
+    const to = page.getByLabel('To', { exact: true })
+
+    await from.fill('2026-12-20')
+    await to.fill('2026-12-20')
+    await expect(page.getByText('Showing 3 of 3 orders')).toBeVisible()
+    await expect(rows).toHaveCount(3)
+    for (let index = 0; index < 3; index += 1) {
+      await expect(rows.nth(index)).toContainText('12/20/2026')
+    }
+    await expect(list).toContainText('Sam')
+    await expect(list).toContainText('Alex')
+    await expect(list).not.toContainText('History Guest 01')
+    await screenshot(page, 'admin-orders-local-date-filtered.png')
+
+    await page.getByRole('button', { name: 'Clear dates' }).click()
+    await expect(from).toHaveValue('')
+    await expect(to).toHaveValue('')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByText('Showing 20 of 24 orders')).toBeVisible()
+    await screenshot(page, 'admin-orders-local-date-cleared.png')
+  })
 })
