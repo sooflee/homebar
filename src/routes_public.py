@@ -24,6 +24,7 @@ from error_store import (
     allow_client_error_report,
     allow_guest_order,
     client_ip,
+    local_e2e_rate_limits_disabled,
     prune_error_table,
 )
 from menu import fetch_bar_by_slug, fetch_public_menu
@@ -263,23 +264,24 @@ async def record_funnel_event(payload: FunnelEventIn, db: DbSession) -> JSONResp
 
     current = datetime.now(UTC)
     now = current.strftime("%Y-%m-%dT%H:%M:%SZ")
-    cutoff = (current - timedelta(seconds=FUNNEL_RATE_WINDOW_SECONDS)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
-    if bar_id is None:
-        row = await db.fetch_one(
-            "SELECT COUNT(*) AS count FROM funnel_events "
-            "WHERE bar_id IS NULL AND event = ? AND created_at >= ?",
-            (payload.event, cutoff),
+    if not local_e2e_rate_limits_disabled():
+        cutoff = (current - timedelta(seconds=FUNNEL_RATE_WINDOW_SECONDS)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
         )
-    else:
-        row = await db.fetch_one(
-            "SELECT COUNT(*) AS count FROM funnel_events "
-            "WHERE bar_id = ? AND event = ? AND created_at >= ?",
-            (bar_id, payload.event, cutoff),
-        )
-    if row is not None and row["count"] >= FUNNEL_RATE_MAX_PER_SCOPE_EVENT:
-        return JSONResponse({"detail": "Too many requests"}, status_code=429)
+        if bar_id is None:
+            row = await db.fetch_one(
+                "SELECT COUNT(*) AS count FROM funnel_events "
+                "WHERE bar_id IS NULL AND event = ? AND created_at >= ?",
+                (payload.event, cutoff),
+            )
+        else:
+            row = await db.fetch_one(
+                "SELECT COUNT(*) AS count FROM funnel_events "
+                "WHERE bar_id = ? AND event = ? AND created_at >= ?",
+                (bar_id, payload.event, cutoff),
+            )
+        if row is not None and row["count"] >= FUNNEL_RATE_MAX_PER_SCOPE_EVENT:
+            return JSONResponse({"detail": "Too many requests"}, status_code=429)
 
     event_id = uuid4().hex
     await db.execute(
@@ -336,16 +338,17 @@ async def create_guest_feedback(
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
     current = datetime.now(UTC)
-    cutoff = (current - timedelta(seconds=FEEDBACK_RATE_WINDOW_SECONDS)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"
-    )
-    row = await db.fetch_one(
-        "SELECT COUNT(*) AS count FROM feedback "
-        "WHERE bar_id = ? AND source = 'guest' AND created_at >= ?",
-        (bar["id"], cutoff),
-    )
-    if row is not None and row["count"] >= FEEDBACK_RATE_MAX_PER_BAR:
-        return JSONResponse({"detail": "Too many requests"}, status_code=429)
+    if not local_e2e_rate_limits_disabled():
+        cutoff = (current - timedelta(seconds=FEEDBACK_RATE_WINDOW_SECONDS)).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        )
+        row = await db.fetch_one(
+            "SELECT COUNT(*) AS count FROM feedback "
+            "WHERE bar_id = ? AND source = 'guest' AND created_at >= ?",
+            (bar["id"], cutoff),
+        )
+        if row is not None and row["count"] >= FEEDBACK_RATE_MAX_PER_BAR:
+            return JSONResponse({"detail": "Too many requests"}, status_code=429)
     return await create_feedback_record(
         db, bar["id"], payload, source="guest", current=current
     )

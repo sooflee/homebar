@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -40,6 +41,18 @@ AUTH_RATE_LIMITS: dict[str, tuple[int, int]] = {
     "signup": (30, 600),
     "staff_session": (30, 60),
 }
+
+
+def local_e2e_rate_limits_disabled() -> bool:
+    """Disable abuse throttles only for the local Playwright e2e server.
+
+    Requires both the explicit opt-in and ``HOMEBAR_LOCAL_DB`` (never set on a deployed
+    Worker), so production/default behavior is unchanged even if the flag leaks.
+    """
+    return (
+        os.environ.get("HOMEBAR_E2E_DISABLE_RATE_LIMITS") == "1"
+        and bool(os.environ.get("HOMEBAR_LOCAL_DB"))
+    )
 
 
 def _utcnow() -> datetime:
@@ -100,6 +113,8 @@ async def allow_client_error_report(
     IP. Expired buckets are deleted best-effort. Returns ``False`` once the window's
     count exceeds ``limit``.
     """
+    if local_e2e_rate_limits_disabled():
+        return True
     current = now or _utcnow()
     current = (
         current.replace(tzinfo=UTC) if current.tzinfo is None else current.astimezone(UTC)
@@ -143,6 +158,8 @@ async def allow_auth_attempt(
     """
     if scope not in AUTH_RATE_LIMITS:
         raise ValueError(f"unsupported auth rate limit scope: {scope}")
+    if local_e2e_rate_limits_disabled():
+        return True, 1
     limit, window_seconds = AUTH_RATE_LIMITS[scope]
     current = now or _utcnow()
     current = (
@@ -229,6 +246,8 @@ async def allow_guest_order(
     IPs, tokens or bar ids. The guest-token budget is checked first; blocked retries do
     not consume the shared-IP budget. Returns ``False`` once either scope is over budget.
     """
+    if local_e2e_rate_limits_disabled():
+        return True
     resolved_window = (
         ORDER_RATE_WINDOW_SECONDS if window_seconds is None else window_seconds
     )

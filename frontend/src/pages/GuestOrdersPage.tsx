@@ -124,7 +124,7 @@ function OrderCard({ order, currency, slug }: { order: Order; currency: string; 
                 {formatPrice(item.unit_price_cents * item.quantity, currency)}
               </span>
             </div>
-            {item.note && <p className="order-item-note">{item.note}</p>}
+            {item.note && <p className="order-item-note">Note: {item.note}</p>}
           </li>
         ))}
       </ul>
