@@ -112,3 +112,74 @@ test('my orders links and Order again are at least 44x44', async ({ page }) => {
   await expectMinTarget(page, orderAgain)
   await screenshot(page, 'touch-targets-my-orders.png')
 })
+
+const MOBILE_VIEWPORTS = [
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+]
+
+test('touch targets: admin login Sign up link is at least 44x44 at 390 and 320', async ({
+  page,
+}) => {
+  for (const viewport of MOBILE_VIEWPORTS) {
+    await page.setViewportSize(viewport)
+    await page.goto('/login')
+    await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+    await expectMinTarget(page, page.getByRole('link', { name: 'Sign up' }))
+    await screenshot(page, `touch-targets-admin-login-${viewport.width}.png`)
+  }
+})
+
+test('touch targets: admin dashboard guest links are at least 44x44 at 390 and 320', async ({
+  context,
+  page,
+}) => {
+  const login = await context.request.post('/api/auth/login', {
+    data: { email: 'demo@example.com', password: 'demo-password' },
+  })
+  expect(login.status()).toBe(200)
+
+  for (const viewport of MOBILE_VIEWPORTS) {
+    await page.setViewportSize(viewport)
+    await page.goto('/admin')
+    await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+    await expectMinTarget(page, page.getByRole('link', { name: 'View guest menu' }))
+    await expectMinTarget(page, page.locator('.admin-guest-url a'))
+    const fitsViewport = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    )
+    expect(fitsViewport).toBe(true)
+    await screenshot(page, `touch-targets-admin-dashboard-${viewport.width}.png`)
+  }
+})
+
+test('touch targets: menu manager Available checkbox is at least 44x44 and keyboard accessible at 390 and 320', async ({
+  context,
+  page,
+}) => {
+  const session = await context.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(session.status()).toBe(200)
+
+  for (const viewport of MOBILE_VIEWPORTS) {
+    await page.setViewportSize(viewport)
+    await page.goto('/staff/menu')
+    await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+    const drinksSection = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Drinks' }) })
+    const checkbox = drinksSection.getByRole('checkbox', { name: 'Available' })
+    await expect(checkbox).toBeChecked()
+    await expectMinTarget(
+      page,
+      drinksSection.locator('label[for="drink-available"]'),
+    )
+    await checkbox.focus()
+    await page.keyboard.press('Space')
+    await expect(checkbox).not.toBeChecked()
+    await page.keyboard.press('Space')
+    await expect(checkbox).toBeChecked()
+    await screenshot(page, `touch-targets-menu-manager-${viewport.width}.png`)
+  }
+})

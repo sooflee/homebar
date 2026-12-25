@@ -192,12 +192,28 @@ and font sizes so the 390px cart layout still fits.
 | My orders `/b/:slug/orders` | `Order again` link | `.order-again-link` (`min-height: 2.75rem`) |
 
 `Send` in the feedback dialog (`.feedback-send`) is already `min-height: 3rem`. Out of scope:
-admin/staff forms and any redesign of cart layout or spacing. Axe does not flag target size,
-so the rule is gated by `frontend/e2e/touch-targets.spec.ts` at the 390x844 viewport: it
+other admin/staff forms and any redesign of cart layout or spacing. Axe does not flag target
+size, so the rule is gated by `frontend/e2e/touch-targets.spec.ts` at the 390x844 viewport: it
 measures `boundingBox()` width and height >= 44 for each control above and asserts the
 three-drink cart and feedback dialogs and page have no horizontal overflow
 (`scrollWidth <= clientWidth` / `<= 390`). It is read-only against the seeded demo bar and
 runs on Chromium and WebKit.
+
+## Admin, login, and menu-manager touch targets (44x44 CSS px)
+
+Issue #212 extends the 44x44 target convention to admin/staff surfaces:
+
+| Surface | Control | Selector |
+|---|---|---|
+| Admin login/signup | `Sign up` / `Log in` switch link | `.host-auth-switch a` (`min-height`/`min-width: 44px`) |
+| Admin dashboard | `View guest menu` link | `.admin-guest-link` (plus `.admin-sections a`; `min-height`/`min-width: 44px`) |
+| Admin dashboard | guest-menu URL link | `.admin-guest-url a` (`min-height`/`min-width: 44px`, `max-width: 100%`, wraps at 320px without horizontal overflow) |
+| Menu manager | `Available` checkbox label wrapping the native input + text | `.menu-form .field-checkbox .checkbox-label` (`min-height`/`min-width: 44px`) |
+
+The checkbox stays a native `<input type="checkbox">` with role `checkbox`, accessible name
+`Available`, and Space toggling; only the wrapping `<label>` carries the larger hit area.
+Covered by `frontend/e2e/touch-targets.spec.ts` at 390x844 and 320x568 on Chromium and
+WebKit, including toggling the checkbox with keyboard Space.
 
 ## Local commands
 

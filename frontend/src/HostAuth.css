@@ -101,6 +101,13 @@
   color: var(--ink-soft);
 }
 
+.host-auth-switch a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+
 .admin-signed-in {
   margin: 0 0 0.5rem;
   color: var(--ink);

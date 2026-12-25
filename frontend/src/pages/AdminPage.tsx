@@ -116,7 +116,9 @@ export default function AdminPage() {
       <h1>{bar.name}</h1>
       <p className="admin-signed-in">Signed in as {user.email}</p>
       <p>
-        <Link to={guestPath}>View guest menu</Link>
+        <Link to={guestPath} className="admin-guest-link">
+          View guest menu
+        </Link>
       </p>
       <nav aria-label="Admin sections" className="admin-sections">
         <Link to="/admin/settings">Bar settings</Link>
