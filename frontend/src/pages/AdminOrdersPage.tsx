@@ -73,6 +73,34 @@ function formatTime(timestamp: string): string {
   return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString()
 }
 
+const LOCAL_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+function localDateToUtcBound(value: string, endOfDay: boolean): string {
+  const match = LOCAL_DATE_RE.exec(value)
+  if (match === null) {
+    return value
+  }
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(
+    year,
+    month - 1,
+    day,
+    endOfDay ? 23 : 0,
+    endOfDay ? 59 : 0,
+    endOfDay ? 59 : 0,
+  )
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return value
+  }
+  return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
 type Filters = {
   status: string
   from: string
@@ -88,10 +116,10 @@ function ordersQuery(filters: Filters, offset: number): URLSearchParams {
     params.set('status', filters.status)
   }
   if (filters.from) {
-    params.set('start', filters.from)
+    params.set('start', localDateToUtcBound(filters.from, false))
   }
   if (filters.to) {
-    params.set('end', filters.to)
+    params.set('end', localDateToUtcBound(filters.to, true))
   }
   return params
 }
@@ -323,7 +351,7 @@ export default function AdminOrdersPage() {
               onChange={(event) => handleToChange(event.target.value)}
             />
           </div>
-          <p className="filter-hint">Dates use UTC days.</p>
+          <p className="filter-hint">Dates use your local time.</p>
           {hasDateFilter && (
             <button type="button" className="clear-dates" onClick={handleClearDates}>
               Clear dates

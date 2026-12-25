@@ -1476,6 +1476,13 @@
       "label": "Guest cart and feedback form inputs remain below the 44px phone touch target",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/205"
+    },
+    {
+      "id": "issue:209",
+      "type": "issue",
+      "label": "Admin order history filters by UTC days but displays local timestamps",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/209"
     }
   ],
   "edges": [
@@ -3310,6 +3317,11 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:order-history",
+      "to": "issue:209",
+      "rel": "tracked_by"
+    },
+    {
       "from": "issue:205",
       "to": "goal:party-proof-reliability",
       "rel": "serves"
@@ -3317,6 +3329,11 @@
     {
       "from": "issue:205",
       "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:209",
+      "to": "goal:host-control",
       "rel": "serves"
     }
   ]

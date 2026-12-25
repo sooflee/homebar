@@ -32,8 +32,12 @@ type MutationResult = { kind: 'ok' } | { kind: 'unauth' } | { kind: 'error'; mes
 
 type DrinkGroup = { id: string | null; name: string; drinks: Drink[] }
 
+function sortCategories(categories: Category[]): Category[] {
+  return [...categories].sort((a, b) => a.sort_order - b.sort_order)
+}
+
 function groupDrinks(categories: Category[], drinks: Drink[]): DrinkGroup[] {
-  const sortedCategories = [...categories].sort((a, b) => a.sort_order - b.sort_order)
+  const sortedCategories = sortCategories(categories)
   const knownCategoryIds = new Set(sortedCategories.map((category) => category.id))
   const groups: DrinkGroup[] = sortedCategories
     .map((category) => ({
@@ -68,7 +72,7 @@ export default function MenuManager() {
   const [categoryBusy, setCategoryBusy] = useState(false)
 
   const [drinkName, setDrinkName] = useState('')
-  const [drinkCategoryId, setDrinkCategoryId] = useState('')
+  const [drinkCategoryId, setDrinkCategoryId] = useState<string | null>(null)
   const [drinkDescription, setDrinkDescription] = useState('')
   const [drinkPrice, setDrinkPrice] = useState('')
   const [drinkImageUrl, setDrinkImageUrl] = useState('')
@@ -201,7 +205,7 @@ export default function MenuManager() {
 
   function resetDrinkForm() {
     setDrinkName('')
-    setDrinkCategoryId('')
+    setDrinkCategoryId(null)
     setDrinkDescription('')
     setDrinkPrice('')
     setDrinkImageUrl('')
@@ -279,7 +283,7 @@ export default function MenuManager() {
         resetCategoryForm()
       }
       if (drinkCategoryId === id) {
-        setDrinkCategoryId('')
+        setDrinkCategoryId(null)
       }
     }
   }
@@ -302,7 +306,7 @@ export default function MenuManager() {
     const imageUrl = drinkImageUrl.trim()
     const payload = {
       name: drinkName,
-      category_id: drinkCategoryId === '' ? null : drinkCategoryId,
+      category_id: effectiveCategoryId === '' ? null : effectiveCategoryId,
       description: drinkDescription,
       price_cents: Math.round(priceValue * 100),
       image_url: imageUrl === '' ? null : imageUrl,
@@ -381,6 +385,15 @@ export default function MenuManager() {
   }
 
   const currency = bar?.currency ?? 'USD'
+  const sortedCategories = sortCategories(categories)
+  const defaultCategoryId = sortedCategories[0]?.id ?? ''
+  const effectiveCategoryId =
+    drinkCategoryId === null
+      ? defaultCategoryId
+      : drinkCategoryId === '' || categories.some((category) => category.id === drinkCategoryId)
+        ? drinkCategoryId
+        : defaultCategoryId
+  const noCategories = categories.length === 0
 
   return (
     <main className="menu-manager">
@@ -530,7 +543,8 @@ export default function MenuManager() {
                 <label htmlFor="drink-category">Category</label>
                 <select
                   id="drink-category"
-                  value={drinkCategoryId}
+                  value={effectiveCategoryId}
+                  aria-describedby={noCategories ? 'drink-category-hint' : undefined}
                   onChange={(event) => setDrinkCategoryId(event.target.value)}
                 >
                   <option value="">Uncategorized</option>
@@ -540,6 +554,12 @@ export default function MenuManager() {
                     </option>
                   ))}
                 </select>
+                {noCategories && (
+                  <p id="drink-category-hint" className="field-hint">
+                    Add a category above to group new drinks; until then new drinks are saved as
+                    Uncategorized.
+                  </p>
+                )}
               </div>
               <div className="field">
                 <label htmlFor="drink-description">Description</label>

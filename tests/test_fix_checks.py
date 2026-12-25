@@ -8,6 +8,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github" / "scripts" / "fix-checks.sh"
 
@@ -128,12 +130,18 @@ def _setup_repo(tmp_path: Path) -> dict[str, object]:
     _write_exec(scripts / "agent-run.sh", AGENT_STUB)
 
     base_env = {
-        **os.environ,
-        "GIT_AUTHOR_NAME": "Test",
-        "GIT_AUTHOR_EMAIL": "test@example.com",
-        "GIT_COMMITTER_NAME": "Test",
-        "GIT_COMMITTER_EMAIL": "test@example.com",
+        k: v
+        for k, v in os.environ.items()
+        if k not in {"FORCE", "FAILED_SHA", "FAILED_RUN_ID", "FAILED_WORKFLOW", "HEAD_BRANCH"}
     }
+    base_env.update(
+        {
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+    )
     _git(seed, "add", "-A", env=base_env)
     _git(seed, "commit", "-q", "-m", "seed", env=base_env)
     _git(seed, "remote", "add", "origin", str(remote), env=base_env)
@@ -222,7 +230,12 @@ def _run_fix_checks(
     )
 
 
-def test_stale_fix_run_skips_when_branch_head_moved(tmp_path: Path) -> None:
+def test_stale_fix_run_skips_when_branch_head_moved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Conflict repair runs `make check` with FORCE=1 in its workflow env; the test harness
+    # must not inherit it or the stale-run guard is bypassed and conflict repair always fails.
+    monkeypatch.setenv("FORCE", "1")
     ctx = _setup_repo(tmp_path)
     result = _run_fix_checks(
         ctx, tmp_path, {"FAILED_SHA": "0" * 40, "FAILED_WORKFLOW": "Review"}

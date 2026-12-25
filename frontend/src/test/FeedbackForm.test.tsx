@@ -84,4 +84,17 @@ describe('FeedbackForm dialog keyboard behavior', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(trigger)
   })
+
+  it('restores focus to the trigger when opened by pointer without focusing the trigger', () => {
+    render(<FeedbackForm endpoint="/api/feedback" />)
+    const trigger = screen.getByRole('button', { name: 'Send feedback' })
+    // No trigger.focus(): jsdom click does not focus, mirroring WebKit/Safari taps.
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'Send feedback' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
 })
