@@ -48,6 +48,15 @@ agents, session IDs, cookies, or free-form metadata. The frontend emitter
 ordering is never blocked or delayed. The write limiter counts existing indexed rows only and
 adds no stored identifiers.
 
+## Live smoke guard
+
+Live smoke (`frontend/live/smoke.spec.ts`) runs every browser test under a shared read-only
+guard (`frontend/live/readOnly.ts`, `frontend/live/fixtures.ts`) that reuses
+`classifyRequest` from `frontend/production/readOnly.ts`. `POST /api/bars/funnel-events` and
+`POST /api/bars/client-errors` are stubbed locally with `204` (safe reads pass through, and
+any other mutation is blocked and fails the test), so scheduled and post-deploy smoke
+traffic never writes `funnel_events` rows or inflates per-bar funnel counts.
+
 ## Report command
 
 ```sh

@@ -730,10 +730,13 @@
     {
       "id": "cap:live-smoke",
       "type": "capability",
-      "label": "Live smoke against production (read-only, deduped bug issue on failure with self-healed source:live-smoke label and force_failure verification dispatch; includes signed-out staff queue/menu and guest orders empty state) + seeded demo bar in D1",
+      "label": "Live smoke against production (read-only via shared /api/** route guard that stubs funnel-events/client-errors with 204 and blocks mutations, deduped bug issue on failure with self-healed source:live-smoke label and force_failure verification dispatch; includes signed-out staff queue/menu and guest orders empty state) + seeded demo bar in D1",
       "status": "current",
       "paths": [
         "frontend/live/smoke.spec.ts",
+        "frontend/live/readOnly.ts",
+        "frontend/live/fixtures.ts",
+        "frontend/scripts/live-smoke-readonly.test.ts",
         "frontend/playwright.live.config.ts",
         ".github/workflows/live-smoke.yml",
         "scripts/seed_demo_d1.sh"
