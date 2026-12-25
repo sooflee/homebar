@@ -52,6 +52,12 @@ monitoring. Recommended next slices (not yet implemented):
   client IP (`30`/min, `429` + `Retry-After` before PBKDF2/DB work) and `/api/auth/signup`
   (`30`/10 min) using the `auth_rate_limits` table from migration
   `202612231200_issue-131_auth_rate_limits.sql`.
+  **Local e2e isolation:** the Playwright backend (`scripts/e2e-backend.sh`) exports
+  `HOMEBAR_E2E_DISABLE_RATE_LIMITS=1` together with `HOMEBAR_LOCAL_DB`; only when both are
+  set does `error_store.local_e2e_rate_limits_disabled()` short-circuit the auth, guest-order,
+  client-error, funnel and feedback throttles (without writing rate-limit rows) so the
+  double-repeat flake run on one shared client IP is deterministic. Production never sets
+  either variable, so deployed limiters and their `429`/`Retry-After` behavior are unchanged.
 - **Security events**: structured logs/D1 aggregates for failed auth/shift-code attempts,
   401/403/429 bursts and 5xx spikes (redacted, no raw IP/email/code); a scheduled
   `security-monitor` workflow opens deduped `source:security-monitor` issues only above
