@@ -182,6 +182,32 @@ test('guest with no orders sees the empty state and a way back to the menu', asy
   await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
 })
 
+test('guest recovers from an orders load error with Retry', async ({ page }) => {
+  let failLoads = true
+  await page.route(/\/api\/bars\/demo-bar\/orders\?guest_token=/, (route) => {
+    if (failLoads) {
+      return route.abort()
+    }
+    return route.continue()
+  })
+  await page.addInitScript(DEMO_TOKEN_SCRIPT)
+  await page.goto('/b/demo-bar/orders')
+
+  await expect(page.getByRole('heading', { name: 'Could not load orders' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to Homebar' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  await screenshot(page, 'guest-orders-retry-error.png')
+
+  failLoads = false
+  await page.getByRole('button', { name: 'Retry' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+  await expect(
+    page.locator('.order-card').filter({ hasText: 'Alex' }).first(),
+  ).toBeVisible()
+  await screenshot(page, 'guest-orders-retry-recovered.png')
+})
+
 test('unknown bar shows not found on the orders page', async ({ page }) => {
   await page.goto('/b/does-not-exist/orders')
 

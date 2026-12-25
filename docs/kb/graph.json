@@ -81,6 +81,7 @@
         "src/routes_public.py",
         "frontend/src/GuestMenu.tsx",
         "frontend/src/pages/GuestMenuPage.tsx",
+        "frontend/src/test/GuestMenu.test.tsx",
         "tests/test_menu.py",
         "frontend/e2e/guest-menu.spec.ts"
       ]
@@ -117,6 +118,7 @@
         "frontend/src/test/GuestReorder.test.tsx",
         "frontend/src/test/GuestOrdersLiveRegion.test.tsx",
         "frontend/src/test/GuestOrdersCard.test.tsx",
+        "frontend/src/test/GuestOrdersPage.test.tsx",
         "frontend/src/orderStatus.ts",
         "frontend/e2e/guest-orders.spec.ts"
       ]
