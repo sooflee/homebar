@@ -53,7 +53,7 @@
 .menu-orders-link {
   display: inline-flex;
   align-items: center;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   margin-top: 0.75rem;
   padding: 0.4rem 0.9rem;
   border: 1px solid #d8c8b2;
@@ -184,7 +184,7 @@
 
 .drink-add {
   flex: none;
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   padding: 0.35rem 0.8rem;
   border: 1px solid var(--ink);
   border-radius: 999px;
@@ -286,7 +286,7 @@
 }
 
 .cart-close {
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   padding: 0.3rem 0.75rem;
   border: 1px solid #d8c8b2;
   border-radius: 999px;
@@ -366,8 +366,8 @@
 }
 
 .cart-stepper button {
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
   border: 1px solid var(--ink);
   border-radius: 999px;
   background: #fffaf1;

@@ -74,6 +74,47 @@ function renderPage() {
   )
 }
 
+describe('AdminOrdersPage payment display', () => {
+  it('renders shared payment labels with an explicit Payment prefix', async () => {
+    const statuses = ['not_required', 'unpaid', 'paid', 'comped', 'void']
+    const orders = statuses.map((payment_status, index) =>
+      createOrder({
+        id: `order-${payment_status}`,
+        guest_name: `Guest ${payment_status}`,
+        payment_status,
+        total_cents: payment_status === 'not_required' ? 1200 : index === 1 ? 0 : 500,
+      }),
+    )
+    installFetch(() => ordersResponse(orders, orders.length))
+
+    renderPage()
+    await screen.findByText('Guest not_required')
+
+    expect(screen.getByText('Payment: No payment')).toBeTruthy()
+    expect(screen.getByText('Payment: Unpaid')).toBeTruthy()
+    expect(screen.getByText('Payment: Paid')).toBeTruthy()
+    expect(screen.getByText('Payment: Comp')).toBeTruthy()
+    expect(screen.getByText('Payment: Void')).toBeTruthy()
+    expect(screen.queryByText('Not required')).toBeNull()
+    expect(screen.queryByText('Comped')).toBeNull()
+    const twelveDollarSummary = screen.getByText('Guest not_required').closest('summary')
+    const freeSummary = screen.getByText('Guest unpaid').closest('summary')
+    expect(twelveDollarSummary?.querySelector('.order-total')?.textContent).toBe('$12.00')
+    expect(freeSummary?.querySelector('.order-total')?.textContent).toBe('Free')
+  })
+
+  it('falls back to the raw status for an unknown payment status', async () => {
+    installFetch(() =>
+      ordersResponse([createOrder({ payment_status: 'awaiting_transfer' })], 1),
+    )
+
+    renderPage()
+    await screen.findByText('Recent Guest')
+
+    expect(screen.getByText('Payment: awaiting_transfer')).toBeTruthy()
+  })
+})
+
 describe('AdminOrdersPage row disclosure', () => {
   it('shows a visible expand affordance on each order row', async () => {
     installFetch(() => ordersResponse([createOrder()], 1))

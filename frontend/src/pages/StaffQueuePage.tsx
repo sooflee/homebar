@@ -609,6 +609,9 @@ export default function StaffQueuePage() {
       }
       const updated = (await res.json()) as Order
       if (!aliveRef.current) return
+      if (updated.id === createdOrderId || TERMINAL_STATUSES.has(updated.status)) {
+        clearCreated()
+      }
       setState((current) => {
         if (current.kind !== 'ready') return current
         const orders = TERMINAL_STATUSES.has(updated.status)

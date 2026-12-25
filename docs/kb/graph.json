@@ -1087,6 +1087,7 @@
       "doc": "docs/kb/operations/accessibility.md",
       "paths": [
         "frontend/e2e/accessibility.spec.ts",
+        "frontend/e2e/touch-targets.spec.ts",
         "frontend/playwright.webkit.config.ts",
         "frontend/src/pages/AdminPage.tsx",
         "docs/kb/operations/accessibility.md",
@@ -1441,6 +1442,13 @@
       "url": "https://github.com/sooflee/homebar/issues/174"
     },
     {
+      "id": "issue:184",
+      "type": "issue",
+      "label": "Label per-item notes on guest My orders cards",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/184"
+    },
+    {
       "id": "issue:181",
       "type": "issue",
       "label": "Scheduled D1 backup failed",
@@ -1448,11 +1456,11 @@
       "url": "https://github.com/sooflee/homebar/issues/181"
     },
     {
-      "id": "issue:184",
+      "id": "issue:189",
       "type": "issue",
-      "label": "Label per-item notes on guest My orders cards",
+      "label": "Clear the stale walk-up order confirmation banner",
       "status": "in_progress",
-      "url": "https://github.com/sooflee/homebar/issues/184"
+      "url": "https://github.com/sooflee/homebar/issues/189"
     }
   ],
   "edges": [
@@ -3247,13 +3255,23 @@
       "rel": "serves"
     },
     {
+      "from": "cap:guest-order-status",
+      "to": "issue:184",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:184",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
       "from": "cap:d1-backup",
       "to": "issue:181",
       "rel": "tracked_by"
     },
     {
-      "from": "cap:guest-order-status",
-      "to": "issue:184",
+      "from": "cap:order-queue",
+      "to": "issue:189",
       "rel": "tracked_by"
     },
     {
@@ -3267,8 +3285,8 @@
       "rel": "serves"
     },
     {
-      "from": "issue:184",
-      "to": "goal:party-ready-ordering",
+      "from": "issue:189",
+      "to": "goal:staff-operations",
       "rel": "serves"
     }
   ]
