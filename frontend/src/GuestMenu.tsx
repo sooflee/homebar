@@ -597,75 +597,77 @@ function GuestMenu({ slug }: { slug: string }) {
                 {reorderNotice}
               </p>
             )}
-            <ul className="cart-lines">
-              {cartLines.map(({ drink, quantity, note }) => (
-                <li key={drink.id} className="cart-line">
-                  <div className="cart-line-row">
-                    <div className="cart-line-info">
-                      <span className="cart-line-name">{drink.name}</span>
-                      <span className="cart-line-price">
-                        {formatMoney(drink.price_cents * quantity, menu.bar.currency)}
-                      </span>
+            <div className="cart-dialog-body">
+              <ul className="cart-lines">
+                {cartLines.map(({ drink, quantity, note }) => (
+                  <li key={drink.id} className="cart-line">
+                    <div className="cart-line-row">
+                      <div className="cart-line-info">
+                        <span className="cart-line-name">{drink.name}</span>
+                        <span className="cart-line-price">
+                          {formatMoney(drink.price_cents * quantity, menu.bar.currency)}
+                        </span>
+                      </div>
+                      <div className="cart-stepper">
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${drink.name}`}
+                          onClick={() => changeQuantity(drink.id, -1)}
+                        >
+                          −
+                        </button>
+                        <span className="cart-qty">{quantity}</span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${drink.name}`}
+                          onClick={() => changeQuantity(drink.id, 1)}
+                          disabled={quantity >= 99}
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
-                    <div className="cart-stepper">
-                      <button
-                        type="button"
-                        aria-label={`Decrease ${drink.name}`}
-                        onClick={() => changeQuantity(drink.id, -1)}
-                      >
-                        −
-                      </button>
-                      <span className="cart-qty">{quantity}</span>
-                      <button
-                        type="button"
-                        aria-label={`Increase ${drink.name}`}
-                        onClick={() => changeQuantity(drink.id, 1)}
-                        disabled={quantity >= 99}
-                      >
-                        +
-                      </button>
+                    <div className="cart-line-note">
+                      <label htmlFor={`cart-item-note-${drink.id}`}>
+                        Note for {drink.name} (optional)
+                      </label>
+                      <input
+                        id={`cart-item-note-${drink.id}`}
+                        type="text"
+                        maxLength={200}
+                        value={note}
+                        onChange={(event) => changeNote(drink.id, event.target.value)}
+                      />
                     </div>
-                  </div>
-                  <div className="cart-line-note">
-                    <label htmlFor={`cart-item-note-${drink.id}`}>
-                      Note for {drink.name} (optional)
-                    </label>
-                    <input
-                      id={`cart-item-note-${drink.id}`}
-                      type="text"
-                      maxLength={200}
-                      value={note}
-                      onChange={(event) => changeNote(drink.id, event.target.value)}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <div className="cart-total-row">
-              <span>Total</span>
-              <span className="cart-total">
-                {formatMoney(cartTotalCents, menu.bar.currency)}
-              </span>
-            </div>
-            <div className="cart-field">
-              <label htmlFor="cart-name">Name (optional)</label>
-              <input
-                id="cart-name"
-                type="text"
-                maxLength={100}
-                value={guestName}
-                onChange={(event) => setGuestName(event.target.value)}
-              />
-            </div>
-            <div className="cart-field">
-              <label htmlFor="cart-note">Order note (optional)</label>
-              <textarea
-                id="cart-note"
-                maxLength={500}
-                rows={2}
-                value={orderNote}
-                onChange={(event) => setOrderNote(event.target.value)}
-              />
+                  </li>
+                ))}
+              </ul>
+              <div className="cart-total-row">
+                <span>Total</span>
+                <span className="cart-total">
+                  {formatMoney(cartTotalCents, menu.bar.currency)}
+                </span>
+              </div>
+              <div className="cart-field">
+                <label htmlFor="cart-name">Name (optional)</label>
+                <input
+                  id="cart-name"
+                  type="text"
+                  maxLength={100}
+                  value={guestName}
+                  onChange={(event) => setGuestName(event.target.value)}
+                />
+              </div>
+              <div className="cart-field">
+                <label htmlFor="cart-note">Order note (optional)</label>
+                <textarea
+                  id="cart-note"
+                  maxLength={500}
+                  rows={2}
+                  value={orderNote}
+                  onChange={(event) => setOrderNote(event.target.value)}
+                />
+              </div>
             </div>
             {error && (
               <p className="cart-error" role="alert">
