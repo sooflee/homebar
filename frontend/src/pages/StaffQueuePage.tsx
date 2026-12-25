@@ -419,10 +419,13 @@ export default function StaffQueuePage() {
   const [formOpen, setFormOpen] = useState(false)
   const [createdMessage, setCreatedMessage] = useState<string | null>(null)
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null)
+  const createdOrderIdRef = useRef<string | null>(null)
   const [signingOut, setSigningOut] = useState(false)
   const revealedOrderRef = useRef<string | null>(null)
   const cardRefs = useRef(new Map<string, HTMLLIElement>())
-  const refreshRef = useRef<() => Promise<boolean>>(async () => false)
+  const refreshRef = useRef<
+    (options?: { reconcileCreated?: boolean }) => Promise<boolean>
+  >(async () => false)
   const busyRef = useRef<Set<string>>(new Set())
   const aliveRef = useRef(true)
   const intervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
@@ -446,8 +449,10 @@ export default function StaffQueuePage() {
     aliveRef.current = true
     pollingStoppedRef.current = false
 
-    async function refresh(): Promise<boolean> {
+    async function refresh(options: { reconcileCreated?: boolean } = {}): Promise<boolean> {
       if (cancelled || pollingStoppedRef.current) return false
+      const trackedAtStart =
+        options.reconcileCreated === false ? null : createdOrderIdRef.current
       try {
         const res = await fetch('/api/staff/orders')
         if (cancelled || pollingStoppedRef.current) return false
@@ -461,6 +466,13 @@ export default function StaffQueuePage() {
         setState((current) =>
           current.kind === 'ready' ? { ...current, orders: data.orders } : current,
         )
+        if (
+          trackedAtStart !== null &&
+          createdOrderIdRef.current === trackedAtStart &&
+          !data.orders.some((order) => order.id === trackedAtStart)
+        ) {
+          clearCreated()
+        }
         return true
       } catch {
         // Keep the current queue on transient polling failures.
@@ -527,6 +539,7 @@ export default function StaffQueuePage() {
   function clearCreated() {
     setCreatedMessage(null)
     setCreatedOrderId(null)
+    createdOrderIdRef.current = null
     revealedOrderRef.current = null
   }
 
@@ -536,11 +549,13 @@ export default function StaffQueuePage() {
       const guestName = created.guest_name?.trim() || 'Guest'
       setCreatedMessage(`Order added for ${guestName}`)
       setCreatedOrderId(created.id)
+      createdOrderIdRef.current = created.id
     } else {
       setCreatedMessage('Order added')
       setCreatedOrderId(null)
+      createdOrderIdRef.current = null
     }
-    await refreshRef.current()
+    await refreshRef.current({ reconcileCreated: false })
   }
 
   useEffect(() => {
