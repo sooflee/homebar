@@ -50,6 +50,13 @@ def test_flake_check_ensures_source_label_before_dedupe() -> None:
     )
 
 
+def test_security_scan_ensures_source_label_before_dedupe() -> None:
+    text = (WORKFLOWS / "security.yml").read_text(encoding="utf-8")
+    assert _label_create_pos(text, "source:security") < _first_label_use_pos(
+        text, "source:security"
+    )
+
+
 def test_workflows_support_forced_failure_dispatch() -> None:
     for filename, _label in CASES:
         text = (WORKFLOWS / filename).read_text(encoding="utf-8")
