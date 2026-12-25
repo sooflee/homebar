@@ -580,15 +580,15 @@ export default function MenuManager() {
                   onChange={(event) => setDrinkSortOrder(event.target.value)}
                 />
               </div>
-              <div className="field field-checkbox">
+              <label className="field field-checkbox" htmlFor="drink-available">
                 <input
                   id="drink-available"
                   type="checkbox"
                   checked={drinkAvailable}
                   onChange={(event) => setDrinkAvailable(event.target.checked)}
                 />
-                <label htmlFor="drink-available">Available</label>
-              </div>
+                <span>Available</span>
+              </label>
               {drinkError !== null && (
                 <p className="error" role="alert">
                   {drinkError}

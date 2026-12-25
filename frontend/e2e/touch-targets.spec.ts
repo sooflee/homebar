@@ -96,3 +96,47 @@ test('my orders links and Order again are at least 44x44', async ({ page }) => {
   await expectMinTarget(page, orderAgain)
   await screenshot(page, 'touch-targets-my-orders.png')
 })
+
+
+test('admin navigation links and menu-manager availability toggle have 44px targets', async ({
+  page,
+}) => {
+  await page.goto('/login')
+  await expectMinTarget(page, page.getByRole('link', { name: 'Sign up' }))
+
+  await page.getByLabel('Email').fill('demo@example.com')
+  await page.getByLabel('Password').fill('demo-password')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('link', { name: 'View guest menu' })).toBeVisible()
+  await expectMinTarget(page, page.getByRole('link', { name: 'View guest menu' }))
+  await expectMinTarget(page, page.locator('.admin-guest-url a'))
+
+  await page.goto('/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Available' })).toBeChecked()
+  const availableRow = page.locator('label.field-checkbox')
+  await expectMinTarget(page, availableRow)
+  await screenshot(page, 'touch-targets-menu-manager-available.png')
+})
+
+test('guest cart Place order stays visible on a 320x568 phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/b/demo-bar')
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await page.getByRole('button', { name: 'Add Negroni' }).click()
+  await page.getByRole('button', { name: 'Add Margarita' }).click()
+  await page.getByRole('button', { name: 'Cart (2)' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Your cart' })
+  await expect(dialog).toBeVisible()
+  const placeOrder = dialog.getByRole('button', { name: 'Place order' })
+  await expect(placeOrder).toBeVisible()
+  const box = await placeOrder.boundingBox()
+  expect(box).not.toBeNull()
+  expect(box?.y ?? 0).toBeGreaterThanOrEqual(0)
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(568)
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(scrollWidth).toBeLessThanOrEqual(320)
+  await screenshot(page, 'touch-targets-guest-cart-320.png')
+})

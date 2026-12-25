@@ -174,13 +174,21 @@ and font sizes so the 390px cart layout still fits.
 | My orders `/b/:slug/orders` | `Back to menu` link | `.orders-back-link` (`min-height: 2.75rem`) |
 | My orders `/b/:slug/orders` | `Order again` link | `.order-again-link` (`min-height: 2.75rem`) |
 
-`Send` in the feedback dialog (`.feedback-send`) is already `min-height: 3rem`. Out of scope:
-other form controls (cart note/name inputs, feedback select/textarea, admin/staff forms) and
-any redesign of cart layout or spacing. Axe does not flag target size, so the rule is gated
-by `frontend/e2e/touch-targets.spec.ts` at the 390x844 viewport: it measures `boundingBox()`
-width and height >= 44 for each control above and asserts a three-drink cart dialog and page
-have no horizontal overflow (`scrollWidth <= clientWidth` / `<= 390`). It is read-only against
-the seeded demo bar and runs on Chromium and WebKit.
+`Send` in the feedback dialog (`.feedback-send`) is already `min-height: 3rem`. Admin surfaces
+are also covered: `.host-auth-switch a` / `.admin-home > p > a` (login sign-up, admin "View
+guest menu") and `.admin-guest-url a` are 44px-tall inline-flex targets, and the menu-manager
+`Available` toggle is a `label.field-checkbox` row with `min-height: 44px` (larger hit area
+while keeping the native checkbox). The guest cart dialog uses a sticky footer for `Place
+order` so the primary action stays visible at 320x568 while the cart body scrolls; the
+`cart-dialog-body`/`cart-dialog-footer` split keeps the header and CTA out of the scroll area.
+
+Other form controls (cart note/name inputs, feedback select/textarea, remaining admin/staff
+forms) remain out of scope here (#205 covers guest inputs). Axe does not flag target size, so
+the rule is gated by `frontend/e2e/touch-targets.spec.ts` at the 390x844 viewport (plus the
+320x568 cart placement check): it measures `boundingBox()` width and height >= 44 for each
+control above and asserts a three-drink cart dialog and page have no horizontal overflow
+(`scrollWidth <= clientWidth` / `<= 390`). It is read-only against the seeded demo bar and runs
+on Chromium and WebKit.
 
 ## Local commands
 

@@ -225,3 +225,15 @@
   flex-direction: column;
   gap: 0.4rem;
 }
+
+@media (min-width: 1024px) {
+  .admin-shift-codes {
+    max-width: 64rem;
+  }
+
+  .shift-code-list ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}

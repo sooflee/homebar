@@ -82,3 +82,14 @@ seeded `demo-bar` specs stay unchanged.
   or second step). Never weaken an existing e2e test.
 - If new demo data is needed, extend `scripts/seed_demo.py` without removing existing items.
 - Keep tests deterministic: no network beyond the local app, no real timers/payments.
+
+
+## Desktop responsive layout
+
+The guest menu/orders, staff queue, admin dashboard/orders/shift codes/settings, landing, and
+menu manager stay a single mobile-width column below 1024px. At `min-width: 1024px` they use
+the available web width: wide centered containers plus two-column grids for guest menu
+categories, guest/admin/staff order lists, menu-manager lists/forms, and admin settings
+fields; the admin dashboard puts the guest link/QR share card side by side. Covered by
+`frontend/e2e/responsive-layout.spec.ts` (1440px desktop grids/widths and 390px single-column
+no-overflow check).

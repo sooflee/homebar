@@ -40,6 +40,9 @@
 }
 
 .admin-guest-url a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--accent);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -77,4 +80,41 @@
   width: 100%;
   max-width: 220px;
   height: auto;
+}
+
+@media (min-width: 1024px) {
+  .admin-dashboard {
+    max-width: 60rem;
+  }
+
+  .admin-guest-share {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title title'
+      'url qr'
+      'copy qr';
+    column-gap: 1.5rem;
+    align-items: center;
+  }
+
+  .admin-guest-share h2 {
+    grid-area: title;
+  }
+
+  .admin-guest-url {
+    grid-area: url;
+    margin-bottom: 0.5rem;
+  }
+
+  .admin-copy-button {
+    grid-area: copy;
+    align-self: start;
+    justify-self: start;
+  }
+
+  .admin-qr-code {
+    grid-area: qr;
+    margin-top: 0;
+  }
 }
