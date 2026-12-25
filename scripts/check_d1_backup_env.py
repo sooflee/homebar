@@ -12,7 +12,7 @@ import os
 import sys
 from collections.abc import Mapping
 
-REQUIRED_SECRETS = (
+REQUIRED_VARIABLES = (
     "CLOUDFLARE_API_TOKEN",
     "CLOUDFLARE_ACCOUNT_ID",
     "D1_BACKUP_PASSPHRASE",
@@ -22,7 +22,7 @@ REQUIRED_SECRETS = (
 def missing_prerequisites(env: Mapping[str, str]) -> list[str]:
     """Return required secret names whose value is missing or whitespace-only."""
     return [
-        name for name in REQUIRED_SECRETS if not env.get(name, "").strip()
+        name for name in REQUIRED_VARIABLES if not env.get(name, "").strip()
     ]
 
 
@@ -47,7 +47,7 @@ def main(env: Mapping[str, str] | None = None) -> int:
 
     print(
         "OK: D1 backup prerequisites present "
-        f"({', '.join(REQUIRED_SECRETS)})"
+        f"({', '.join(REQUIRED_VARIABLES)})"
     )
     return 0
 
