@@ -1436,6 +1436,13 @@
       "label": "Scoped red-team adversarial testing workflow",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/174"
+    },
+    {
+      "id": "issue:184",
+      "type": "issue",
+      "label": "Label per-item notes on guest My orders cards",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/184"
     }
   ],
   "edges": [
@@ -3227,6 +3234,16 @@
     {
       "from": "issue:174",
       "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:guest-order-status",
+      "to": "issue:184",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:184",
+      "to": "goal:party-ready-ordering",
       "rel": "serves"
     }
   ]

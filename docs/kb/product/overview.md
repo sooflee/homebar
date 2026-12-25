@@ -30,7 +30,10 @@ deployment — bars are isolated by slug and staff sessions.
    list) so notes cannot be misattributed to the wrong drink.
 3. Staff advance `pending → accepted → preparing → ready → served` (or `cancelled` before
    served). Each transition is recorded in `order_events`.
-4. Guests track their own orders on the same device.
+4. Guests track their own orders on the same device at `/b/{slug}/orders`. Each order card
+   labels both per-item notes (`Note: ...`, under the drink) and order-level notes
+   (`Note: ...`, below the item list) so notes cannot be misattributed to the wrong drink or
+   mistaken for a drink description.
 
 Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
 status and an optional UTC `From`/`To` date range (`start`/`end`, inclusive UTC days).
