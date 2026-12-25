@@ -1,9 +1,10 @@
-import { expect, test } from '@playwright/test'
-
 import { screenshot } from '../e2e/helpers'
+import { expect, test } from './fixtures'
 
 // Read-only production smoke: hits the live Pages origin (SPA + Pages Functions /api proxy
-// -> Cloudflare Worker -> D1). Never creates orders or mutates data.
+// -> Cloudflare Worker -> D1). Never creates orders or mutates data. The shared fixture in
+// ./fixtures installs a read-only /api/** guard on every page test (safe reads pass through,
+// funnel/error beacons are stubbed with 204, other mutations are blocked and fail the test).
 
 test('API health + database are reachable through the Pages proxy', async ({ request }) => {
   const response = await request.get('/api/health')
@@ -96,10 +97,6 @@ test('fresh guest orders page shows the empty state', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('homebar_guest_token', crypto.randomUUID())
   })
-  // Loading the orders page posts an analytics event; keep the live smoke strictly read-only.
-  await page.route('**/api/bars/funnel-events', (route) =>
-    route.fulfill({ status: 204 }),
-  )
   await page.goto('/b/demo-bar/orders')
   await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
   await expect(page.getByText('The Home Bar')).toBeVisible()
