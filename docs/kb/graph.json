@@ -1469,6 +1469,13 @@
       "label": "Clear the stale walk-up order confirmation banner",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/189"
+    },
+    {
+      "id": "issue:205",
+      "type": "issue",
+      "label": "Guest cart and feedback form inputs remain below the 44px phone touch target",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/205"
     }
   ],
   "edges": [
@@ -3295,6 +3302,21 @@
     {
       "from": "issue:189",
       "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:accessibility-gate",
+      "to": "issue:205",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:205",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:205",
+      "to": "goal:party-ready-ordering",
       "rel": "serves"
     }
   ]
