@@ -1469,6 +1469,13 @@
       "label": "Clear the stale walk-up order confirmation banner",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/189"
+    },
+    {
+      "id": "issue:209",
+      "type": "issue",
+      "label": "Admin order history filters by UTC days but displays local timestamps",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/209"
     }
   ],
   "edges": [
@@ -3295,6 +3302,16 @@
     {
       "from": "issue:189",
       "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-history",
+      "to": "issue:209",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:209",
+      "to": "goal:host-control",
       "rel": "serves"
     }
   ]
