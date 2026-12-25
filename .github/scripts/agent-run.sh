@@ -12,7 +12,7 @@
 #   claude    Claude Code CLI with Anthropic credentials
 #             (auto if ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN is set)
 #   opencode  OpenCode CLI (`opencode run`) — DeepSeek via its provider (model
-#             deepseek/deepseek-v4-pro by default; override with AGENT_MODEL)
+#             deepseek/deepseek-flash by default; override with AGENT_MODEL)
 #   codex     OpenAI Codex CLI (`codex exec`) pointed at DeepSeek's OpenAI-compatible
 #             API (model deepseek-chat by default; override with AGENT_MODEL)
 #
@@ -20,8 +20,8 @@
 #   AGENT_MODEL  model id override (per-role repo vars map to this in workflows)
 #   AGENT_MODE   read (default) -> enforced read-only mode for every harness:
 #                                 Claude Code --allowedTools (read/gh view only); OpenCode
-#                                 OPENCODE_CONFIG denying bash/edit/webfetch/task/
-#                                 external_directory without --auto; Codex -s read-only.
+#                                 OPENCODE_CONFIG (v2 permissions) denying shell/edit/
+#                                 webfetch/websearch/subagent/external_directory/question without --auto; Codex -s read-only.
 #                write         -> full edit + shell access for implementing a spec.
 #                                 Claude Code uses --dangerously-skip-permissions;
 #                                 codex uses -a never -s danger-full-access; opencode uses
@@ -106,25 +106,28 @@ case "$agent" in
       echo "agent-run: opencode CLI not found (npm install -g opencode-ai)" >&2
       exit 1
     fi
-    model="${AGENT_MODEL:-deepseek/deepseek-v4-pro}"
+    model="${AGENT_MODEL:-deepseek/deepseek-flash}"
     # --standalone runs a private server (required in CI; the pinned v2 release binary
     # installed by install-agent-cli.sh supports it). A timeout guard prevents silent hangs;
     # the prompt is piped on stdin and no positional message is passed.
     timeout_secs="${AGENT_TIMEOUT:-900}"
     if [ "$mode" = "read" ]; then
-      # Read mode: deny shell/edit/network/task tools via a private config and never pass
-      # --auto. No shell means read-only roles must rely on harness pre-fetched context.
+      # Read mode: deny shell/edit/network/search/task tools via a private config and never
+      # pass --auto. Uses OpenCode V2 permissions (V1 `permission` keys are not V2 schema).
+      # No shell/network means read-only roles rely on harness pre-fetched context.
       readonly_config="$(mktemp)"
       cat > "$readonly_config" <<'JSON'
 {
   "$schema": "https://opencode.ai/config.json",
-  "permission": {
-    "bash": "deny",
-    "edit": "deny",
-    "webfetch": "deny",
-    "task": "deny",
-    "external_directory": "deny"
-  }
+  "permissions": [
+    { "action": "shell", "resource": "*", "effect": "deny" },
+    { "action": "edit", "resource": "*", "effect": "deny" },
+    { "action": "webfetch", "resource": "*", "effect": "deny" },
+    { "action": "websearch", "resource": "*", "effect": "deny" },
+    { "action": "subagent", "resource": "*", "effect": "deny" },
+    { "action": "external_directory", "resource": "*", "effect": "deny" },
+    { "action": "question", "resource": "*", "effect": "deny" }
+  ]
 }
 JSON
       # Ignore project/local configs/plugins/MCP and use a fresh config dir.
