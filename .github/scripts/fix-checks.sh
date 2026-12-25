@@ -8,9 +8,13 @@
 # flags the PR `agent:needs-human` and stops (no infinite loop).
 #
 # Env: GH_TOKEN, PUSH_TOKEN (required, writer PAT), GITHUB_REPOSITORY (required);
-#      PR_NUMBER (manual) or HEAD_BRANCH + FAILED_RUN_ID + FAILED_WORKFLOW (workflow_run);
-#      MAX_FIX_ATTEMPTS (default 2), FORCE=1 to ignore the cap (human-triggered);
-#      agent credentials via agent-run.sh env.
+#      PR_NUMBER (manual) or HEAD_BRANCH + FAILED_RUN_ID + FAILED_WORKFLOW + FAILED_SHA
+#      (workflow_run); MAX_FIX_ATTEMPTS (default 2), FORCE=1 to ignore the cap
+#      (human-triggered); agent credentials via agent-run.sh env.
+#
+# Stale runs skip: if the PR branch head moved since the failed run (FAILED_SHA), another
+# actor already pushed a fix, so this run exits without spending agent time or commenting.
+# Pushes fetch/rebase onto the latest branch head and retry after concurrent updates.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -34,7 +38,7 @@ if [ -z "$PR_NUMBER" ]; then
   fi
 fi
 
-pr_info="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefName,isCrossRepository,body,labels)"
+pr_info="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefName,headRefOid,isCrossRepository,body,labels)"
 pr_state="$(printf '%s' "$pr_info" | jq -r '.state')"
 if [ "$pr_state" != "OPEN" ]; then
   echo "fix: PR #$PR_NUMBER is $pr_state — skipping"
@@ -45,11 +49,17 @@ if [ "$(printf '%s' "$pr_info" | jq -r '.isCrossRepository')" = "true" ]; then
   exit 0
 fi
 BRANCH="$(printf '%s' "$pr_info" | jq -r '.headRefName')"
+BRANCH_SHA="$(printf '%s' "$pr_info" | jq -r '.headRefOid')"
 ISSUE_NUMBER="$(printf '%s' "$pr_info" | jq -r '.body' | grep -oE 'Closes #[0-9]+' | head -n 1 | grep -oE '[0-9]+' || true)"
 if [ -z "$ISSUE_NUMBER" ]; then
   ISSUE_NUMBER="$(printf '%s' "$BRANCH" | sed -nE 's#^agent/issue-([0-9]+).*#\1#p')"
 fi
 ISSUE_NUMBER="${ISSUE_NUMBER:-n/a}"
+
+if [ "$FORCE" != "1" ] && [ -n "${FAILED_SHA:-}" ] && [ "$BRANCH_SHA" != "$FAILED_SHA" ]; then
+  echo "fix: branch $BRANCH moved since failed run ($FAILED_SHA -> $BRANCH_SHA) — skipping stale fix"
+  exit 0
+fi
 
 # Count prior auto-fix attempts (marker comments) — one cap per PR so bot pushes cannot loop.
 comments_json="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate)"
@@ -136,28 +146,67 @@ fi
 echo "--- fixer summary:"
 tail -n 14 "$summary_file" || true
 
-# Verify locally; only push if checks pass.
+# Verify locally; only push if checks pass (and re-verify after any rebase).
 check_log="$(mktemp)"
-checks_ok=1
-echo "--- make check"
-if ! make check > "$check_log" 2>&1; then
-  checks_ok=0
-fi
-if [ "$checks_ok" -eq 1 ]; then
+run_checks() {
+  echo "--- make check"
+  if ! make check > "$check_log" 2>&1; then
+    return 1
+  fi
   echo "--- Playwright e2e"
   if ! npm --prefix frontend run test:e2e >> "$check_log" 2>&1; then
-    checks_ok=0
+    return 1
   fi
+}
+checks_ok=1
+if ! run_checks; then
+  checks_ok=0
 fi
 
 attempt=$((attempts + 1))
 summary_excerpt="$(head -c 1200 "$summary_file")"
+pushed=0
+changed=0
+push_failed=0
+reverify_failed=0
 if [ "$checks_ok" -eq 1 ] && [ -n "$(git status --porcelain)" ]; then
+  changed=1
   git config user.name "homebar-agent"
   git config user.email "homebar-agent@users.noreply.github.com"
   git add -A
   git commit -q -m "Auto-fix failing checks for PR #${PR_NUMBER} (attempt ${attempt})"
-  git push -q origin "HEAD:${BRANCH}"
+  # Another workflow (conflict repair, review-loop revision, earlier fixer) may publish
+  # while the agent runs. Fetch/rebase onto the latest branch head, re-verify the combined
+  # tree, and retry the push.
+  for push_attempt in 1 2 3; do
+    if ! git fetch -q origin "$BRANCH"; then
+      echo "fix: fetch of origin/$BRANCH failed (attempt $push_attempt)"
+      sleep 2
+      continue
+    fi
+    if ! git merge-base --is-ancestor "origin/$BRANCH" HEAD; then
+      echo "fix: origin/$BRANCH moved during fix — rebasing local commit"
+      if ! git rebase -q "origin/$BRANCH"; then
+        git rebase --abort >/dev/null 2>&1 || true
+        echo "fix: rebase onto origin/$BRANCH conflicted"
+        break
+      fi
+      echo "fix: re-running verification after rebase"
+      if ! run_checks; then
+        checks_ok=0
+        reverify_failed=1
+        break
+      fi
+    fi
+    if git push -q origin "HEAD:${BRANCH}"; then
+      pushed=1
+      break
+    fi
+    echo "fix: push attempt $push_attempt rejected — retrying after fetching latest $BRANCH"
+    sleep 2
+  done
+fi
+if [ "$pushed" -eq 1 ]; then
   commit_sha="$(git rev-parse --short HEAD)"
   echo "fix: pushed ${commit_sha} to ${BRANCH}"
   gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "<!-- homebar-agent:fix -->
@@ -168,12 +217,21 @@ ${summary_excerpt}
 - **Result:** ✅ pushed \`${commit_sha}\` to \`${BRANCH}\` after \`make check\` + Playwright e2e passed locally. Checks are re-running." >/dev/null
   exit 0
 fi
+if [ "$changed" -eq 1 ] && [ "$pushed" -eq 0 ]; then
+  push_failed=1
+fi
 
-# Not verified or nothing changed: discard the working tree, flag for a human, don't push.
+# Not verified, nothing changed, or push rejected: discard the working tree, flag a human.
 git reset -q --hard "origin/${BRANCH}" || true
 git clean -fdq || true
 if [ "$checks_ok" -ne 1 ]; then
-  reason="checks were still failing after the fixer's changes (nothing pushed)"
+  if [ "$reverify_failed" -eq 1 ]; then
+    reason="checks were still failing after rebasing onto the latest branch (nothing pushed)"
+  else
+    reason="checks were still failing after the fixer's changes (nothing pushed)"
+  fi
+elif [ "$push_failed" -eq 1 ]; then
+  reason="push to ${BRANCH} was rejected after retries (branch moved or update conflicted; nothing pushed)"
 else
   reason="the fixer made no changes (nothing pushed)"
 fi

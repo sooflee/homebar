@@ -89,6 +89,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
           FAILED_RUN_ID: ${{ github.event.workflow_run.id }}
+          FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
           FAILED_WORKFLOW: ${{ github.event.workflow_run.name }}
           FAILED_EVENT: ${{ github.event.workflow_run.event }}
           MAX_FIX_ATTEMPTS: "2"

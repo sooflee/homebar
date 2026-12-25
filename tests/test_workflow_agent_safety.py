@@ -286,6 +286,15 @@ def test_token_bearing_jobs_use_trusted_merge_policy_and_sanitize_git() -> None:
     assert alignment.index("gh auth setup-git") < alignment.index("git fetch -q origin main")
 
 
+def test_alignment_job_can_comment_and_label_prs() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    perms = _job_permissions(jobs["alignment"])
+    assert perms.get("issues") == "write"
+    assert perms.get("pull-requests") == "write", (
+        "alignment-check.sh comments and labels the PR; pull-requests: read returns 403"
+    )
+
+
 def test_token_bearing_jobs_never_run_untrusted_build_or_test_commands() -> None:
     jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
     for name in ("publish", "update_review", "alignment"):
