@@ -161,6 +161,7 @@ export const path = '/b/:slug/orders'
 export default function GuestOrdersPage() {
   const { slug = '' } = useParams()
   const [state, setState] = useState<OrdersState>({ status: 'loading' })
+  const [loadAttempt, setLoadAttempt] = useState(0)
   usePageTitle(
     state.status === 'loading'
       ? 'Loading orders'
@@ -270,7 +271,7 @@ export default function GuestOrdersPage() {
       cancelled = true
       clearTimer()
     }
-  }, [slug])
+  }, [slug, loadAttempt])
 
   if (state.status === 'loading') {
     return (
@@ -298,6 +299,15 @@ export default function GuestOrdersPage() {
           Something went wrong while loading your orders. Please try again later, or{' '}
           <Link to="/">Back to Homebar</Link>.
         </p>
+        <button
+          type="button"
+          onClick={() => {
+            setState({ status: 'loading' })
+            setLoadAttempt((n) => n + 1)
+          }}
+        >
+          Retry
+        </button>
       </main>
     )
   }

@@ -1,0 +1,123 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import GuestOrdersPage from '../pages/GuestOrdersPage'
+
+const menuPayload = {
+  bar: {
+    slug: 'demo-bar',
+    name: 'The Home Bar',
+    tagline: 'Cocktails, cold beer, good company',
+    currency: 'USD',
+    payments_enabled: false,
+  },
+  categories: [],
+  drinks: [],
+}
+
+function makeOrder(id: string, guestName = 'Alex') {
+  return {
+    id,
+    guest_name: guestName,
+    status: 'preparing',
+    payment_status: 'not_required',
+    total_cents: 1200,
+    note: '',
+    created_at: '2026-12-21T00:10:00Z',
+    updated_at: '2026-12-21T00:14:00Z',
+    items: [
+      {
+        id: `item-${id}`,
+        drink_id: 'drink-negroni',
+        drink_name: 'Negroni',
+        unit_price_cents: 1200,
+        quantity: 1,
+        note: '',
+      },
+    ],
+    status_history: [],
+  }
+}
+
+function installFetch(shouldFail: () => boolean) {
+  const calls = { bar: 0, orders: 0 }
+  const mockFetch = vi.fn((url: string) => {
+    if (url === '/api/bars/demo-bar') {
+      calls.bar += 1
+      if (shouldFail()) return Promise.reject(new Error('network down'))
+      return Promise.resolve({ ok: true, status: 200, json: async () => menuPayload })
+    }
+    if (url.startsWith('/api/bars/demo-bar/orders?guest_token=')) {
+      calls.orders += 1
+      if (shouldFail()) return Promise.reject(new Error('network down'))
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ orders: [makeOrder('order-1')] }),
+      })
+    }
+    if (url === '/api/bars/funnel-events') {
+      return Promise.resolve({ ok: true, status: 202, json: async () => ({}) })
+    }
+    return Promise.reject(new Error(`unexpected fetch ${url}`))
+  })
+  vi.stubGlobal('fetch', mockFetch)
+  return { mockFetch, calls }
+}
+
+function renderOrders() {
+  localStorage.setItem('homebar_guest_token', 'secret-token')
+  return render(
+    <MemoryRouter initialEntries={['/b/demo-bar/orders']}>
+      <Routes>
+        <Route path="/b/:slug/orders" element={<GuestOrdersPage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+afterEach(() => {
+  localStorage.clear()
+})
+
+describe('GuestOrdersPage load retry', () => {
+  it('retries the orders load after a network error', async () => {
+    let fail = true
+    const { calls } = installFetch(() => fail)
+    renderOrders()
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Could not load orders' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Back to Homebar' })).toBeTruthy()
+
+    fail = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Your orders' }),
+    ).toBeTruthy()
+    expect(screen.getByText('Alex')).toBeTruthy()
+    expect(calls.bar).toBe(2)
+    expect(calls.orders).toBe(2)
+  })
+
+  it('keeps the Retry button when the orders retry fails again', async () => {
+    const { calls } = installFetch(() => true)
+    renderOrders()
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Could not load orders' }),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => {
+      expect(calls.bar).toBe(2)
+      expect(calls.orders).toBe(2)
+    })
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Could not load orders' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  })
+})

@@ -243,6 +243,59 @@ describe('GuestMenu', () => {
     expect(document.activeElement).toBe(cartButton)
   })
 
+  it('retries the menu load after a network error', async () => {
+    const mockFetch = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('network down'))
+      .mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => menuPayload,
+      })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Could not load menu' }),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
+    ).toBeTruthy()
+    const menuCalls = mockFetch.mock.calls.filter(([url]) => url === '/api/bars/demo-bar')
+    expect(menuCalls).toHaveLength(2)
+  })
+
+  it('keeps the Retry button when the menu retry fails again', async () => {
+    const mockFetch = vi.fn().mockRejectedValue(new Error('network down'))
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Could not load menu' }),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => {
+      expect(mockFetch).toHaveBeenCalledTimes(2)
+    })
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Could not load menu' }),
+    ).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  })
+
   it('closing the cart after placing an order does not throw or focus a disabled control', async () => {
     const mockFetch = vi.fn().mockImplementation((url: string) => {
       if (url === '/api/bars/demo-bar') {

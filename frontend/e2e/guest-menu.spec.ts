@@ -54,6 +54,31 @@ test('guest menu accepts a mixed-case bar slug', async ({ page }) => {
   await screenshot(page, 'guest-menu-mixed-case.png')
 })
 
+test('guest menu recovers from a load error with Retry', async ({ page }) => {
+  let failLoads = true
+  await page.route('**/api/bars/demo-bar', (route) => {
+    if (failLoads) {
+      return route.abort()
+    }
+    return route.continue()
+  })
+
+  await page.goto('/b/demo-bar')
+
+  await expect(page.getByRole('heading', { name: 'Could not load menu' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to Homebar' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  await screenshot(page, 'guest-menu-retry-error.png')
+
+  failLoads = false
+  await page.getByRole('button', { name: 'Retry' }).click()
+
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Classics' })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Negroni' })).toBeVisible()
+  await screenshot(page, 'guest-menu-retry-recovered.png')
+})
+
 test('guest menu error state offers a way back', async ({ page }) => {
   await page.route('**/api/bars/demo-bar', (route) => route.abort())
   await page.goto('/b/demo-bar')
