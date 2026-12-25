@@ -15,7 +15,8 @@
     "test:perf": "playwright test --config playwright.perf.config.ts",
     "personas": "playwright test --config playwright.personas.config.ts",
     "test:live": "playwright test --config playwright.live.config.ts",
-    "test:e2e:flake": "playwright test --repeat-each=2 --retries=0"
+    "test:e2e:flake": "playwright test --repeat-each=2 --retries=0",
+    "test:flake": "vitest run --repeats 2"
   },
   "dependencies": {
     "qrcode.react": "^4.2.0",

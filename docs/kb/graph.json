@@ -747,7 +747,7 @@
     {
       "id": "cap:flake-check",
       "type": "capability",
-      "label": "Flake check: Playwright e2e suite run twice with no retries (deduped bug issue on failure with self-healed source:flake-check label and force_failure verification dispatch)",
+      "label": "Flake check: Playwright e2e suite and Vitest unit suite run twice with retries disabled (deduped bug issue on failure with self-healed source:flake-check label and force_failure verification dispatch)",
       "status": "current",
       "paths": [
         ".github/workflows/flake-check.yml",
