@@ -170,6 +170,50 @@ test('staff manages categories, drinks, and availability from the menu manager',
   await expect(page.getByRole('link', { name: 'Back to admin' })).toHaveCount(0)
 })
 
+test('new drink form defaults to the first category', async ({ page }) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const drinkName = `E2E Classic ${suffix}`
+
+  await page.goto('/staff')
+  await page.getByLabel('Shift code').fill('DEMO-2345-6789')
+  await page.getByRole('button', { name: 'Start shift' }).click()
+  await page.waitForURL('**/staff/queue')
+  await page.locator('.queue-header').getByRole('link', { name: 'Menu' }).click()
+  await page.waitForURL('**/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+
+  const drinksSection = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: 'Drinks' }) })
+  const categorySelect = drinksSection.getByLabel('Category', { exact: true })
+  await expect(categorySelect).toHaveValue('cat-classics')
+  await expect(categorySelect.locator('option:checked')).toHaveText('Classics')
+
+  await drinksSection.getByLabel('Drink name').fill(drinkName)
+  await drinksSection.getByLabel('Price').fill('10.00')
+  await drinksSection.getByRole('button', { name: 'Add drink' }).click()
+
+  const classicsGroup = drinksSection.locator('.drink-group').filter({
+    has: page.getByRole('heading', { name: 'Classics', level: 3 }),
+  })
+  const createdDrink = classicsGroup.getByRole('listitem').filter({ hasText: drinkName })
+  await expect(createdDrink).toBeVisible()
+  await expect(createdDrink).toContainText('Classics')
+  await expect(createdDrink).toContainText('$10.00')
+  await expect(categorySelect).toHaveValue('cat-classics')
+  await screenshot(page, 'menu-manager-default-category.png')
+
+  page.once('dialog', async (dialog) => {
+    await dialog.accept()
+  })
+  await drinksSection
+    .getByRole('button', { name: `Delete drink ${drinkName}`, exact: true })
+    .click()
+  await expect(
+    drinksSection.getByRole('listitem').filter({ hasText: drinkName }),
+  ).toHaveCount(0)
+})
+
 test('admin returns to the admin dashboard from staff pages and opens order history', async ({
   page,
 }) => {
@@ -321,11 +365,26 @@ test('admin manages the menu on an isolated bar', async ({ context, page }) => {
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'Drinks' }) })
 
+  const categorySelect = drinksSection.getByLabel('Category', { exact: true })
+  await expect(categorySelect).toHaveValue('')
+  await expect(categorySelect.locator('option:checked')).toHaveText('Uncategorized')
+  await expect(categorySelect).toHaveAttribute('aria-describedby', 'drink-category-hint')
+  await expect(
+    drinksSection.getByText(
+      'Add a category above to group new drinks; until then new drinks are saved as Uncategorized.',
+    ),
+  ).toBeVisible()
+  await screenshot(page, 'menu-manager-no-categories-hint.png')
+
   await categoriesSection.getByLabel('Category name').fill('Cocktails')
   await categoriesSection.getByRole('button', { name: 'Add category' }).click()
   await expect(
     categoriesSection.getByRole('listitem').filter({ hasText: 'Cocktails' }),
   ).toBeVisible()
+  await expect(categorySelect.locator('option:checked')).toHaveText('Cocktails')
+  await expect(
+    drinksSection.getByText(/until then new drinks are saved as Uncategorized/),
+  ).toHaveCount(0)
 
   await drinksSection.getByLabel('Drink name').fill('Paloma')
   await drinksSection.getByLabel('Category').selectOption({ label: 'Cocktails' })

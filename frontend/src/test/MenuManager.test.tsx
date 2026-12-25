@@ -21,7 +21,7 @@ type DrinkFixture = {
   sort_order: number
 }
 
-type Call = { url: string; method: string }
+type Call = { url: string; method: string; body?: unknown }
 
 function jsonResponse(body: unknown, status = 200) {
   return {
@@ -43,10 +43,38 @@ function installFetch(
   const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = (init?.method ?? 'GET').toUpperCase()
-    calls.push({ url, method })
+    const body =
+      typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined
+    calls.push(body === undefined ? { url, method } : { url, method, body })
     if (url === '/api/staff/me') return jsonResponse(me)
     if (url === '/api/staff/menu/categories') {
       return jsonResponse({ categories: options.categories ?? [] })
+    }
+    if (url === '/api/staff/menu/drinks' && method === 'POST') {
+      const payload = body as {
+        name?: string
+        category_id?: string | null
+        description?: string
+        price_cents?: number
+        image_url?: string | null
+        is_available?: boolean
+        sort_order?: number
+      }
+      return jsonResponse(
+        {
+          drink: {
+            id: 'd-created',
+            category_id: payload.category_id ?? null,
+            name: payload.name ?? 'New drink',
+            description: payload.description ?? '',
+            price_cents: payload.price_cents ?? 0,
+            image_url: payload.image_url ?? null,
+            is_available: payload.is_available ?? true,
+            sort_order: payload.sort_order ?? 0,
+          },
+        },
+        201,
+      )
     }
     if (url === '/api/staff/menu/drinks') {
       return jsonResponse({ drinks: options.drinks ?? [] })
@@ -223,6 +251,138 @@ describe('MenuManager repeated row action names', () => {
     )
     expect(drinkLabels.every((label) => typeof label === 'string' && label.length > 0)).toBe(true)
     expect(new Set(drinkLabels).size).toBe(drinkLabels.length)
+  })
+})
+
+describe('MenuManager new drink default category', () => {
+  const categories: CategoryFixture[] = [
+    { id: 'cat-zero', name: 'Zero Proof', sort_order: 2 },
+    { id: 'cat-classics', name: 'Classics', sort_order: 0 },
+    { id: 'cat-beer', name: 'Beer & Wine', sort_order: 1 },
+  ]
+
+  function assignedDrink(
+    id: string,
+    name: string,
+    categoryId: string | null,
+  ): DrinkFixture {
+    return {
+      id,
+      category_id: categoryId,
+      name,
+      description: '',
+      price_cents: 1000,
+      image_url: null,
+      is_available: true,
+      sort_order: 0,
+    }
+  }
+
+  it('defaults the new-drink category to the first category by sort order', async () => {
+    installFetch(
+      { bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' },
+      { categories },
+    )
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Drinks' })
+    expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('cat-classics')
+  })
+
+  it('creates a drink in the default category without changing the select', async () => {
+    const { calls } = installFetch(
+      { bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' },
+      { categories },
+    )
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Drinks' })
+    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Negroni' } })
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '12' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        url: '/api/staff/menu/drinks',
+        method: 'POST',
+        body: expect.objectContaining({ name: 'Negroni', category_id: 'cat-classics' }),
+      })
+    })
+    // After submitting, the form resets to the default category rather than Uncategorized.
+    expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('cat-classics')
+  })
+
+  it('keeps Uncategorized with an explanation when no categories exist', async () => {
+    const { calls } = installFetch(
+      { bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' },
+      { categories: [] },
+    )
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Drinks' })
+    const select = screen.getByLabelText('Category')
+    expect((select as HTMLSelectElement).value).toBe('')
+    expect(select.getAttribute('aria-describedby')).toBe('drink-category-hint')
+    expect(
+      screen.getByText(
+        'Add a category above to group new drinks; until then new drinks are saved as Uncategorized.',
+      ),
+    ).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Mystery Punch' } })
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        url: '/api/staff/menu/drinks',
+        method: 'POST',
+        body: expect.objectContaining({ category_id: null }),
+      })
+    })
+  })
+
+  it('preserves an explicit Uncategorized choice when categories exist', async () => {
+    const { calls } = installFetch(
+      { bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' },
+      { categories },
+    )
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Drinks' })
+    const select = screen.getByLabelText('Category')
+    expect((select as HTMLSelectElement).value).toBe('cat-classics')
+    fireEvent.change(select, { target: { value: '' } })
+    expect((select as HTMLSelectElement).value).toBe('')
+    expect(screen.queryByText(/until then new drinks are saved as Uncategorized/)).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Mystery Punch' } })
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        url: '/api/staff/menu/drinks',
+        method: 'POST',
+        body: expect.objectContaining({ name: 'Mystery Punch', category_id: null }),
+      })
+    })
+  })
+
+  it('shows Uncategorized when editing an uncategorized drink', async () => {
+    installFetch(
+      { bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' },
+      {
+        categories,
+        drinks: [assignedDrink('d-mystery', 'Mystery Punch', null)],
+      },
+    )
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Drinks' })
+    expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('cat-classics')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit drink Mystery Punch' }))
+    expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('')
   })
 })
 

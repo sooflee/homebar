@@ -1476,6 +1476,13 @@
       "label": "Clear walk-up confirmation banner when another device serves or cancels the order",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/206"
+    },
+    {
+      "id": "issue:209",
+      "type": "issue",
+      "label": "Admin order history filters by UTC days but displays local timestamps",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/209"
     }
   ],
   "edges": [
@@ -3305,6 +3312,11 @@
       "rel": "serves"
     },
     {
+      "from": "cap:order-history",
+      "to": "issue:209",
+      "rel": "tracked_by"
+    },
+    {
       "from": "cap:order-queue",
       "to": "issue:206",
       "rel": "tracked_by"
@@ -3312,6 +3324,11 @@
     {
       "from": "issue:206",
       "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:209",
+      "to": "goal:host-control",
       "rel": "serves"
     }
   ]

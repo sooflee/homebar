@@ -48,6 +48,35 @@ function ordersResponse(orders: unknown[], total: number, offset = 0) {
   return jsonResponse({ orders, total, limit: 20, offset })
 }
 
+const nodeEnv = (
+  globalThis as unknown as { process: { env: Record<string, string | undefined> } }
+).process.env
+
+function setTimezone(timezone: string): () => void {
+  const previous = nodeEnv.TZ
+  nodeEnv.TZ = timezone
+  return () => {
+    if (previous === undefined) {
+      delete nodeEnv.TZ
+    } else {
+      nodeEnv.TZ = previous
+    }
+  }
+}
+
+function localDateBound(date: string, endOfDay: boolean): string {
+  const [year, month, day] = date.split('-').map(Number)
+  const value = new Date(
+    year,
+    month - 1,
+    day,
+    endOfDay ? 23 : 0,
+    endOfDay ? 59 : 0,
+    endOfDay ? 59 : 0,
+  )
+  return value.toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
 function installFetch(ordersHandler: (params: URLSearchParams) => ReturnType<typeof jsonResponse>) {
   const calls: { url: string; params: URLSearchParams }[] = []
   const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -154,8 +183,12 @@ describe('AdminOrdersPage date filters', () => {
       return ordersResponse([createOrder()], 1, offset)
     })
 
+    const startBound = localDateBound('2026-12-01', false)
+    const endBound = localDateBound('2026-12-01', true)
+
     renderPage()
     await screen.findByText('Recent Guest')
+    expect(screen.getByText('Dates use your local time.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Clear dates' })).toBeNull()
 
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
@@ -163,8 +196,8 @@ describe('AdminOrdersPage date filters', () => {
 
     await waitFor(() => {
       const last = calls.at(-1)
-      expect(last?.params.get('start')).toBe('2026-12-01')
-      expect(last?.params.get('end')).toBe('2026-12-01')
+      expect(last?.params.get('start')).toBe(startBound)
+      expect(last?.params.get('end')).toBe(endBound)
       expect(last?.params.get('offset')).toBe('0')
       expect(last?.params.get('status')).toBeNull()
     })
@@ -175,8 +208,8 @@ describe('AdminOrdersPage date filters', () => {
     await waitFor(() => {
       const last = calls.at(-1)
       expect(last?.params.get('offset')).toBe('1')
-      expect(last?.params.get('start')).toBe('2026-12-01')
-      expect(last?.params.get('end')).toBe('2026-12-01')
+      expect(last?.params.get('start')).toBe(startBound)
+      expect(last?.params.get('end')).toBe(endBound)
       expect(last?.params.get('status')).toBeNull()
     })
     await screen.findByText('Date Guest 2')
@@ -185,8 +218,8 @@ describe('AdminOrdersPage date filters', () => {
     await waitFor(() => {
       const last = calls.at(-1)
       expect(last?.params.get('status')).toBe('served')
-      expect(last?.params.get('start')).toBe('2026-12-01')
-      expect(last?.params.get('end')).toBe('2026-12-01')
+      expect(last?.params.get('start')).toBe(startBound)
+      expect(last?.params.get('end')).toBe(endBound)
       expect(last?.params.get('offset')).toBe('0')
     })
     await screen.findByText('No orders with this status.')
@@ -247,5 +280,74 @@ describe('AdminOrdersPage date filters', () => {
     expect(last?.params.get('offset')).toBe('0')
     expect((screen.getByLabelText('From') as HTMLInputElement).value).toBe('')
     expect((screen.getByLabelText('To') as HTMLInputElement).value).toBe('')
+  })
+
+  it('converts picked local calendar dates to UTC timestamp bounds', async () => {
+    const restoreTz = setTimezone('America/Los_Angeles')
+    try {
+      const { calls } = installFetch((params) => {
+        const offset = Number(params.get('offset') ?? '0')
+        if (params.has('start') || params.has('end')) {
+          return ordersResponse(
+            [createOrder({ id: `date-${offset}`, guest_name: `Date Guest ${offset + 1}` })],
+            2,
+            offset,
+          )
+        }
+        return ordersResponse([createOrder()], 1, offset)
+      })
+
+      renderPage()
+      await screen.findByText('Recent Guest')
+
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
+      fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-01' } })
+
+      await waitFor(() => {
+        const last = calls.at(-1)
+        expect(last?.params.get('start')).toBe('2026-12-01T08:00:00Z')
+        expect(last?.params.get('end')).toBe('2026-12-02T07:59:59Z')
+        expect(last?.params.get('offset')).toBe('0')
+      })
+      await screen.findByText('Date Guest 1')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+      await waitFor(() => {
+        const last = calls.at(-1)
+        expect(last?.params.get('start')).toBe('2026-12-01T08:00:00Z')
+        expect(last?.params.get('end')).toBe('2026-12-02T07:59:59Z')
+        expect(last?.params.get('offset')).toBe('1')
+      })
+      await screen.findByText('Date Guest 2')
+    } finally {
+      restoreTz()
+    }
+  })
+
+  it("uses the selected local day's DST offset", async () => {
+    const restoreTz = setTimezone('America/Los_Angeles')
+    try {
+      const { calls } = installFetch((params) => {
+        if (params.has('start') || params.has('end')) {
+          return ordersResponse([createOrder({ guest_name: 'DST Guest' })], 1)
+        }
+        return ordersResponse([createOrder()], 1)
+      })
+
+      renderPage()
+      await screen.findByText('Recent Guest')
+
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-03-08' } })
+      fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-03-08' } })
+
+      await waitFor(() => {
+        const last = calls.at(-1)
+        expect(last?.params.get('start')).toBe('2026-03-08T08:00:00Z')
+        expect(last?.params.get('end')).toBe('2026-03-09T06:59:59Z')
+      })
+      await screen.findByText('DST Guest')
+    } finally {
+      restoreTz()
+    }
   })
 })
