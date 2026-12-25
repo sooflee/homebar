@@ -107,6 +107,27 @@ describe('GuestOrdersPage order card', () => {
     expect(names).toEqual(['Guest', 'Guest'])
   })
 
+  it('labels per-item notes with the Note prefix', async () => {
+    const order = makeOrder('order-1', 'Alex')
+    order.note = 'No ice please'
+    order.items = [
+      { ...order.items[0], id: 'item-1', note: 'extra orange' },
+      {
+        ...order.items[0],
+        id: 'item-2',
+        drink_name: 'Margarita',
+        drink_id: 'drink-margarita',
+        note: '',
+      },
+    ]
+    const { container } = await renderOrders([order])
+
+    const itemNotes = container.querySelectorAll('.order-item-note')
+    expect(itemNotes).toHaveLength(1)
+    expect(itemNotes[0].textContent).toBe('Note: extra orange')
+    expect(container.querySelector('.order-note')?.textContent).toBe('Note: No ice please')
+  })
+
   it('humanizes status history actor roles with labeled phrases', async () => {
     const { container } = await renderOrders([
       makeOrder('order-1', 'Alex', [
