@@ -51,7 +51,11 @@ behavior:
 - Escape (`preventDefault()`) closes the dialog through the same path as its Close button.
 - On close/unmount, focus returns to the recorded trigger if it is still connected and not
   disabled (closing the cart after ordering or emptying it skips restoration when `Cart` is
-  disabled).
+  disabled). Dialogs pass their trigger element to `useModalDialog` via `triggerRef`
+  (`GuestMenu` cart button, `FeedbackForm` trigger), so restoration works after pointer/tap
+  activation on WebKit/Safari even though those engines do not focus the button. When no
+  trigger ref is supplied, the hook falls back to `document.activeElement` only if it is an
+  `HTMLElement` other than `document.body`/`document.documentElement`.
 - Existing roles, `aria-modal`, `aria-labelledby`, accessible names, and visual styles are
   unchanged.
 
@@ -186,6 +190,7 @@ the seeded demo bar and runs on Chromium and WebKit.
 
 ```sh
 cd frontend && npx playwright test e2e/accessibility.spec.ts   # the gate
+cd frontend && npx playwright test e2e/dialog-a11y.spec.ts      # dialog keyboard/focus contract
 cd frontend && npx playwright test e2e/touch-targets.spec.ts   # 44x44 touch targets
 cd frontend && npx playwright test e2e/admin-qr.spec.ts         # QR role/label regression
 ```
@@ -198,8 +203,9 @@ CI on both browsers:
 - **Chromium:** `frontend/playwright.config.ts` uses `testDir: './e2e'`, so the gate runs
   automatically in the `mobile-chromium` project.
 - **WebKit:** `frontend/playwright.webkit.config.ts` matches
-  `/(golden-path|accessibility|touch-targets)\.spec\.ts$/`, so the `mobile-webkit` run
-  executes the golden path, the accessibility gate, and the touch-target gate.
+  `/(golden-path|accessibility|touch-targets|dialog-a11y)\.spec\.ts$/`, so the `mobile-webkit`
+  run executes the golden path, the axe gate, the touch-target gate, and the dialog-a11y
+  contract.
 
 ## WebKit
 
