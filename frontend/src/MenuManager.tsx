@@ -449,7 +449,7 @@ export default function MenuManager() {
 
       {status === 'ready' && (
         <>
-          <section className="menu-section" aria-labelledby="categories-heading">
+          <section className="menu-section menu-section-categories" aria-labelledby="categories-heading">
             <h2 id="categories-heading">Categories</h2>
             <form className="menu-form" onSubmit={handleCategorySubmit}>
               <div className="field">
@@ -527,7 +527,7 @@ export default function MenuManager() {
             )}
           </section>
 
-          <section className="menu-section" aria-labelledby="drinks-heading">
+          <section className="menu-section menu-section-drinks" aria-labelledby="drinks-heading">
             <h2 id="drinks-heading">Drinks</h2>
             <form className="menu-form" onSubmit={handleDrinkSubmit}>
               <div className="field">

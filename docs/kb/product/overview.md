@@ -46,6 +46,18 @@ selected local days; the API accepts both bare `YYYY-MM-DD` UTC days and
 items" disclosure to reveal items, notes, and timestamps, which are displayed in the browser's
 local time.
 
+## Layout
+
+Homebar is mobile-first for guests and staff. Below `1024px` the main screens (landing, guest
+menu and orders, staff queue, menu manager, and admin screens) use the narrow single-column
+mobile layout. At `@media (min-width: 1024px)` every main shell widens to a centered
+`max-width: 72rem` (~1152px at 1440px, filling 1024px) and the content-heavy screens use
+two-column grids: guest menu categories, guest order cards, staff queue cards, menu manager
+categories/drinks (with a two-column drink list), admin dashboard sections vs guest QR/share,
+admin settings form vs guest link, shift-code form vs list, and admin order rows. Auth forms
+and dialogs stay narrow and centered by design. Desktop layout assertions and screenshots
+live in `frontend/e2e/desktop-layout.spec.ts`.
+
 ## Payments
 
 Free today: `bars.payments_enabled = 0`, orders are created with `payment_status =

@@ -514,3 +514,20 @@
 .cart-dialog .reorder-notice {
   margin: 0;
 }
+
+@media (min-width: 1024px) {
+  .menu {
+    max-width: 72rem;
+    padding: 2rem 2rem 7rem;
+  }
+
+  .menu-sections {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .menu-section {
+    min-width: 0;
+  }
+}

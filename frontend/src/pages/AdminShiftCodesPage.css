@@ -225,3 +225,31 @@
   flex-direction: column;
   gap: 0.4rem;
 }
+
+@media (min-width: 1024px) {
+  .admin-shift-codes {
+    max-width: 72rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    column-gap: 2rem;
+    align-items: start;
+    padding: 2rem 2rem 3rem;
+  }
+
+  .admin-shift-codes .back-link,
+  .admin-shift-codes h1,
+  .admin-shift-codes .new-shift-code,
+  .admin-shift-codes .loading,
+  .admin-shift-codes .load-error {
+    grid-column: 1 / -1;
+  }
+
+  .shift-code-form {
+    grid-column: 1;
+    margin-bottom: 0;
+  }
+
+  .shift-code-list {
+    grid-column: 2;
+  }
+}

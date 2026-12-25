@@ -1505,6 +1505,33 @@
       "label": "Admin dashboard and login touch targets fall below 44px on mobile",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/212"
+    },
+    {
+      "id": "cap:desktop-responsive-layout",
+      "type": "capability",
+      "label": "Responsive desktop layouts (>=1024px 72rem shell and multi-column grids) for guest, staff, and admin screens",
+      "status": "done",
+      "paths": [
+        "frontend/src/GuestMenu.css",
+        "frontend/src/MenuManager.css",
+        "frontend/src/MenuManager.tsx",
+        "frontend/src/pages/LandingPage.css",
+        "frontend/src/pages/GuestOrdersPage.css",
+        "frontend/src/pages/StaffQueuePage.css",
+        "frontend/src/pages/AdminPage.css",
+        "frontend/src/pages/AdminOrdersPage.css",
+        "frontend/src/pages/AdminSettingsPage.css",
+        "frontend/src/pages/AdminShiftCodesPage.css",
+        "frontend/e2e/desktop-layout.spec.ts",
+        "docs/kb/product/overview.md"
+      ]
+    },
+    {
+      "id": "issue:214",
+      "type": "issue",
+      "label": "Desktop web layouts stay in a narrow mobile-width column",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/214"
     }
   ],
   "edges": [
@@ -3391,6 +3418,41 @@
     {
       "from": "issue:212",
       "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:desktop-responsive-layout",
+      "to": "issue:214",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:desktop-responsive-layout",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "issue:214",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:214",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:214",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:214",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:214",
+      "to": "goal:party-proof-reliability",
       "rel": "serves"
     }
   ]
