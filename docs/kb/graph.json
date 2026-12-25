@@ -1434,6 +1434,13 @@
       "label": "Scoped red-team adversarial testing workflow",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/174"
+    },
+    {
+      "id": "issue:189",
+      "type": "issue",
+      "label": "Clear the stale walk-up order confirmation banner",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/189"
     }
   ],
   "edges": [
@@ -3225,6 +3232,16 @@
     {
       "from": "issue:174",
       "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:189",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:189",
+      "to": "goal:staff-operations",
       "rel": "serves"
     }
   ]

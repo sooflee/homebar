@@ -80,6 +80,62 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
   await expect(card.locator('.queue-status')).toHaveText('accepted')
 })
 
+test('walk-up confirmation banner clears once the created order is served or cancelled', async ({
+  page,
+}) => {
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+  async function createWalkUp(guestName: string) {
+    const toggle = page.getByRole('button', { name: 'New walk-up order' })
+    await toggle.click()
+    const form = page.getByRole('region', { name: 'New walk-up order' })
+    await form.getByLabel('Guest name (optional)').fill(guestName)
+    await form.getByLabel('Quantity for Margarita').fill('1')
+    await form.getByRole('button', { name: 'Submit order' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(page.getByRole('status')).toHaveText(`Order added for ${guestName}`)
+    const card = page.locator('.queue-list .queue-card').filter({ hasText: guestName })
+    await expect(card).toBeVisible()
+    return card
+  }
+
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const servedGuest = `Banner Guest ${suffix}`
+  const servedCard = await createWalkUp(servedGuest)
+  for (const [button, status] of [
+    ['Accept', 'accepted'],
+    ['Start preparing', 'preparing'],
+    ['Mark ready', 'ready'],
+    ['Mark served', 'served'],
+  ] as const) {
+    await servedCard
+      .getByRole('button', { name: `${button} order for ${servedGuest}` })
+      .click()
+    if (button === 'Mark served') {
+      await expect(servedCard).toHaveCount(0)
+    } else {
+      await expect(servedCard.locator('.queue-status')).toHaveText(status)
+    }
+  }
+  await expect(page.getByRole('status')).toHaveCount(0)
+  await screenshot(page, 'staff-walkup-banner-cleared.png')
+
+  const cancelledGuest = `Cancelled Guest ${suffix}`
+  const cancelledCard = await createWalkUp(cancelledGuest)
+  await cancelledCard
+    .getByRole('button', { name: `Cancel order for ${cancelledGuest}` })
+    .click()
+  await expect(cancelledCard).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveCount(0)
+  await screenshot(page, 'staff-walkup-cancelled-banner-cleared.png')
+})
+
 test('staff recovers from a walk-up menu load error with Retry', async ({ page }) => {
   const login = await page.request.post('/api/staff/session', {
     data: { code: 'DEMO-2345-6789' },
