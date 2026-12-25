@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -22,6 +23,13 @@ case "${1:-} ${2:-}" in
     ;;
   "pr comment"|"pr edit")
     printf '%s\\n' "$*" >> "$GH_LOG"
+    prev=""
+    for arg in "$@"; do
+      if [[ "$prev" == "--body-file" && -f "$arg" ]]; then
+        cat "$arg" >> "$GH_LOG"
+      fi
+      prev="$arg"
+    done
     ;;
   "pr list")
     printf ''
@@ -49,6 +57,9 @@ printf 'fixed\\n' > fix.txt
 
 MAKE_STUB = """#!/usr/bin/env bash
 set -euo pipefail
+if [[ -n "${STUB_MAKE_COUNT_FILE:-}" ]]; then
+  printf 'x\\n' >> "$STUB_MAKE_COUNT_FILE"
+fi
 if [[ -n "${STUB_CONCURRENT_REPO:-}" && ! -f "${STUB_CONCURRENT_MARKER:-/nonexistent}" ]]; then
   touch "$STUB_CONCURRENT_MARKER"
   printf 'concurrent change\\n' > "$STUB_CONCURRENT_REPO/concurrent.txt"
@@ -56,7 +67,33 @@ if [[ -n "${STUB_CONCURRENT_REPO:-}" && ! -f "${STUB_CONCURRENT_MARKER:-/nonexis
   git -C "$STUB_CONCURRENT_REPO" commit -q -m "Concurrent push while fixer runs"
   git -C "$STUB_CONCURRENT_REPO" push -q origin HEAD:agent/issue-7
 fi
+if [[ -n "${STUB_CONFLICT_REPO:-}" && ! -f "${STUB_CONFLICT_MARKER:-/nonexistent}" ]]; then
+  touch "$STUB_CONFLICT_MARKER"
+  printf 'conflicting remote change\\n' > "$STUB_CONFLICT_REPO/fix.txt"
+  git -C "$STUB_CONFLICT_REPO" add fix.txt
+  git -C "$STUB_CONFLICT_REPO" commit -q -m "Conflicting concurrent push while fixer runs"
+  git -C "$STUB_CONFLICT_REPO" push -q origin HEAD:agent/issue-7
+fi
 exit 0
+"""
+
+GIT_STUB = """#!/usr/bin/env bash
+set -euo pipefail
+REAL_GIT="__REAL_GIT__"
+if [[ "${1:-}" == "push" ]]; then
+  if [[ -n "${STUB_REJECT_ALWAYS:-}" ]]; then
+    printf 'simulated push rejection\\n' >&2
+    exit 1
+  fi
+  if [[ -n "${STUB_REJECT_ONCE_REPO:-}" && ! -f "${STUB_REJECT_ONCE_MARKER:-/nonexistent}" ]]; then
+    touch "$STUB_REJECT_ONCE_MARKER"
+    printf 'rejected change\\n' > "$STUB_REJECT_ONCE_REPO/rejected.txt"
+    "$REAL_GIT" -C "$STUB_REJECT_ONCE_REPO" add rejected.txt
+    "$REAL_GIT" -C "$STUB_REJECT_ONCE_REPO" commit -q -m "Move branch between fetch and push"
+    "$REAL_GIT" -C "$STUB_REJECT_ONCE_REPO" push -q origin HEAD:agent/issue-7
+  fi
+fi
+exec "$REAL_GIT" "$@"
 """
 
 
@@ -124,6 +161,10 @@ def _setup_repo(tmp_path: Path) -> dict[str, object]:
     _write_exec(bin_dir / "make", MAKE_STUB)
     _write_exec(bin_dir / "npm", "#!/usr/bin/env bash\nexit 0\n")
     _write_exec(bin_dir / "uv", "#!/usr/bin/env bash\nexit 0\n")
+    _write_exec(bin_dir / "sleep", "#!/usr/bin/env bash\nexit 0\n")
+    real_git = shutil.which("git")
+    assert real_git is not None
+    _write_exec(bin_dir / "git", GIT_STUB.replace("__REAL_GIT__", real_git))
 
     gitconfig = tmp_path / "gitconfig"
     gitconfig.write_text(
@@ -207,6 +248,7 @@ def test_fix_checks_rebases_and_pushes_when_branch_moves_concurrently(
     )
     assert result.returncode == 0, result.stderr
     assert "origin/agent/issue-7 moved during fix" in result.stdout
+    assert "re-running verification after rebase" in result.stdout
     assert "fix: pushed" in result.stdout
     files = _git(
         ctx["work"], "ls-tree", "-r", "--name-only", "origin/agent/issue-7", env=ctx["env"]
@@ -214,3 +256,69 @@ def test_fix_checks_rebases_and_pushes_when_branch_moves_concurrently(
     assert "fix.txt" in files and "concurrent.txt" in files
     log = (tmp_path / "gh.log").read_text(encoding="utf-8")
     assert "pr comment 42" in log
+
+
+def test_fix_checks_retries_push_rejected_between_fetch_and_push(tmp_path: Path) -> None:
+    ctx = _setup_repo(tmp_path)
+    make_count = tmp_path / "make.count"
+    result = _run_fix_checks(
+        ctx,
+        tmp_path,
+        {
+            "FAILED_SHA": ctx["branch_sha"],
+            "FAILED_WORKFLOW": "Review",
+            "STUB_REJECT_ONCE_REPO": str(ctx["concurrent"]),
+            "STUB_REJECT_ONCE_MARKER": str(tmp_path / "reject-once.done"),
+            "STUB_MAKE_COUNT_FILE": str(make_count),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert "push attempt 1 rejected" in result.stdout
+    assert "re-running verification after rebase" in result.stdout
+    assert "fix: pushed" in result.stdout
+    assert len(make_count.read_text(encoding="utf-8").splitlines()) >= 2
+    files = _git(
+        ctx["work"], "ls-tree", "-r", "--name-only", "origin/agent/issue-7", env=ctx["env"]
+    )
+    assert "fix.txt" in files and "rejected.txt" in files
+
+
+def test_fix_checks_flags_human_when_rebase_conflicts(tmp_path: Path) -> None:
+    ctx = _setup_repo(tmp_path)
+    result = _run_fix_checks(
+        ctx,
+        tmp_path,
+        {
+            "FAILED_SHA": ctx["branch_sha"],
+            "FAILED_WORKFLOW": "Review",
+            "STUB_CONFLICT_REPO": str(ctx["concurrent"]),
+            "STUB_CONFLICT_MARKER": str(tmp_path / "conflict.done"),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert "rebase onto origin/agent/issue-7 conflicted" in result.stdout
+    log = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "push to agent/issue-7 was rejected after retries" in log
+    assert "agent:needs-human" in log
+    remote_fix = _git(
+        ctx["work"], "show", "origin/agent/issue-7:fix.txt", env=ctx["env"]
+    )
+    assert remote_fix == "conflicting remote change"
+
+
+def test_fix_checks_flags_human_when_pushes_keep_being_rejected(tmp_path: Path) -> None:
+    ctx = _setup_repo(tmp_path)
+    result = _run_fix_checks(
+        ctx,
+        tmp_path,
+        {
+            "FAILED_SHA": ctx["branch_sha"],
+            "FAILED_WORKFLOW": "Review",
+            "STUB_REJECT_ALWAYS": "1",
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert "push attempt 3 rejected" in result.stdout
+    log = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "push to agent/issue-7 was rejected after retries" in log
+    assert "agent:needs-human" in log

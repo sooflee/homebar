@@ -62,8 +62,8 @@ Flow:
 6. If checks pass **and** there are changes: commits (`Auto-fix failing checks for PR #N
    (attempt N)`) and pushes to the PR branch with the PAT → CI + Review re-run automatically.
    Before each push it fetches the latest branch head, rebases the local commit if another
-   workflow (conflict repair, review-loop revision, earlier fixer) moved the branch, and
-   retries up to 3 times. Posts `### Auto-fix attempt N` with the fixer's summary + pushed SHA.
+   workflow (conflict repair, review-loop revision, earlier fixer) moved the branch,
+   re-runs \`make check\` + Playwright e2e on the combined tree, and retries up to 3 times. Posts `### Auto-fix attempt N` with the fixer's summary + pushed SHA.
 7. If checks still fail, the fixer changed nothing, or the push was rejected after retries:
    resets the tree (nothing broken is pushed), posts the attempt comment (with local check
    tail), adds **`agent:needs-human`** to the PR, and exits 0.

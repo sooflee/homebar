@@ -146,18 +146,21 @@ fi
 echo "--- fixer summary:"
 tail -n 14 "$summary_file" || true
 
-# Verify locally; only push if checks pass.
+# Verify locally; only push if checks pass (and re-verify after any rebase).
 check_log="$(mktemp)"
-checks_ok=1
-echo "--- make check"
-if ! make check > "$check_log" 2>&1; then
-  checks_ok=0
-fi
-if [ "$checks_ok" -eq 1 ]; then
+run_checks() {
+  echo "--- make check"
+  if ! make check > "$check_log" 2>&1; then
+    return 1
+  fi
   echo "--- Playwright e2e"
   if ! npm --prefix frontend run test:e2e >> "$check_log" 2>&1; then
-    checks_ok=0
+    return 1
   fi
+}
+checks_ok=1
+if ! run_checks; then
+  checks_ok=0
 fi
 
 attempt=$((attempts + 1))
@@ -165,6 +168,7 @@ summary_excerpt="$(head -c 1200 "$summary_file")"
 pushed=0
 changed=0
 push_failed=0
+reverify_failed=0
 if [ "$checks_ok" -eq 1 ] && [ -n "$(git status --porcelain)" ]; then
   changed=1
   git config user.name "homebar-agent"
@@ -172,7 +176,8 @@ if [ "$checks_ok" -eq 1 ] && [ -n "$(git status --porcelain)" ]; then
   git add -A
   git commit -q -m "Auto-fix failing checks for PR #${PR_NUMBER} (attempt ${attempt})"
   # Another workflow (conflict repair, review-loop revision, earlier fixer) may publish
-  # while the agent runs. Fetch/rebase onto the latest branch head and retry the push.
+  # while the agent runs. Fetch/rebase onto the latest branch head, re-verify the combined
+  # tree, and retry the push.
   for push_attempt in 1 2 3; do
     if ! git fetch -q origin "$BRANCH"; then
       echo "fix: fetch of origin/$BRANCH failed (attempt $push_attempt)"
@@ -184,6 +189,12 @@ if [ "$checks_ok" -eq 1 ] && [ -n "$(git status --porcelain)" ]; then
       if ! git rebase -q "origin/$BRANCH"; then
         git rebase --abort >/dev/null 2>&1 || true
         echo "fix: rebase onto origin/$BRANCH conflicted"
+        break
+      fi
+      echo "fix: re-running verification after rebase"
+      if ! run_checks; then
+        checks_ok=0
+        reverify_failed=1
         break
       fi
     fi
@@ -214,7 +225,11 @@ fi
 git reset -q --hard "origin/${BRANCH}" || true
 git clean -fdq || true
 if [ "$checks_ok" -ne 1 ]; then
-  reason="checks were still failing after the fixer's changes (nothing pushed)"
+  if [ "$reverify_failed" -eq 1 ]; then
+    reason="checks were still failing after rebasing onto the latest branch (nothing pushed)"
+  else
+    reason="checks were still failing after the fixer's changes (nothing pushed)"
+  fi
 elif [ "$push_failed" -eq 1 ]; then
   reason="push to ${BRANCH} was rejected after retries (branch moved or update conflicted; nothing pushed)"
 else
