@@ -44,6 +44,24 @@
   color: var(--accent);
 }
 
+.orders-error button {
+  min-height: 44px;
+  margin-top: 1rem;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.orders-error button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .orders-header {
   display: flex;
   align-items: flex-start;
@@ -70,7 +88,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0.4rem 0.9rem;
   border: 1px solid #d8c8b2;
   border-radius: 999px;
@@ -221,7 +239,7 @@
 .order-again-link {
   display: inline-flex;
   align-items: center;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0.4rem 0.9rem;
   border: 1px solid var(--ink);
   border-radius: 999px;

@@ -16,10 +16,11 @@ other harnesses are usable and how to switch per role.
    - `claude` — Claude Code CLI → Anthropic (for when Claude is available).
    - `opencode` — OpenCode CLI (`opencode run --standalone --model ...`), DeepSeek via
      OpenCode's provider (key from `DEEPSEEK_API_KEY`). **Read mode** (`AGENT_MODE=read`)
-     writes a private temp config, exports `OPENCODE_CONFIG`, and omits `--auto`: the config
-     denies `bash`, `edit`, `webfetch`, `task`, and `external_directory`. **Write mode**
+     writes a private temp config, exports `OPENCODE_CONFIG`, and omits `--auto`: the V2
+     `permissions` config denies `shell`, `edit`, `webfetch`, `websearch`, `subagent`,
+     `external_directory`, and `question`. **Write mode**
      keeps `--auto` (approves non-denied tool permissions on the ephemeral runner). Model
-     default `deepseek/deepseek-v4-pro`, override with `AGENT_MODEL`.
+     default `deepseek/deepseek-flash`, override with `AGENT_MODEL`.
    - `codex` — OpenAI Codex CLI (`codex exec`) pointed at DeepSeek's OpenAI-compatible API
      (`https://api.deepseek.com/v1`, provider block written to `$CODEX_HOME/config.toml`,
      `model = deepseek-chat` default). **Read mode** runs with `-a never -s read-only`;
@@ -78,7 +79,7 @@ other harnesses are usable and how to switch per role.
 
 - Switching a role is one repo variable (or a dispatch input); no workflow edits.
 - Codex/OpenCode write mode runs with relaxed approvals on ephemeral CI runners; read mode
-  is enforced by the harness (`-s read-only` for Codex; `OPENCODE_CONFIG` deny permissions +
+  is enforced by the harness (`-s read-only` for Codex; `OPENCODE_CONFIG` V2 permission denies +
   no `--auto` for OpenCode; `--allowedTools` + `--disallowedTools WebSearch,WebFetch` for
   Claude Code), not by prompt text. Review and
   alignment agents get pre-fetched untrusted context with `GH_TOKEN`/`GITHUB_TOKEN`/

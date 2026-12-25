@@ -57,6 +57,19 @@ def test_security_scan_ensures_source_label_before_dedupe() -> None:
     )
 
 
+def test_flake_check_runs_e2e_and_unit_suites_twice() -> None:
+    import json
+
+    text = (WORKFLOWS / "flake-check.yml").read_text(encoding="utf-8")
+    assert "npm run test:e2e:flake" in text
+    assert "npm run test:flake" in text
+    package = json.loads(
+        (ROOT / "frontend" / "package.json").read_text(encoding="utf-8")
+    )
+    script = package["scripts"]["test:flake"]
+    assert "vitest run" in script and "--repeats 2" in script
+
+
 def test_workflows_support_forced_failure_dispatch() -> None:
     for filename, _label in CASES:
         text = (WORKFLOWS / filename).read_text(encoding="utf-8")

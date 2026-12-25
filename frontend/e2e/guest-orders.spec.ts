@@ -30,8 +30,8 @@ test('guest follows their orders from the menu and sees status states', async ({
   await expect(preparingCard.locator('.order-status-badge')).toHaveText('Preparing')
   await expect(preparingCard).toContainText('Negroni × 1')
   await expect(preparingCard).toContainText('Margarita × 1')
-  await expect(preparingCard).toContainText('extra orange')
-  await expect(preparingCard).toContainText('No ice please')
+  await expect(preparingCard.locator('.order-item-note')).toHaveText('Note: extra orange')
+  await expect(preparingCard.locator('.order-note')).toHaveText('Note: No ice please')
   await expect(preparingCard).toContainText('Total $23.00')
   const preparingHistory = preparingCard.locator('.order-history-entry')
   await expect(preparingHistory).toHaveCount(3)
@@ -180,6 +180,32 @@ test('guest with no orders sees the empty state and a way back to the menu', asy
   await backLink.click()
   await expect(page).toHaveURL('/b/demo-bar')
   await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+})
+
+test('guest recovers from an orders load error with Retry', async ({ page }) => {
+  let failLoads = true
+  await page.route(/\/api\/bars\/demo-bar\/orders\?guest_token=/, (route) => {
+    if (failLoads) {
+      return route.abort()
+    }
+    return route.continue()
+  })
+  await page.addInitScript(DEMO_TOKEN_SCRIPT)
+  await page.goto('/b/demo-bar/orders')
+
+  await expect(page.getByRole('heading', { name: 'Could not load orders' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to Homebar' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  await screenshot(page, 'guest-orders-retry-error.png')
+
+  failLoads = false
+  await page.getByRole('button', { name: 'Retry' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+  await expect(
+    page.locator('.order-card').filter({ hasText: 'Alex' }).first(),
+  ).toBeVisible()
+  await screenshot(page, 'guest-orders-retry-recovered.png')
 })
 
 test('unknown bar shows not found on the orders page', async ({ page }) => {

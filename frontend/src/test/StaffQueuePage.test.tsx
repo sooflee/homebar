@@ -153,6 +153,35 @@ describe('StaffQueuePage header navigation', () => {
     const header = document.querySelector('.queue-header')
     expect(header?.contains(link)).toBe(true)
   })
+
+  it('shows a Back to admin link for admin sessions in the queue header', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse({ ...mePayload, role: 'admin' })
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const adminLink = await screen.findByRole('link', { name: 'Back to admin' })
+    expect(adminLink.getAttribute('href')).toBe('/admin')
+    const header = document.querySelector('.queue-header')
+    expect(header?.contains(adminLink)).toBe(true)
+    expect(screen.getByRole('link', { name: 'Menu' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'New walk-up order' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+  })
+
+  it('does not show Back to admin for a staff session', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByRole('link', { name: 'Menu' })
+    expect(screen.queryByRole('link', { name: 'Back to admin' })).toBeNull()
+  })
 })
 
 function renderSignOutPage() {
@@ -844,6 +873,136 @@ describe('StaffQueuePage walk-up order form', () => {
       expect(screen.queryByRole('heading', { level: 2, name: 'New walk-up order' })).toBeNull()
     })
     expect(scrolled).toHaveLength(0)
+  })
+
+  it('clears the walk-up confirmation banner when the created order is served', async () => {
+    const created = createOrder()
+    let current = created
+    let posted = false
+    installFetch((url, method, body) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({
+          orders: posted && current.status !== 'served' ? [current] : [],
+        })
+      }
+      if (url === '/api/staff/orders' && method === 'POST') {
+        posted = true
+        return jsonResponse(created, 201)
+      }
+      if (url === `/api/staff/orders/${created.id}` && method === 'PATCH') {
+        const target = (JSON.parse(body ?? '{}') as { status: string }).status
+        current = { ...current, status: target }
+        return jsonResponse(current)
+      }
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+
+    expect((await screen.findByRole('status')).textContent).toBe('Order added for Walk-up Guest')
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept order for Walk-up Guest' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Start preparing order for Walk-up Guest' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark ready order for Walk-up Guest' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark served order for Walk-up Guest' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).toBeNull()
+    })
+    expect(screen.queryByText('Walk-up Guest')).toBeNull()
+  })
+
+  it('clears the walk-up confirmation banner when the created order is cancelled', async () => {
+    const created = createOrder()
+    let current = created
+    let posted = false
+    installFetch((url, method, body) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({
+          orders: posted && current.status !== 'cancelled' ? [current] : [],
+        })
+      }
+      if (url === '/api/staff/orders' && method === 'POST') {
+        posted = true
+        return jsonResponse(created, 201)
+      }
+      if (url === `/api/staff/orders/${created.id}` && method === 'PATCH') {
+        const target = (JSON.parse(body ?? '{}') as { status: string }).status
+        current = { ...current, status: target }
+        return jsonResponse(current)
+      }
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+
+    expect((await screen.findByRole('status')).textContent).toBe('Order added for Walk-up Guest')
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order for Walk-up Guest' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).toBeNull()
+    })
+    expect(screen.queryByText('Walk-up Guest')).toBeNull()
+  })
+
+  it('clears a generic walk-up confirmation after any order reaches a terminal status', async () => {
+    const existing = createOrder({ id: 'order-existing', guest_name: 'Existing Guest' })
+    let current = existing
+    installFetch((url, method, body) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({
+          orders: current.status === 'cancelled' ? [] : [current],
+        })
+      }
+      if (url === '/api/staff/orders' && method === 'POST') {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => {
+            throw new Error('Unreadable body')
+          },
+        }
+      }
+      if (url === `/api/staff/orders/${existing.id}` && method === 'PATCH') {
+        const target = (JSON.parse(body ?? '{}') as { status: string }).status
+        current = { ...current, status: target }
+        return jsonResponse(current)
+      }
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+
+    expect((await screen.findByRole('status')).textContent).toBe('Order added')
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel order for Existing Guest' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('status')).toBeNull()
+    })
+    expect(screen.queryByText('Existing Guest')).toBeNull()
   })
 
   it('does not re-reveal the new order on polling refreshes', async () => {

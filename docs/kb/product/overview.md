@@ -30,7 +30,10 @@ deployment — bars are isolated by slug and staff sessions.
    list) so notes cannot be misattributed to the wrong drink.
 3. Staff advance `pending → accepted → preparing → ready → served` (or `cancelled` before
    served). Each transition is recorded in `order_events`.
-4. Guests track their own orders on the same device.
+4. Guests track their own orders on the same device at `/b/{slug}/orders`. Each order card
+   labels both per-item notes (`Note: ...`, under the drink) and order-level notes
+   (`Note: ...`, below the item list) so notes cannot be misattributed to the wrong drink or
+   mistaken for a drink description.
 
 Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
 status and an optional UTC `From`/`To` date range (`start`/`end`, inclusive UTC days).
@@ -46,11 +49,13 @@ No payment provider code exists yet — see `docs/PRD.md` "Payments (designed no
 
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
 cents + currency as `$12.50` (or `Free` for 0) and `formatPaymentStatus` maps the stored
-status codes to human labels (`No payment`, `Unpaid`, `Paid`, `Comp`, `Void`). The guest menu
-renders prices with `formatMoney`; the guest cart/order, staff queue, and admin history views
-should reuse these helpers as they grow. The only payment seam is the documented comment in
-that module — no provider code, pay button, or secrets belong in the frontend until
-`payments_enabled` is turned on in Phase 3.
+status codes to human labels (`No payment`, `Unpaid`, `Paid`, `Comp`, `Void`). Admin order
+history renders order/item totals with `formatMoney` and each row's payment status with
+`formatPaymentStatus` behind a visible `Payment:` label (e.g. `Payment: No payment`), falling
+back to the raw status for unrecognized codes. The guest menu renders prices with
+`formatMoney`; the guest cart/order and staff queue views should reuse these helpers as they
+grow. The only payment seam is the documented comment in that module — no provider code, pay
+button, or secrets belong in the frontend until `payments_enabled` is turned on in Phase 3.
 
 ## Non-goals (MVP)
 

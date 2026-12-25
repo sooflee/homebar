@@ -609,6 +609,9 @@ export default function StaffQueuePage() {
       }
       const updated = (await res.json()) as Order
       if (!aliveRef.current) return
+      if (updated.id === createdOrderId || TERMINAL_STATUSES.has(updated.status)) {
+        clearCreated()
+      }
       setState((current) => {
         if (current.kind !== 'ready') return current
         const orders = TERMINAL_STATUSES.has(updated.status)
@@ -687,6 +690,11 @@ export default function StaffQueuePage() {
           {state.barName && <p className="queue-bar-name">{state.barName}</p>}
         </div>
         <div className="queue-header-actions">
+          {state.role === 'admin' && (
+            <Link to="/admin" className="queue-menu-link">
+              Back to admin
+            </Link>
+          )}
           <Link to="/staff/menu" className="queue-menu-link">
             Menu
           </Link>

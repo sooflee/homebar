@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
+import { formatMoney, formatPaymentStatus, type PaymentStatus } from '../money'
 import { usePageTitle } from '../usePageTitle'
 import './AdminOrdersPage.css'
 
@@ -47,29 +48,24 @@ const PAGE_SIZE = 20
 
 const STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served', 'cancelled']
 
-const PAYMENT_LABELS: Record<string, string> = {
-  not_required: 'Not required',
-  unpaid: 'Unpaid',
-  paid: 'Paid',
-  comped: 'Comped',
-  void: 'Void',
-}
+const PAYMENT_STATUSES: readonly PaymentStatus[] = [
+  'not_required',
+  'unpaid',
+  'paid',
+  'comped',
+  'void',
+]
 
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
-function formatPrice(priceCents: number, currency: string): string {
-  if (priceCents === 0) {
-    return 'Free'
-  }
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(
-      priceCents / 100,
-    )
-  } catch {
-    return `${currency} ${(priceCents / 100).toFixed(2)}`
-  }
+function isPaymentStatus(value: string): value is PaymentStatus {
+  return (PAYMENT_STATUSES as readonly string[]).includes(value)
+}
+
+function paymentStatusLabel(status: string): string {
+  return `Payment: ${isPaymentStatus(status) ? formatPaymentStatus(status) : status}`
 }
 
 function formatTime(timestamp: string): string {
@@ -384,10 +380,10 @@ export default function AdminOrdersPage() {
                       {capitalize(order.status)}
                     </span>
                     <span className="order-total">
-                      {formatPrice(order.total_cents, currency)}
+                      {formatMoney(order.total_cents, currency)}
                     </span>
                     <span className="payment-status">
-                      {PAYMENT_LABELS[order.payment_status] ?? order.payment_status}
+                      {paymentStatusLabel(order.payment_status)}
                     </span>
                     <time dateTime={order.created_at}>{formatTime(order.created_at)}</time>
                     <span className="details-hint" aria-hidden="true">
@@ -403,7 +399,7 @@ export default function AdminOrdersPage() {
                           <span className="item-name">{item.drink_name}</span>
                           <span className="item-qty">× {item.quantity}</span>
                           <span className="item-total">
-                            {formatPrice(item.unit_price_cents * item.quantity, currency)}
+                            {formatMoney(item.unit_price_cents * item.quantity, currency)}
                           </span>
                           {item.note !== '' && (
                             <span className="item-note">Note: {item.note}</span>

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -81,6 +81,7 @@
         "src/routes_public.py",
         "frontend/src/GuestMenu.tsx",
         "frontend/src/pages/GuestMenuPage.tsx",
+        "frontend/src/test/GuestMenu.test.tsx",
         "tests/test_menu.py",
         "frontend/e2e/guest-menu.spec.ts"
       ]
@@ -117,6 +118,7 @@
         "frontend/src/test/GuestReorder.test.tsx",
         "frontend/src/test/GuestOrdersLiveRegion.test.tsx",
         "frontend/src/test/GuestOrdersCard.test.tsx",
+        "frontend/src/test/GuestOrdersPage.test.tsx",
         "frontend/src/orderStatus.ts",
         "frontend/e2e/guest-orders.spec.ts"
       ]
@@ -200,8 +202,11 @@
         "frontend/src/pages/AdminShiftCodesPage.css",
         "frontend/src/pages/AdminSettingsPage.tsx",
         "frontend/src/pages/AdminSettingsPage.css",
+        "frontend/src/MenuManager.tsx",
+        "frontend/src/pages/StaffQueuePage.tsx",
         "frontend/e2e/admin-shift-codes.spec.ts",
-        "frontend/e2e/admin-settings.spec.ts"
+        "frontend/e2e/admin-settings.spec.ts",
+        "frontend/e2e/menu-manager.spec.ts"
       ]
     },
     {
@@ -742,10 +747,11 @@
     {
       "id": "cap:flake-check",
       "type": "capability",
-      "label": "Flake check: Playwright e2e suite run twice with no retries (deduped bug issue on failure with self-healed source:flake-check label and force_failure verification dispatch)",
+      "label": "Flake check: Playwright e2e suite and Vitest unit suite run twice with retries disabled (deduped bug issue on failure with self-healed source:flake-check label and force_failure verification dispatch)",
       "status": "current",
       "paths": [
-        ".github/workflows/flake-check.yml"
+        ".github/workflows/flake-check.yml",
+        "scripts/e2e-backend.sh"
       ]
     },
     {
@@ -1086,6 +1092,7 @@
       "doc": "docs/kb/operations/accessibility.md",
       "paths": [
         "frontend/e2e/accessibility.spec.ts",
+        "frontend/e2e/touch-targets.spec.ts",
         "frontend/playwright.webkit.config.ts",
         "frontend/src/pages/AdminPage.tsx",
         "docs/kb/operations/accessibility.md",
@@ -1306,7 +1313,8 @@
         "src/routes_auth.py",
         "src/routes_staff.py",
         "src/routes_public.py",
-        "tests/test_auth_rate_limits.py"
+        "tests/test_auth_rate_limits.py",
+        "tests/test_e2e_rate_limits.py"
       ]
     },
     {
@@ -1434,6 +1442,20 @@
       "label": "Scoped red-team adversarial testing workflow",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/174"
+    },
+    {
+      "id": "issue:184",
+      "type": "issue",
+      "label": "Label per-item notes on guest My orders cards",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/184"
+    },
+    {
+      "id": "issue:189",
+      "type": "issue",
+      "label": "Clear the stale walk-up order confirmation banner",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/189"
     }
   ],
   "edges": [
@@ -3225,6 +3247,26 @@
     {
       "from": "issue:174",
       "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:guest-order-status",
+      "to": "issue:184",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:189",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:184",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:189",
+      "to": "goal:staff-operations",
       "rel": "serves"
     }
   ]

@@ -87,7 +87,9 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   `/b/:slug?reorder=<order_id>`; GuestMenu reuses the guest-scoped
   `GET /api/bars/{slug}/orders/{order_id}` endpoint to prefill available drinks at current
   menu prices, opens the cart for confirmation without auto-submitting, and reports
-  unavailable items that were skipped. `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
+  unavailable items that were skipped. Guest menu and My orders initial-load error states
+  both offer a Retry button that returns to loading and re-runs the fetch (issue #185);
+  not-found states and post-load poll failures are unchanged. `pages/MenuManagerPage.tsx` (`/staff/menu`) renders
   the staff/admin menu manager (`MenuManager.tsx` + `MenuManager.css`), with shared
   `money.ts` price formatting; its signed-in header cross-links to `/staff/queue` (`Order
   queue`) and offers `Sign out` (staff → `DELETE /api/staff/session` → `/staff`; admin →

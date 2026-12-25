@@ -136,6 +136,7 @@ function groupDrinks(menu: Menu): Section[] {
 
 function GuestMenu({ slug }: { slug: string }) {
   const [state, setState] = useState<MenuState>({ status: 'loading' })
+  const [loadAttempt, setLoadAttempt] = useState(0)
   usePageTitle(
     state.status === 'loading'
       ? 'Loading menu'
@@ -267,7 +268,7 @@ function GuestMenu({ slug }: { slug: string }) {
     return () => {
       cancelled = true
     }
-  }, [slug])
+  }, [slug, loadAttempt])
 
   if (state.status === 'loading') {
     return (
@@ -295,6 +296,15 @@ function GuestMenu({ slug }: { slug: string }) {
           Something went wrong while loading this menu. Please try again later, or{' '}
           <Link to="/">Back to Homebar</Link>.
         </p>
+        <button
+          type="button"
+          onClick={() => {
+            setState({ status: 'loading' })
+            setLoadAttempt((n) => n + 1)
+          }}
+        >
+          Retry
+        </button>
       </main>
     )
   }
