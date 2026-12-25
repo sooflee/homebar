@@ -184,17 +184,20 @@ and font sizes so the 390px cart layout still fits.
 | Guest menu / My orders | `Send feedback` trigger | `.feedback-trigger` (`min-height: 2.75rem`) |
 | Guest cart dialog | `Close` | `.cart-close` (`min-height: 2.75rem`) |
 | Guest cart dialog | `Decrease` / `Increase` steppers | `.cart-stepper button` (`2.75rem` square) |
+| Guest cart dialog | `Note for <drink> (optional)` inputs | `.cart-line-note input` (`min-height: 2.75rem`) |
+| Guest cart dialog | `Name (optional)` / `Order note (optional)` | `.cart-field input`, `.cart-field textarea` (`min-height: 2.75rem`) |
 | Guest feedback dialog | `Close` | `.feedback-close` (`min-height: 2.75rem`) |
+| Guest feedback dialog | `Type` select / `Message` textarea | `.feedback-field select`, `.feedback-field textarea` (`min-height: 2.75rem`) |
 | My orders `/b/:slug/orders` | `Back to menu` link | `.orders-back-link` (`min-height: 2.75rem`) |
 | My orders `/b/:slug/orders` | `Order again` link | `.order-again-link` (`min-height: 2.75rem`) |
 
 `Send` in the feedback dialog (`.feedback-send`) is already `min-height: 3rem`. Out of scope:
-other form controls (cart note/name inputs, feedback select/textarea, admin/staff forms) and
-any redesign of cart layout or spacing. Axe does not flag target size, so the rule is gated
-by `frontend/e2e/touch-targets.spec.ts` at the 390x844 viewport: it measures `boundingBox()`
-width and height >= 44 for each control above and asserts a three-drink cart dialog and page
-have no horizontal overflow (`scrollWidth <= clientWidth` / `<= 390`). It is read-only against
-the seeded demo bar and runs on Chromium and WebKit.
+admin/staff forms and any redesign of cart layout or spacing. Axe does not flag target size,
+so the rule is gated by `frontend/e2e/touch-targets.spec.ts` at the 390x844 viewport: it
+measures `boundingBox()` width and height >= 44 for each control above and asserts the
+three-drink cart and feedback dialogs and page have no horizontal overflow
+(`scrollWidth <= clientWidth` / `<= 390`). It is read-only against the seeded demo bar and
+runs on Chromium and WebKit.
 
 ## Local commands
 

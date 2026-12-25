@@ -41,7 +41,7 @@ test('guest menu Add pills and header links are at least 44x44', async ({ page }
   await screenshot(page, 'touch-targets-guest-menu.png')
 })
 
-test('guest cart Close and quantity steppers are at least 44x44 without overflow', async ({
+test('guest cart controls and form fields are at least 44x44 without overflow', async ({
   page,
 }) => {
   await page.goto('/b/demo-bar')
@@ -60,6 +60,12 @@ test('guest cart Close and quantity steppers are at least 44x44 without overflow
     await expectMinTarget(page, dialog.getByRole('button', { name: `Decrease ${drink}` }))
     await expectMinTarget(page, dialog.getByRole('button', { name: `Increase ${drink}` }))
   }
+
+  const notes = dialog.getByLabel(/^Note for /)
+  await expect(notes).toHaveCount(3)
+  await expectMinTarget(page, notes)
+  await expectMinTarget(page, dialog.getByLabel('Name (optional)'))
+  await expectMinTarget(page, dialog.getByLabel('Order note (optional)'))
 
   const dialogSize = await dialog.evaluate((element) => ({
     scrollWidth: element.scrollWidth,
@@ -80,6 +86,16 @@ test('guest feedback dialog controls are at least 44x44', async ({ page }) => {
   await expect(dialog).toBeVisible()
   await expectMinTarget(page, dialog.getByRole('button', { name: 'Close' }))
   await expectMinTarget(page, dialog.getByRole('button', { name: 'Send', exact: true }))
+  await expectMinTarget(page, dialog.getByLabel('Type'))
+  await expectMinTarget(page, dialog.getByLabel('Message'))
+
+  const dialogSize = await dialog.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }))
+  expect(dialogSize.scrollWidth).toBeLessThanOrEqual(dialogSize.clientWidth)
+  const pageScrollWidth = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(pageScrollWidth).toBeLessThanOrEqual(390)
   await screenshot(page, 'touch-targets-feedback-dialog.png')
 })
 
