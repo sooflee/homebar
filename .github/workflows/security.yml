@@ -63,6 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh label create source:security --repo "$GITHUB_REPOSITORY" --color d73a4a --description "Failure issue for the Security scan workflow" --force || true
           existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:security --limit 1 --json number -q '.[0].number // ""')"
           run_url="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           body_file="$(mktemp)"
