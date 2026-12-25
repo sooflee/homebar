@@ -1,7 +1,8 @@
 name: Flake check
 
-# Runs the Playwright e2e suite twice with no retries to surface flaky tests, then opens a
-# deduped bug issue labeled source:flake-check when a test is flaky or failing.
+# Runs the Playwright e2e suite twice with no retries and the Vitest unit suite twice to
+# surface flaky tests, then opens a deduped bug issue labeled source:flake-check when a test
+# is flaky or failing.
 on:
   schedule:
     - cron: "0 7 * * *"
@@ -50,7 +51,7 @@ jobs:
           uv sync --frozen
           (cd frontend && npm ci && npx playwright install --with-deps chromium)
 
-      - name: Run e2e suite twice, no retries
+      - name: Run e2e + unit suites twice, no retries
         env:
           FORCE_FAILURE: ${{ inputs.force_failure || 'false' }}
         run: |
@@ -59,7 +60,7 @@ jobs:
             exit 1
           fi
           set -o pipefail
-          (cd frontend && npm run test:e2e:flake) 2>&1 | tee /tmp/flake-check.log
+          (cd frontend && npm run test:e2e:flake && npm run test:flake) 2>&1 | tee /tmp/flake-check.log
 
       - name: Open or update a deduped flake issue on failure
         if: failure()
@@ -71,7 +72,7 @@ jobs:
           existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label source:flake-check --limit 1 --json number -q '.[0].number // ""')"
           body_file="$(mktemp)"
           {
-            printf 'Flake check failed: the Playwright e2e suite did not pass consistently when run twice with `--retries=0`.\n\n'
+            printf 'Flake check failed: the Playwright e2e suite or Vitest unit suite did not pass consistently when run twice with retries disabled.\n\n'
             printf -- '- **Run:** %s\n- **Commit:** `%s`\n\n' "$run_url" "$GITHUB_SHA"
             printf '```text\n%s\n```\n' "$(tail -n 50 /tmp/flake-check.log 2>/dev/null || true)"
           } > "$body_file"
@@ -80,7 +81,7 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" \
               --assignee "${ISSUE_ASSIGNEE:-sooflee}" \
-              --title "[bug] Flaky Playwright e2e test detected" \
+              --title "[bug] Flaky tests detected (e2e or unit)" \
               --body-file "$body_file" \
               --label bug --label lane:bug --label source:flake-check
           fi
