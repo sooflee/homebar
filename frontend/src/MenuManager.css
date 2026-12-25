@@ -147,6 +147,15 @@
   gap: 0.5rem;
 }
 
+.menu-form .field-checkbox .checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+}
+
 .menu-form .field-checkbox input {
   width: 1.15rem;
   min-height: 1.15rem;

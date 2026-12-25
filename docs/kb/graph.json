@@ -1491,6 +1491,13 @@
       "label": "My orders gives no visible sign that status updates automatically",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/211"
+    },
+    {
+      "id": "issue:212",
+      "type": "issue",
+      "label": "Admin dashboard and login touch targets fall below 44px on mobile",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/212"
     }
   ],
   "edges": [
@@ -3352,6 +3359,21 @@
     {
       "from": "issue:211",
       "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:accessibility-gate",
+      "to": "issue:212",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:212",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:212",
+      "to": "goal:quality-operability",
       "rel": "serves"
     }
   ]

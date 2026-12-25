@@ -10,10 +10,12 @@
   margin-top: 1.25rem;
 }
 
-.admin-sections a {
+.admin-sections a,
+.admin-guest-link {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  min-width: 44px;
   font-weight: 600;
 }
 
@@ -40,6 +42,11 @@
 }
 
 .admin-guest-url a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
   color: var(--accent);
   font-weight: 600;
   overflow-wrap: anywhere;
