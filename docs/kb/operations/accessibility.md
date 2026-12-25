@@ -156,10 +156,37 @@ unnamed `Guest` orders), two menu rows with the same name, or two orders with id
 guest name, items, and creation time still share a name by design; disambiguating those is a
 possible follow-up.
 
+## Guest phone touch targets (44x44 CSS px)
+
+Guest-reachable phone controls that guests tap repeatedly one-handed are at least
+**44x44 CSS px** (`2.75rem` at the 16px root), matching the staff queue convention. The sizes
+are applied unconditionally (no media query) and keep existing padding, gaps, radii, colors,
+and font sizes so the 390px cart layout still fits.
+
+| Surface | Control | Selector |
+|---|---|---|
+| Guest menu `/b/:slug` | `Add <drink>` pills | `.drink-add` (`min-height: 2.75rem`) |
+| Guest menu `/b/:slug` | `My orders` link | `.menu-orders-link` (`min-height: 2.75rem`) |
+| Guest menu / My orders | `Send feedback` trigger | `.feedback-trigger` (`min-height: 2.75rem`) |
+| Guest cart dialog | `Close` | `.cart-close` (`min-height: 2.75rem`) |
+| Guest cart dialog | `Decrease` / `Increase` steppers | `.cart-stepper button` (`2.75rem` square) |
+| Guest feedback dialog | `Close` | `.feedback-close` (`min-height: 2.75rem`) |
+| My orders `/b/:slug/orders` | `Back to menu` link | `.orders-back-link` (`min-height: 2.75rem`) |
+| My orders `/b/:slug/orders` | `Order again` link | `.order-again-link` (`min-height: 2.75rem`) |
+
+`Send` in the feedback dialog (`.feedback-send`) is already `min-height: 3rem`. Out of scope:
+other form controls (cart note/name inputs, feedback select/textarea, admin/staff forms) and
+any redesign of cart layout or spacing. Axe does not flag target size, so the rule is gated
+by `frontend/e2e/touch-targets.spec.ts` at the 390x844 viewport: it measures `boundingBox()`
+width and height >= 44 for each control above and asserts a three-drink cart dialog and page
+have no horizontal overflow (`scrollWidth <= clientWidth` / `<= 390`). It is read-only against
+the seeded demo bar and runs on Chromium and WebKit.
+
 ## Local commands
 
 ```sh
 cd frontend && npx playwright test e2e/accessibility.spec.ts   # the gate
+cd frontend && npx playwright test e2e/touch-targets.spec.ts   # 44x44 touch targets
 cd frontend && npx playwright test e2e/admin-qr.spec.ts         # QR role/label regression
 ```
 
@@ -171,8 +198,8 @@ CI on both browsers:
 - **Chromium:** `frontend/playwright.config.ts` uses `testDir: './e2e'`, so the gate runs
   automatically in the `mobile-chromium` project.
 - **WebKit:** `frontend/playwright.webkit.config.ts` matches
-  `/(golden-path|accessibility)\.spec\.ts$/`, so the `mobile-webkit` run executes both the
-  golden path and this accessibility gate.
+  `/(golden-path|accessibility|touch-targets)\.spec\.ts$/`, so the `mobile-webkit` run
+  executes the golden path, the accessibility gate, and the touch-target gate.
 
 ## WebKit
 
