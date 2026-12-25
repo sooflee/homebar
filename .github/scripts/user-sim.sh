@@ -523,7 +523,7 @@ async function perform(page, step) {
   } else if (step.action === 'press') {
     await page.keyboard.press(step.key)
   } else if (step.action === 'expect_text') {
-    await page.getByText(step.text).first().waitFor({ state: 'visible', timeout })
+    await page.getByText(step.text).filter({ visible: true }).first().waitFor({ state: 'visible', timeout })
   } else if (step.action === 'expect_role') {
     await page.getByRole(step.role, { name: step.name }).first().waitFor({ state: 'visible', timeout })
   } else if (step.action === 'wait') {

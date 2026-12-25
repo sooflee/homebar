@@ -36,6 +36,8 @@ backlog issues for human triage.
    requests, any blocked mutation attempts, and screenshots. Restarting the backend per
    scenario keeps mutating tasks (orders, shift codes, menu/settings edits) from leaking
    into later scenarios. Scenario steps record errors instead of aborting the run.
+   `expect_text` matches only visible elements (ignoring hidden elements such as closed
+   `<select>` options), while still requiring the text to become visible within 4s.
 3. **Critic** — the read-only critic reads every artifact plus goals/graph/PRD and existing
    issues, and returns strict JSON with `summary`, per-scenario outcomes, and at most
    `MAX_FINDINGS` findings. Each finding needs `title` (lane prefix), `lane`
