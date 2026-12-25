@@ -57,6 +57,65 @@ test('guest follows their orders from the menu and sees status states', async ({
   await screenshot(page, 'guest-orders-status.png')
 })
 
+test('shows the auto-update helper while an order is active', async ({ page }) => {
+  await page.addInitScript(DEMO_TOKEN_SCRIPT)
+  await page.goto('/b/demo-bar/orders')
+
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+  await expect(
+    page.getByText('Status updates automatically while this page is open'),
+  ).toBeVisible()
+  await screenshot(page, 'guest-orders-auto-update-helper.png')
+})
+
+test('hides the auto-update helper once all orders are served', async ({ page }) => {
+  let firstCallAt: number | undefined
+  await page.route(/\/api\/bars\/demo-bar\/orders\?guest_token=/, async (route) => {
+    firstCallAt ??= Date.now()
+    const status = Date.now() - firstCallAt < 1500 ? 'preparing' : 'served'
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        orders: [
+          {
+            id: 'order-poll',
+            guest_name: 'Alex',
+            status,
+            payment_status: 'not_required',
+            total_cents: 1200,
+            note: '',
+            created_at: '2026-12-21T00:10:00Z',
+            updated_at: '2026-12-21T00:14:00Z',
+            items: [
+              {
+                id: 'item-poll',
+                drink_id: 'drink-negroni',
+                drink_name: 'Negroni',
+                unit_price_cents: 1200,
+                quantity: 1,
+                note: '',
+              },
+            ],
+            status_history: [],
+          },
+        ],
+      }),
+    })
+  })
+  await page.addInitScript(DEMO_TOKEN_SCRIPT)
+  await page.goto('/b/demo-bar/orders')
+
+  const helper = page.getByText('Status updates automatically while this page is open')
+  await expect(page.locator('.order-status-badge')).toHaveText('Preparing')
+  await expect(helper).toBeVisible()
+  await expect(page.locator('.order-status-badge')).toHaveText('Served', {
+    timeout: 10_000,
+  })
+  await expect(helper).toHaveCount(0)
+  await screenshot(page, 'guest-orders-auto-update-complete.png')
+})
+
 test('order status updates while polling an active order', async ({ page }) => {
   let calls = 0
   let firstCallAt: number | undefined
@@ -173,6 +232,9 @@ test('guest with no orders sees the empty state and a way back to the menu', asy
   await page.goto('/b/demo-bar/orders')
 
   await expect(page.getByText('No orders yet')).toBeVisible()
+  await expect(
+    page.getByText('Status updates automatically while this page is open'),
+  ).toHaveCount(0)
   const backLink = page.getByRole('link', { name: 'Back to menu' })
   await expect(backLink).toBeVisible()
   await expect(backLink).toHaveAttribute('href', '/b/demo-bar')

@@ -15,11 +15,11 @@ const menuPayload = {
   drinks: [],
 }
 
-function makeOrder(id: string, guestName = 'Alex') {
+function makeOrder(id: string, status = 'preparing', guestName = 'Alex') {
   return {
     id,
     guest_name: guestName,
-    status: 'preparing',
+    status,
     payment_status: 'not_required',
     total_cents: 1200,
     note: '',
@@ -39,7 +39,10 @@ function makeOrder(id: string, guestName = 'Alex') {
   }
 }
 
-function installFetch(shouldFail: () => boolean) {
+function installFetch(
+  shouldFail: () => boolean,
+  getOrders: () => unknown[] = () => [makeOrder('order-1')],
+) {
   const calls = { bar: 0, orders: 0 }
   const mockFetch = vi.fn((url: string) => {
     if (url === '/api/bars/demo-bar') {
@@ -53,7 +56,7 @@ function installFetch(shouldFail: () => boolean) {
       return Promise.resolve({
         ok: true,
         status: 200,
-        json: async () => ({ orders: [makeOrder('order-1')] }),
+        json: async () => ({ orders: getOrders() }),
       })
     }
     if (url === '/api/bars/funnel-events') {
@@ -119,5 +122,51 @@ describe('GuestOrdersPage load retry', () => {
       await screen.findByRole('heading', { level: 1, name: 'Could not load orders' }),
     ).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+  })
+})
+
+describe('GuestOrdersPage auto-update helper', () => {
+  const HELPER_TEXT = 'Status updates automatically while this page is open'
+
+  it('shows the auto-update helper while an active order is displayed', async () => {
+    installFetch(
+      () => false,
+      () => [makeOrder('order-1', 'preparing')],
+    )
+    renderOrders()
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Your orders' }),
+    ).toBeTruthy()
+    const helper = screen.getByText(HELPER_TEXT)
+    expect(helper).toBeTruthy()
+    expect(helper.closest('.orders-live-region')).toBeNull()
+    expect(helper.getAttribute('role')).toBeNull()
+    expect(helper.getAttribute('aria-live')).toBeNull()
+  })
+
+  it('omits the auto-update helper when all orders are terminal', async () => {
+    installFetch(
+      () => false,
+      () => [makeOrder('order-1', 'served'), makeOrder('order-2', 'cancelled')],
+    )
+    renderOrders()
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Your orders' }),
+    ).toBeTruthy()
+    expect(screen.getByText('Served')).toBeTruthy()
+    expect(screen.queryByText(HELPER_TEXT)).toBeNull()
+  })
+
+  it('omits the auto-update helper when there are no orders', async () => {
+    installFetch(
+      () => false,
+      () => [],
+    )
+    renderOrders()
+
+    expect(await screen.findByText('No orders yet')).toBeTruthy()
+    expect(screen.queryByText(HELPER_TEXT)).toBeNull()
   })
 })
