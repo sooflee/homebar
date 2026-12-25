@@ -1227,7 +1227,10 @@
       "paths": [
         ".github/workflows/d1-backup.yml",
         "scripts/verify_d1_backup.py",
+        "scripts/check_d1_backup_env.py",
         "tests/test_verify_d1_backup.py",
+        "tests/test_d1_backup_prereqs.py",
+        "tests/test_d1_backup_workflow.py",
         "docs/RUNBOOK.md",
         "docs/kb/operations/environments.md"
       ]
@@ -1434,6 +1437,13 @@
       "label": "Scoped red-team adversarial testing workflow",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/174"
+    },
+    {
+      "id": "issue:181",
+      "type": "issue",
+      "label": "Scheduled D1 backup failed",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/181"
     }
   ],
   "edges": [
@@ -3225,6 +3235,21 @@
     {
       "from": "issue:174",
       "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:d1-backup",
+      "to": "issue:181",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:181",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:181",
+      "to": "goal:party-proof-reliability",
       "rel": "serves"
     }
   ]

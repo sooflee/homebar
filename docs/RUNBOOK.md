@@ -221,6 +221,27 @@ Artifacts are never committed to git; never paste backup contents or passphrases
 or PRs. Failures open or comment on a deduped bug issue labeled `source:d1-backup` with the
 run URL, commit SHA, and the tail of the backup log only.
 
+Before installing dependencies or exporting, the `Check backup prerequisites` step runs
+`scripts/check_d1_backup_env.py` to fail fast if any required repository secret is missing or
+blank. The three required secrets are:
+
+- `CLOUDFLARE_API_TOKEN` — needs D1 export/read access for backups (and D1 edit if shared
+  with deploy)
+- `CLOUDFLARE_ACCOUNT_ID`
+- `D1_BACKUP_PASSPHRASE` — required to encrypt the dump on a public repo
+
+Set any missing secret from a trusted machine (values are prompted, never passed on the
+command line or pasted into issues/PRs):
+
+```sh
+gh secret set CLOUDFLARE_API_TOKEN -R sooflee/homebar
+gh secret set CLOUDFLARE_ACCOUNT_ID -R sooflee/homebar
+gh secret set D1_BACKUP_PASSPHRASE -R sooflee/homebar
+```
+
+The preflight only checks presence (no network calls) and prints generic wrangler auth errors
+if the token is invalid; secret values are never printed.
+
 Manual trigger:
 
 ```sh
