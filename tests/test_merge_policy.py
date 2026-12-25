@@ -100,6 +100,13 @@ def test_effective_risk_escalates_protected_paths_and_large_low_diffs() -> None:
     assert mp.effective_risk("bogus", ["src/menu.py"], 1, 1) == "med"
 
 
+def test_merge_gate_retries_when_base_branch_moves() -> None:
+    text = GATE.read_text(encoding="utf-8")
+    assert "for attempt in 1 2 3; do" in text
+    assert "merge attempt $attempt failed" in text
+    assert "could not merge PR #$PR_NUMBER after 3 attempts" in text
+
+
 def test_merge_gate_and_open_pr_use_merge_policy() -> None:
     text = GATE.read_text(encoding="utf-8")
     assert "../../scripts/merge_policy.py" in text

@@ -41,8 +41,10 @@ Triggers:
   `pull_request` event; or
 - manual `workflow_dispatch` with `pr_number` (+ optional `force=true` to ignore the cap).
 
-It **skips** forks, closed PRs, and anything without an open PR; it **never** acts on Goal
-alignment failures (those need a human goal decision).
+It **skips** forks, closed PRs, anything without an open PR, and **stale triggers** where
+the PR branch head (`headRefOid`) no longer matches `FAILED_SHA` from the failed run (another
+workflow already pushed a new commit); it **never** acts on Goal alignment failures (those
+need a human goal decision).
 
 Flow:
 1. Resolves the PR (by `HEAD_BRANCH` or `pr_number`), its branch, and linked issue (`Closes #N`
@@ -59,10 +61,12 @@ Flow:
    then verifies locally: `make check` + `npm --prefix frontend run test:e2e`.
 6. If checks pass **and** there are changes: commits (`Auto-fix failing checks for PR #N
    (attempt N)`) and pushes to the PR branch with the PAT → CI + Review re-run automatically.
-   Posts `### Auto-fix attempt N` with the fixer's summary + pushed SHA.
-7. If checks still fail, or the fixer changed nothing: resets the tree (nothing broken is
-   pushed), posts the attempt comment (with local check tail), adds **`agent:needs-human`**
-   to the PR, and exits 0.
+   Before each push it fetches the latest branch head, rebases the local commit if another
+   workflow (conflict repair, review-loop revision, earlier fixer) moved the branch, and
+   retries up to 3 times. Posts `### Auto-fix attempt N` with the fixer's summary + pushed SHA.
+7. If checks still fail, the fixer changed nothing, or the push was rejected after retries:
+   resets the tree (nothing broken is pushed), posts the attempt comment (with local check
+   tail), adds **`agent:needs-human`** to the PR, and exits 0.
 
 Manual retry / override after a human looks:
 
