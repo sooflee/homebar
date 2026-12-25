@@ -110,6 +110,16 @@ rewritten on unchanged polls. Covered by `frontend/src/test/GuestOrdersLiveRegio
 and the `announces polled order status changes` Playwright test in
 `frontend/e2e/guest-orders.spec.ts`.
 
+Sighted guests also see a visible helper line
+(`p.orders-auto-refresh`, text `Status updates automatically while this page is open`)
+directly below the header and above the order list whenever at least one displayed order
+has an active status (`pending`, `accepted`, `preparing`, `ready`, via the existing
+`hasActiveOrders` / `ACTIVE_STATUSES` logic). It is not a second live region (no `role` /
+`aria-live`), and it is omitted in the empty state and when every order is terminal
+(`served` or `cancelled`). Covered by `frontend/src/test/GuestOrdersPage.test.tsx` and the
+`shows the auto-update helper while an order is active` / `hides the auto-update helper once
+all orders are served` Playwright tests in `frontend/e2e/guest-orders.spec.ts`.
+
 ## QR accessible-name pattern
 
 `frontend/src/pages/AdminPage.tsx` exposes the guest-menu QR code as one accessible image:
@@ -174,17 +184,20 @@ and font sizes so the 390px cart layout still fits.
 | Guest menu / My orders | `Send feedback` trigger | `.feedback-trigger` (`min-height: 2.75rem`) |
 | Guest cart dialog | `Close` | `.cart-close` (`min-height: 2.75rem`) |
 | Guest cart dialog | `Decrease` / `Increase` steppers | `.cart-stepper button` (`2.75rem` square) |
+| Guest cart dialog | `Note for <drink> (optional)` inputs | `.cart-line-note input` (`min-height: 2.75rem`) |
+| Guest cart dialog | `Name (optional)` / `Order note (optional)` | `.cart-field input`, `.cart-field textarea` (`min-height: 2.75rem`) |
 | Guest feedback dialog | `Close` | `.feedback-close` (`min-height: 2.75rem`) |
+| Guest feedback dialog | `Type` select / `Message` textarea | `.feedback-field select`, `.feedback-field textarea` (`min-height: 2.75rem`) |
 | My orders `/b/:slug/orders` | `Back to menu` link | `.orders-back-link` (`min-height: 2.75rem`) |
 | My orders `/b/:slug/orders` | `Order again` link | `.order-again-link` (`min-height: 2.75rem`) |
 
 `Send` in the feedback dialog (`.feedback-send`) is already `min-height: 3rem`. Out of scope:
-other form controls (cart note/name inputs, feedback select/textarea, admin/staff forms) and
-any redesign of cart layout or spacing. Axe does not flag target size, so the rule is gated
-by `frontend/e2e/touch-targets.spec.ts` at the 390x844 viewport: it measures `boundingBox()`
-width and height >= 44 for each control above and asserts a three-drink cart dialog and page
-have no horizontal overflow (`scrollWidth <= clientWidth` / `<= 390`). It is read-only against
-the seeded demo bar and runs on Chromium and WebKit.
+admin/staff forms and any redesign of cart layout or spacing. Axe does not flag target size,
+so the rule is gated by `frontend/e2e/touch-targets.spec.ts` at the 390x844 viewport: it
+measures `boundingBox()` width and height >= 44 for each control above and asserts the
+three-drink cart and feedback dialogs and page have no horizontal overflow
+(`scrollWidth <= clientWidth` / `<= 390`). It is read-only against the seeded demo bar and
+runs on Chromium and WebKit.
 
 ## Local commands
 

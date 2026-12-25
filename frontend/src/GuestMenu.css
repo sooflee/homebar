@@ -352,7 +352,7 @@
 
 .cart-line-note input {
   width: 100%;
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   padding: 0.45rem 0.6rem;
   border: 1px solid #d8c8b2;
   border-radius: 0.5rem;
@@ -427,6 +427,7 @@
 .cart-field input,
 .cart-field textarea {
   width: 100%;
+  min-height: 2.75rem;
   padding: 0.6rem 0.7rem;
   border: 1px solid #d8c8b2;
   border-radius: 0.5rem;

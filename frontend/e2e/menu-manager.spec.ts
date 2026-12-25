@@ -261,6 +261,30 @@ test('admin returns to the admin dashboard from staff pages and opens order hist
   await screenshot(page, 'admin-orders-after-back.png')
 })
 
+test('admin dashboard links directly to the order queue', async ({ page }) => {
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('demo@example.com')
+  await page.getByLabel('Password').fill('demo-password')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await page.waitForURL('**/admin')
+
+  const adminNav = page.getByRole('navigation', { name: 'Admin sections' })
+  const orderQueueLink = adminNav.getByRole('link', { name: 'Order queue' })
+  await expect(orderQueueLink).toBeVisible()
+  await expect(orderQueueLink).toHaveAttribute('href', '/staff/queue')
+  const orderQueueBox = await orderQueueLink.boundingBox()
+  expect(orderQueueBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'admin-order-queue-link.png')
+
+  await orderQueueLink.click()
+  await page.waitForURL('**/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  const queueBack = page.locator('.queue-header').getByRole('link', { name: 'Back to admin' })
+  await expect(queueBack).toBeVisible()
+  await expect(queueBack).toHaveAttribute('href', '/admin')
+  await screenshot(page, 'admin-order-queue-from-dashboard.png')
+})
+
 test('repeated menu-manager row actions have distinct accessible names', async ({ page }) => {
   await page.goto('/staff')
   await page.getByLabel('Shift code').fill('DEMO-2345-6789')
