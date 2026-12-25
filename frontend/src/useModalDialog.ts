@@ -27,10 +27,17 @@ function getFocusables(dialog: HTMLElement): HTMLElement[] {
 /**
  * Shared keyboard/focus contract for custom modal dialogs: move focus into the dialog on
  * open, trap Tab/Shift+Tab, close on Escape, and restore focus to the trigger on close.
+ *
+ * Pass `triggerRef` for the control that opens the dialog. WebKit/Safari do not focus
+ * buttons on pointer/tap activation, so `document.activeElement` is `document.body` and
+ * cannot be used to restore focus; the explicit trigger ref wins over `document.activeElement`.
+ * Without a trigger ref, the hook falls back to the previously focused element (never
+ * `document.body` or `document.documentElement`).
  */
 export function useModalDialog(
   open: boolean,
   onClose: () => void,
+  triggerRef?: RefObject<HTMLElement | null>,
 ): RefObject<HTMLDivElement | null> {
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const onCloseRef = useRef(onClose)
@@ -43,8 +50,14 @@ export function useModalDialog(
     const dialog = dialogRef.current
     if (!dialog) return
 
-    const restoreTarget =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const active = document.activeElement
+    const fallback =
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== document.documentElement
+        ? active
+        : null
+    const restoreTarget = triggerRef?.current ?? fallback
 
     const focusables = getFocusables(dialog)
     ;(focusables[0] ?? dialog).focus()
@@ -86,7 +99,7 @@ export function useModalDialog(
         restoreTarget.focus()
       }
     }
-  }, [open])
+  }, [open, triggerRef])
 
   return dialogRef
 }

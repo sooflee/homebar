@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useModalDialog } from './useModalDialog'
 import './FeedbackForm.css'
@@ -15,7 +15,8 @@ export default function FeedbackForm({ endpoint }: { endpoint: string }) {
   const headingId = useId()
   const kindId = useId()
   const messageId = useId()
-  const dialogRef = useModalDialog(open, reset)
+  const triggerRef = useRef<HTMLButtonElement | null>(null)
+  const dialogRef = useModalDialog(open, reset, triggerRef)
 
   function reset() {
     setOpen(false)
@@ -54,7 +55,12 @@ export default function FeedbackForm({ endpoint }: { endpoint: string }) {
 
   return (
     <>
-      <button type="button" className="feedback-trigger" onClick={() => setOpen(true)}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="feedback-trigger"
+        onClick={() => setOpen(true)}
+      >
         Send feedback
       </button>
       {open && (

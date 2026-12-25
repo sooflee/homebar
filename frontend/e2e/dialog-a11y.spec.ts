@@ -88,3 +88,24 @@ test('feedback dialog traps focus, closes on Escape, and restores focus', async 
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(trigger).toBeFocused()
 })
+
+test('feedback dialog opened by pointer restores focus to Send feedback on close', async ({
+  page,
+}) => {
+  await page.goto('/b/demo-bar')
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+
+  const trigger = page.getByRole('button', { name: 'Send feedback' })
+  await trigger.click()
+
+  const dialog = page.getByRole('dialog', { name: 'Send feedback' })
+  await expect(dialog).toBeVisible()
+  const close = dialog.getByRole('button', { name: 'Close' })
+  await expect(close).toBeFocused()
+
+  await screenshot(page, 'dialog-a11y-feedback-pointer.png')
+
+  await close.click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+})

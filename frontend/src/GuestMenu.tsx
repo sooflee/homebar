@@ -159,7 +159,8 @@ function GuestMenu({ slug }: { slug: string }) {
   const trackedMenuSlug = useRef<string | null>(null)
   const reorderHandled = useRef<string | null>(null)
   const mountedRef = useRef(true)
-  const cartDialogRef = useModalDialog(cartOpen, closeCart)
+  const cartButtonRef = useRef<HTMLButtonElement | null>(null)
+  const cartDialogRef = useModalDialog(cartOpen, closeCart, cartButtonRef)
 
   useEffect(() => {
     mountedRef.current = true
@@ -622,6 +623,7 @@ function GuestMenu({ slug }: { slug: string }) {
 
       <div className="cart-bar">
         <button
+          ref={cartButtonRef}
           type="button"
           className="cart-button"
           disabled={cartCount === 0}

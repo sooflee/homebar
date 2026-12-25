@@ -243,6 +243,34 @@ describe('GuestMenu', () => {
     expect(document.activeElement).toBe(cartButton)
   })
 
+  it('restores focus to Cart when opened by pointer without focusing the trigger', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => menuPayload,
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    const cartButton = screen.getByRole('button', { name: 'Cart (1)' })
+    // No cartButton.focus(): jsdom click does not focus, mirroring WebKit/Safari taps.
+    fireEvent.click(cartButton)
+
+    const dialog = screen.getByRole('dialog', { name: 'Your cart' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(cartButton)
+  })
+
   it('retries the menu load after a network error', async () => {
     const mockFetch = vi
       .fn()
