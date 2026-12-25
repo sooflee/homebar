@@ -1477,6 +1477,13 @@
       "label": "Admin order history filters by UTC days but displays local timestamps",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/209"
+    },
+    {
+      "id": "issue:211",
+      "type": "issue",
+      "label": "My orders gives no visible sign that status updates automatically",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/211"
     }
   ],
   "edges": [
@@ -3313,6 +3320,16 @@
     {
       "from": "issue:209",
       "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:guest-order-status",
+      "to": "issue:211",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:211",
+      "to": "goal:party-ready-ordering",
       "rel": "serves"
     }
   ]

@@ -335,6 +335,11 @@ export default function GuestOrdersPage() {
           <FeedbackForm endpoint={`/api/bars/${encodeURIComponent(slug)}/feedback`} />
         </div>
       </header>
+      {hasActiveOrders(state.orders) && (
+        <p className="orders-auto-refresh">
+          Status updates automatically while this page is open
+        </p>
+      )}
       {state.orders.length === 0 ? (
         <p className="orders-empty">No orders yet</p>
       ) : (
