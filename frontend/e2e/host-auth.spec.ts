@@ -33,6 +33,33 @@ test('landing page links to signup, login, and staff entry', async ({ page }) =>
   await screenshot(page, 'landing-host-links.png')
 })
 
+test('host login and signup link back to Homebar', async ({ page }) => {
+  await page.goto('/login?next=%2Fadmin%2Fshift-codes')
+
+  const loginBack = page.getByRole('link', { name: 'Back to Homebar' })
+  await expect(loginBack).toBeVisible()
+  await expect(loginBack).toHaveAttribute('href', '/')
+  await expect(page.getByText('Log in to continue')).toBeVisible()
+  const loginBox = await loginBack.boundingBox()
+  expect(loginBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'host-login-back-home.png')
+  await loginBack.click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+
+  await page.goto('/signup')
+
+  const signupBack = page.getByRole('link', { name: 'Back to Homebar' })
+  await expect(signupBack).toBeVisible()
+  await expect(signupBack).toHaveAttribute('href', '/')
+  const signupBox = await signupBack.boundingBox()
+  expect(signupBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'signup-back-home.png')
+  await signupBack.click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+})
+
 test('host signs up with inline validation and lands on admin', async ({ page }) => {
   const id = uniqueId()
   const email = `host-${id}@example.com`

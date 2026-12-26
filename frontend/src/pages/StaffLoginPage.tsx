@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { usePageTitle } from '../usePageTitle'
 import './StaffLoginPage.css'
 
@@ -51,6 +51,9 @@ export default function StaffLoginPage() {
 
   return (
     <main className="staff-login">
+      <p className="back-link">
+        <Link to="/">Back to Homebar</Link>
+      </p>
       <p className="kicker">Staff</p>
       <h1>Staff sign in</h1>
       <p className="helper">Enter the shift code from your host to start a shift.</p>

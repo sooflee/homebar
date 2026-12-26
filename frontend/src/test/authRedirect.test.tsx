@@ -90,6 +90,18 @@ describe('adminLoginRedirect', () => {
   })
 })
 
+describe('HostAuthForm navigation', () => {
+  it.each([
+    ['/login', 'login'],
+    ['/signup', 'signup'],
+  ] as const)('%s links back to Homebar', (entry, mode) => {
+    renderLogin(entry, mode)
+
+    const link = screen.getByRole('link', { name: 'Back to Homebar' })
+    expect(link.getAttribute('href')).toBe('/')
+  })
+})
+
 describe('HostAuthForm login redirect', () => {
   it('HostAuthForm shows a continue hint and returns to the requested admin page after login', async () => {
     loginOk()

@@ -8,6 +8,18 @@
   padding: 3rem 1.5rem;
 }
 
+.host-auth .back-link {
+  margin: 0 0 1rem;
+}
+
+.host-auth .back-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .host-auth .kicker {
   margin: 0;
   text-transform: uppercase;

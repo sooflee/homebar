@@ -2,6 +2,22 @@ import { expect, test } from '@playwright/test'
 
 import { screenshot } from './helpers'
 
+test('staff sign-in links back to Homebar', async ({ page }) => {
+  await page.goto('/staff')
+
+  const backLink = page.getByRole('link', { name: 'Back to Homebar' })
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/')
+  const box = await backLink.boundingBox()
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'staff-login-back-home.png')
+
+  await backLink.click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Get started' })).toBeVisible()
+})
+
 test('staff signs in with a valid shift code and redirects to the queue', async ({ page }) => {
   await page.goto('/staff')
 

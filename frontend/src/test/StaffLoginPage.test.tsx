@@ -20,6 +20,19 @@ function stubFetchResult(result: Response | Error) {
   return fetchMock
 }
 
+describe('StaffLoginPage navigation', () => {
+  it('links back to Homebar', () => {
+    render(
+      <MemoryRouter>
+        <StaffLoginPage />
+      </MemoryRouter>,
+    )
+
+    const link = screen.getByRole('link', { name: 'Back to Homebar' })
+    expect(link.getAttribute('href')).toBe('/')
+  })
+})
+
 describe('StaffLoginPage error handling', () => {
   it('shows the server detail for a 429 rate limit', async () => {
     stubFetchResult(
