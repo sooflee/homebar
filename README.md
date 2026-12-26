@@ -72,10 +72,16 @@ make deploy-worker   # FastAPI Worker only
 make deploy-pages    # Pages SPA + Functions only
 ```
 
-GitHub Actions can deploy too: set repo secrets `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID` (token needs Workers Scripts + Pages edit), add the Worker secret
-`SESSION_SECRET` (`npx wrangler secret put SESSION_SECRET`), then set repo variable
-`DEPLOY_ENABLED=true`. Until then the deploy job is skipped.
+GitHub Actions uses **batched, human-approved CD**: `deploy-candidate.yml` opens/updates a
+`deploy:ready` approval issue after ~10 merged changes (forced at 15), listing the exact
+target SHA. Adding the **`deploy:approved`** label deploys that SHA (migrations, Worker,
+Pages); manual `workflow_dispatch` of `Deploy` deploys current `main`. Nothing deploys
+automatically. Actions deploys need repo secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts,
+Pages, D1 edit) and `CLOUDFLARE_ACCOUNT_ID`; encrypted D1 backups need
+`D1_BACKUP_PASSPHRASE` and fail closed without it. Set the Worker secret `SESSION_SECRET`
+with `npx wrangler secret put SESSION_SECRET`; after a manual deploy update the
+`DEPLOYED_SHA` repo variable so live smoke can check release drift. See
+[docs/RUNBOOK.md](docs/RUNBOOK.md#cloudflare-deployment).
 
 ## Agentic workflow
 
@@ -105,8 +111,10 @@ merging), playbooks, and command cheat sheet.
    (headless Chromium, mobile viewport, seeded demo bar). It then opens a PR (`Closes #N`)
    with the repro log, validation notes, and screenshots published to the `pr-assets` branch
    and embedded in the PR body. Every PR gets a fresh review loop + goal-alignment check; the
-   **Merge gate** auto-merges `risk:low` PRs that are `agent:reviewed` + `goal:aligned` with
-   all checks green (`risk:med/high` still need a human — see `docs/kb/decisions/0015`).
+   **Merge gate** auto-merges `risk:low` PRs and small safe `risk:med` PRs (≤300 changed
+   lines, no protected paths) that are `agent:reviewed` + `goal:aligned` with all checks green;
+   `risk:high`, large/protected med PRs, and anything with a blocking label still need a human
+   (see `docs/kb/decisions/0015`).
    Parallel-safe structure: backend endpoints go in domain routers
    (`src/routes_*.py`), frontend pages are new files in `frontend/src/pages/` (auto-routed),
    and new migrations use timestamped names.
@@ -141,9 +149,12 @@ merging), playbooks, and command cheat sheet.
 |---|---|---|
 | `AGENT=deepseek` (default) | Claude Code CLI pointed at DeepSeek's Anthropic-compatible endpoint | `DEEPSEEK_API_KEY` |
 | `AGENT=claude` | Claude Code CLI | `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` |
-| `AGENT=opencode` | OpenCode CLI (`opencode run`) | whatever your OpenCode model needs |
+| `AGENT=opencode` | OpenCode CLI (`opencode run`, default model `deepseek/deepseek-flash`) | whatever your OpenCode model needs |
+| `AGENT=codex` | OpenAI Codex CLI (`codex exec`, DeepSeek OpenAI-compatible endpoint) | `DEEPSEEK_API_KEY` |
 
-Optional: `AGENT_MODEL` (e.g. `deepseek-chat` or a Claude model name). The runner uses
+Optional: `AGENT_MODEL` (e.g. `deepseek-chat` or a Claude model name). Read-only mode enforces
+tool restrictions per harness (Claude `--allowedTools`/`--disallowedTools`, OpenCode V2
+permission denies with no `--auto`, Codex `-s read-only`). The runner uses
 read-only tools for grooming (`AGENT_MODE=read`) and full edit/shell access on the ephemeral
 CI runner for building (`AGENT_MODE=write`).
 

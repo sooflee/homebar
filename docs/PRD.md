@@ -166,8 +166,9 @@ installed; add one only via a spec.
 8. **QR code + share link** — admin dashboard shows guest URL + QR code
 9. **Admin shift code management UI** — create/label/role/expiry/revoke screens
 10. **Admin order history** — list/filter past orders with items, totals, payment status
-11. **Cloudflare deploy workflow** — GitHub Actions deploy job gated by `DEPLOY_ENABLED`
-    (migrations + build + deploy) and docs
+11. **Cloudflare deploy workflow** — batched human-approved GitHub Actions CD (`deploy:ready`
+    candidate issue → `deploy:approved` label, or manual `workflow_dispatch`) covering D1
+    migrations + Worker + Pages deploys, plus docs
 12. **Frontend test setup** — Vitest + Testing Library, a couple of smoke tests wired into CI
 13. **Payment-ready fields surfacing** — show price/total and payment_status in admin/guest
     views while `payments_enabled = 0` (no provider)

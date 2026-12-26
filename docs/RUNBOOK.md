@@ -171,7 +171,15 @@ make deploy              # deploy-worker + deploy-pages
 ```
 
 Individual targets: `make deploy-worker` (build frontend + `pywrangler deploy`) and
-`make deploy-pages` (build frontend + `wrangler pages deploy`).
+`make deploy-pages` (build frontend + `wrangler pages deploy`). After a manual deploy, update
+the drift baseline variable:
+
+```sh
+gh variable set DEPLOYED_SHA --body "$(git rev-parse --short=7 HEAD)" -R sooflee/homebar
+```
+
+Verify `https://homebar-8d5.pages.dev/api/health` and the Pages `<meta name="homebar-release">`
+both report that short SHA, then run live smoke.
 
 ### GitHub Actions deploy (batched, human-approved CD)
 

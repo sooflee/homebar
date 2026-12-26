@@ -139,9 +139,12 @@ in the page/component's own CSS file imported by it. To add a screen, create a n
 - `.github/workflows/ci.yml` — on PR and push to `main`: `api` job (`ruff`, graph check,
   `pytest`), `web` job (oxlint + Vitest unit tests + build), `e2e` job (Playwright against the
   seeded demo bar).
-- `.github/workflows/deploy.yml` — on push to `main` when repo variable `DEPLOY_ENABLED` is
-  `true`: apply D1 migrations, build frontend, `pywrangler deploy` (Worker), then
-  `wrangler pages deploy frontend/dist` (Pages SPA + Functions).
+- `.github/workflows/deploy-candidate.yml` + `.github/workflows/deploy.yml` — batched,
+  human-approved CD: after ~10 merged changes (forced at 15) candidate opens a `deploy:ready`
+  issue with the target SHA; a human adds `deploy:approved` (or manually dispatches `Deploy`)
+  to apply D1 migrations, build frontend, `pywrangler deploy` (Worker), then
+  `wrangler pages deploy frontend/dist` (Pages SPA + Functions). Nothing deploys automatically;
+  live smoke compares production to the last `deploy-release` artifact (or `DEPLOYED_SHA`).
 - `.github/workflows/groom.yml` — issues labeled `groom` get an agent-drafted spec comment.
 - `.github/workflows/scheduler.yml` + `.github/scripts/scheduler.py` — the single dispatcher:
   enforces WIP limit, file-conflict locks, hot-path serialization, and priority labels
@@ -151,7 +154,8 @@ in the page/component's own CSS file imported by it. To add a screen, create a n
 - `.github/workflows/alignment.yml` — checks every PR against `docs/GOALS.md` +
   `docs/kb/graph.json`; labels `goal:aligned` or `needs-goal-confirmation`.
 - `.github/scripts/agent-run.sh` — interchangeable agent CLI adapter (deepseek / claude /
-  opencode), used by GitHub workflows.
+  opencode / codex), used by GitHub workflows; read-only roles enforce per-harness tool
+  restrictions (OpenCode V2 permission denies, Claude `--disallowedTools`, Codex `-s read-only`).
 
 ## Testing conventions
 
