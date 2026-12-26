@@ -43,9 +43,7 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
 
   await expect(form).toHaveCount(0)
   await expect(page.getByRole('status')).toHaveText(`Order added for ${guestName}`)
-  const cards = page.locator('.queue-list .queue-card')
-  await expect(cards.last()).toContainText(guestName)
-  const card = cards.filter({ hasText: guestName })
+  const card = page.locator('.queue-list .queue-card').filter({ hasText: guestName })
   await expect(card).toBeVisible()
   await expect(card).toHaveClass(/queue-card-new/)
   await expect(card).toHaveAttribute('data-new', 'true')
@@ -81,6 +79,75 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
 
   await card.getByRole('button', { name: 'Accept' }).click()
   await expect(card.locator('.queue-status')).toHaveText('accepted')
+})
+
+test('walk-up card stays addressable when a concurrent order is newer', async ({ page }) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const walkUpGuest = `Walk-up Concurrent ${suffix}`
+  const concurrentGuest = `Concurrent Guest ${suffix}`
+  const trackedGuests = new Set([walkUpGuest, concurrentGuest])
+
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  try {
+    await page.goto('/staff/queue')
+    await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+    await page.getByRole('button', { name: 'New walk-up order' }).click()
+    const form = page.getByRole('region', { name: 'New walk-up order' })
+    await expect(form).toBeVisible()
+    await form.getByLabel('Guest name (optional)').fill(walkUpGuest)
+    await form.getByLabel('Quantity for Margarita').fill('1')
+    await form.getByRole('button', { name: 'Submit order' }).click()
+    await expect(form).toHaveCount(0)
+    await expect(page.getByRole('status')).toHaveText(`Order added for ${walkUpGuest}`)
+
+    const walkUpCard = page.locator('.queue-list .queue-card').filter({ hasText: walkUpGuest })
+    await expect(walkUpCard).toBeVisible()
+    await expect(walkUpCard.locator('.queue-status')).toHaveText('pending')
+    await expect(walkUpCard.getByRole('button', { name: 'Accept' })).toBeVisible()
+
+    const concurrentRes = await page.request.post('/api/bars/demo-bar/orders', {
+      data: {
+        guest_token: `walkup-concurrent-${suffix}`,
+        guest_name: concurrentGuest,
+        items: [{ drink_id: 'drink-negroni', quantity: 1 }],
+      },
+    })
+    expect(concurrentRes.status()).toBe(201)
+
+    const concurrentCard = page
+      .locator('.queue-list .queue-card')
+      .filter({ hasText: concurrentGuest })
+    await expect(concurrentCard).toBeVisible({ timeout: 10000 })
+    await expect(walkUpCard).toBeVisible()
+    await expect(walkUpCard.locator('.queue-status')).toHaveText('pending')
+    await expect(walkUpCard.getByRole('button', { name: 'Accept' })).toBeVisible()
+    await screenshot(page, 'staff-walkup-concurrent-order.png')
+
+    await walkUpCard.getByRole('button', { name: 'Accept' }).click()
+    await expect(walkUpCard.locator('.queue-status')).toHaveText('accepted')
+  } finally {
+    try {
+      const ordersRes = await page.request.get('/api/staff/orders')
+      if (ordersRes.ok()) {
+        const { orders } = (await ordersRes.json()) as {
+          orders: Array<{ id: string; guest_name: string }>
+        }
+        for (const order of orders) {
+          if (!trackedGuests.has(order.guest_name)) continue
+          await page.request.patch(`/api/staff/orders/${order.id}`, {
+            data: { status: 'cancelled' },
+          })
+        }
+      }
+    } catch {
+      // Best-effort cleanup of test orders.
+    }
+  }
 })
 
 test('walk-up confirmation banner clears once the created order is served or cancelled', async ({
