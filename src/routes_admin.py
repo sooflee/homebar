@@ -30,6 +30,7 @@ from auth import (
     utc_now,
 )
 from deps import DbSession
+from routes_public import reject_non_utf8_json
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -114,7 +115,7 @@ async def get_admin_bar(request: Request, db: DbSession) -> JSONResponse:
     return JSONResponse(bar_json(bar))
 
 
-@router.patch("/bar")
+@router.patch("/bar", dependencies=[Depends(reject_non_utf8_json)])
 async def update_admin_bar(
     payload: BarUpdateRequest, request: Request, db: DbSession
 ) -> JSONResponse:
@@ -206,7 +207,7 @@ async def update_admin_bar(
     return JSONResponse(bar_json(updated))
 
 
-@router.post("/shift-codes")
+@router.post("/shift-codes", dependencies=[Depends(reject_non_utf8_json)])
 async def create_shift_code(
     payload: ShiftCodeCreateRequest, request: Request, db: DbSession
 ) -> JSONResponse:

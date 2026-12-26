@@ -106,7 +106,9 @@ async def _check_json_body(request: Request, *, reject_non_utf8: bool) -> None:
             raise HTTPException(status_code=422, detail="Invalid UTF-8 string")
     except HTTPException:
         raise
-    except (ValueError, RecursionError):
+    except RecursionError as exc:
+        raise HTTPException(status_code=400, detail="JSON nesting too deep") from exc
+    except ValueError:
         return None
 
 

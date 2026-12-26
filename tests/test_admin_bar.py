@@ -207,13 +207,9 @@ def test_patch_bar_rejects_invalid_fields(
     assert _bar_row(db, signup["bar"]["id"]) == before
 
 
-@pytest.mark.parametrize(
-    ("field", "detail"),
-    [("name", BAD_NAME), ("tagline", BAD_TAGLINE), ("slug", "Invalid slug"),
-     ("currency", BAD_CURRENCY)],
-)
+@pytest.mark.parametrize("field", ["name", "tagline", "slug", "currency"])
 def test_patch_bar_rejects_non_utf8_strings(
-    client: TestClient, db: LocalDatabase, field: str, detail: str
+    client: TestClient, db: LocalDatabase, field: str
 ) -> None:
     signup, token = _signup(client)
     before = _bar_row(db, signup["bar"]["id"])
@@ -223,7 +219,7 @@ def test_patch_bar_rejects_non_utf8_strings(
         headers={"Content-Type": "application/json", **_headers(token)},
     )
     assert response.status_code == 422
-    assert response.json() == {"detail": detail}
+    assert response.json() == {"detail": "Invalid UTF-8 string"}
     assert _bar_row(db, signup["bar"]["id"]) == before
 
 

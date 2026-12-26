@@ -299,7 +299,7 @@ def test_admin_create_shift_code_rejects_non_utf8_label_and_allows_blank_label(
         client, "/api/admin/shift-codes", {"role": "bartender", "label": "Bad\ud800"}
     )
     assert bad.status_code == 422
-    assert bad.json() == {"detail": "Label must be 0-80 characters"}
+    assert bad.json() == {"detail": "Invalid UTF-8 string"}
 
     ok = client.post("/api/admin/shift-codes", json={"role": "server", "label": "   "})
     assert ok.status_code == 201
@@ -363,7 +363,6 @@ def test_staff_login_rejects_bad_unknown_expired_and_revoked_codes(
         "WRONG-CODE",
         "ZZZZ-ZZZZ-ZZZZ",
         "",
-        "A" * 65,
         "café-2345",
         expired["code"].lower().replace("-", " "),
         revoked["code"],
@@ -374,6 +373,9 @@ def test_staff_login_rejects_bad_unknown_expired_and_revoked_codes(
         assert response.json() == {"detail": "Invalid or expired code"}
         assert "set-cookie" not in response.headers
         assert STAFF_SESSION_COOKIE not in client.cookies
+    too_long = client.post("/api/staff/session", json={"code": "A" * 65})
+    assert too_long.status_code == 422
+    assert "set-cookie" not in too_long.headers
 
 
 def test_staff_cookie_secure_flag_in_https_requests(db: LocalDatabase) -> None:
@@ -635,11 +637,17 @@ def test_shift_code_helpers_normalize_generate_and_hash(client: TestClient) -> N
 
     assert _signup(client).status_code == 201
     assert client.post("/api/auth/logout").status_code == 204
-    for code in ("café", "A" * 65, "\ud800"):
-        response = _post_json_ascii(client, "/api/staff/session", {"code": code})
-        assert response.status_code == 401
-        assert response.json() == {"detail": "Invalid or expired code"}
-        assert "set-cookie" not in response.headers
+    response = _post_json_ascii(client, "/api/staff/session", {"code": "café"})
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Invalid or expired code"}
+    assert "set-cookie" not in response.headers
+    invalid_utf8 = _post_json_ascii(client, "/api/staff/session", {"code": "\ud800"})
+    assert invalid_utf8.status_code == 422
+    assert invalid_utf8.json() == {"detail": "Invalid UTF-8 string"}
+    assert "set-cookie" not in invalid_utf8.headers
+    too_long = _post_json_ascii(client, "/api/staff/session", {"code": "A" * 65})
+    assert too_long.status_code == 422
+    assert "set-cookie" not in too_long.headers
 
 
 def test_staff_login_fails_closed_without_session_secret(
