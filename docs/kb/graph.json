@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -336,6 +336,7 @@
       "paths": [
         "frontend/production/",
         "frontend/personas/helpers.ts",
+        "frontend/personas/consoleErrors.ts",
         "frontend/scripts/persona-observation.test.ts",
         "frontend/playwright.production.config.ts",
         ".github/agent/prod-critic-prompt.md",
@@ -1542,6 +1543,13 @@
       "label": "Desktop web layouts stay in a narrow mobile-width column",
       "status": "open",
       "url": "https://github.com/sooflee/homebar/issues/214"
+    },
+    {
+      "id": "issue:237",
+      "type": "issue",
+      "label": "WebKit production audit records axe-core's CSP-blocked stylesheet as a page console error",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/237"
     },
     {
       "id": "cap:backlog-quality",
@@ -3506,6 +3514,16 @@
     },
     {
       "from": "issue:214",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:237",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:237",
       "to": "goal:party-proof-reliability",
       "rel": "serves"
     },

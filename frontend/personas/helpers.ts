@@ -5,7 +5,11 @@ import path from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 
+import { createConsoleErrorRecorder, type ConsoleErrorRecorder } from './consoleErrors'
+
 export const ARTIFACT_DIR = process.env.UX_ARTIFACT_DIR || '/tmp/ux-artifacts'
+
+const pageRecorders = new WeakMap<Page, ConsoleErrorRecorder>()
 
 export const MAX_OBSERVATION_CHARS = 1800
 
@@ -59,19 +63,19 @@ export function personaSession(
 ) {
   fs.mkdirSync(ARTIFACT_DIR, { recursive: true })
   const name = `${persona}-${project}`
+  const recorder = createConsoleErrorRecorder()
+  pageRecorders.set(page, recorder)
   const record: PersonaRecord = {
     persona: name,
     description,
     viewport: page.viewportSize() ?? { width: 0, height: 0 },
     startedAt: new Date().toISOString(),
     steps: [],
-    consoleErrors: [],
+    consoleErrors: recorder.errors,
     pageErrors: [],
     screenshots: [],
   }
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') record.consoleErrors.push(msg.text())
-  })
+  page.on('console', (msg) => recorder.recordConsole(msg.type(), msg.text()))
   page.on('pageerror', (error) => record.pageErrors.push(String(error)))
 
   async function step(
@@ -149,7 +153,9 @@ export async function pageDigest(page: Page): Promise<PageDigest> {
 
 export async function axeSummary(page: Page): Promise<string> {
   try {
-    const results = await new AxeBuilder({ page }).analyze()
+    const analyze = () => new AxeBuilder({ page }).analyze()
+    const recorder = pageRecorders.get(page)
+    const results = recorder ? await recorder.duringAxe(analyze) : await analyze()
     const important = results.violations.filter((violation) =>
       ['critical', 'serious', 'moderate'].includes(violation.impact ?? ''),
     )
