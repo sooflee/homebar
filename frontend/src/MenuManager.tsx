@@ -428,7 +428,12 @@ export default function MenuManager() {
       {status === 'unauthenticated' && (
         <div className="load-error">
           <p role="alert">Sign in as staff or admin to manage the menu.</p>
-          <Link to="/staff">Staff sign in</Link>
+          <Link to="/staff" className="menu-nav-link">
+            Staff sign in
+          </Link>
+          <Link to="/login" className="menu-nav-link">
+            Host log in
+          </Link>
         </div>
       )}
 
