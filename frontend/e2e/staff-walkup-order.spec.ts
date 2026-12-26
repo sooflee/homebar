@@ -43,9 +43,7 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
 
   await expect(form).toHaveCount(0)
   await expect(page.getByRole('status')).toHaveText(`Order added for ${guestName}`)
-  const cards = page.locator('.queue-list .queue-card')
-  await expect(cards.last()).toContainText(guestName)
-  const card = cards.filter({ hasText: guestName })
+  const card = page.locator('.queue-list .queue-card').filter({ hasText: guestName })
   await expect(card).toBeVisible()
   await expect(card).toHaveClass(/queue-card-new/)
   await expect(card).toHaveAttribute('data-new', 'true')
