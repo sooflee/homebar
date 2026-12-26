@@ -15,13 +15,13 @@ payments later — while an agentic workflow ships small, verified PRs that stay
 
 ## Current phase
 
-**Phase 1 — MVP foundation (exit review recorded in decision 0017; two carry-over items).**
-G1 (guest ordering) and G3 (host control) are shipped and verified on production, and the
-golden path now rehearses the full party chain (host setup → guest order → staff serves →
-guest status → admin history). Before Phase 1 is formally closed, two approved items still
-need a human merge/pipeline: **#7 menu management** (PR #35 is open, conflict resolution +
-merge pending) and **#12 payment-ready display** (blocked behind PR #35's `GuestMenu.tsx`
-lock). QR/share (#8) shipped.
+**Phase 1 — MVP foundation (complete; exit review recorded in decision 0017).**
+G1 (guest ordering), G2 (staff operations), G3 (host control) and G5's payment-ready display
+are shipped and verified on production; the golden path rehearses the full party chain
+(host setup → guest order → staff serves → guest status → admin history). All Phase 1 items
+are closed: **#7 menu management**, **#12 payment-ready display**, QR/share #8, plus
+follow-ups #40/#41. There are no open Phase 1 items; any remaining hardening is tracked
+under Phase 2 below.
 
 **Phase 2 — Party-proof hardening (current).** G8: make the live product trustworthy for a
 real party — live smoke + full golden-path coverage, error/feedback loops, privacy-friendly
@@ -45,8 +45,8 @@ A bartender or server signs in with a shift code, works the live order queue (ac
 and availability.
 - **Success signals:** shift-code sessions are bar-scoped and revocable; invalid transitions
   are rejected; menu edits are reflected on the guest menu.
-- **Tracked by:** #5 ✅, #6 ✅, #9 ✅, #38 ✅, #39 ✅ (shipped); #7 (menu management) in
-  progress (PR #35 open, needs conflict resolution + human merge). **Status:** in progress.
+- **Tracked by:** #5 ✅, #6 ✅, #7 ✅, #9 ✅, #38 ✅, #39 ✅ (shipped).
+  **Status:** shipped (done).
 
 ### G3 — Host control
 A host signs up and owns one bar: bar settings, staff shift codes (create/show-once/revoke),
@@ -69,8 +69,8 @@ Prices, order totals, and payment status are modeled from day one (`payments_ena
 money moves in the MVP.
 - **Success signals:** UI shows prices/totals/status correctly; no payment provider calls or
   secrets exist while the flag is off; enabling payments later requires only additive specs.
-- **Tracked by:** #12 (in progress, blocked behind #35/#7), future Stripe spec (Phase 3).
-  **Status:** in progress (carry-over).
+- **Tracked by:** #12 ✅ (payment-ready price/payment-status display shipped), future
+  Stripe spec (Phase 3). **Status:** payments-ready foundation shipped (done).
 
 ### G6 — Trustworthy agent workflow
 Work flows idea → groomed spec → human-approved → agent-built PR with proof: failing test on
@@ -126,24 +126,28 @@ Phase 2 is complete when all of these are true on `main` and production:
 
 - [ ] **Live smoke green for 7 consecutive days** (2-hourly + post-deploy) and
       `source:live-smoke` has no open failure.
-- [ ] **Full party-rehearsal golden path green** in CI on Chromium and WebKit
-      (`frontend/e2e/golden-path.spec.ts`), including post-merge single-bar signup → menu →
-      order → serve → history once #7 lands.
-- [ ] **Error monitoring live:** frontend recovery screen + bounded `client_errors` (#43),
+- [ ] **Live smoke green for 7 consecutive days** (2-hourly + post-deploy) and
+      `source:live-smoke` has no open failure. (Post-deploy clock started 2026-12-26.)
+- [x] **Full party-rehearsal golden path green** in CI on Chromium and WebKit
+      (`frontend/e2e/golden-path.spec.ts`), including single-bar signup → menu → order →
+      serve → history.
+- [x] **Error monitoring live:** frontend recovery screen + bounded `client_errors` (#43),
       Worker/API structured error logging (#53), and a scheduled monitor that auto-files
       deduped bug issues (#54) with no PII/tokens.
-- [ ] **Privacy-friendly analytics/funnel live:** cookie-free aggregate counters (#52) show
+- [x] **Privacy-friendly analytics/funnel live:** cookie-free aggregate counters (#52) show
       menu → cart → order placed → status conversion/drop-off per bar/day, with no
       per-person tracking.
 - [ ] **Feedback loop live:** in-app feedback link (#41) and post-party debrief
       template/conversion loop (#56) exist, and one real-party debrief has been triaged into
-      backlog issues/inbox notes.
+      backlog issues/inbox notes. (Scripted rehearsal debrief triaged 2026-12-26; record a
+      live-party debrief after the next real event.)
 - [x] **Performance budgets gate CI:** landing + guest-menu LCP and bundle-size budgets
       enforced (#42, merged PR #51).
-- [ ] **Accessibility closure:** zero serious/critical axe violations across shipped pages,
+- [x] **Accessibility closure:** zero serious/critical axe violations across shipped pages,
       enforced in CI on Chromium + WebKit (#55).
 - [ ] **Low-risk auto-merge healthy** (`risk:low` + `agent:reviewed` + `goal:aligned` + all
-      checks green) with human gates intact; Phase 2 exit review recorded.
+      checks green) with human gates intact; Phase 2 exit review recorded. (Auto-merge is
+      active; exit review remains.)
 
 ## Phases / roadmap
 
