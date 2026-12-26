@@ -34,6 +34,7 @@ function jsonResponse(body: unknown, status = 200) {
 function installFetch(
   me: MePayload,
   options: {
+    meStatus?: number
     signOutRejects?: boolean
     categories?: CategoryFixture[]
     drinks?: DrinkFixture[]
@@ -46,7 +47,7 @@ function installFetch(
     const body =
       typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined
     calls.push(body === undefined ? { url, method } : { url, method, body })
-    if (url === '/api/staff/me') return jsonResponse(me)
+    if (url === '/api/staff/me') return jsonResponse(me, options.meStatus ?? 200)
     if (url === '/api/staff/menu/categories') {
       return jsonResponse({ categories: options.categories ?? [] })
     }
@@ -165,6 +166,23 @@ describe('MenuManager header navigation and sign out', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Staff sign in' })).toBeTruthy()
     })
+  })
+})
+
+describe('MenuManager signed-out guard', () => {
+  it('shows both staff and host sign-in links when signed out', async () => {
+    installFetch({ bar: { name: 'The Home Bar', currency: 'USD' } }, { meStatus: 401 })
+    renderPage()
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Sign in as staff or admin to manage the menu.')
+    const staffLink = screen.getByRole('link', { name: 'Staff sign in' })
+    expect(staffLink.getAttribute('href')).toBe('/staff')
+    const hostLink = screen.getByRole('link', { name: 'Host log in' })
+    expect(hostLink.getAttribute('href')).toBe('/login')
+
+    fireEvent.click(hostLink)
+    await screen.findByRole('heading', { name: 'Log in' })
   })
 })
 

@@ -490,8 +490,26 @@ test('signed-out visitor sees a sign-in prompt on the menu manager', async ({ pa
   await expect(page.getByRole('alert')).toHaveText(
     'Sign in as staff or admin to manage the menu.',
   )
-  const link = page.getByRole('link', { name: 'Staff sign in' })
-  await expect(link).toBeVisible()
-  await expect(link).toHaveAttribute('href', '/staff')
+  const staffLink = page.getByRole('link', { name: 'Staff sign in' })
+  await expect(staffLink).toBeVisible()
+  await expect(staffLink).toHaveAttribute('href', '/staff')
+  const hostLink = page.getByRole('link', { name: 'Host log in' })
+  await expect(hostLink).toBeVisible()
+  await expect(hostLink).toHaveAttribute('href', '/login')
+  for (const link of [staffLink, hostLink]) {
+    const box = await link.boundingBox()
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+  }
   await screenshot(page, 'menu-manager-signed-out.png')
+
+  await hostLink.click()
+  await page.waitForURL('**/login')
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await screenshot(page, 'menu-manager-signed-out-host-login.png')
+
+  await page.goto('/staff/menu')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  await page.getByRole('link', { name: 'Staff sign in' }).click()
+  await page.waitForURL('**/staff')
+  await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible()
 })
