@@ -30,6 +30,7 @@ export default function AdminPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [state, setState] = useState<State>({ status: 'loading' })
+  const [loadAttempt, setLoadAttempt] = useState(0)
   usePageTitle(state.status === 'error' ? 'Could not load admin' : 'Admin')
   const [loggingOut, setLoggingOut] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
@@ -64,7 +65,12 @@ export default function AdminPage() {
     return () => {
       active = false
     }
-  }, [navigate, location.pathname])
+  }, [navigate, location.pathname, loadAttempt])
+
+  function handleRetry() {
+    setState({ status: 'loading' })
+    setLoadAttempt((attempt) => attempt + 1)
+  }
 
   async function handleLogout() {
     if (loggingOut) return
@@ -90,6 +96,11 @@ export default function AdminPage() {
       <main className="host-auth">
         <h1>Could not load admin</h1>
         <p className="host-auth-hint">We couldn&apos;t check your session. Please try again.</p>
+        <p>
+          <button type="button" className="admin-copy-button" onClick={handleRetry}>
+            Retry
+          </button>
+        </p>
         <p>
           <Link to="/login">Back to log in</Link>
         </p>

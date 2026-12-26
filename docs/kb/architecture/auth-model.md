@@ -65,6 +65,10 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   on plain `/login`. Every 401 redirect in `AdminPage`, `AdminSettingsPage`,
   `AdminOrdersPage`, and `AdminShiftCodesPage` (initial load, retry, create/save, revoke,
   load-more, refresh) uses it; explicit logout and non-401 error links still go to `/login`.
+  When `GET /api/auth/me` fails transiently on `/admin` (non-401 or network error), the
+  page keeps `Could not load admin` + `Back to log in` and adds a `Retry` button that returns
+  to `Loading admin…` and re-fetches in place; a 401 on the retry still redirects to `/login`
+  (issue #240, `frontend/e2e/admin-dashboard-retry.spec.ts`).
   `HostAuthForm` in login mode shows `<p class="host-auth-hint">Log in to continue</p>` only
   for a valid non-default `next`, returns to that path after a successful login, and ignores
   invalid or unsafe `next` values (falling back to `/admin`). Signup ignores `next` and lands
