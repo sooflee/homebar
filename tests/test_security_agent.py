@@ -370,3 +370,68 @@ def test_agent_failure_does_not_echo_private_reply(tmp_path: Path) -> None:
     for text in (proc.stdout, proc.stderr, summary_text):
         assert "Auth bypass in internal digest" not in text
         assert "Bearer comparison fails open" not in text
+
+
+def test_cap_skipped_public_finding_does_not_suppress_matching_private_advisory(
+    tmp_path: Path,
+) -> None:
+    cap_dir = tmp_path / "cap"
+    bin_dir = cap_dir / "bin"
+    bin_dir.mkdir(parents=True)
+    _write_exec(bin_dir / "claude", CLAUDE_STUB)
+    _write_exec(bin_dir / "gh", GH_STUB)
+    existing = [
+        {
+            "number": i,
+            "title": f"[idea] Pending {i}",
+            "state": "OPEN",
+            "labels": [{"name": "idea"}],
+        }
+        for i in range(1, 16)
+    ]
+    (cap_dir / "existing.json").write_text(json.dumps(existing), encoding="utf-8")
+    (cap_dir / "advisories.json").write_text("[[]]", encoding="utf-8")
+    title = "[bug] Same finding reclassified private"
+    private = {**_private_finding(title), "disclosure": "private"}
+    public = {**_public_finding(title), "disclosure": "public"}
+    (cap_dir / "reply.json").write_text(
+        json.dumps({"scan_summary": "ok", "findings": [public, private]}), encoding="utf-8"
+    )
+    env = os.environ.copy()
+    for key in (
+        "AGENT_MODE",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "PUSH_TOKEN",
+        "DEEPSEEK_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "GITHUB_STEP_SUMMARY",
+        "DRY_RUN",
+    ):
+        env.pop(key, None)
+    env.update(
+        {
+            "PATH": f"{bin_dir}:{env['PATH']}",
+            "AGENT": "claude",
+            "ANTHROPIC_API_KEY": "dummy",
+            "GH_TOKEN": "dummy",
+            "GITHUB_REPOSITORY": "sooflee/homebar",
+            "ISSUE_ASSIGNEE": "sooflee",
+            "MAX_FINDINGS": "4",
+            "BACKLOG_MAX_PENDING": "15",
+            "GH_LOG": str(cap_dir / "gh.log"),
+            "GH_EXISTING": str(cap_dir / "existing.json"),
+            "GH_ADVISORIES": str(cap_dir / "advisories.json"),
+            "SECURITY_REPLY": str(cap_dir / "reply.json"),
+            "ADVISORY_PAYLOAD": str(cap_dir / "advisory.json"),
+        }
+    )
+    proc = subprocess.run(
+        ["bash", str(SCRIPT)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "created=0" in proc.stdout
+    assert "private_advisories=1" in proc.stdout
+    assert (cap_dir / "advisory.json").is_file()
+    assert "issue create" not in (cap_dir / "gh.log").read_text(encoding="utf-8")

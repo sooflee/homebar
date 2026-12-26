@@ -351,15 +351,9 @@ for finding in findings:
             log_title = cand_title
         skipped.append((log_title, duplicate_of))
         continue
-    seen.append(
-        (
-            "private finding" if finding.get("disclosure") == "private" else cand_title,
-            cand_tokens,
-        )
-    )
-
     body = finding_body(finding)
     if finding.get("disclosure") == "private":
+        seen.append(("private finding", cand_tokens))
         payload = {
             "summary": cand_title[:200],
             "description": body,
@@ -401,6 +395,7 @@ for finding in findings:
     if len(created) >= remaining:
         skipped.append((cand_title, f"backlog cap reached ({backlog['pending']}/{backlog['limit']})"))
         continue
+    seen.append((cand_title, cand_tokens))
     body = "\n".join(
         [
             body,
