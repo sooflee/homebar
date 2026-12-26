@@ -174,8 +174,25 @@ export default function AdminSettingsPage() {
                 id="settings-slug"
                 type="text"
                 value={slug}
+                aria-describedby="settings-slug-hint"
                 onChange={(event) => edit(setSlug, event.target.value)}
               />
+              <p id="settings-slug-hint" className="field-hint">
+                This is the end of your guest link and QR code; changing it breaks links already
+                shared.
+              </p>
+              {slug.trim() !== bar.slug && feedback?.kind !== 'error' && (
+                <p
+                  id="settings-slug-change"
+                  className="slug-change-warning"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  {slug.trim() === ''
+                    ? 'Enter a slug; links and QR codes already shared will stop working if the slug changes.'
+                    : `Guest link will change from /b/${bar.slug} to /b/${slug.trim()}. Links and QR codes already shared will stop working after saving.`}
+                </p>
+              )}
             </div>
             <div className="field">
               <label htmlFor="settings-currency">Currency</label>
