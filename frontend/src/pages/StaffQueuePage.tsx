@@ -116,6 +116,43 @@ function formatTime(timestamp: string): string {
   return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString()
 }
 
+type OrderAccessibleName = { heading: string; labelSuffix: string }
+
+function baseDisplayName(order: Order): string {
+  return order.guest_name.trim() || 'Guest'
+}
+
+function orderAccessibleNames(orders: Order[]): Map<string, OrderAccessibleName> {
+  const baseCounts = new Map<string, number>()
+  for (const order of orders) {
+    const base = baseDisplayName(order)
+    baseCounts.set(base, (baseCounts.get(base) ?? 0) + 1)
+  }
+  const timeCounts = new Map<string, number>()
+  for (const order of orders) {
+    const base = baseDisplayName(order)
+    if ((baseCounts.get(base) ?? 0) < 2) continue
+    const key = `${base}\u0000${formatTime(order.created_at)}`
+    timeCounts.set(key, (timeCounts.get(key) ?? 0) + 1)
+  }
+  const names = new Map<string, OrderAccessibleName>()
+  for (const order of orders) {
+    const base = baseDisplayName(order)
+    if ((baseCounts.get(base) ?? 0) < 2) {
+      names.set(order.id, { heading: base, labelSuffix: base })
+      continue
+    }
+    const time = formatTime(order.created_at)
+    const key = `${base}\u0000${time}`
+    const idSuffix = (timeCounts.get(key) ?? 0) > 1 ? ` #${order.id.slice(0, 6)}` : ''
+    names.set(order.id, {
+      heading: `${base} · ${time}${idSuffix}`,
+      labelSuffix: `${base} placed ${time}${idSuffix}`,
+    })
+  }
+  return names
+}
+
 function parseQuantity(raw: string): number {
   const trimmed = raw.trim()
   if (!/^\d+$/.test(trimmed)) return 0
@@ -697,6 +734,8 @@ export default function StaffQueuePage() {
     )
   }
 
+  const orderNames = orderAccessibleNames(state.orders)
+
   return (
     <main className="staff-queue">
       <header className="queue-header">
@@ -763,6 +802,10 @@ export default function StaffQueuePage() {
             const actions = ACTIONS[order.status] ?? []
             const busy = busyIds.has(order.id)
             const isNew = order.id === createdOrderId
+            const names = orderNames.get(order.id) ?? {
+              heading: baseDisplayName(order),
+              labelSuffix: baseDisplayName(order),
+            }
             return (
               <li
                 key={order.id}
@@ -775,7 +818,7 @@ export default function StaffQueuePage() {
               >
                 <div className="queue-card-header">
                   <div>
-                    <h2 tabIndex={-1}>{order.guest_name || 'Guest'}</h2>
+                    <h2 tabIndex={-1}>{names.heading}</h2>
                     <time dateTime={order.created_at}>{formatTime(order.created_at)}</time>
                   </div>
                   <span className="queue-status" data-status={order.status}>
@@ -806,7 +849,7 @@ export default function StaffQueuePage() {
                       <button
                         key={action.target}
                         type="button"
-                        aria-label={`${action.label} order for ${order.guest_name || 'Guest'}`}
+                        aria-label={`${action.label} order for ${names.labelSuffix}`}
                         className={action.target === 'cancelled' ? 'queue-cancel' : undefined}
                         disabled={busy}
                         onClick={() => void updateStatus(order.id, action.target)}

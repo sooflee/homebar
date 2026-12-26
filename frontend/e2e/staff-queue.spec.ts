@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 
 import { screenshot } from './helpers'
 
@@ -213,6 +213,81 @@ test('repeated order actions have distinct accessible names', async ({ page }) =
   await page.getByRole('button', { name: `Cancel order for ${guestBName}` }).click()
   await expect(page.getByRole('listitem').filter({ hasText: guestAName })).toHaveCount(0)
   await expect(page.getByRole('listitem').filter({ hasText: guestBName })).toHaveCount(0)
+})
+
+test('same-name queue cards have distinct headings and action names', async ({ page }) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const duplicateName = `Riley ${suffix}`
+
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  const specs = [
+    { guestName: duplicateName, note: `dup-riley-a-${suffix}`, baseName: duplicateName },
+    { guestName: duplicateName, note: `dup-riley-b-${suffix}`, baseName: duplicateName },
+    { guestName: '', note: `dup-guest-a-${suffix}`, baseName: 'Guest' },
+    { guestName: '', note: `dup-guest-b-${suffix}`, baseName: 'Guest' },
+  ]
+  const orderIds: string[] = []
+
+  const assertDistinct = async (cards: Locator[], baseName: string) => {
+    const headingTexts = await Promise.all(cards.map((card) => card.locator('h2').innerText()))
+    expect(headingTexts).toHaveLength(2)
+    for (const heading of headingTexts) {
+      expect(heading).toContain(baseName)
+    }
+    expect(new Set(headingTexts).size).toBe(2)
+
+    for (const action of ['Accept', 'Cancel'] as const) {
+      const labels: Array<string | null> = []
+      for (const card of cards) {
+        const button = card.locator(`button[aria-label^="${action} order for "]`)
+        await expect(button).toHaveText(action)
+        const label = await button.getAttribute('aria-label')
+        expect(label).toContain(`${action} order for ${baseName} placed `)
+        labels.push(label)
+      }
+      expect(new Set(labels).size).toBe(2)
+    }
+  }
+
+  try {
+    for (const [index, spec] of specs.entries()) {
+      const created = await page.request.post('/api/bars/demo-bar/orders', {
+        data: {
+          guest_token: `queue-dup-${index}-${suffix}`,
+          guest_name: spec.guestName,
+          note: spec.note,
+          items: [{ drink_id: 'drink-negroni', quantity: 1 }],
+        },
+      })
+      expect(created.status()).toBe(201)
+      orderIds.push(((await created.json()) as { id: string }).id)
+    }
+
+    await page.goto('/staff/queue')
+    await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+    const cardFor = (note: string) =>
+      page.getByRole('listitem').filter({ hasText: note }).last()
+
+    await expect(cardFor(specs[0].note)).toBeVisible()
+    await assertDistinct(
+      [cardFor(specs[0].note), cardFor(specs[1].note)],
+      duplicateName,
+    )
+    await assertDistinct([cardFor(specs[2].note), cardFor(specs[3].note)], 'Guest')
+
+    await screenshot(page, 'staff-queue-duplicate-names.png')
+  } finally {
+    for (const id of orderIds) {
+      await page.request.patch(`/api/staff/orders/${id}`, {
+        data: { status: 'cancelled' },
+      })
+    }
+  }
 })
 
 test('signed-out visitor sees a sign-in prompt on the queue page', async ({ page }) => {
