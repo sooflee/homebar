@@ -7,7 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from error_store import prune_bar_scoped_table, prune_error_table
+import error_store
+from error_store import allow_public_event_write, prune_bar_scoped_table, prune_error_table
 from local_db import LocalDatabase
 
 NOW = datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC)
@@ -182,6 +183,20 @@ def test_prune_bar_scoped_table_keeps_other_bars_rows(db: LocalDatabase) -> None
     assert [row["id"] for row in rows] == ["a-new", "a-old", "b-new"]
 
 
+def test_prune_bar_scoped_table_does_not_delete_other_bars_old_rows(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar_for_feedback(db, "bar-a")
+    _insert_bar_for_feedback(db, "bar-b")
+    _insert_feedback(db, "a-old", "bar-a", _ts(120))
+    _insert_feedback(db, "b-old", "bar-b", _ts(120))
+
+    asyncio.run(prune_bar_scoped_table(db, "feedback", bar_id="bar-b", now=NOW))
+
+    rows = asyncio.run(db.fetch_all("SELECT id FROM feedback ORDER BY id"))
+    assert [row["id"] for row in rows] == ["a-old"]
+
+
 def test_prune_bar_scoped_table_deletes_old_rows_for_written_bar(
     db: LocalDatabase,
 ) -> None:
@@ -228,8 +243,6 @@ def test_prune_bar_scoped_table_rejects_unknown_table(db: LocalDatabase) -> None
 
 
 def test_public_event_rate_limit_prunes_expired_buckets(db: LocalDatabase) -> None:
-    from error_store import allow_public_event_write
-
     asyncio.run(
         db.execute(
             "INSERT INTO public_event_rate_limits (key, count, expires_at) "
@@ -252,3 +265,47 @@ def test_public_event_rate_limit_prunes_expired_buckets(db: LocalDatabase) -> No
     assert allowed is True
     rows = asyncio.run(db.fetch_all("SELECT key FROM public_event_rate_limits"))
     assert "expired" not in [row["key"] for row in rows]
+
+
+def test_public_event_rate_limit_prunes_to_max_rows(
+    db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(error_store, "PUBLIC_EVENT_RATE_LIMIT_MAX_ROWS", 2)
+    for index in range(4):
+        assert asyncio.run(
+            allow_public_event_write(
+                db,
+                scope="funnel",
+                bar_id="bar-a",
+                event="menu_viewed",
+                client_ip=f"203.0.113.{index}",
+                limit=10,
+                window_seconds=60,
+                now=NOW,
+            )
+        )
+    rows = asyncio.run(db.fetch_all("SELECT key FROM public_event_rate_limits"))
+    assert len(rows) == 2
+
+
+def test_public_event_rate_limit_skips_writes_when_e2e_disabled(
+    db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOMEBAR_E2E_DISABLE_RATE_LIMITS", "1")
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", ":memory:")
+    assert asyncio.run(
+        allow_public_event_write(
+            db,
+            scope="feedback",
+            bar_id="bar-a",
+            event="feedback",
+            client_ip="203.0.113.1",
+            limit=1,
+            window_seconds=600,
+            now=NOW,
+        )
+    )
+    row = asyncio.run(
+        db.fetch_one("SELECT COUNT(*) AS count FROM public_event_rate_limits")
+    )
+    assert row is not None and row["count"] == 0
