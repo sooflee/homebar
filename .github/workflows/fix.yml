@@ -275,13 +275,6 @@ jobs:
           find /tmp/apply-workspace -name .git -prune -exec rm -rf {} + 2>/dev/null || true
           find /tmp/apply-workspace -type l -delete
 
-      - name: Checkout PR branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.prepare.outputs.head_sha }}
-          fetch-depth: 0
-          persist-credentials: false
-
       - name: Apply fixed workspace artifact
         run: |
           git ls-files -z | xargs -0 rm -f
@@ -297,6 +290,7 @@ jobs:
           BRANCH: ${{ needs.prepare.outputs.branch }}
           PR_NUMBER: ${{ needs.prepare.outputs.pr_number }}
           ATTEMPT: ${{ needs.prepare.outputs.attempt }}
+          FIX_VERIFY_BASE_SHA: ${{ needs.prepare.outputs.head_sha }}
           FIX_CHECK_LOG: /tmp/fix-verify-runtime/check.log
           FIX_CHECK_TAIL_FILE: /tmp/fix-verify-runtime/check-tail.log
           FIX_VERIFY_RC_FILE: /tmp/fix-verify-runtime/verify-rc

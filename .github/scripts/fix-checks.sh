@@ -23,8 +23,9 @@
 #      FIX_CONTEXT_FILE (default /tmp/fix-context.md); GITHUB_OUTPUT (optional).
 # Env (agent): PR_NUMBER, ISSUE_NUMBER, FIX_CONTEXT_FILE, FIX_SUMMARY_FILE, FIX_AGENT_RC_FILE,
 #      FIX_AGENT_STDERR_FILE; agent credentials via agent-run.sh env.
-# Env (verify): BRANCH, PR_NUMBER, ATTEMPT, FIX_CHECK_LOG, FIX_CHECK_TAIL_FILE,
-#      FIX_VERIFY_RC_FILE, FIX_VERIFY_REASON_FILE, FIX_VERIFY_BASE_FILE.
+# Env (verify): BRANCH, PR_NUMBER, ATTEMPT, FIX_VERIFY_BASE_SHA, FIX_CHECK_LOG,
+#      FIX_CHECK_TAIL_FILE, FIX_VERIFY_RC_FILE, FIX_VERIFY_REASON_FILE,
+#      FIX_VERIFY_BASE_FILE.
 # Env (publish): GITHUB_REPOSITORY, PUSH_TOKEN (required writer PAT), PR_NUMBER, BRANCH,
 #      ATTEMPT, AGENT_RESULT, VERIFY_RESULT, FIX_APPLY_DIR, FIX_SUMMARY_FILE,
 #      FIX_AGENT_RC_FILE, FIX_VERIFY_RC_FILE, FIX_VERIFY_REASON_FILE,
@@ -220,7 +221,7 @@ I already tried **${attempts}** automatic fix attempt(s) on this PR and checks a
     mkdir -p "$(dirname "$FIX_CHECK_LOG")" "$(dirname "$FIX_CHECK_TAIL_FILE")" \
       "$(dirname "$FIX_VERIFY_RC_FILE")" "$(dirname "$FIX_VERIFY_REASON_FILE")" \
       "$(dirname "$FIX_VERIFY_BASE_FILE")"
-    base_sha="$(git rev-parse HEAD 2>/dev/null || true)"
+    base_sha="${FIX_VERIFY_BASE_SHA:-$(git rev-parse HEAD 2>/dev/null || true)}"
 
     run_checks() {
       : > "$FIX_CHECK_LOG"
