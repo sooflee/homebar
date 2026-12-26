@@ -211,6 +211,18 @@
       ]
     },
     {
+      "id": "cap:host-quick-start",
+      "type": "capability",
+      "label": "Admin Host quick start runbook card",
+      "status": "done",
+      "paths": [
+        "frontend/src/pages/AdminPage.tsx",
+        "frontend/src/pages/AdminPage.css",
+        "frontend/src/test/AdminPage.test.tsx",
+        "frontend/e2e/admin-runbook.spec.ts"
+      ]
+    },
+    {
       "id": "cap:order-history",
       "type": "capability",
       "label": "Admin order history",
@@ -1579,6 +1591,13 @@
       "url": "https://github.com/sooflee/homebar/issues/243"
     },
     {
+      "id": "issue:265",
+      "type": "issue",
+      "label": "Host quick-start runbook card on the admin dashboard",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/265"
+    },
+    {
       "id": "cap:public-event-rate-limits",
       "type": "capability",
       "label": "Hashed per-client throttles and bar-scoped retention for public feedback/funnel writes",
@@ -1657,6 +1676,11 @@
     {
       "from": "goal:host-control",
       "to": "cap:admin-subpage-navigation",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:host-quick-start",
       "rel": "requires"
     },
     {
@@ -3613,6 +3637,21 @@
       "from": "cap:feedback-channel",
       "to": "issue:243",
       "rel": "tracked_by"
+    },
+    {
+      "from": "cap:host-quick-start",
+      "to": "issue:265",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:265",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:265",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
     },
     {
       "from": "decision:0023-phase-1-closure",

@@ -18,7 +18,11 @@ deployment — bars are isolated by slug and staff sessions.
 
 ## Flow
 
-1. Host signs up, gets a bar slug, adds menu and creates shift codes.
+1. Host signs up, gets a bar slug, adds menu and creates shift codes. Once signed in,
+   `/admin` shows a `Host quick start` card with three ordered setup steps: jump to the
+   guest menu link and QR card (`#guest-menu-link`), create a shift code for staff
+   (`/admin/shift-codes`), and open the guest menu (`/b/{slug}`) to preview it. The card
+   renders only after `/api/auth/me` loads and reuses the existing admin links and QR card.
 2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. Staff can also
    create a walk-up order for a guest from `/staff/queue` using the inline "New walk-up order"
    form (optional guest name, available menu drinks and quantities, plus optional order and
@@ -53,7 +57,8 @@ menu and orders, staff queue, menu manager, and admin screens) use the narrow si
 mobile layout. At `@media (min-width: 1024px)` every main shell widens to a centered
 `max-width: 72rem` (~1152px at 1440px, filling 1024px) and the content-heavy screens use
 two-column grids: guest menu categories, guest order cards, staff queue cards, menu manager
-categories/drinks (with a two-column drink list), admin dashboard sections vs guest QR/share,
+categories/drinks (with a two-column drink list), admin dashboard sections vs guest QR/share
+(with the `Host quick start` card stacked below the QR/share card in the right column),
 admin settings form vs guest link, shift-code form vs list, and admin order rows. Auth forms
 and dialogs stay narrow and centered by design. Desktop layout assertions and screenshots
 live in `frontend/e2e/desktop-layout.spec.ts`.

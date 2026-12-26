@@ -83,6 +83,41 @@ describe('AdminPage', () => {
     expect(queueLink.getAttribute('href')).toBe('/staff/queue')
   })
 
+  it('shows a Host quick start card with guest link, shift code, and guest menu links', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => adminPayload(),
+      }),
+    )
+
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    )
+
+    const runbook = await screen.findByRole('region', { name: 'Host quick start' })
+    expect(within(runbook).getByRole('heading', { name: 'Host quick start' })).toBeTruthy()
+    expect(within(runbook).getAllByRole('listitem')).toHaveLength(3)
+
+    const guestLink = within(runbook).getByRole('link', {
+      name: 'Show the guest link and QR code',
+    })
+    expect(guestLink.getAttribute('href')).toBe('#guest-menu-link')
+
+    const shiftCodeLink = within(runbook).getByRole('link', { name: 'Create a shift code' })
+    expect(shiftCodeLink.getAttribute('href')).toBe('/admin/shift-codes')
+
+    const guestMenuLink = within(runbook).getByRole('link', { name: 'Open the guest menu' })
+    expect(guestMenuLink.getAttribute('href')).toBe('/b/demo-bar')
+
+    const guestShare = screen.getByRole('region', { name: 'Guest menu link' })
+    expect(guestShare.getAttribute('id')).toBe('guest-menu-link')
+  })
+
   it('retries a transient /api/auth/me failure in place', async () => {
     const fetchMock = vi
       .fn()
@@ -100,6 +135,7 @@ describe('AdminPage', () => {
     expect(
       screen.getByText("We couldn't check your session. Please try again."),
     ).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Host quick start' })).toBeNull()
     const loginLink = screen.getByRole('link', { name: 'Back to log in' })
     expect(loginLink.getAttribute('href')).toBe('/login')
     const retry = screen.getByRole('button', { name: 'Retry' })
@@ -108,9 +144,11 @@ describe('AdminPage', () => {
     fireEvent.click(retry)
 
     expect(screen.getByText('Loading admin…')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Host quick start' })).toBeNull()
     expect(
       await screen.findByRole('navigation', { name: 'Admin sections' }),
     ).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Host quick start' })).toBeTruthy()
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/auth/me')
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
