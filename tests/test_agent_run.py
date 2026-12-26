@@ -244,6 +244,7 @@ def test_claude_read_mode_uses_read_only_tools(tmp_path: Path) -> None:
     assert "--disallowedTools WebSearch,WebFetch" in args
     # Read mode relies on harness-prefetched context; no gh commands or other Bash.
     assert "Bash(" not in args
+    assert "Bash(gh" not in args
     assert "--dangerously-skip-permissions" not in args
 
 
