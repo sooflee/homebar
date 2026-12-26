@@ -219,9 +219,34 @@ def test_private_listing_failure_fails_closed_without_leaking_title(tmp_path: Pa
     )
     assert proc.returncode != 0
     assert "private advisory filing failed" in proc.stderr
-    for text in (proc.stdout, proc.stderr, summary.read_text(encoding="utf-8")):
+    summary_text = summary.read_text(encoding="utf-8")
+    assert "failed closed" in summary_text
+    for text in (proc.stdout, proc.stderr, summary_text):
         assert "Auth bypass in internal digest" not in text
     assert not payload.exists()
+
+
+def test_public_finding_matching_existing_advisory_is_not_filed_publicly(
+    tmp_path: Path,
+) -> None:
+    advisories = [
+        {
+            "summary": "[bug] Auth bypass in internal digest",
+            "ghsa_id": "GHSA-old",
+            "state": "draft",
+        }
+    ]
+    findings = {
+        "scan_summary": "ok",
+        "findings": [_public_finding("[bug] Auth bypass in internal digest")],
+    }
+    proc, _, summary, gh_log = _run(tmp_path, findings, advisories=advisories)
+    assert proc.returncode == 0, proc.stderr
+    assert "created=0" in proc.stdout
+    assert "skipped=1" in proc.stdout
+    for text in (proc.stdout, proc.stderr, summary.read_text(encoding="utf-8")):
+        assert "Auth bypass in internal digest" not in text
+    assert "issue create" not in gh_log.read_text(encoding="utf-8")
 
 
 def test_private_advisory_post_failure_fails_closed(tmp_path: Path) -> None:

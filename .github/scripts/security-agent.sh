@@ -303,12 +303,12 @@ remaining = backlog["remaining"]
 private_findings = [f for f in findings if f.get("disclosure") == "private"]
 advisories = []
 advisory_listing_failed = False
-if private_findings:
+if findings:
     advisories = list_advisories()
     if advisories is None:
         advisory_listing_failed = True
         print(
-            "security-agent: advisory listing failed; skipping private filing to avoid duplicates",
+            "security-agent: advisory listing failed; skipping filing to avoid duplicate/leaked findings",
             file=sys.stderr,
         )
 
@@ -330,23 +330,25 @@ for finding in findings:
         if cand_tokens and (cand_tokens == prev_tokens or jaccard(cand_tokens, prev_tokens) >= 0.6):
             duplicate_of = f"another finding in this run ('{prev_title}')"
             break
-    if finding.get("disclosure") == "private":
-        if advisory_listing_failed:
-            private_failed = True
-            skipped.append(("private finding", "advisory listing failed"))
-            continue
-        for advisory in advisories:
-            other = tokens(str(advisory.get("summary") or ""))
-            if cand_tokens and (cand_tokens == other or jaccard(cand_tokens, other) >= 0.6):
-                duplicate_of = (
-                    f"advisory {advisory.get('ghsa_id') or advisory.get('id')} "
-                    f"({advisory.get('state')})"
-                )
-                break
-    if duplicate_of:
+    if advisory_listing_failed:
+        private_failed = True
         log_title = "private finding" if finding.get("disclosure") == "private" else cand_title
-        if finding.get("disclosure") == "private":
+        skipped.append((log_title, "advisory listing failed"))
+        continue
+    for advisory in advisories:
+        other = tokens(str(advisory.get("summary") or ""))
+        if cand_tokens and (cand_tokens == other or jaccard(cand_tokens, other) >= 0.6):
+            duplicate_of = "existing private advisory"
+            break
+    if duplicate_of:
+        if duplicate_of == "existing private advisory":
+            log_title = "finding matching a private advisory"
+            duplicate_of = "duplicate of an existing private advisory"
+        elif finding.get("disclosure") == "private":
+            log_title = "private finding"
             duplicate_of = "duplicate of an existing issue/advisory or earlier private finding"
+        else:
+            log_title = cand_title
         skipped.append((log_title, duplicate_of))
         continue
     seen.append(
@@ -471,7 +473,9 @@ if summary_path:
         ]
     if private_failed_count:
         lines += [f"- {private_failed_count} private draft advisory filing(s) failed — check logs"]
-    if not created and not private_reports:
+    if advisory_listing_failed and not private_failed_count:
+        lines += ["- Private advisory listing failed; filing failed closed (details withheld)"]
+    if not created and not private_reports and not advisory_listing_failed:
         lines += ["_No new security findings met the bar this run._"]
     if skipped:
         lines += ["", "### Skipped (dedupe/validation/capacity)"] + [
