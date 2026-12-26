@@ -19,7 +19,7 @@ export function formatMoney(cents: number, currency: string): string {
 }
 
 const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
-  not_required: 'No payment',
+  not_required: 'Not required',
   unpaid: 'Unpaid',
   paid: 'Paid',
   comped: 'Comp',

@@ -11,7 +11,7 @@ test('formatMoney formats integer cents and free prices', () => {
 })
 
 test('formatPaymentStatus maps every payment status to its human label', () => {
-  expect(formatPaymentStatus('not_required')).toBe('No payment')
+  expect(formatPaymentStatus('not_required')).toBe('Not required')
   expect(formatPaymentStatus('unpaid')).toBe('Unpaid')
   expect(formatPaymentStatus('paid')).toBe('Paid')
   expect(formatPaymentStatus('comped')).toBe('Comp')
