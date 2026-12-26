@@ -26,6 +26,15 @@ Observations are capped at 1,800 characters, but only the digest before the firs
 marker is shortened: the full axe summary (including any later sections and multiple axe
 verdicts) is always preserved so dense pages cannot truncate accessibility evidence.
 
+The shared helper (`frontend/personas/helpers.ts` + `frontend/personas/consoleErrors.ts`)
+wires console-error recording through an axe-aware recorder. Under production's `style-src
+'self'` CSP, WebKit reports axe-core's temporary inline `<style>` as `Refused to apply a
+stylesheet...style-src directive...`. Only that exact message is dropped while
+`axeSummary(page)` is running (including one event-loop turn after `analyze()` resolves, and
+across nested/errored scans); all other console errors — including expected guard 401/404
+network entries — are still recorded normally, and the same message outside an axe scan is
+still captured. Production CSP/security headers are unchanged.
+
 1. **`first-time-guest`** (mobile 390×844) — landing page, enters `demo-bar` in the bar-code
    form to open the menu, adds a drink, opens the cart, then `/b/does-not-exist`.
 2. **`regular-guest-desktop`** (1280×800) — deep-links to the menu, inspects headings/copy,
