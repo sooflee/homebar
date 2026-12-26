@@ -29,11 +29,20 @@ export default function StaffLoginPage() {
         navigate('/staff/queue')
         return
       }
-      setError(
-        response.status === 401
-          ? 'Invalid or expired code'
-          : 'Could not reach the server. Try again.',
-      )
+      if (response.status === 401) {
+        setError('Invalid or expired code')
+      } else {
+        let message = 'Could not sign in. Try again.'
+        try {
+          const body = (await response.json()) as { detail?: unknown }
+          if (typeof body.detail === 'string' && body.detail.trim() !== '') {
+            message = body.detail
+          }
+        } catch {
+          // Ignore non-JSON error bodies and keep the fallback message.
+        }
+        setError(message)
+      }
     } catch {
       setError('Could not reach the server. Try again.')
     }

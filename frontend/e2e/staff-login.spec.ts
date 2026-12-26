@@ -45,3 +45,33 @@ test('staff sees an error for a revoked shift code', async ({ page }) => {
   expect(page.url()).not.toContain('/staff/queue')
   await screenshot(page, 'staff-login-revoked.png')
 })
+
+test('staff sign-in surfaces rate-limit and server error details', async ({ page }) => {
+  let status = 429
+  let detail = 'Too many requests'
+  await page.route('**/api/staff/session', async (route) => {
+    await route.fulfill({
+      status,
+      contentType: 'application/json',
+      headers: status === 429 ? { 'Retry-After': '60' } : {},
+      body: JSON.stringify({ detail }),
+    })
+  })
+  await page.goto('/staff')
+
+  const input = page.getByLabel('Shift code')
+  await input.fill('ABCD-1234')
+  await page.getByRole('button', { name: 'Start shift' }).click()
+
+  await expect(page.getByRole('alert')).toHaveText('Too many requests')
+  await expect(input).toHaveValue('ABCD-1234')
+  await expect(page.getByRole('button', { name: 'Start shift' })).toBeEnabled()
+  await screenshot(page, 'staff-login-rate-limited.png')
+
+  status = 500
+  detail = 'SESSION_SECRET is not configured'
+  await page.getByRole('button', { name: 'Start shift' }).click()
+
+  await expect(page.getByRole('alert')).toHaveText('SESSION_SECRET is not configured')
+  await screenshot(page, 'staff-login-server-error.png')
+})
