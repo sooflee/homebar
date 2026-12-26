@@ -686,6 +686,60 @@ describe('StaffQueuePage duplicate-name heading and action names', () => {
     expect(screen.getByRole('button', { name: 'Accept order for Alex' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Cancel order for Alex' })).toBeTruthy()
   })
+
+  it('disambiguates final headings and labels that collide with guest names', async () => {
+    const rileyIsoA = '2026-12-26T03:31:47Z'
+    const rileyIsoB = '2026-12-26T03:32:14Z'
+    const timeA = localTime(rileyIsoA)
+    const timeB = localTime(rileyIsoB)
+    const rileyA = createOrder({
+      id: 'aaaaaa111111',
+      guest_name: 'Riley',
+      created_at: rileyIsoA,
+    })
+    const rileyB = createOrder({
+      id: 'bbbbbb222222',
+      guest_name: 'Riley',
+      created_at: rileyIsoB,
+    })
+    const literalHeading = createOrder({
+      id: 'cccccc333333',
+      guest_name: `Riley · ${timeA}`,
+      created_at: rileyIsoA,
+    })
+    const literalLabel = createOrder({
+      id: 'dddddd444444',
+      guest_name: `Riley placed ${timeA}`,
+      created_at: rileyIsoA,
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [rileyA, rileyB, literalHeading, literalLabel] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+
+    const headings = await screen.findAllByRole('heading', { level: 2 })
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      `Riley · ${timeA} #aaaaaa`,
+      `Riley · ${timeB}`,
+      `Riley · ${timeA} #cccccc`,
+      `Riley placed ${timeA}`,
+    ])
+    const acceptLabels = screen
+      .getAllByRole('button', { name: /^Accept order for / })
+      .map((button) => button.getAttribute('aria-label'))
+    expect(acceptLabels).toEqual([
+      `Accept order for Riley placed ${timeA} #aaaaaa`,
+      `Accept order for Riley placed ${timeB}`,
+      `Accept order for Riley · ${timeA}`,
+      `Accept order for Riley placed ${timeA} #dddddd`,
+    ])
+    expect(new Set(acceptLabels).size).toBe(4)
+  })
 })
 
 describe('StaffQueuePage walk-up order form', () => {

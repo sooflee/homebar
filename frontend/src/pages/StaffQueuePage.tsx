@@ -150,7 +150,39 @@ function orderAccessibleNames(orders: Order[]): Map<string, OrderAccessibleName>
       labelSuffix: `${base} placed ${time}${idSuffix}`,
     })
   }
-  return names
+  // A guest name can itself contain the timestamp or "placed <time>" pattern,
+  // so also dedupe the final strings until every heading and label suffix is unique.
+  for (let prefixLength = 6; ; prefixLength *= 2) {
+    const headingCounts = new Map<string, number>()
+    const labelCounts = new Map<string, number>()
+    for (const order of orders) {
+      const current = names.get(order.id)!
+      headingCounts.set(current.heading, (headingCounts.get(current.heading) ?? 0) + 1)
+      labelCounts.set(
+        current.labelSuffix,
+        (labelCounts.get(current.labelSuffix) ?? 0) + 1,
+      )
+    }
+    let collided = false
+    for (const order of orders) {
+      const current = names.get(order.id)!
+      const suffix = ` #${order.id.slice(0, prefixLength)}`
+      let heading = current.heading
+      let labelSuffix = current.labelSuffix
+      if ((headingCounts.get(heading) ?? 0) > 1) {
+        heading += suffix
+        collided = true
+      }
+      if ((labelCounts.get(labelSuffix) ?? 0) > 1) {
+        labelSuffix += suffix
+        collided = true
+      }
+      if (heading !== current.heading || labelSuffix !== current.labelSuffix) {
+        names.set(order.id, { heading, labelSuffix })
+      }
+    }
+    if (!collided) return names
+  }
 }
 
 function parseQuantity(raw: string): number {
@@ -802,10 +834,7 @@ export default function StaffQueuePage() {
             const actions = ACTIONS[order.status] ?? []
             const busy = busyIds.has(order.id)
             const isNew = order.id === createdOrderId
-            const names = orderNames.get(order.id) ?? {
-              heading: baseDisplayName(order),
-              labelSuffix: baseDisplayName(order),
-            }
+            const names = orderNames.get(order.id)!
             return (
               <li
                 key={order.id}

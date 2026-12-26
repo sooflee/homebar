@@ -141,8 +141,9 @@ the visible text, styling, disabled state, and click behavior unchanged:
   order for Riley`. When two or more active orders resolve to the same base display name
   (including multiple unnamed `Guest` orders), both the card `h2` and the action labels append
   the local order time (`Riley · 12/26/2026, 3:31:47 AM`, `Accept order for Riley placed
-  12/26/2026, 3:31:47 AM`); if the formatted times also match, `#<first 6 id chars>` is
-  appended to make the names distinct. Visible button text stays `Accept` / `Cancel` /
+  12/26/2026, 3:31:47 AM`); if the formatted times also match, or a guest name literally
+  matches a disambiguated heading/action string, `#<first 6 id chars>` is appended until the
+  final headings and labels are unique. Visible button text stays `Accept` / `Cancel` /
   `Start preparing` / `Mark ready` / `Mark served`, and unique-name orders keep the plain
   heading and `Accept order for <name>` labels.
 - `frontend/src/pages/AdminShiftCodesPage.tsx` revoke actions:
