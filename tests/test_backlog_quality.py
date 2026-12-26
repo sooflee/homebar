@@ -54,50 +54,6 @@ def test_backlog_limit_uses_config_and_marks_full() -> None:
     assert custom["remaining"] == 0
 
 
-def test_validate_quality_requires_evidence_confidence_and_optional_fields() -> None:
-    bq = _load()
-    finding = {
-        "title": "[bug] Cart total wrong",
-        "goal_ids": ["G1"],
-        "evidence": ["scenario-guest.json step 2"],
-        "dedupe_checked": "checked open issues",
-        "confidence": "high",
-        "severity": "med",
-    }
-    assert bq.validate_quality(finding) == []
-    assert any(
-        "confidence" in e
-        for e in bq.validate_quality({**finding, "confidence": "certain"})
-    )
-    assert any(
-        "dedupe" in e
-        for e in bq.validate_quality({**finding, "dedupe_checked": ""})
-    )
-    ux = {
-        **finding,
-        "reproduction_steps": ["Open /b/demo-bar", "Tap Add"],
-        "route": "/b/demo-bar",
-        "viewport": "390x844",
-    }
-    assert bq.validate_quality(ux, require_reproduction=True, require_route=True) == []
-    assert any(
-        "reproduction" in e
-        for e in bq.validate_quality(
-            {**ux, "reproduction_steps": []},
-            require_reproduction=True,
-            require_route=True,
-        )
-    )
-    security = {**finding, "disclosure": "private"}
-    assert bq.validate_quality(security, require_disclosure=True) == []
-    assert any(
-        "disclosure" in e
-        for e in bq.validate_quality(
-            {**security, "disclosure": "maybe"}, require_disclosure=True
-        )
-    )
-
-
 def test_generators_use_backlog_guard_and_security_uses_private_advisories() -> None:
     for name in ("idea-scout.sh", "ux-sim.sh", "user-sim.sh", "security-agent.sh"):
         text = (SCRIPTS / name).read_text(encoding="utf-8")

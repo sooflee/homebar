@@ -19,9 +19,6 @@ from typing import Any
 DEFAULT_BACKLOG_MAX_PENDING = 15
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "docs" / "kb" / "concurrency.json"
-ALLOWED_CONFIDENCE = {"high", "med", "low"}
-ALLOWED_SEVERITY = {"high", "med", "low"}
-ALLOWED_DISCLOSURE = {"public", "private"}
 
 
 def labels_of(item: Mapping[str, Any]) -> set[str]:
@@ -96,51 +93,3 @@ def backlog_snapshot(
         "remaining": max(0, limit - len(pending)),
         "full": len(pending) >= limit,
     }
-
-
-def validate_quality(
-    finding: Mapping[str, Any],
-    *,
-    require_reproduction: bool = False,
-    require_route: bool = False,
-    require_disclosure: bool = False,
-    require_confidence: bool = True,
-) -> list[str]:
-    """Return validation errors for a generator finding; empty list passes."""
-    errors: list[str] = []
-    title = str(finding.get("title") or "").strip()
-    if not title:
-        errors.append("missing title")
-    goal_ids = finding.get("goal_ids")
-    if not isinstance(goal_ids, list) or not [
-        g for g in goal_ids if isinstance(g, str) and g.strip().startswith("G")
-    ]:
-        errors.append("missing goal_ids")
-    evidence = finding.get("evidence")
-    if not isinstance(evidence, list) or not [
-        e for e in evidence if str(e).strip()
-    ]:
-        errors.append("missing evidence")
-    if not str(finding.get("dedupe_checked") or "").strip():
-        errors.append("missing dedupe_checked")
-    if require_confidence:
-        confidence = str(finding.get("confidence") or "").strip().lower()
-        if confidence not in ALLOWED_CONFIDENCE:
-            errors.append("missing/invalid confidence")
-    if require_reproduction:
-        steps = finding.get("reproduction_steps")
-        if not isinstance(steps, list) or not [s for s in steps if str(s).strip()]:
-            errors.append("missing reproduction_steps")
-    if require_route:
-        if not str(finding.get("route") or "").strip():
-            errors.append("missing route")
-        if not str(finding.get("viewport") or "").strip():
-            errors.append("missing viewport")
-    if require_disclosure:
-        disclosure = str(finding.get("disclosure") or "").strip().lower()
-        if disclosure not in ALLOWED_DISCLOSURE:
-            errors.append("missing/invalid disclosure")
-    severity = finding.get("severity")
-    if severity is not None and str(severity).strip().lower() not in ALLOWED_SEVERITY:
-        errors.append("invalid severity")
-    return errors

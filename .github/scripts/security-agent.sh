@@ -217,7 +217,7 @@ def list_advisories():
         [
             "gh",
             "api",
-            f"repos/{repo}/security-advisories?state=all&per_page=100",
+            f"repos/{repo}/security-advisories?per_page=100",
             "--paginate",
             "--slurp",
         ],
@@ -290,6 +290,7 @@ if private_findings:
 
 created = []
 private_reports = []
+private_failed = False
 skipped = []
 seen = []
 for finding in findings:
@@ -307,7 +308,8 @@ for finding in findings:
             break
     if finding.get("disclosure") == "private":
         if advisory_listing_failed:
-            skipped.append((cand_title, "advisory listing failed"))
+            private_failed = True
+            skipped.append(("private finding", "advisory listing failed"))
             continue
         for advisory in advisories:
             other = tokens(str(advisory.get("summary") or ""))
@@ -318,9 +320,17 @@ for finding in findings:
                 )
                 break
     if duplicate_of:
-        skipped.append((cand_title, duplicate_of))
+        log_title = "private finding" if finding.get("disclosure") == "private" else cand_title
+        if finding.get("disclosure") == "private":
+            duplicate_of = "duplicate of an existing issue/advisory or earlier private finding"
+        skipped.append((log_title, duplicate_of))
         continue
-    seen.append((cand_title, cand_tokens))
+    seen.append(
+        (
+            "private finding" if finding.get("disclosure") == "private" else cand_title,
+            cand_tokens,
+        )
+    )
 
     body = finding_body(finding)
     if finding.get("disclosure") == "private":
@@ -354,6 +364,7 @@ for finding in findings:
             text=True,
         )
         if proc.returncode != 0:
+            private_failed = True
             print("security-agent: failed to file a private draft advisory", file=sys.stderr)
             private_reports.append({"status": "failed"})
             continue
@@ -368,8 +379,7 @@ for finding in findings:
         [
             body,
             "",
-            "**Disclosure:** public (non-exploitable hardening)  ",
-            "**Goal(s):** " + ", ".join(finding["goal_ids"]),
+            "**Disclosure:** public (non-exploitable hardening)",
             "",
             "---",
             "_Proposed by the Security audit agent (read-only; no production probing). Triage: "
@@ -406,26 +416,36 @@ for finding in findings:
     created.append({"title": cand_title, "url": url})
     print(f"created: {url}")
 
-print(f"security-agent: scan_summary: {data.get('scan_summary', '')}")
+scan_summary = (
+    "Security audit completed (private finding details withheld)."
+    if private_findings
+    else data.get("scan_summary", "")
+)
+private_created = sum(1 for r in private_reports if r.get("status") in {"created", "would-create"})
+private_failed_count = sum(1 for r in private_reports if r.get("status") == "failed")
+print(f"security-agent: scan_summary: {scan_summary}")
 print(
-    f"security-agent: created={len(created)} private_advisories={len(private_reports)} "
-    f"skipped={len(skipped)} backlog={backlog['pending']}/{backlog['limit']}"
+    f"security-agent: created={len(created)} private_advisories={private_created} "
+    f"private_failed={private_failed_count} skipped={len(skipped)} "
+    f"backlog={backlog['pending']}/{backlog['limit']}"
 )
 for title, reason in skipped:
     print(f"  skipped '{title}': {reason}")
 
 summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary_path:
-    lines = ["## Security audit", "", data.get("scan_summary", ""), ""]
+    lines = ["## Security audit", "", scan_summary, ""]
     if created:
         lines += ["### Public hardening findings opened"] + [
             f"- [{c['title']}]({c['url']})" for c in created
         ]
-    if private_reports:
+    if private_created:
         lines += [
-            f"- {len(private_reports)} private draft advisory(ies) handled in Security → Advisories "
+            f"- {private_created} private draft advisory(ies) filed in Security → Advisories "
             "(details withheld)"
         ]
+    if private_failed_count:
+        lines += [f"- {private_failed_count} private draft advisory filing(s) failed — check logs"]
     if not created and not private_reports:
         lines += ["_No new security findings met the bar this run._"]
     if skipped:
@@ -434,4 +454,8 @@ if summary_path:
         ]
     with open(summary_path, "a", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
+
+if private_failed or (private_findings and advisory_listing_failed):
+    print("security-agent: private advisory filing failed; failing closed", file=sys.stderr)
+    sys.exit(1)
 PY

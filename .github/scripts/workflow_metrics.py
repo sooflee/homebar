@@ -639,7 +639,7 @@ def load_config(env: dict[str, str] | None = None) -> dict[str, Any]:
         "stale_needs_human_hours": _float(
             "STALE_NEEDS_HUMAN_HOURS", DEFAULT_STALE_NEEDS_HUMAN_HOURS
         ),
-        "backlog_max_pending": _int("BACKLOG_MAX_PENDING", DEFAULT_BACKLOG_MAX_PENDING),
+        "backlog_max_pending": _int("BACKLOG_MAX_PENDING", _backlog_limit()),
     }
 
 

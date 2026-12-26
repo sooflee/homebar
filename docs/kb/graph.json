@@ -1537,6 +1537,26 @@
       "label": "Desktop web layouts stay in a narrow mobile-width column",
       "status": "open",
       "url": "https://github.com/sooflee/homebar/issues/214"
+    },
+    {
+      "id": "cap:backlog-quality",
+      "type": "capability",
+      "label": "Shared backlog capacity + finding-quality guard and private draft-advisory routing for security findings",
+      "status": "current",
+      "doc": "docs/kb/decisions/0022-backlog-quality-and-private-advisories.md",
+      "paths": [
+        ".github/scripts/backlog_quality.py",
+        "tests/test_backlog_quality.py",
+        "tests/test_generator_quality.py",
+        "tests/test_security_agent.py"
+      ]
+    },
+    {
+      "id": "decision:0022-backlog-quality-and-private-advisories",
+      "type": "decision",
+      "label": "Shared backlog capacity/quality guard and private draft advisories for exploitable security findings",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0022-backlog-quality-and-private-advisories.md"
     }
   ],
   "edges": [
@@ -3459,6 +3479,56 @@
       "from": "issue:214",
       "to": "goal:party-proof-reliability",
       "rel": "serves"
+    },
+    {
+      "from": "goal:agent-workflow",
+      "to": "cap:backlog-quality",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:idea-scout",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:ux-sim",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:user-sim",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:security-audit",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:ops-metrics",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0022-backlog-quality-and-private-advisories",
+      "to": "comp:agent-workflow",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0022-backlog-quality-and-private-advisories",
+      "to": "goal:agent-workflow",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0022-backlog-quality-and-private-advisories",
+      "to": "goal:quality-operability",
+      "rel": "supports"
     }
   ]
 }
