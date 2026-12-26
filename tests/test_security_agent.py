@@ -449,3 +449,14 @@ def test_high_severity_public_classification_is_forced_private(tmp_path: Path) -
     assert "private_advisories=1" in proc.stdout
     assert payload.is_file()
     assert "issue create" not in gh_log.read_text(encoding="utf-8")
+
+
+def test_prompt_and_agent_config_use_prefetched_issue_dedupe_context() -> None:
+    prompt = (ROOT / ".github" / "agent" / "security-prompt.md").read_text(encoding="utf-8")
+    assert "prefetched dedupe" in " ".join(prompt.split())
+    assert "Do not run `gh`" in prompt
+    agent_run = (ROOT / ".github" / "scripts" / "agent-run.sh").read_text(encoding="utf-8")
+    assert 'ALLOWED_TOOLS="Read,Grep,Glob"' in agent_run
+    script = (ROOT / ".github" / "scripts" / "security-agent.sh").read_text(encoding="utf-8")
+    assert "issues_context" in script
+    assert "env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN" in script

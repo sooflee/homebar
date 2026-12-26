@@ -63,7 +63,7 @@ fi
 # Read-only tools allowed without interactive approval (Claude Code). Web tools are denied
 # explicitly: in non-interactive runs an unapproved tool request is cancelled by the CLI and
 # makes the process exit non-zero even after the model produced its final answer.
-ALLOWED_TOOLS="Read,Grep,Glob,Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr list:*),Bash(gh label list:*)"
+ALLOWED_TOOLS="Read,Grep,Glob"
 DISALLOWED_TOOLS="WebSearch,WebFetch"
 
 case "$agent" in
