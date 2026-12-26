@@ -19,6 +19,7 @@ DRY_RUN="${DRY_RUN:-0}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+export SCRIPT_DIR
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 MAX_SCENARIOS="${MAX_SCENARIOS:-5}"
@@ -292,6 +293,13 @@ for i, item in enumerate(obj["findings"]):
     if not str(item.get("problem") or "").strip() or not str(item.get("recommendation") or "").strip():
         dropped.append(f"findings[{i}] missing problem or recommendation")
         continue
+    if not str(item.get("dedupe_checked") or "").strip():
+        dropped.append(f"findings[{i}] missing dedupe_checked")
+        continue
+    confidence = str(item.get("confidence") or "").strip().lower()
+    if confidence not in {"high", "med", "low"}:
+        dropped.append(f"findings[{i}] missing/invalid confidence")
+        continue
     if not title.startswith("["):
         title = f"[{lane}] {title}"
     severity = str(item.get("severity") or "med").strip().lower()
@@ -302,6 +310,7 @@ for i, item in enumerate(obj["findings"]):
             "title": title,
             "lane": lane,
             "severity": severity,
+            "confidence": confidence,
             "persona": str(item.get("persona") or "").strip().lower(),
             "scenario": str(item.get("scenario") or "").strip(),
             "goal_ids": goal_ids,
@@ -754,7 +763,14 @@ if not dry_run:
     )
 
 existing_proc = gh(
-    "issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state"
+    "issue",
+    "list",
+    "--state",
+    "all",
+    "--limit",
+    "200",
+    "--json",
+    "number,title,state,labels",
 )
 if existing_proc.returncode != 0:
     print(
@@ -769,6 +785,16 @@ except json.JSONDecodeError as exc:
     print(f"user-sim: invalid issue list JSON for dedupe: {exc}", file=sys.stderr)
     sys.exit(1)
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
+sys.path.insert(0, os.environ.get("SCRIPT_DIR", ".github/scripts"))
+from backlog_quality import backlog_snapshot
+
+backlog = backlog_snapshot(existing)
+remaining = backlog["remaining"]
+print(
+    f"user-sim: backlog pending={backlog['pending']}/{backlog['limit']} "
+    f"raw_ideas={backlog['raw_ideas']} specs_waiting={backlog['specs_waiting']} "
+    f"remaining_slots={remaining}"
+)
 
 created = []
 skipped = []
@@ -789,6 +815,9 @@ for finding in findings:
     if duplicate_of:
         skipped.append((cand_title, duplicate_of))
         continue
+    if len(created) >= remaining:
+        skipped.append((cand_title, f"backlog cap reached ({backlog['pending']}/{backlog['limit']})"))
+        continue
     seen.append((cand_title, cand_tokens))
 
     personaline = f"**Persona:** {finding['persona']}  " if finding["persona"] else ""
@@ -806,7 +835,8 @@ for finding in findings:
             "**Recommendation**",
             finding["recommendation"],
             "",
-            f"**Severity:** {finding['severity']} · **Goal(s):** {', '.join(finding['goal_ids'])}  ",
+            f"**Severity:** {finding['severity']} · **Confidence:** {finding['confidence']} · "
+            f"**Goal(s):** {', '.join(finding['goal_ids'])}  ",
             personaline + scenarioline + f"**Artifacts:** `scenario-*.json` + screenshots uploaded to the `{artifact_name}` workflow artifact ({artifact_dir})",
             "",
             f"**Dedupe check:** {finding['dedupe_checked'] or 'checked open/closed issues and graph'}",

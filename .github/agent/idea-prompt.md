@@ -83,6 +83,6 @@ markdown fences, no prose before/after:
 
 Rules:
 - At most 4 ideas. Fewer is better; zero is fine.
-- Every idea needs non-empty `goal_ids` (ids from `docs/GOALS.md`) and non-empty `evidence`.
+- Every idea needs non-empty `goal_ids` (ids from `docs/GOALS.md`), non-empty `evidence`, and a non-empty `dedupe_checked`. Incomplete ideas are dropped.
 - `lane` is only `feature`, `bug`, `test`, or `refactor` (docs/deps chores are out of scope).
 - Do not include solutions that invent new goals; use `goal_questions` for those.

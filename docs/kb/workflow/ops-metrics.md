@@ -3,7 +3,8 @@
 **Status:** Current
 
 The factory watches its own control plane so workflow failures, stale human-gated issues,
-and Actions budget burn do not sit unnoticed.
+Actions budget burn, backlog pressure, generator health, and generated-issue yield do not
+sit unnoticed.
 
 ## Workflow + script
 
@@ -31,6 +32,9 @@ covered ~2-3 days at this repo's scheduled-run volume) plus open issues/PRs:
 | Month-to-date (UTC calendar month) | completed runs and Actions minutes |
 | `agent:needs-human` | open count and oldest age; issues older than `STALE_NEEDS_HUMAN_HOURS` are flagged |
 | Open PRs | open count and count carrying blocking labels (`needs-revision`, `needs-goal-confirmation`, `blocked:conflict`, `blocked:dependency`) |
+| Backlog | pending open ideas + specs awaiting review (`idea`/`spec:ready-for-review`, excluding approved/declined) vs `backlog_max_pending`, raw ideas vs specs waiting, oldest pending age; alert at cap |
+| Generator yield (all time) | per `source:*` label: total, open, `spec:approved`, closed after approval, `idea:declined` — tracks which generators produce actionable work |
+| Generator health | last completed conclusion/time + 7d failure/run count for Idea scout, UX/user sims, prod/security audits, error monitor, security scan, live smoke, flake check, scoped red team; failing last runs alert and top failing workflows (7d) are listed |
 
 Missing or malformed timestamps are handled defensively (no crash, zero minutes).
 
@@ -44,6 +48,7 @@ Missing or malformed timestamps are handled defensively (no crash, zero minutes)
 | `FAILURE_RATE_ALERT_PCT` | `40` | Alert when 24h failure rate is at/above this |
 | `MIN_RUNS` | `5` | Minimum 24h counted runs (success + failed; skipped/neutral excluded) before failure-rate alerting |
 | `STALE_NEEDS_HUMAN_HOURS` | `24` | Age after which an open `agent:needs-human` issue is stale |
+| `BACKLOG_MAX_PENDING` | `docs/kb/concurrency.json` → `backlog_max_pending` (`15`) | Pending human-review backlog cap; digest alerts at cap and generators stop filing new ideas/specs above it |
 
 Threshold comparisons are inclusive (`>=`) for warning/freeze/failure alerts and strict
 (`>`) for "older than" stale issues.

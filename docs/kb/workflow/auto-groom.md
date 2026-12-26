@@ -56,7 +56,8 @@ Current edges: #5→#1, #7→#5, #3→#2, #4→#3, #6→#3+#5, #9→#5, #10→#1
 |---|---|---|
 | `groom_wip_limit` | 2 | Max concurrent auto-grooms (`agent:grooming`) |
 | `auto_groom_ideas` | true | Pre-groom raw `idea` issues while review buffer is low |
-| `spec_review_buffer` | 3 | Max `spec:ready-for-review` (not yet approved) specs to fill before pausing idea pre-grooming |
+| `spec_review_buffer` | 5 | Max `spec:ready-for-review` (not yet approved) specs to fill before pausing idea pre-grooming |
+| `backlog_max_pending` | 15 | Shared backlog cap for generators (`idea` + `spec:ready-for-review`, not approved/declined); digest alerts and generators pause filing when reached. Env `BACKLOG_MAX_PENDING` overrides |
 
 Env overrides for experiments: `SCHEDULER_GROOM_WIP_LIMIT`.
 

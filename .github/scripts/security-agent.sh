@@ -18,6 +18,7 @@ MAX_FINDINGS="${MAX_FINDINGS:-4}"
 ISSUE_ASSIGNEE="${ISSUE_ASSIGNEE:-sooflee}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+export SCRIPT_DIR
 PROMPT_SRC="$SCRIPT_DIR/../agent/security-prompt.md"
 raw_out="$(mktemp)"
 parsed_json="$(mktemp)"
@@ -80,6 +81,16 @@ for i, item in enumerate(obj["findings"]):
     ):
         dropped.append(f"findings[{i}] missing problem, attack_scenario, or recommendation")
         continue
+    confidence = str(item.get("confidence") or "").strip().lower()
+    if confidence not in {"high", "med", "low"}:
+        dropped.append(f"findings[{i}] missing/invalid confidence")
+        continue
+    disclosure = str(item.get("disclosure") or "private").strip().lower()
+    if disclosure not in {"public", "private"}:
+        disclosure = "private"
+    if not str(item.get("dedupe_checked") or "").strip():
+        dropped.append(f"findings[{i}] missing dedupe_checked")
+        continue
     if not title.startswith("["):
         title = f"[{lane}] {title}"
     severity = str(item.get("severity") or "med").strip().lower()
@@ -90,6 +101,8 @@ for i, item in enumerate(obj["findings"]):
             "title": title,
             "lane": lane,
             "severity": severity,
+            "confidence": confidence,
+            "disclosure": disclosure,
             "cwe": str(item.get("cwe") or "").strip(),
             "goal_ids": goal_ids,
             "problem": str(item["problem"]).strip(),
@@ -162,6 +175,9 @@ findings_file, repo, dry_run, assignee = (
     sys.argv[3] == "1",
     sys.argv[4],
 )
+sys.path.insert(0, os.environ.get("SCRIPT_DIR", ".github/scripts"))
+from backlog_quality import backlog_snapshot
+
 data = json.load(open(findings_file, encoding="utf-8"))
 findings = data.get("findings", [])
 
@@ -175,6 +191,7 @@ STEMS = {
     "requests": "request", "issues": "issue", "pages": "page", "users": "user", "tests": "test",
     "limits": "limit", "rate": "rate", "files": "file", "checks": "check",
 }
+SEVERITY_MAP = {"high": "high", "med": "medium", "low": "low"}
 
 
 def tokens(title: str) -> set[str]:
@@ -186,17 +203,93 @@ def jaccard(a: set[str], b: set[str]) -> float:
     return len(a & b) / len(a | b) if a and b else 0.0
 
 
-def gh(*args):
-    return subprocess.run(["gh", *args, "--repo", repo], capture_output=True, text=True)
+def gh(*args, input_text=None):
+    return subprocess.run(
+        ["gh", *args, "--repo", repo],
+        input=input_text,
+        capture_output=True,
+        text=True,
+    )
 
 
-existing = json.loads(
-    gh("issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state").stdout
-    or "[]"
+def list_advisories():
+    proc = subprocess.run(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/security-advisories?state=all&per_page=100",
+            "--paginate",
+            "--slurp",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return None
+    try:
+        pages = json.loads(proc.stdout or "[]")
+    except json.JSONDecodeError:
+        return None
+    items = []
+    if isinstance(pages, dict):
+        pages = [pages]
+    for page in pages if isinstance(pages, list) else []:
+        if isinstance(page, list):
+            items.extend(item for item in page if isinstance(item, dict))
+    return items
+
+
+def finding_body(finding):
+    lines = [
+        finding["problem"],
+        "",
+        "**Evidence**",
+        *[f"- {item}" for item in finding["evidence"]],
+        "",
+        "**Attack scenario**",
+        finding["attack_scenario"],
+        "",
+        "**Recommendation**",
+        finding["recommendation"],
+        "",
+        f"**Severity:** {finding['severity']} · **Confidence:** {finding['confidence']}"
+        + (f" · **CWE:** {finding['cwe']}" if finding["cwe"] else "")
+        + "  ",
+        f"**Goal(s):** {', '.join(finding['goal_ids'])}",
+        "",
+        f"**Dedupe check:** {finding['dedupe_checked']}",
+    ]
+    return "\n".join(lines)
+
+
+existing_proc = gh(
+    "issue",
+    "list",
+    "--state",
+    "all",
+    "--limit",
+    "200",
+    "--json",
+    "number,title,state,labels",
 )
-existing_titles = [(int(i["number"]), i["title"], i.get("state", "")) for i in existing]
+existing = json.loads(existing_proc.stdout or "[]") if existing_proc.returncode == 0 else []
+existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
+backlog = backlog_snapshot(existing)
+remaining = backlog["remaining"]
+private_findings = [f for f in findings if f.get("disclosure") == "private"]
+advisories = []
+advisory_listing_failed = False
+if private_findings:
+    advisories = list_advisories()
+    if advisories is None:
+        advisory_listing_failed = True
+        print(
+            "security-agent: advisory listing failed; skipping private filing to avoid duplicates",
+            file=sys.stderr,
+        )
 
 created = []
+private_reports = []
 skipped = []
 seen = []
 for finding in findings:
@@ -212,35 +305,77 @@ for finding in findings:
         if cand_tokens and (cand_tokens == prev_tokens or jaccard(cand_tokens, prev_tokens) >= 0.6):
             duplicate_of = f"another finding in this run ('{prev_title}')"
             break
+    if finding.get("disclosure") == "private":
+        if advisory_listing_failed:
+            skipped.append((cand_title, "advisory listing failed"))
+            continue
+        for advisory in advisories:
+            other = tokens(str(advisory.get("summary") or ""))
+            if cand_tokens and (cand_tokens == other or jaccard(cand_tokens, other) >= 0.6):
+                duplicate_of = (
+                    f"advisory {advisory.get('ghsa_id') or advisory.get('id')} "
+                    f"({advisory.get('state')})"
+                )
+                break
     if duplicate_of:
         skipped.append((cand_title, duplicate_of))
         continue
     seen.append((cand_title, cand_tokens))
 
-    body_lines = [
-        finding["problem"],
-        "",
-        "**Evidence**",
-        *[f"- {item}" for item in finding["evidence"]],
-        "",
-        "**Attack scenario**",
-        finding["attack_scenario"],
-        "",
-        "**Recommendation**",
-        finding["recommendation"],
-        "",
-        f"**Severity:** {finding['severity']}"
-        + (f" · **CWE:** {finding['cwe']}" if finding["cwe"] else "")
-        + f"  ",
-        f"**Goal(s):** {', '.join(finding['goal_ids'])}",
-        "",
-        f"**Dedupe check:** {finding['dedupe_checked'] or 'checked open/closed issues and repo docs'}",
-        "",
-        "---",
-        "_Proposed by the Security audit agent (read-only; no production probing). Triage: "
-        "add `groom` to turn this into a spec, or close it. Nothing is built without human approval._",
-    ]
-    body = "\n".join(body_lines)
+    body = finding_body(finding)
+    if finding.get("disclosure") == "private":
+        payload = {
+            "summary": cand_title[:200],
+            "description": body,
+            "severity": SEVERITY_MAP.get(finding["severity"], "medium"),
+            "vulnerabilities": [
+                {
+                    "package": {"ecosystem": "other", "name": "homebar"},
+                    "vulnerable_version_range": "<= main",
+                }
+            ],
+        }
+        if dry_run:
+            print("[dry-run] would file private draft advisory")
+            private_reports.append({"status": "would-create"})
+            continue
+        proc = subprocess.run(
+            [
+                "gh",
+                "api",
+                "--method",
+                "POST",
+                f"repos/{repo}/security-advisories",
+                "--input",
+                "-",
+            ],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            print("security-agent: failed to file a private draft advisory", file=sys.stderr)
+            private_reports.append({"status": "failed"})
+            continue
+        private_reports.append({"status": "created"})
+        print("security-agent: filed a private draft advisory")
+        continue
+
+    if len(created) >= remaining:
+        skipped.append((cand_title, f"backlog cap reached ({backlog['pending']}/{backlog['limit']})"))
+        continue
+    body = "\n".join(
+        [
+            body,
+            "",
+            "**Disclosure:** public (non-exploitable hardening)  ",
+            "**Goal(s):** " + ", ".join(finding["goal_ids"]),
+            "",
+            "---",
+            "_Proposed by the Security audit agent (read-only; no production probing). Triage: "
+            "add `groom` to turn this into a spec, or close it. Nothing is built without human approval._",
+        ]
+    )
     if dry_run:
         print(f"[dry-run] would create: {cand_title}")
         created.append({"title": cand_title, "url": "(dry-run)"})
@@ -272,7 +407,10 @@ for finding in findings:
     print(f"created: {url}")
 
 print(f"security-agent: scan_summary: {data.get('scan_summary', '')}")
-print(f"security-agent: created={len(created)} skipped={len(skipped)}")
+print(
+    f"security-agent: created={len(created)} private_advisories={len(private_reports)} "
+    f"skipped={len(skipped)} backlog={backlog['pending']}/{backlog['limit']}"
+)
 for title, reason in skipped:
     print(f"  skipped '{title}': {reason}")
 
@@ -280,11 +418,20 @@ summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary_path:
     lines = ["## Security audit", "", data.get("scan_summary", ""), ""]
     if created:
-        lines += ["### Security findings opened"] + [f"- [{c['title']}]({c['url']})" for c in created]
-    else:
+        lines += ["### Public hardening findings opened"] + [
+            f"- [{c['title']}]({c['url']})" for c in created
+        ]
+    if private_reports:
+        lines += [
+            f"- {len(private_reports)} private draft advisory(ies) handled in Security → Advisories "
+            "(details withheld)"
+        ]
+    if not created and not private_reports:
         lines += ["_No new security findings met the bar this run._"]
     if skipped:
-        lines += ["", "### Skipped (dedupe/validation)"] + [f"- {t} — {r}" for t, r in skipped]
+        lines += ["", "### Skipped (dedupe/validation/capacity)"] + [
+            f"- {t} — {r}" for t, r in skipped
+        ]
     with open(summary_path, "a", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
 PY

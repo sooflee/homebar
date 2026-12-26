@@ -100,6 +100,7 @@ def _finding(title: str, **overrides: object) -> dict:
         "title": title,
         "lane": "bug",
         "severity": "high",
+        "confidence": "high",
         "persona": "guest",
         "scenario": "guest-orders",
         "goal_ids": ["G1"],
@@ -226,6 +227,7 @@ def test_prompt_defines_both_phases_and_required_contract() -> None:
         "reproduction_steps",
         "evidence",
         "severity",
+        "confidence",
     )
     for field in fields:
         assert field in text
@@ -363,6 +365,7 @@ fi
     assert "**Evidence" in body
     assert "scenario-guest-orders.json step 2" in body
     assert "**Severity:** high" in body
+    assert "**Confidence:** high" in body
     assert "G1" in body
 
 
@@ -476,6 +479,7 @@ def test_findings_are_validated_and_clamped(tmp_path: Path) -> None:
             _finding("[bug] Missing evidence", evidence=[]),
             _finding("[bug] Missing goals", goal_ids=[]),
             _finding("[bug] Missing repro", reproduction_steps=[]),
+            _finding("[bug] Missing confidence", confidence=""),
             _finding("[bug] Alpha widget crash", evidence=["a.json"]),
             _finding("[bug] Beta checkout spinner", evidence=["b.json"]),
             _finding("[bug] Gamma receipt blank", evidence=["c.json"]),
@@ -870,3 +874,33 @@ def test_playwright_runner_rejects_unsafe_goto_bypass(tmp_path: Path) -> None:
     assert artifact["steps"][0]["status"] == "error"
     assert "blocked unsafe goto url" in artifact["steps"][0]["error"]
     assert state["gotoCalls"] == ["/b/demo-bar"]
+
+
+def test_backlog_capacity_guard_skips_filing_when_full(tmp_path: Path) -> None:
+    full_backlog = [
+        {
+            "number": i,
+            "title": f"[idea] Pending idea {i}",
+            "state": "OPEN",
+            "labels": [{"name": "idea"}],
+        }
+        for i in range(1, 16)
+    ]
+    findings = {
+        "summary": "One bug.",
+        "scenarios": [],
+        "findings": [_finding("[bug] New finding beyond backlog cap")],
+    }
+    env = _setup(
+        tmp_path,
+        findings=findings,
+        existing=full_backlog,
+        BACKLOG_MAX_PENDING="15",
+    )
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    assert "backlog pending=15/15" in result.stdout
+    assert "created=0" in result.stdout
+    assert "backlog cap reached" in result.stdout
+    gh_calls = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "issue create" not in gh_calls

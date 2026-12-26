@@ -1,9 +1,10 @@
 name: Security audit
 
 # Read-only security agent: reviews auth, routes, data isolation, public endpoints, headers,
-# error/telemetry privacy, CI workflows and secrets for concrete security gaps and opens a
-# few evidence-backed `idea` issues labeled `security` + `source:security-audit` for human
-# triage. Never writes code, opens PRs, or probes production. Weekly + manual.
+# error/telemetry privacy, CI workflows and secrets for concrete security gaps. Exploitable
+# findings are filed privately as draft security advisories; non-exploitable hardening
+# findings open `idea` issues labeled `security` + `source:security-audit`. Never writes code,
+# opens PRs, or probes production. Weekly + manual.
 on:
   schedule:
     - cron: "0 5 * * 1"
@@ -18,6 +19,7 @@ on:
 permissions:
   contents: read
   issues: write
+  security-events: write
   pull-requests: read
   actions: read
 

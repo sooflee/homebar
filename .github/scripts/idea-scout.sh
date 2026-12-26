@@ -16,6 +16,7 @@ DRY_RUN="${DRY_RUN:-0}"
 MAX_IDEAS="${MAX_IDEAS_PER_RUN:-4}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+export SCRIPT_DIR
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PROMPT_SRC="$SCRIPT_DIR/../agent/idea-prompt.md"
 raw_out="$(mktemp)"
@@ -87,6 +88,9 @@ for i, idea in enumerate(obj["ideas"]):
         continue
     if not str(idea.get("problem") or "").strip() or not str(idea.get("proposed_outcome") or "").strip():
         dropped.append(f"ideas[{i}] missing problem or proposed_outcome")
+        continue
+    if not str(idea.get("dedupe_checked") or "").strip():
+        dropped.append(f"ideas[{i}] missing dedupe_checked")
         continue
     if not title.startswith("["):
         title = f"[{lane}] {title}"
@@ -203,10 +207,30 @@ def gh(*args, check=False):
     return proc
 
 
+sys.path.insert(0, os.environ.get("SCRIPT_DIR", ".github/scripts"))
+from backlog_quality import backlog_snapshot
+
 existing = json.loads(
-    gh("issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state").stdout or "[]"
+    gh(
+        "issue",
+        "list",
+        "--state",
+        "all",
+        "--limit",
+        "200",
+        "--json",
+        "number,title,state,labels",
+    ).stdout
+    or "[]"
 )
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
+backlog = backlog_snapshot(existing)
+remaining = backlog["remaining"]
+print(
+    f"idea-scout: backlog pending={backlog['pending']}/{backlog['limit']} "
+    f"raw_ideas={backlog['raw_ideas']} specs_waiting={backlog['specs_waiting']} "
+    f"remaining_slots={remaining}"
+)
 
 created = []
 skipped = []
@@ -229,6 +253,9 @@ for idea in ideas:
             break
     if duplicate_of:
         skipped.append((cand_title, duplicate_of))
+        continue
+    if len(created) >= remaining:
+        skipped.append((cand_title, f"backlog cap reached ({backlog['pending']}/{backlog['limit']})"))
         continue
     seen.append((cand_title, cand_tokens))
 
