@@ -278,6 +278,15 @@ jobs:
           find /tmp/apply-workspace -name .git -prune -exec rm -rf {} + 2>/dev/null || true
           find /tmp/apply-workspace -type l -delete
 
+      - name: Check out PR head for verification
+        env:
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+        run: |
+          # Public repo: fetch the PR branch read-only without retaining credentials.
+          git fetch -q origin "refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
+          git checkout -q -B "${BRANCH}" "$HEAD_SHA"
+
       - name: Apply fixed workspace artifact
         run: |
           git ls-files -z | xargs -0 rm -f
