@@ -85,6 +85,47 @@ test('back link stays visible while settings load and after a load error', async
   await expect(page.getByRole('heading', { name: barName })).toBeVisible()
 })
 
+test('slug field explains guest-link impact and previews changes before saving', async ({
+  context,
+  page,
+}) => {
+  const id = uniqueId()
+  const { slug } = await signupAdmin(context, id)
+  const newSlug = `party-bar-${id}`
+
+  await page.goto('/admin/settings')
+  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+
+  const slugInput = page.getByLabel('Slug')
+  await expect(slugInput).toHaveValue(slug)
+  await expect(slugInput).toHaveAttribute('aria-describedby', 'settings-slug-hint')
+  const hint = page.locator('#settings-slug-hint')
+  await expect(hint).toBeVisible()
+  await expect(hint).toContainText('guest link and QR code')
+  await expect(hint).toContainText('breaks links already shared')
+  await expect(page.locator('#settings-slug-change')).toHaveCount(0)
+  await screenshot(page, 'admin-settings-slug-helper.png')
+
+  await slugInput.fill(newSlug)
+  const warning = page.locator('#settings-slug-change')
+  await expect(warning).toBeVisible()
+  await expect(warning).toHaveAttribute('aria-live', 'polite')
+  await expect(warning).toContainText(`/b/${slug}`)
+  await expect(warning).toContainText(`/b/${newSlug}`)
+  await expect(warning).toContainText('already shared will stop working')
+  await screenshot(page, 'admin-settings-slug-warning.png')
+
+  await page.getByRole('button', { name: 'Save settings' }).click()
+  await expect(page.getByRole('status')).toHaveText('Settings saved.')
+  await expect(page.locator('#settings-slug-change')).toHaveCount(0)
+  await expect(page.locator('.guest-link')).toContainText(`/b/${newSlug}`)
+  await expect(page.getByRole('link', { name: 'View guest menu' })).toHaveAttribute(
+    'href',
+    `/b/${newSlug}`,
+  )
+  await screenshot(page, 'admin-settings-slug-saved.png')
+})
+
 test('signed-out visitor is redirected from settings to login', async ({ page }) => {
   await page.goto('/admin/settings')
   await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Fsettings$/)
