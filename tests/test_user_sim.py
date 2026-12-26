@@ -498,6 +498,27 @@ def test_findings_are_validated_and_clamped(tmp_path: Path) -> None:
     assert "dropped finding" in result.stderr
     gh_calls = (tmp_path / "gh.log").read_text(encoding="utf-8")
     assert gh_calls.count("issue create") == 2
+    assert "Alpha widget crash" in gh_calls
+    assert "Beta checkout spinner" in gh_calls
+    assert "Missing confidence" not in gh_calls
+    assert "Missing dedupe" not in gh_calls
+
+
+def test_confidence_and_dedupe_gates_drop_all_findings(tmp_path: Path) -> None:
+    findings = {
+        "summary": "Invalid findings only.",
+        "scenarios": [],
+        "findings": [
+            _finding("[bug] Missing confidence", confidence=""),
+            _finding("[bug] Missing dedupe", dedupe_checked=""),
+        ],
+    }
+    env = _setup(tmp_path, findings=findings)
+    result = _run(env)
+    assert result.returncode == 0, result.stderr
+    assert "created=0" in result.stdout
+    gh_calls = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "issue create" not in gh_calls
 
 
 def test_dry_run_dedupes_existing_and_in_run_duplicates(tmp_path: Path) -> None:

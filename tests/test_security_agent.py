@@ -435,3 +435,17 @@ def test_cap_skipped_public_finding_does_not_suppress_matching_private_advisory(
     assert "private_advisories=1" in proc.stdout
     assert (cap_dir / "advisory.json").is_file()
     assert "issue create" not in (cap_dir / "gh.log").read_text(encoding="utf-8")
+
+
+def test_high_severity_public_classification_is_forced_private(tmp_path: Path) -> None:
+    finding = _public_finding("[bug] High severity supposed public")
+    finding["severity"] = "high"
+    finding["disclosure"] = "public"
+    proc, payload, _, gh_log = _run(
+        tmp_path, {"scan_summary": "ok", "findings": [finding]}
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "created=0" in proc.stdout
+    assert "private_advisories=1" in proc.stdout
+    assert payload.is_file()
+    assert "issue create" not in gh_log.read_text(encoding="utf-8")

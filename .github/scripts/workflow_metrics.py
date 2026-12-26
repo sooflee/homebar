@@ -823,7 +823,14 @@ def main(argv: list[str] | None = None) -> int:
     # ops:freeze to pause builds; neither should duplicate or mutate an unrelated issue.
     # Untrusted external issues are excluded even if retitled to match (public repo).
     open_issues = fetch_open_issues(repo)
-    all_issues = fetch_all_issues(repo)
+    try:
+        all_issues = fetch_all_issues(repo)
+    except (RuntimeError, OSError, json.JSONDecodeError) as exc:
+        print(
+            f"ops-metrics: warning: all-issues fetch failed; backlog/yield degraded: {exc}",
+            file=sys.stderr,
+        )
+        all_issues = open_issues
     assignee = os.environ.get("ISSUE_ASSIGNEE", "sooflee").strip() or "sooflee"
 
     report = build_report(runs, needs_human_issues, prs, now, config, all_issues=all_issues)

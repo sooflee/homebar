@@ -100,6 +100,10 @@ for i, item in enumerate(obj["findings"]):
     severity = str(item.get("severity") or "med").strip().lower()
     if severity not in allowed_sev:
         severity = "med"
+    if severity == "high":
+        # High-severity security findings are exploitable by definition; never trust a
+        # model's "public" classification to expose details in a public issue.
+        disclosure = "private"
     valid.append(
         {
             "title": title,
@@ -148,7 +152,8 @@ while true; do
 
   agent_err="$(mktemp)"
   set +e
-  AGENT_MODE=read "$SCRIPT_DIR/agent-run.sh" "$current_prompt" > "$raw_out" 2> "$agent_err"
+  env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE=read \
+    "$SCRIPT_DIR/agent-run.sh" "$current_prompt" > "$raw_out" 2> "$agent_err"
   rc=$?
   set -e
   if [ "$rc" -ne 0 ]; then

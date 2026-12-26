@@ -955,3 +955,27 @@ def test_fetch_all_issues_unwraps_pages_filters_prs_and_normalizes(monkeypatch: 
     assert args[0] == "api"
     assert "repos/sooflee/homebar/issues?state=all&per_page=100" in args[1]
     assert "--paginate" in args and "--slurp" in args
+
+
+def test_all_issues_fetch_failure_does_not_block_freeze_guard(monkeypatch: Any) -> None:
+    wm = _load()
+    now = datetime.now(UTC)
+    runs = [_run(now - timedelta(minutes=1), 1800.0)]
+    calls: list[tuple[str, ...]] = []
+
+    def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        if args[:1] == ("api",) and "actions/runs" in args[1]:
+            return subprocess.CompletedProcess(args, 0, json.dumps([{"workflow_runs": runs}]), "")
+        if args[:1] == ("api",) and "issues?state=all" in args[1]:
+            return subprocess.CompletedProcess(args, 1, "", "HTTP 500")
+        if args[:2] == ("issue", "create"):
+            return subprocess.CompletedProcess(args, 0, "https://x/y/issues/99\n", "")
+        return subprocess.CompletedProcess(args, 0, "[]", "")
+
+    monkeypatch.setattr(wm, "gh", fake_gh)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.delenv("DRY_RUN", raising=False)
+    assert wm.main([]) == 0
+    creates = [args for args in calls if args[:2] == ("issue", "create")]
+    assert any(wm.FREEZE_TITLE in args for args in creates)
