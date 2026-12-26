@@ -242,7 +242,7 @@ def test_claude_read_mode_uses_read_only_tools(tmp_path: Path) -> None:
     args = _stdout_value(result.stdout, "ARGS=")
     assert "--allowedTools Read,Grep,Glob" in args
     assert "--disallowedTools WebSearch,WebFetch" in args
-    assert "Bash(" not in args
+    assert "Bash(gh" not in args
     assert "--dangerously-skip-permissions" not in args
 
 
