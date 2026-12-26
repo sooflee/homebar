@@ -19,7 +19,8 @@
   font-weight: 600;
 }
 
-.admin-guest-share {
+.admin-guest-share,
+.admin-quick-start {
   margin-top: 1.5rem;
   padding: 1rem;
   border: 1px solid #d9ccb8;
@@ -28,10 +29,35 @@
   overflow-wrap: anywhere;
 }
 
-.admin-guest-share h2 {
+.admin-guest-share h2,
+.admin-quick-start h2 {
   margin: 0 0 0.75rem;
   font-size: 1.15rem;
   color: var(--ink);
+}
+
+.admin-quick-start ol {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.admin-quick-start li + li {
+  margin-top: 0.85rem;
+}
+
+.admin-quick-start li p {
+  margin: 0.25rem 0;
+  line-height: 1.5;
+}
+
+.admin-quick-start a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .admin-guest-url {
@@ -65,7 +91,8 @@
 }
 
 .admin-copy-button:focus-visible,
-.admin-guest-url a:focus-visible {
+.admin-guest-url a:focus-visible,
+.admin-quick-start a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -103,6 +130,12 @@
     grid-row: 1 / span 5;
     align-self: start;
     margin-top: 0;
+  }
+
+  .admin-quick-start {
+    grid-column: 1;
+    grid-row: 7;
+    margin-top: 1.5rem;
   }
 
   .admin-logout {

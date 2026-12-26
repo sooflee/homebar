@@ -83,6 +83,51 @@ describe('AdminPage', () => {
     expect(queueLink.getAttribute('href')).toBe('/staff/queue')
   })
 
+  it('shows a host quick-start card with the three party setup steps', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => adminPayload(),
+      }),
+    )
+
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    )
+
+    const region = await screen.findByRole('region', { name: 'Host quick-start' })
+    expect(within(region).getByText('Three things to do before guests arrive:')).toBeTruthy()
+    expect(within(region).getByText('Share the guest menu')).toBeTruthy()
+    expect(
+      within(region).getByText('Copy the guest link or let guests scan the QR code.'),
+    ).toBeTruthy()
+    expect(within(region).getByText('Create a shift code', { selector: 'strong' })).toBeTruthy()
+    expect(
+      within(region).getByText(
+        'Give staff a shift code so they can sign in to the queue and menu.',
+      ),
+    ).toBeTruthy()
+    expect(within(region).getByText('Open the guest menu')).toBeTruthy()
+    expect(
+      within(region).getByText('Preview exactly what guests see on their phones.'),
+    ).toBeTruthy()
+
+    expect(
+      within(region).getByRole('link', { name: 'Guest link and QR' }).getAttribute('href'),
+    ).toBe('#guest-menu-share')
+    expect(
+      within(region).getByRole('link', { name: 'Create a shift code' }).getAttribute('href'),
+    ).toBe('/admin/shift-codes')
+    expect(
+      within(region).getByRole('link', { name: 'Open guest menu' }).getAttribute('href'),
+    ).toBe('/b/demo-bar')
+    expect(document.getElementById('guest-menu-share')).toBeTruthy()
+  })
+
   it('retries a transient /api/auth/me failure in place', async () => {
     const fetchMock = vi
       .fn()

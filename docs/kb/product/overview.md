@@ -18,7 +18,10 @@ deployment — bars are isolated by slug and staff sessions.
 
 ## Flow
 
-1. Host signs up, gets a bar slug, adds menu and creates shift codes.
+1. Host signs up, gets a bar slug, adds menu and creates shift codes. The `/admin` dashboard
+   shows a static "Host quick-start" card with three setup steps: share the guest menu
+   (anchor to the guest link/QR card), create a shift code, and open the guest menu to
+   preview what guests see.
 2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. Staff can also
    create a walk-up order for a guest from `/staff/queue` using the inline "New walk-up order"
    form (optional guest name, available menu drinks and quantities, plus optional order and

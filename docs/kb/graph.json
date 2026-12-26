@@ -135,6 +135,19 @@
       ]
     },
     {
+      "id": "cap:host-quick-start",
+      "type": "capability",
+      "label": "Host quick-start card on the admin dashboard",
+      "status": "done",
+      "paths": [
+        "frontend/src/pages/AdminPage.tsx",
+        "frontend/src/pages/AdminPage.css",
+        "frontend/src/test/AdminPage.test.tsx",
+        "frontend/e2e/admin-quick-start.spec.ts",
+        "docs/kb/product/overview.md"
+      ]
+    },
+    {
       "id": "cap:shift-auth",
       "type": "capability",
       "label": "Staff shift-code auth and role guards",
@@ -1657,6 +1670,11 @@
     {
       "from": "goal:host-control",
       "to": "cap:admin-subpage-navigation",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:host-quick-start",
       "rel": "requires"
     },
     {
