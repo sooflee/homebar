@@ -5,6 +5,12 @@ name: Fix checks
 # pushes a fix (as the AGENT_PUSH_TOKEN identity) so checks re-run. If it can't fix it or the
 # attempt cap is reached, the PR is labeled `agent:needs-human` with a summary comment.
 # Goal-alignment failures are deliberately NOT auto-fixed — those need a human goal decision.
+#
+# Security boundary: prompt-injected PR content and the shell-capable write agent run only
+# in tokenless jobs (agent / verify, contents: read, model credentials only). GitHub tokens
+# exist only in prepare (reads + attempt-cap comment) and publish (commit/push + comments),
+# which never run agent-run.sh or untrusted build/test commands. Context crosses job
+# boundaries as artifacts and the verified workspace is validated before extraction.
 on:
   workflow_run:
     workflows: ["CI", "Review"]
@@ -22,18 +28,23 @@ on:
         type: choice
         options: ["false", "true"]
 
-permissions:
-  actions: read
-  contents: read
-  issues: write
-  pull-requests: write
+permissions: {}
 
 concurrency:
   group: fix-${{ github.event.workflow_run.head_branch || inputs.pr_number }}
   cancel-in-progress: false
 
+env:
+  GITHUB_REPOSITORY: ${{ github.repository }}
+  GH_REPO: ${{ github.repository }}
+  AGENT: ${{ vars.AGENT_FIX || vars.AGENT || 'deepseek' }}
+  AGENT_MODEL: ${{ vars.AGENT_MODEL_FIX || vars.AGENT_MODEL }}
+  GIT_CONFIG_GLOBAL: /tmp/homebar-gitconfig
+  GIT_CONFIG_SYSTEM: /dev/null
+  GIT_ATTR_NOSYSTEM: "1"
+
 jobs:
-  fix:
+  prepare:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.head_repository.full_name == github.repository &&
@@ -41,23 +52,80 @@ jobs:
        github.event.workflow_run.event == 'pull_request' &&
        !startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      GITHUB_REPOSITORY: ${{ github.repository }}
-      GH_REPO: ${{ github.repository }}
-      AGENT: ${{ vars.AGENT_FIX || vars.AGENT || 'deepseek' }}
-      AGENT_MODEL: ${{ vars.AGENT_MODEL_FIX || vars.AGENT_MODEL }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      should_fix: ${{ steps.prepare.outputs.should_fix }}
+      pr_number: ${{ steps.prepare.outputs.pr_number }}
+      issue_number: ${{ steps.prepare.outputs.issue_number }}
+      branch: ${{ steps.prepare.outputs.branch }}
+      head_sha: ${{ steps.prepare.outputs.head_sha }}
+      attempt: ${{ steps.prepare.outputs.attempt }}
+      max_attempts: ${{ steps.prepare.outputs.max_attempts }}
     steps:
-      # fix-checks.sh switches git auth to PUSH_TOKEN; checkout v7 persists its token in a
-      # separate includeIf file that local `git config --unset` cannot clear.
+      # Check out main, then pin to the dispatched workflow commit ($GITHUB_SHA) so the
+      # harness tarball is taken from exactly the commit this run was started from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Save fixer harness from main
-        run: cp -r .github /tmp/harness
+      - name: Pin checkout to dispatched commit
+        run: git checkout -q "$GITHUB_SHA"
+
+      - name: Package trusted harness tarball
+        run: |
+          rm -f /tmp/harness.tar.gz
+          tar -czf /tmp/harness.tar.gz -C .github .
+
+      - name: Upload harness artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: harness
+          path: /tmp/harness.tar.gz
+          if-no-files-found: error
+
+      - name: Prepare fix context (bounded attempts)
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          FAILED_RUN_ID: ${{ github.event.workflow_run.id }}
+          FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
+          FAILED_WORKFLOW: ${{ github.event.workflow_run.name }}
+          FAILED_EVENT: ${{ github.event.workflow_run.event }}
+          MAX_FIX_ATTEMPTS: "2"
+          FORCE: ${{ inputs.force == 'true' && '1' || '0' }}
+        run: bash .github/scripts/fix-checks.sh prepare
+
+      - name: Upload fix context artifact
+        if: steps.prepare.outputs.should_fix == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fix-context
+          path: /tmp/fix-context.md
+          if-no-files-found: error
+
+  agent:
+    needs: prepare
+    if: needs.prepare.outputs.should_fix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted main for setup
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
@@ -74,27 +142,333 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
           restore-keys: ${{ runner.os }}-playwright-
 
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Extract harness
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+
+      # Install before checking out untrusted PR content: npm reads package/.npmrc config
+      # from the repo root, so cwd must still be the trusted main checkout.
+      - name: Install agent CLI
+        run: bash /tmp/harness/scripts/install-agent-cli.sh
+
+      - name: Download fix context artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: fix-context
+          path: /tmp
+
+      - name: Checkout PR branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Install dependencies and Playwright Chromium
         run: |
           uv sync --frozen
           (cd frontend && npm ci && npx playwright install --with-deps chromium)
 
-      - name: Install agent CLI
-        run: bash /tmp/harness/scripts/install-agent-cli.sh
-
-      - name: Repair failing checks (bounded attempts)
+      - name: Run fixer agent (write mode, tokenless)
         env:
-          GH_TOKEN: ${{ github.token }}
-          PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
-          PR_NUMBER: ${{ inputs.pr_number }}
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          FAILED_RUN_ID: ${{ github.event.workflow_run.id }}
-          FAILED_SHA: ${{ github.event.workflow_run.head_sha }}
-          FAILED_WORKFLOW: ${{ github.event.workflow_run.name }}
-          FAILED_EVENT: ${{ github.event.workflow_run.event }}
-          MAX_FIX_ATTEMPTS: "2"
-          FORCE: ${{ inputs.force == 'true' && '1' || '0' }}
+          AGENT_MODE: write
+          PR_NUMBER: ${{ needs.prepare.outputs.pr_number }}
+          ISSUE_NUMBER: ${{ needs.prepare.outputs.issue_number }}
+          FIX_CONTEXT_FILE: /tmp/fix-context.md
+          FIX_SUMMARY_FILE: /tmp/fix-runtime/agent-summary.txt
+          FIX_AGENT_RC_FILE: /tmp/fix-runtime/agent-rc
+          FIX_AGENT_STDERR_FILE: /tmp/fix-runtime/agent-stderr.log
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: bash /tmp/harness/scripts/fix-checks.sh
+        run: |
+          # fix-checks.sh agent invokes /tmp/harness/scripts/agent-run.sh in write mode
+          # with the pre-fetched context artifact and no GitHub tokens.
+          bash /tmp/harness/scripts/fix-checks.sh agent
+
+      - name: Package fixed workspace artifact
+        run: |
+          rm -f /tmp/fixed-workspace.tar.gz
+          tar -czf /tmp/fixed-workspace.tar.gz \
+            --exclude=./.git \
+            --exclude=./.venv \
+            --exclude=./node_modules \
+            --exclude=./frontend/node_modules \
+            --exclude=./frontend/dist \
+            --exclude=./frontend/test-results \
+            --exclude=./frontend/playwright-report \
+            --exclude='__pycache__' \
+            --exclude='.pytest_cache' \
+            --exclude='.ruff_cache' \
+            --exclude='.mypy_cache' \
+            --exclude=./coverage \
+            -C . .
+
+      - name: Package agent runtime artifact
+        if: always()
+        run: |
+          mkdir -p /tmp/fix-runtime
+          [ -f /tmp/fix-runtime/agent-rc ] || printf '1\n' > /tmp/fix-runtime/agent-rc
+          [ -f /tmp/fix-runtime/agent-summary.txt ] || : > /tmp/fix-runtime/agent-summary.txt
+          [ -f /tmp/fix-runtime/agent-stderr.log ] || : > /tmp/fix-runtime/agent-stderr.log
+          tar -czf /tmp/agent-runtime.tar.gz -C /tmp/fix-runtime .
+
+      - name: Upload fixed workspace artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fixed-workspace
+          path: /tmp/fixed-workspace.tar.gz
+          if-no-files-found: error
+
+      - name: Upload agent runtime artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: agent-runtime
+          path: /tmp/agent-runtime.tar.gz
+          if-no-files-found: error
+
+  verify:
+    needs: [prepare, agent]
+    if: needs.agent.result == 'success' && needs.prepare.outputs.should_fix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout trusted main for setup
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-
+
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Extract harness
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+
+      - name: Download fixed workspace artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: fixed-workspace
+          path: /tmp/workspace-download
+
+      - name: Validate fixed workspace artifact
+        run: |
+          rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
+          python3 /tmp/harness/scripts/validate_artifact_tar.py "/tmp/workspace-download/fixed-workspace.tar.gz"
+          tar --no-same-owner --no-same-permissions -xzf /tmp/workspace-download/fixed-workspace.tar.gz -C /tmp/apply-workspace
+          # Artifact content is untrusted: strip any .git internals and symlinks.
+          find /tmp/apply-workspace -name .git -prune -exec rm -rf {} + 2>/dev/null || true
+          find /tmp/apply-workspace -type l -delete
+
+      - name: Checkout PR branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Apply fixed workspace artifact
+        run: |
+          git ls-files -z | xargs -0 rm -f
+          cp -a /tmp/apply-workspace/. .
+
+      - name: Install dependencies and Playwright Chromium
+        run: |
+          uv sync --frozen
+          (cd frontend && npm ci && npx playwright install --with-deps chromium)
+
+      - name: Run verification (tokenless)
+        env:
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+          PR_NUMBER: ${{ needs.prepare.outputs.pr_number }}
+          ATTEMPT: ${{ needs.prepare.outputs.attempt }}
+          FIX_CHECK_LOG: /tmp/fix-verify-runtime/check.log
+          FIX_CHECK_TAIL_FILE: /tmp/fix-verify-runtime/check-tail.log
+          FIX_VERIFY_RC_FILE: /tmp/fix-verify-runtime/verify-rc
+          FIX_VERIFY_REASON_FILE: /tmp/fix-verify-runtime/reason.txt
+          FIX_VERIFY_BASE_FILE: /tmp/fix-verify-runtime/base-sha
+        run: bash /tmp/harness/scripts/fix-checks.sh verify
+
+      - name: Package verified workspace artifact
+        run: |
+          rm -f /tmp/verified-workspace.tar.gz
+          tar -czf /tmp/verified-workspace.tar.gz \
+            --exclude=./.git \
+            --exclude=./.venv \
+            --exclude=./node_modules \
+            --exclude=./frontend/node_modules \
+            --exclude=./frontend/dist \
+            --exclude=./frontend/test-results \
+            --exclude=./frontend/playwright-report \
+            --exclude='__pycache__' \
+            --exclude='.pytest_cache' \
+            --exclude='.ruff_cache' \
+            --exclude='.mypy_cache' \
+            --exclude=./coverage \
+            -C . .
+
+      - name: Package verify runtime artifact
+        if: always()
+        run: |
+          mkdir -p /tmp/fix-verify-runtime
+          [ -f /tmp/fix-verify-runtime/verify-rc ] || printf '1\n' > /tmp/fix-verify-runtime/verify-rc
+          touch /tmp/fix-verify-runtime/reason.txt /tmp/fix-verify-runtime/base-sha \
+            /tmp/fix-verify-runtime/check-tail.log /tmp/fix-verify-runtime/check.log
+          tar -czf /tmp/verify-runtime.tar.gz -C /tmp/fix-verify-runtime .
+
+      - name: Upload verified workspace artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verified-workspace
+          path: /tmp/verified-workspace.tar.gz
+          if-no-files-found: error
+
+      - name: Upload verify runtime artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: verify-runtime
+          path: /tmp/verify-runtime.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, agent, verify]
+    if: always() && needs.prepare.outputs.should_fix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout trusted main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download harness artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: harness
+          path: /tmp/harness-download
+
+      - name: Extract harness
+        run: |
+          rm -rf /tmp/harness
+          mkdir -p /tmp/harness
+          tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
+
+      - name: Download agent runtime artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: agent-runtime
+          path: /tmp/agent-runtime-download
+
+      - name: Download verify runtime artifact
+        if: needs.verify.result == 'success' || needs.verify.result == 'failure'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verify-runtime
+          path: /tmp/verify-runtime-download
+
+      - name: Validate and extract runtime artifacts
+        run: |
+          rm -rf /tmp/fix-runtime && mkdir -p /tmp/fix-runtime
+          python3 /tmp/harness/scripts/validate_artifact_tar.py "/tmp/agent-runtime-download/agent-runtime.tar.gz"
+          tar --no-same-owner --no-same-permissions -xzf /tmp/agent-runtime-download/agent-runtime.tar.gz -C /tmp/fix-runtime
+          if [ -f /tmp/verify-runtime-download/verify-runtime.tar.gz ]; then
+            rm -rf /tmp/fix-verify-runtime && mkdir -p /tmp/fix-verify-runtime
+            python3 /tmp/harness/scripts/validate_artifact_tar.py "/tmp/verify-runtime-download/verify-runtime.tar.gz"
+            tar --no-same-owner --no-same-permissions -xzf /tmp/verify-runtime-download/verify-runtime.tar.gz -C /tmp/fix-verify-runtime
+          fi
+
+      - name: Download verified workspace artifact
+        if: needs.verify.result == 'success'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verified-workspace
+          path: /tmp/workspace-download
+
+      - name: Validate verified workspace artifact
+        if: needs.verify.result == 'success'
+        run: |
+          rm -rf /tmp/apply-workspace && mkdir -p /tmp/apply-workspace
+          python3 /tmp/harness/scripts/validate_artifact_tar.py "/tmp/workspace-download/verified-workspace.tar.gz"
+          tar --no-same-owner --no-same-permissions -xzf /tmp/workspace-download/verified-workspace.tar.gz -C /tmp/apply-workspace
+          # Artifact content is untrusted: strip any .git internals and symlinks.
+          find /tmp/apply-workspace -name .git -prune -exec rm -rf {} + 2>/dev/null || true
+          find /tmp/apply-workspace -type l -delete
+
+      - name: Sanitize git metadata before token-bearing step
+        run: |
+          rm -rf .git/hooks
+          mkdir -p .git/hooks
+          rm -f .git/info/attributes .git/info/exclude
+          rm -f "$GIT_CONFIG_GLOBAL"
+          : > "$GIT_CONFIG_GLOBAL"
+          cat > .git/config <<EOF
+          [core]
+            repositoryformatversion = 0
+            filemode = true
+            bare = false
+            logallrefupdates = true
+            hooksPath = /dev/null
+          [remote "origin"]
+            url = https://github.com/${GITHUB_REPOSITORY}.git
+            fetch = +refs/heads/*:refs/remotes/origin/*
+          EOF
+
+      - name: Publish fix result (token-bearing)
+        env:
+          PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
+          PR_NUMBER: ${{ needs.prepare.outputs.pr_number }}
+          ISSUE_NUMBER: ${{ needs.prepare.outputs.issue_number }}
+          BRANCH: ${{ needs.prepare.outputs.branch }}
+          ATTEMPT: ${{ needs.prepare.outputs.attempt }}
+          MAX_ATTEMPTS: ${{ needs.prepare.outputs.max_attempts }}
+          AGENT_RESULT: ${{ needs.agent.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          FIX_APPLY_DIR: /tmp/apply-workspace
+          FIX_SUMMARY_FILE: /tmp/fix-runtime/agent-summary.txt
+          FIX_AGENT_RC_FILE: /tmp/fix-runtime/agent-rc
+          FIX_AGENT_STDERR_FILE: /tmp/fix-runtime/agent-stderr.log
+          FIX_VERIFY_RC_FILE: /tmp/fix-verify-runtime/verify-rc
+          FIX_VERIFY_REASON_FILE: /tmp/fix-verify-runtime/reason.txt
+          FIX_VERIFY_BASE_FILE: /tmp/fix-verify-runtime/base-sha
+          FIX_CHECK_TAIL_FILE: /tmp/fix-verify-runtime/check-tail.log
+        run: bash /tmp/harness/scripts/fix-checks.sh publish

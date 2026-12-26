@@ -49,3 +49,7 @@ repro / e2e failures went straight to `agent:needs-human`; CI red on main had no
 - Requires `AGENT_PUSH_TOKEN`; without it the fixer fails fast (and GITHUB_TOKEN PRs still sit
   in `action_required` for standalone checks).
 - CI failures on `main` and Goal alignment remain human territory.
+- **Update (2026-12-26, issue #241):** the PR fixer is split across `prepare` (token-bearing
+  reads/attempt-cap), `agent` + `verify` (tokenless, `contents: read`, prefetched context
+  artifact), and `publish` (token-bearing commit/push/comments), so prompt-injected PR
+  content never reaches a process with `AGENT_PUSH_TOKEN`.
