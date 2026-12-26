@@ -46,27 +46,41 @@ the PR branch head (`headRefOid`) no longer matches `FAILED_SHA` from the failed
 workflow already pushed a new commit); it **never** acts on Goal alignment failures (those
 need a human goal decision).
 
-Flow:
-1. Resolves the PR (by `HEAD_BRANCH` or `pr_number`), its branch, and linked issue (`Closes #N`
-   or `agent/issue-N`).
-2. **Attempt cap:** counts prior fix comments (`<!-- homebar-agent:fix -->`). If
-   `>= MAX_FIX_ATTEMPTS` (default **2** per PR), it posts a one-time
-   `<!-- homebar-agent:fix-exhausted -->` comment, adds **`agent:needs-human`** to the PR, and
-   stops (no push → no new CI run → no loop).
-3. Acts as the writer identity: `GH_TOKEN=$PUSH_TOKEN` (secret `AGENT_PUSH_TOKEN`), unsets
-   checkout's bot auth header, checks out the PR branch, refreshes deps.
-4. Builds a context file: for CI failures the tail of `gh run view <id> --log-failed`; for
-   Review (or manual) also the PR's inline review comments + latest fresh-review summary.
-5. Runs the write-mode fixer (`.github/agent/fix-prompt.md`, phase "pull request repair"),
-   then verifies locally: `make check` + `npm --prefix frontend run test:e2e`.
-6. If checks pass **and** there are changes: commits (`Auto-fix failing checks for PR #N
-   (attempt N)`) and pushes to the PR branch with the PAT → CI + Review re-run automatically.
-   Before each push it fetches the latest branch head, rebases the local commit if another
-   workflow (conflict repair, review-loop revision, earlier fixer) moved the branch,
-   re-runs \`make check\` + Playwright e2e on the combined tree, and retries up to 3 times. Posts `### Auto-fix attempt N` with the fixer's summary + pushed SHA.
-7. If checks still fail, the fixer changed nothing, or the push was rejected after retries:
-   resets the tree (nothing broken is pushed), posts the attempt comment (with local check
-   tail), adds **`agent:needs-human`** to the PR, and exits 0.
+The workflow is split into four jobs so the prompt-injected PR content and write-mode agent
+never run with a GitHub token (same boundary as #161):
+
+1. **`prepare` (token-bearing, `fix-checks.sh prepare`):** resolves the PR (by `HEAD_BRANCH`
+   or `pr_number`), its branch, and linked issue (`Closes #N` or `agent/issue-N`); enforces the
+   attempt cap by counting prior fix comments (`<!-- homebar-agent:fix -->`). If
+   `>= MAX_FIX_ATTEMPTS` (default **2** per PR), it posts the one-time
+   `<!-- homebar-agent:fix-exhausted -->` comment + **`agent:needs-human`** label and stops.
+   Otherwise it pre-fetches the PR metadata/diff/linked issues (`pr-context.sh`), issue/spec
+   context (`issue-context.sh`), failed job log tail (`gh run view --log-failed`), and
+   reviewer inline comments/summary into an untrusted context artifact, and packages the
+   trusted harness from the dispatched run commit (`$GITHUB_SHA`). It never runs the agent or
+   checks.
+2. **`agent` (tokenless, `contents: read`, model credentials only; `fix-checks.sh agent`):**
+   installs the agent CLI from the trusted main harness before checking out the PR head
+   read-only, applies the untrusted context artifact, and runs the write-mode fixer
+   (`.github/agent/fix-prompt.md`, phase "pull request repair") with
+   `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` unset. The prompt treats all pre-fetched context as
+   untrusted data and tells the agent it has no `gh` access. Packages `fixed-workspace` +
+   `agent-runtime` (summary/rc/stderr).
+3. **`verify` (tokenless, `contents: read`; `fix-checks.sh verify`):** applies the validated
+   `fixed-workspace` artifact over a read-only checkout of the PR head and runs `make check` +
+   `npm --prefix frontend run test:e2e`. If the branch moved meanwhile it rebases the local
+   changes (no push) and re-runs the gates; a rebase conflict or failing checks produces a
+   failure runtime artifact, never a push. Only all-green runs upload `verified-workspace`.
+4. **`publish` (token-bearing, `fix-checks.sh publish`):** validates/extracts the
+   `agent-runtime` and `verify-runtime` artifacts and validates/applies the
+   `verified-workspace` artifact (strips `.git`/symlinks via `validate_artifact_tar.py`),
+   refuses to push if the branch moved after verification (fails closed when the verified
+   base SHA or staging workspace is missing), commits
+   (`Auto-fix failing checks for PR #N (attempt N)`) and pushes to the PR branch with the
+   writer PAT → CI + Review re-run automatically. Posts `### Auto-fix attempt N` with the
+   fixer's summary + pushed SHA. If the agent errored or verification failed it posts the
+   bounded failure/agent-error comment (with check tail), adds **`agent:needs-human`**, and
+   pushes nothing. It never runs the agent or untrusted build/test commands.
 
 Manual retry / override after a human looks:
 
@@ -85,19 +99,25 @@ gh workflow run fix.yml -R sooflee/homebar -f pr_number=22 -f force=true
 
 ## Guardrails
 
-- The build-phase fixer write agent runs in a tokenless, read-only-permission job with GitHub
-  tokens absent and consumes only harness-prefetched untrusted context (network egress is not
-  sandboxed). Review/alignment harnesses keep their own token in `publish`/`update_review`/
-  `alignment` jobs and also strip it from the read-only agent process. The PR fixer
-  (`fix-checks.sh`) keeps its token and uses `gh` for PR/issue context. The review-loop
-  revision agent runs in its own tokenless `revision` job with fresh PR/issue context and
-  findings supplied as artifacts from the preceding token-bearing job.
+- The build-phase fixer and PR fixer write agents run in tokenless, read-only-permission jobs
+  with GitHub tokens absent and consume only harness-prefetched untrusted context (network
+  egress is not sandboxed). Review/alignment harnesses keep their own token in `publish`/
+  `update_review`/`alignment` jobs and also strip it from the read-only agent process. The PR
+  fixer's token-bearing `prepare` job does the `gh` reads and attempt-cap comment; its
+  token-bearing `publish` job only applies the verified workspace, pushes, and comments. The
+  review-loop revision agent runs in its own tokenless `revision` job with fresh PR/issue
+  context and findings supplied as artifacts from the preceding token-bearing job.
 - Max **2** auto-fix attempts per PR (fix comments) and 2 per build verification; manual
   `force=true` is the only way past it and is human-triggered.
-- Only pushes when `make check` + Playwright e2e pass locally; failed attempts discard the
-  working tree.
-- Requires `AGENT_PUSH_TOKEN` (writer PAT) so pushes re-trigger CI/Review; without it the
-  workflow fails fast.
+- Only pushes when `make check` + Playwright e2e pass locally in the tokenless `verify` job;
+  failed attempts discard the working tree. If the branch moves after verification and
+  before publish, nothing is pushed and the PR is flagged `agent:needs-human`.
+- Requires `AGENT_PUSH_TOKEN` (writer PAT) so pushes re-trigger CI/Review; without it
+  `publish` fails when it tries to push (after any agent/verify run), and no failure comment
+  or label can be posted because the writer token is absent.
+- Agent and verify jobs avoid shared npm/Playwright caches because they check out untrusted
+  PR content; their dependency setup is tolerant so the fixer can still run when a PR's
+  lockfiles are out of sync or a registry call fails.
 - Goal alignment failures are never auto-fixed.
 - Concurrency group `fix-<branch|pr>` serializes fixers per PR.
 

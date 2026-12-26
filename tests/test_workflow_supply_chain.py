@@ -350,8 +350,8 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
     }
 
     fix = env_for("fix.yml")
-    assert fix.get("GH_TOKEN") == {"Repair failing checks (bounded attempts)"}
-    assert fix.get("PUSH_TOKEN") == {"Repair failing checks (bounded attempts)"}
+    assert fix.get("GH_TOKEN") == {"Prepare fix context (bounded attempts)"}
+    assert fix.get("PUSH_TOKEN") == {"Publish fix result (token-bearing)"}
 
     conflict = env_for("conflict-repair.yml")
     assert conflict.get("GH_TOKEN") == {

@@ -1,7 +1,8 @@
 """Static safety checks: write agents run in tokenless jobs and use prefetched context.
 
-Issue #155 stripped GitHub tokens from write-agent steps; issue #161 moves build/revision
-write agents into separate tokenless jobs on fresh runners with artifact-only handoff.
+Issue #155 stripped GitHub tokens from write-agent steps; issue #161 moved build/revision
+write agents into separate tokenless jobs with artifact-only handoff, and issue #241 does the
+same for the PR fixer (Fix checks) write agent + verification.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 SCRIPTS = ROOT / ".github" / "scripts"
 AGENT_PROMPTS = ROOT / ".github" / "agent"
 BUILD_WORKFLOW = WORKFLOWS / "build.yml"
+FIX_WORKFLOW = WORKFLOWS / "fix.yml"
 
 # Jobs that execute a write-mode agent (implement, build-phase fixer, revision agent).
 TOKENLESS_JOBS = ["implement", "verify", "revision", "verify_revision"]
@@ -397,17 +399,13 @@ def test_prefetched_only_prompt_assumes_no_github_access(prompt: str) -> None:
         assert command not in text, f"{prompt} must not tell the agent to run `{command}`"
 
 
-def test_fix_prompt_keeps_gh_fallback_when_no_prefetched_context() -> None:
+def test_fix_prompt_assumes_no_github_access_and_prefetched_context() -> None:
     fix = (AGENT_PROMPTS / "fix-prompt.md").read_text(encoding="utf-8")
     assert "pre-fetched" in fix.lower() or "prefetched" in fix.lower()
-    # fix-checks.sh (PR repair) still runs this prompt with GH_TOKEN and without
-    # prefetched issue/spec context, so the prompt must keep the `gh` path for that case.
-    assert "otherwise" in fix.lower()
+    assert "no GitHub token" in fix
     for command in ("gh issue view", "gh pr view", "gh pr diff"):
-        assert command in fix, f"fix-prompt.md must keep `{command}` for PR repair"
-    # The no-gh instruction applies only to the prefetched (build-phase) branch.
-    prefetched_branch = fix.split("Otherwise", 1)[0]
-    assert "no GitHub token" in prefetched_branch
+        assert command not in fix, f"fix-prompt.md must not tell the agent to run `{command}`"
+    assert "Pre-fetched PR context" in fix or "Pre-fetched issue" in fix
 
 
 def test_fix_prompt_references_prefetched_context() -> None:
@@ -491,3 +489,199 @@ def test_artifact_tar_validator_accepts_safe_and_rejects_unsafe(tmp_path) -> Non
         )
         assert proc.returncode != 0, filename
         assert "unsafe entries" in proc.stderr
+
+
+def test_fix_write_agents_run_in_tokenless_jobs_with_artifact_handoff() -> None:
+    jobs = _jobs(FIX_WORKFLOW.read_text(encoding="utf-8"))
+    for name in ("prepare", "agent", "verify", "publish"):
+        assert name in jobs, f"fix.yml must define a separate {name!r} job"
+    for name in ("agent", "verify"):
+        job = jobs[name]
+        assert _job_permissions(job) == {"contents": "read"}, (
+            f"fix.yml {name} must be read-only (contents: read), got {_job_permissions(job)}"
+        )
+        for forbidden in (
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "PUSH_TOKEN",
+            "github.token",
+            "AGENT_PUSH_TOKEN",
+        ):
+            assert forbidden not in job, f"fix.yml {name} job must not reference {forbidden}"
+        for block in _steps(job):
+            step_name, env = _step_name_and_env(block)
+            assert GITHUB_TOKEN_ENV_KEYS.isdisjoint(env), (
+                f"fix.yml {name} step {step_name!r} must not expose GitHub tokens: {sorted(env)}"
+            )
+
+    assert _job_needs(jobs["verify"]) == {"prepare", "agent"}
+    assert _job_needs(jobs["publish"]) == {"prepare", "agent", "verify"}
+
+    for name in ("prepare", "publish"):
+        job = jobs[name]
+        for forbidden in (
+            "agent-run.sh",
+            "fix-checks.sh agent",
+            "fix-checks.sh verify",
+            "AGENT_MODE: write",
+            "make check",
+            "test:e2e",
+            "verify-with-fix.sh",
+            "npm ci",
+            "pytest",
+            "playwright install",
+        ):
+            assert forbidden not in job, f"token-bearing fix.yml {name} must not run {forbidden!r}"
+
+    prepare = jobs["prepare"]
+    assert "name: harness" in prepare and "name: fix-context" in prepare
+    assert 'git checkout -q "$GITHUB_SHA"' in prepare
+    assert "tar -czf /tmp/harness.tar.gz -C .github ." in prepare
+
+    agent_job = jobs["agent"]
+    agent_blocks = _steps(agent_job)
+    agent_names = _step_names(agent_blocks)
+    assert agent_names.index("Download harness artifact") < agent_names.index("Extract harness")
+    assert agent_names.index("Extract harness") < agent_names.index("Install agent CLI")
+    assert agent_names.index("Install agent CLI") < agent_names.index(
+        "Download fix context artifact"
+    )
+    assert agent_names.index("Download fix context artifact") < agent_names.index(
+        "Run fixer agent (write mode, tokenless)"
+    )
+    assert "ref: ${{ needs.prepare.outputs.head_sha }}" in agent_job
+    assert "name: fix-context" in agent_job
+    run_agent = _step_block(agent_blocks, "Run fixer agent (write mode, tokenless)")
+    assert "DEEPSEEK_API_KEY" in _env_keys(run_agent)
+    assert "GH_TOKEN" not in _env_keys(run_agent)
+    assert "fix-checks.sh agent" in run_agent
+    assert "name: fixed-workspace" in agent_job
+    assert "name: agent-runtime" in agent_job
+    assert "tar -czf /tmp/agent-runtime.tar.gz -C /tmp/fix-runtime ." in agent_job
+
+    verify_job = jobs["verify"]
+    verify_blocks = _steps(verify_job)
+    verify_names = _step_names(verify_blocks)
+    assert verify_names.index("Download harness artifact") < verify_names.index("Extract harness")
+    assert verify_names.index("Extract harness") < verify_names.index(
+        "Download fixed workspace artifact"
+    )
+    assert verify_names.index("Download fixed workspace artifact") < verify_names.index(
+        "Validate fixed workspace artifact"
+    )
+    assert verify_names.index("Validate fixed workspace artifact") < verify_names.index(
+        "Apply fixed workspace artifact"
+    )
+    assert verify_names.index("Apply fixed workspace artifact") < verify_names.index(
+        "Run verification (tokenless)"
+    )
+    assert verify_names.index("Run verification (tokenless)") < verify_names.index(
+        "Upload verified workspace artifact"
+    )
+    assert "validate_artifact_tar.py" in verify_job
+    assert "fix-checks.sh verify" in verify_job
+    assert "name: verified-workspace" in verify_job
+    assert "name: verify-runtime" in verify_job
+    assert "tar -czf /tmp/verify-runtime.tar.gz -C /tmp/fix-verify-runtime ." in verify_job
+
+    publish = jobs["publish"]
+    publish_blocks = _steps(publish)
+    publish_names = _step_names(publish_blocks)
+    assert publish_names.index("Download agent runtime artifact") < publish_names.index(
+        "Download verify runtime artifact"
+    )
+    assert publish_names.index("Download verify runtime artifact") < publish_names.index(
+        "Validate and extract runtime artifacts"
+    )
+    assert publish_names.index("Validate and extract runtime artifacts") < publish_names.index(
+        "Publish fix result (token-bearing)"
+    )
+    assert publish_names.index("Validate verified workspace artifact") < publish_names.index(
+        "Publish fix result (token-bearing)"
+    )
+    agent_runtime_download = _step_block(publish_blocks, "Download agent runtime artifact")
+    assert "path: /tmp/agent-runtime-download" in agent_runtime_download
+    verify_runtime_download = _step_block(publish_blocks, "Download verify runtime artifact")
+    assert "path: /tmp/verify-runtime-download" in verify_runtime_download
+    runtime_extract = _step_block(publish_blocks, "Validate and extract runtime artifacts")
+    assert runtime_extract.count("validate_artifact_tar.py") == 2
+    for archive, target in (
+        ("/tmp/agent-runtime-download/agent-runtime.tar.gz", "/tmp/fix-runtime"),
+        ("/tmp/verify-runtime-download/verify-runtime.tar.gz", "/tmp/fix-verify-runtime"),
+    ):
+        assert (
+            f"tar --no-same-owner --no-same-permissions -xzf {archive} -C {target}"
+            in runtime_extract
+        )
+    assert publish_names.index(
+        "Sanitize git metadata before token-bearing step"
+    ) < publish_names.index("Publish fix result (token-bearing)")
+    assert "name: verified-workspace" in publish
+    assert "validate_artifact_tar.py" in publish
+    assert "fix-checks.sh publish" in publish
+    sanitize = _step_block(publish_blocks, "Sanitize git metadata before token-bearing step")
+    for needle in (
+        "rm -rf .git/hooks",
+        "rm -f .git/info/attributes .git/info/exclude",
+        'rm -f "$GIT_CONFIG_GLOBAL"',
+        "hooksPath = /dev/null",
+    ):
+        assert needle in sanitize
+
+
+def test_fix_untrusted_jobs_avoid_shared_caches_and_tolerate_setup_errors() -> None:
+    jobs = _jobs(FIX_WORKFLOW.read_text(encoding="utf-8"))
+    assert _job_permissions(jobs["publish"]) == {"contents": "read"}
+    for name in ("agent", "verify"):
+        job = jobs[name]
+        assert "cache: npm" not in job
+        assert "actions/cache" not in job
+        assert "Cache Playwright browsers" not in job
+        install = _step_block(_steps(job), "Install dependencies and Playwright Chromium")
+        assert "uv sync --frozen || uv sync || true" in install
+        assert "|| true" in install
+
+
+def test_fix_checks_script_separates_tokenless_agent_from_token_bearing_modes() -> None:
+    text = (SCRIPTS / "fix-checks.sh").read_text(encoding="utf-8")
+    assert 'export GH_TOKEN="$PUSH_TOKEN"' not in text
+    matches = {
+        mode: re.search(rf"^  {mode}\)$", text, re.MULTILINE)
+        for mode in ("prepare", "agent", "verify", "publish")
+    }
+    assert all(matches.values())
+    prepare_block = text[matches["prepare"].end() : matches["agent"].start()]
+    agent_block = text[matches["agent"].end() : matches["verify"].start()]
+    verify_block = text[matches["verify"].end() : matches["publish"].start()]
+    publish_block = text[matches["publish"].end() :]
+
+    assert text.count("AGENT_MODE=write") == 1
+    assert "AGENT_MODE=write" in agent_block
+    assert re.search(
+        r"env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN AGENT_MODE=write\s*\\\s*\n?\s*"
+        r'"\$SCRIPT_DIR/agent-run\.sh"',
+        agent_block,
+    )
+    for block in (prepare_block, verify_block, publish_block):
+        assert "agent-run.sh" not in block
+        assert "AGENT_MODE=write" not in block
+    for block in (prepare_block, publish_block):
+        assert "if ! make check" not in block
+        assert "npm --prefix frontend run test:e2e" not in block
+    assert ': "${GH_TOKEN:?' in prepare_block
+    assert ': "${PUSH_TOKEN:?' in publish_block
+    assert "pr-context.sh" in prepare_block and "issue-context.sh" in prepare_block
+
+    # The red-team static scan must report no write-agent token retention for fix-checks.sh.
+    joined = re.sub(r"\\\n\s*", " ", text)
+    hits = []
+    for match in re.finditer(r"[^\n;|&]*agent-run\.sh[^\n;|&]*", joined):
+        command = match.group(0)
+        if not re.search(r"AGENT_MODE\s*=\s*write", command):
+            continue
+        if not re.search(
+            r"\benv\b[^\n;|&]*-u\s+(?:GH_TOKEN|GITHUB_TOKEN|PUSH_TOKEN|AGENT_PUSH_TOKEN)",
+            command,
+        ):
+            hits.append(command)
+    assert hits == []
