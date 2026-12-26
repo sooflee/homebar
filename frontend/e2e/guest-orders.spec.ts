@@ -348,6 +348,60 @@ test('repeated Order again links have distinct accessible names', async ({ page 
   await screenshot(page, 'guest-orders-distinct-reorder-labels.png')
 })
 
+test.describe('My orders mobile header', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('My orders header stacks cleanly on phone', async ({ page }) => {
+    await page.addInitScript(DEMO_TOKEN_SCRIPT)
+    await page.goto('/b/demo-bar/orders')
+
+    const heading = page.getByRole('heading', { name: 'Your orders' })
+    await expect(heading).toBeVisible()
+
+    const titleLineCount = () =>
+      heading.evaluate((element) => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        return range.getClientRects().length
+      })
+    expect(await titleLineCount()).toBe(1)
+
+    const titleBlock = page.locator('.orders-header > div').first()
+    const actions = page.locator('.feedback-header-group')
+    const titleBox = await titleBlock.boundingBox()
+    const actionsBox = await actions.boundingBox()
+    expect(titleBox).not.toBeNull()
+    expect(actionsBox).not.toBeNull()
+    expect(actionsBox!.y).toBeGreaterThanOrEqual(titleBox!.y + titleBox!.height - 1)
+
+    const backLink = page.getByRole('link', { name: 'Back to menu' })
+    const feedbackButton = page.getByRole('button', { name: 'Send feedback' })
+    await expect(backLink).toBeVisible()
+    await expect(feedbackButton).toBeVisible()
+    expect((await backLink.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect((await feedbackButton.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await screenshot(page, 'guest-orders-mobile-header.png')
+
+    await page.setViewportSize({ width: 320, height: 844 })
+    expect(await titleLineCount()).toBe(1)
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true)
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const desktopTitleBox = await titleBlock.boundingBox()
+    const desktopActionsBox = await actions.boundingBox()
+    expect(desktopTitleBox).not.toBeNull()
+    expect(desktopActionsBox).not.toBeNull()
+    expect(desktopActionsBox!.x).toBeGreaterThan(
+      desktopTitleBox!.x + desktopTitleBox!.width,
+    )
+    expect(Math.abs(desktopActionsBox!.y - desktopTitleBox!.y)).toBeLessThan(20)
+  })
+})
+
 test('guest reorder skips unavailable drinks and explains what was skipped', async ({
   page,
 }) => {
