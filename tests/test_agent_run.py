@@ -236,14 +236,50 @@ def _run_claude_like(tmp_path: Path, agent: str, mode: str) -> subprocess.Comple
     return _run_agent(tmp_path, agent=agent, mode=mode, **extra)
 
 
+GH_READONLY_ALLOWED = (
+    "Bash(gh issue view:*)",
+    "Bash(gh issue list:*)",
+    "Bash(gh pr view:*)",
+    "Bash(gh pr list:*)",
+    "Bash(gh pr diff:*)",
+    "Bash(gh label list:*)",
+)
+
+
+def _allowed_tools(args: str) -> list[str]:
+    allowed = args.split("--allowedTools ", 1)[1].split(" --disallowedTools", 1)[0]
+    return allowed.split(",")
+
+
 def test_claude_read_mode_uses_read_only_tools(tmp_path: Path) -> None:
     result = _run_claude_like(tmp_path, "claude", "read")
     assert result.returncode == 0, result.stderr
     args = _stdout_value(result.stdout, "ARGS=")
     assert "--allowedTools Read,Grep,Glob" in args
     assert "--disallowedTools WebSearch,WebFetch" in args
-    assert "Bash(gh" not in args
+    assert "Bash(gh pr view:*)" in args
     assert "--dangerously-skip-permissions" not in args
+
+
+@pytest.mark.parametrize("agent", ["claude", "deepseek"])
+def test_read_mode_allows_only_read_only_gh_commands(tmp_path: Path, agent: str) -> None:
+    result = _run_claude_like(tmp_path, agent, "read")
+    assert result.returncode == 0, result.stderr
+    args = _stdout_value(result.stdout, "ARGS=")
+    allowed = _allowed_tools(args)
+    for tool in ("Read", "Grep", "Glob", *GH_READONLY_ALLOWED):
+        assert tool in allowed
+    bash_tools = [tool for tool in allowed if tool.startswith("Bash")]
+    assert set(bash_tools) == set(GH_READONLY_ALLOWED)
+    assert "Bash" not in allowed
+    for forbidden in (
+        "Bash(gh api:*)",
+        "Bash(gh issue create:*)",
+        "Bash(gh issue comment:*)",
+        "Bash(gh pr merge:*)",
+        "Bash(gh workflow run:*)",
+    ):
+        assert forbidden not in args
 
 
 def test_claude_write_mode_uses_bypass_permissions(tmp_path: Path) -> None:

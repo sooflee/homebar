@@ -64,6 +64,9 @@ fi
 # explicitly: in non-interactive runs an unapproved tool request is cancelled by the CLI and
 # makes the process exit non-zero even after the model produced its final answer.
 ALLOWED_TOOLS="Read,Grep,Glob"
+# Read-only gh subcommands used by grooming, Idea Scout, and UX prompts; no general Bash or
+# mutating gh commands.
+GH_READONLY_TOOLS="Bash(gh issue view:*),Bash(gh issue list:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(gh pr diff:*),Bash(gh label list:*)"
 DISALLOWED_TOOLS="WebSearch,WebFetch"
 
 case "$agent" in
@@ -95,7 +98,7 @@ case "$agent" in
     if [ "$mode" = "read" ]; then
       # Ignore project/local Claude settings/hooks and MCP configs from the checkout: a
       # prompt-injected workspace must not execute code in a token-bearing review job.
-      cli_args+=(--allowedTools "$ALLOWED_TOOLS" --disallowedTools "$DISALLOWED_TOOLS" --setting-sources user --strict-mcp-config)
+      cli_args+=(--allowedTools "$ALLOWED_TOOLS,$GH_READONLY_TOOLS" --disallowedTools "$DISALLOWED_TOOLS" --setting-sources user --strict-mcp-config)
     elif [ "$mode" = "write" ]; then
       cli_args+=(--dangerously-skip-permissions)
     fi
