@@ -8,6 +8,23 @@
   padding: 3rem 1.5rem;
 }
 
+.staff-login .back-link {
+  margin: 0 0 1rem;
+}
+
+.staff-login .back-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.staff-login .back-link a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .staff-login .kicker {
   margin: 0;
   text-transform: uppercase;
