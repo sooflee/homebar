@@ -89,3 +89,5 @@ Close or leave the rest. The Scout dedupes future runs against all open/closed i
 - Focus: add a note in `docs/inbox/` (e.g. "this week: focus on host onboarding friction") —
   the Scout reads every file there.
 - Dedupe threshold: token-Jaccard `>= 0.68` in `idea-scout.sh` (plus exact normalized match).
+
+Ideas require goal ids, evidence, and a dedupe check; filing stops at the shared backlog cap (`backlog_max_pending`, default 15).

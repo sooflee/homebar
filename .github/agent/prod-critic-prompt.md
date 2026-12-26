@@ -66,6 +66,9 @@ bugs in what exists, for example:
 - Zero findings is a valid answer if the personas had no real friction. At most
   ${MAX_FINDINGS} findings total; fewer is better. No nitpicks about taste.
 
+Every finding MUST also include `confidence` (high/med/low), the exact `route` and
+`viewport`, and non-empty `reproduction_steps` that a person can follow. Incomplete findings are dropped.
+
 ## Output
 
 Output ONLY a strictly valid JSON object — double quotes, no trailing commas, no markdown
@@ -85,9 +88,13 @@ fences, no prose before/after:
       "title": "<issue title with lane prefix, e.g. '[bug] ...', '[feature] ...', '[test] ...'>",
       "lane": "bug" | "feature" | "test",
       "severity": "high" | "med" | "low",
+      "confidence": "high" | "med" | "low",
       "persona": "<persona name most affected>",
+      "route": "<route where the issue occurs, e.g. /b/demo-bar>",
+      "viewport": "<viewport from the artifact, e.g. 390x844>",
       "goal_ids": ["G8"],
       "problem": "<2-4 sentences: what happens and why it hurts the user>",
+      "reproduction_steps": ["<step 1>", "<step 2>"],
       "evidence": ["<artifact file + step/observation + route/status + console/axe + screenshot>"],
       "recommendation": "<concrete, small change>",
       "dedupe_checked": "<issues/graph entries you checked; why this is not a duplicate>"

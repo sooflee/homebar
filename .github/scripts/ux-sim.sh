@@ -22,6 +22,7 @@ MAX_FINDINGS="${MAX_FINDINGS:-4}"
 UX_ARTIFACT_DIR="${UX_ARTIFACT_DIR:-/tmp/ux-artifacts}"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+export SCRIPT_DIR
 ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PROMPT_SRC="${UX_PROMPT_SRC:-$SCRIPT_DIR/../agent/ux-critic-prompt.md}"
 PLAYWRIGHT_CONFIG="${PLAYWRIGHT_CONFIG:-playwright.personas.config.ts}"
@@ -92,6 +93,26 @@ for i, item in enumerate(obj["findings"]):
     if not str(item.get("problem") or "").strip() or not str(item.get("recommendation") or "").strip():
         dropped.append(f"findings[{i}] missing problem or recommendation")
         continue
+    confidence = str(item.get("confidence") or "").strip().lower()
+    if confidence not in {"high", "med", "low"}:
+        dropped.append(f"findings[{i}] missing/invalid confidence")
+        continue
+    route = str(item.get("route") or "").strip()
+    viewport = str(item.get("viewport") or "").strip()
+    if not route or not viewport:
+        dropped.append(f"findings[{i}] missing route or viewport")
+        continue
+    steps = (
+        [str(step).strip() for step in (item.get("reproduction_steps") or []) if str(step).strip()]
+        if isinstance(item.get("reproduction_steps"), list)
+        else []
+    )
+    if not steps:
+        dropped.append(f"findings[{i}] missing reproduction_steps")
+        continue
+    if not str(item.get("dedupe_checked") or "").strip():
+        dropped.append(f"findings[{i}] missing dedupe_checked")
+        continue
     if not title.startswith("["):
         title = f"[{lane}] {title}"
     severity = str(item.get("severity") or "med").strip().lower()
@@ -102,6 +123,10 @@ for i, item in enumerate(obj["findings"]):
             "title": title,
             "lane": lane,
             "severity": severity,
+            "confidence": confidence,
+            "route": route,
+            "viewport": viewport,
+            "reproduction_steps": steps,
             "persona": str(item.get("persona") or "").strip(),
             "goal_ids": goal_ids,
             "problem": str(item["problem"]).strip(),
@@ -201,10 +226,43 @@ def gh(*args):
     return subprocess.run(["gh", *args, "--repo", repo], capture_output=True, text=True)
 
 
-existing = json.loads(
-    gh("issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state").stdout or "[]"
+sys.path.insert(0, os.environ.get("SCRIPT_DIR", ".github/scripts"))
+from backlog_quality import backlog_snapshot, fetch_open_backlog
+
+existing_proc = gh(
+    "issue",
+    "list",
+    "--state",
+    "all",
+    "--limit",
+    "200",
+    "--json",
+    "number,title,state,labels",
 )
+if existing_proc.returncode != 0:
+    print(
+        "ux-sim: failed to list existing issues for dedupe/backlog; refusing to file",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+try:
+    existing = json.loads(existing_proc.stdout or "[]")
+except json.JSONDecodeError as exc:
+    print(f"ux-sim: invalid issue list JSON: {exc}", file=sys.stderr)
+    sys.exit(1)
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
+try:
+    open_backlog_issues = fetch_open_backlog(repo)
+except (OSError, RuntimeError, json.JSONDecodeError) as exc:
+    print(f"ux-sim: failed to fetch open backlog for cap check: {exc}", file=sys.stderr)
+    sys.exit(1)
+backlog = backlog_snapshot(open_backlog_issues)
+remaining = backlog["remaining"]
+print(
+    f"ux-sim: backlog pending={backlog['pending']}/{backlog['limit']} "
+    f"raw_ideas={backlog['raw_ideas']} specs_waiting={backlog['specs_waiting']} "
+    f"remaining_slots={remaining}"
+)
 
 created = []
 skipped = []
@@ -225,6 +283,9 @@ for finding in findings:
     if duplicate_of:
         skipped.append((cand_title, duplicate_of))
         continue
+    if len(created) >= remaining:
+        skipped.append((cand_title, f"backlog cap reached ({backlog['pending']}/{backlog['limit']})"))
+        continue
     seen.append((cand_title, cand_tokens))
 
     personaline = f"**Persona:** {finding['persona']}  " if finding["persona"] else ""
@@ -232,13 +293,18 @@ for finding in findings:
         [
             finding["problem"],
             "",
+            "**Reproduction steps**",
+            *[f"{i}. {step}" for i, step in enumerate(finding["reproduction_steps"], 1)],
+            "",
             f"**{evidence_title}**",
             *[f"- {item}" for item in finding["evidence"]],
             "",
             "**Recommendation**",
             finding["recommendation"],
             "",
-            f"**Severity:** {finding['severity']} · **Goal(s):** {', '.join(finding['goal_ids'])}  ",
+            f"**Severity:** {finding['severity']} · **Confidence:** {finding['confidence']} · "
+            f"**Goal(s):** {', '.join(finding['goal_ids'])}  ",
+            f"**Route:** `{finding['route']}` · **Viewport:** {finding['viewport']}  ",
             personaline + f"**Artifacts:** `persona-*.json` + screenshots uploaded to the `{artifact_name}` workflow artifact ({artifact_dir})",
             "",
             f"**Dedupe check:** {finding['dedupe_checked'] or 'checked open/closed issues and graph'}",

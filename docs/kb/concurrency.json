@@ -3,6 +3,7 @@
   "groom_wip_limit": 3,
   "auto_groom_ideas": true,
   "spec_review_buffer": 5,
+  "backlog_max_pending": 15,
   "serialize_paths": [
     "src/main.py",
     "src/deps.py",

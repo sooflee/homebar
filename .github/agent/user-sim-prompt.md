@@ -97,7 +97,8 @@ triage. You are read-only: never write code, edit files, or open pull requests.
   specific `evidence` (artifact file + step/observation, console/network error), and at least
   one goal id from `docs/GOALS.md` (usually G1, G2, G3, G6 or G8).
 - Each finding must be small and actionable as one PR (under ~300 lines).
-- `severity` is `high`, `med`, or `low`. `lane` is `bug`, `feature`, or `test`.
+- `severity` is `high`, `med`, or `low`; `confidence` is `high`, `med`, or `low`.
+  `lane` is `bug`, `feature`, or `test`.
 - Zero findings (`"findings": []`) is a valid result when the scenarios completed cleanly.
   Fewer, higher-signal findings are better; no taste nitpicks.
 
@@ -121,6 +122,7 @@ fences, no prose before/after:
       "title": "[bug] <short specific title>",
       "lane": "bug" | "feature" | "test",
       "severity": "high" | "med" | "low",
+      "confidence": "high" | "med" | "low",
       "persona": "<host|guest|staff|admin>",
       "scenario": "<scenario id most affected>",
       "goal_ids": ["G1"],

@@ -35,6 +35,7 @@ scheduler runs.
 - `wip_limit` — max concurrent builds (issues labeled `agent:running` or `agent:queued`).
   Currently **5**; override with env `SCHEDULER_WIP_LIMIT` for experiments.
 - `groom_wip_limit` — max concurrent auto-grooms (`agent:grooming`), currently **3**.
+- `backlog_max_pending` — cap on pending human-review backlog (`idea`/`spec:ready-for-review`, excluding approved/declined); backlog generators stop filing above it and the ops digest alerts at cap. Currently **15**. Override with `BACKLOG_MAX_PENDING`.
 - `auto_groom_ideas` — pre-groom raw `idea` issues while fewer than `spec_review_buffer`
   (**5**) specs await human review.
 - `serialize_paths` — hot/exclusive paths: `src/main.py`, `src/deps.py`, `src/worker.py`,

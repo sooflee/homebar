@@ -307,6 +307,7 @@
       "paths": [
         ".github/agent/idea-prompt.md",
         ".github/scripts/idea-scout.sh",
+        ".github/scripts/backlog_quality.py",
         ".github/workflows/idea-scout.yml",
         "scripts/idea_signals.py",
         "docs/inbox/"
@@ -322,6 +323,7 @@
         "frontend/playwright.personas.config.ts",
         ".github/agent/ux-critic-prompt.md",
         ".github/scripts/ux-sim.sh",
+        ".github/scripts/backlog_quality.py",
         ".github/workflows/ux-sim.yml"
       ]
     },
@@ -1200,11 +1202,12 @@
     {
       "id": "cap:security-audit",
       "type": "capability",
-      "label": "Security audit agent (weekly read-only security review → source:security-audit issues)",
+      "label": "Security audit agent (weekly read-only security review → private draft advisories for exploitable findings, public hardening issues)",
       "status": "done",
       "paths": [
         ".github/workflows/security-audit.yml",
         ".github/scripts/security-agent.sh",
+        ".github/scripts/backlog_quality.py",
         ".github/agent/security-prompt.md"
       ]
     },
@@ -1367,12 +1370,13 @@
     {
       "id": "cap:ops-metrics",
       "type": "capability",
-      "label": "Daily ops metrics: workflow health digest, stale needs-human alerts, deduped issues, and Actions budget freeze guard that pauses the scheduler",
+      "label": "Daily ops metrics: workflow health digest with backlog pressure, generator yield/health, failing workflows, stale needs-human alerts, deduped issues, and Actions budget freeze guard",
       "status": "current",
       "doc": "docs/kb/workflow/ops-metrics.md",
       "paths": [
         ".github/workflows/ops-metrics.yml",
         ".github/scripts/workflow_metrics.py",
+        ".github/scripts/backlog_quality.py",
         ".github/scripts/scheduler.py",
         "tests/test_workflow_metrics.py",
         "tests/test_scheduler_freeze.py",
@@ -1402,6 +1406,7 @@
       "paths": [
         ".github/workflows/user-sim.yml",
         ".github/scripts/user-sim.sh",
+        ".github/scripts/backlog_quality.py",
         ".github/agent/user-sim-prompt.md",
         "tests/test_user_sim.py",
         "docs/kb/workflow/user-sim.md"
@@ -1532,6 +1537,26 @@
       "label": "Desktop web layouts stay in a narrow mobile-width column",
       "status": "open",
       "url": "https://github.com/sooflee/homebar/issues/214"
+    },
+    {
+      "id": "cap:backlog-quality",
+      "type": "capability",
+      "label": "Shared backlog capacity + finding-quality guard and private draft-advisory routing for security findings",
+      "status": "current",
+      "doc": "docs/kb/decisions/0022-backlog-quality-and-private-advisories.md",
+      "paths": [
+        ".github/scripts/backlog_quality.py",
+        "tests/test_backlog_quality.py",
+        "tests/test_generator_quality.py",
+        "tests/test_security_agent.py"
+      ]
+    },
+    {
+      "id": "decision:0022-backlog-quality-and-private-advisories",
+      "type": "decision",
+      "label": "Shared backlog capacity/quality guard and private draft advisories for exploitable security findings",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0022-backlog-quality-and-private-advisories.md"
     }
   ],
   "edges": [
@@ -3454,6 +3479,41 @@
       "from": "issue:214",
       "to": "goal:party-proof-reliability",
       "rel": "serves"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "comp:agent-workflow",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:idea-scout",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:ux-sim",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:user-sim",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:security-audit",
+      "rel": "supports"
+    },
+    {
+      "from": "cap:backlog-quality",
+      "to": "cap:ops-metrics",
+      "rel": "supports"
+    },
+    {
+      "from": "decision:0022-backlog-quality-and-private-advisories",
+      "to": "comp:agent-workflow",
+      "rel": "affects"
     }
   ]
 }

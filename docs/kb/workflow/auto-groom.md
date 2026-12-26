@@ -31,12 +31,12 @@ Candidate = open issue with `spec:approved`, no `<!-- homebar-agent:spec -->` co
 When `auto_groom_ideas` is true (default), the Scheduler may pre-groom raw `idea` issues
 (no `spec:ready-for-review` / `spec:approved` / `agent:grooming` / `agent:needs-human` /
 `agent:running` / `agent:queued`, no open agent PR) into specs — but only while fewer than
-`spec_review_buffer` (default **3**) specs are awaiting human review
+`spec_review_buffer` (default **5**) specs are awaiting human review
 (`spec:ready-for-review` without `spec:approved`), and only up to the free groom slots.
 
 This means new template ideas and Idea Scout issues get a drafted spec waiting for your
 review: you just skim and add `spec:approved` (no need to add `groom`). It will never flood
-you: the ready-for-review buffer is capped at 3. Dependency order is respected: ideas whose
+you: the ready-for-review buffer is capped at 5. Dependency order is respected: ideas whose
 `depends_on` issues are not closed yet are skipped until their prerequisites are done.
 
 ## Dependency gate (`depends_on`)
@@ -56,7 +56,8 @@ Current edges: #5→#1, #7→#5, #3→#2, #4→#3, #6→#3+#5, #9→#5, #10→#1
 |---|---|---|
 | `groom_wip_limit` | 2 | Max concurrent auto-grooms (`agent:grooming`) |
 | `auto_groom_ideas` | true | Pre-groom raw `idea` issues while review buffer is low |
-| `spec_review_buffer` | 3 | Max `spec:ready-for-review` (not yet approved) specs to fill before pausing idea pre-grooming |
+| `spec_review_buffer` | 5 | Max `spec:ready-for-review` (not yet approved) specs to fill before pausing idea pre-grooming |
+| `backlog_max_pending` | 15 | Shared backlog cap for generators (`idea` + `spec:ready-for-review`, not approved/declined); digest alerts and generators pause filing when reached. Env `BACKLOG_MAX_PENDING` overrides |
 
 Env overrides for experiments: `SCHEDULER_GROOM_WIP_LIMIT`.
 

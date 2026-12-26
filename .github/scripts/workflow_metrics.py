@@ -33,7 +33,18 @@ import subprocess
 import sys
 import tempfile
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+from backlog_quality import backlog_limit as _backlog_limit  # noqa: E402
+from backlog_quality import (  # noqa: E402
+    backlog_snapshot,  # noqa: E402
+    is_pending_backlog,
+    labels_of,
+)
 
 DIGEST_TITLE = "[ops] Workflow health digest"
 DIGEST_LABEL = "source:ops-metrics"
@@ -56,6 +67,18 @@ DEFAULT_ACTIONS_FREEZE_PCT = 90.0
 DEFAULT_FAILURE_RATE_ALERT_PCT = 40.0
 DEFAULT_MIN_RUNS = 5
 DEFAULT_STALE_NEEDS_HUMAN_HOURS = 24.0
+GENERATOR_WORKFLOWS = (
+    "Idea scout",
+    "UX simulation",
+    "User simulation",
+    "Production persona audit",
+    "Security audit",
+    "Error monitor",
+    "Security scan",
+    "Live smoke",
+    "Flake check",
+    "Scoped red team",
+)
 
 
 def _norm_now(now: datetime) -> datetime:
@@ -185,12 +208,7 @@ def summarize_needs_human(
 
 
 def _label_names(labels: Any) -> set[str]:
-    names: set[str] = set()
-    for label in labels or []:
-        name = label.get("name") if isinstance(label, dict) else label
-        if name:
-            names.add(str(name))
-    return names
+    return labels_of(labels)
 
 
 def summarize_prs(prs: list[dict[str, Any]]) -> dict[str, int]:
@@ -200,6 +218,124 @@ def summarize_prs(prs: list[dict[str, Any]]) -> dict[str, int]:
         if isinstance(pr, dict) and _label_names(pr.get("labels")) & BLOCKING_PR_LABELS
     )
     return {"open": len([pr for pr in prs if isinstance(pr, dict)]), "blocking": blocking}
+
+
+def summarize_backlog(issues: list[dict[str, Any]], now: datetime, limit: int) -> dict[str, Any]:
+    """Human-review backlog snapshot and oldest pending item age."""
+    now = _norm_now(now)
+    snap = backlog_snapshot(issues, env={"BACKLOG_MAX_PENDING": str(limit)})
+    ages = []
+    for issue in issues:
+        if not isinstance(issue, dict) or not is_pending_backlog(issue):
+            continue
+        created = parse_ts(issue.get("createdAt") or issue.get("created_at"))
+        if created is not None:
+            ages.append(max(0.0, (now - created).total_seconds() / 3600.0))
+    snap["oldest_pending_age_hours"] = round(max(ages), 1) if ages else None
+    return snap
+
+
+def summarize_generator_yield(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Generated-issue yield per source label (all states)."""
+    sources: dict[str, dict[str, Any]] = {}
+    for issue in issues:
+        if not isinstance(issue, dict):
+            continue
+        labels = _label_names(issue.get("labels"))
+        srcs = sorted(label for label in labels if label.startswith("source:"))
+        if not srcs:
+            continue
+        state = str(issue.get("state") or "OPEN").upper()
+        approved = "spec:approved" in labels
+        declined = "idea:declined" in labels
+        for source in srcs:
+            entry = sources.setdefault(
+                source,
+                {
+                    "source": source,
+                    "total": 0,
+                    "open": 0,
+                    "approved": 0,
+                    "declined": 0,
+                    "closed": 0,
+                    "closed_after_approval": 0,
+                },
+            )
+            entry["total"] += 1
+            if state in {"OPEN", "OPENED"}:
+                entry["open"] += 1
+            else:
+                entry["closed"] += 1
+                if approved:
+                    entry["closed_after_approval"] += 1
+            if approved:
+                entry["approved"] += 1
+            if declined:
+                entry["declined"] += 1
+    return sorted(sources.values(), key=lambda item: (-item["total"], item["source"]))
+
+
+def summarize_generators(runs: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
+    """Latest run status + 7d failure count per backlog generator workflow."""
+    now = _norm_now(now)
+    week_start = now - timedelta(days=7)
+    completed = _completed_runs(runs)
+    health: list[dict[str, Any]] = []
+    for workflow in GENERATOR_WORKFLOWS:
+        wf_runs = [
+            run
+            for run in completed
+            if str(run.get("workflowName") or "") == workflow
+        ]
+        wf_runs.sort(key=lambda run: _run_ts(run) or datetime.min.replace(tzinfo=UTC))
+        latest = wf_runs[-1] if wf_runs else None
+        week = [
+            run
+            for run in wf_runs
+            if (ts := _run_ts(run)) is not None and week_start <= ts <= now
+        ]
+        failed_7d = sum(
+            1
+            for run in week
+            if _conclusion(run) not in {"success", "skipped", "neutral"}
+        )
+        health.append(
+            {
+                "workflow": workflow,
+                "last_conclusion": _conclusion(latest) if latest else "",
+                "last_status": str(latest.get("status") or "") if latest else "",
+                "last_at": (
+                    (_run_ts(latest) or datetime.min.replace(tzinfo=UTC)).strftime(
+                        "%Y-%m-%dT%H:%M:%SZ"
+                    )
+                    if latest and _run_ts(latest)
+                    else ""
+                ),
+                "failures_7d": failed_7d,
+                "runs_7d": len(week),
+            }
+        )
+    failing: dict[str, dict[str, int]] = {}
+    for run in completed:
+        ts = _run_ts(run)
+        if ts is None or not (week_start <= ts <= now):
+            continue
+        if _conclusion(run) in {"success", "skipped", "neutral"}:
+            continue
+        name = str(run.get("workflowName") or "unknown")
+        entry = failing.setdefault(name, {"workflow": name, "failures": 0, "total": 0})
+        entry["failures"] += 1
+    for run in completed:
+        ts = _run_ts(run)
+        if ts is None or not (week_start <= ts <= now):
+            continue
+        name = str(run.get("workflowName") or "unknown")
+        if name in failing:
+            failing[name]["total"] += 1
+    top_failing = sorted(
+        failing.values(), key=lambda item: (-item["failures"], item["workflow"])
+    )[:5]
+    return {"generators": health, "top_failing_workflows": top_failing}
 
 
 def budget_status(month_minutes: float, cap: float, warn_pct: float, freeze_pct: float) -> str:
@@ -244,6 +380,22 @@ def build_alerts(report: dict[str, Any], config: dict[str, Any]) -> list[str]:
             f"Stale `agent:needs-human`: #{item['number']} open {item['age_hours']:.1f}h "
             f"(threshold {float(config['stale_needs_human_hours']):.0f}h)."
         )
+    backlog = report.get("backlog") or {}
+    if backlog.get("full"):
+        alerts.append(
+            f"Backlog review queue at cap: {backlog['pending']}/{backlog['limit']} pending "
+            "ideas/specs — generators pause filing until you triage."
+        )
+    for item in (report.get("generators") or {}).get("generators", []):
+        if item.get("last_conclusion") and item["last_conclusion"] not in {
+            "success",
+            "skipped",
+            "neutral",
+        }:
+            alerts.append(
+                f"Generator `{item['workflow']}` last completed run was "
+                f"`{item['last_conclusion']}` ({item.get('last_at') or 'unknown time'})."
+            )
     return alerts
 
 
@@ -253,6 +405,7 @@ def build_report(
     prs: list[dict[str, Any]],
     now: datetime,
     config: dict[str, Any],
+    all_issues: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     now = _norm_now(now)
     month = summarize_month(runs, now)
@@ -260,6 +413,8 @@ def build_report(
     warn_pct = float(config["actions_warn_pct"])
     freeze_pct = float(config["actions_freeze_pct"])
     usage_pct = round(month["actions_minutes"] / cap * 100.0, 1) if cap > 0 else 0.0
+    issues = all_issues or []
+    limit = int(config.get("backlog_max_pending") or _backlog_limit())
     report: dict[str, Any] = {
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "last_24h": summarize_window(runs, now, 24),
@@ -276,6 +431,9 @@ def build_report(
             needs_human_issues, now, float(config["stale_needs_human_hours"])
         ),
         "prs": summarize_prs(prs),
+        "backlog": summarize_backlog(issues, now, limit),
+        "generator_yield": summarize_generator_yield(issues),
+        "generators": summarize_generators(runs, now),
     }
     report["alerts"] = build_alerts(report, config)
     return report
@@ -312,14 +470,60 @@ def render_digest_body(report: dict[str, Any]) -> str:
         f"| Open `agent:needs-human` issues | {needs_human['count']} "
         f"(oldest {_fmt_oldest(report)}) |",
         f"| Open PRs | {prs['open']} (blocking: {prs['blocking']}) |",
-        "",
-        "### Alerts",
-        "",
     ]
+    backlog = report.get("backlog") or {}
+    if backlog:
+        oldest = backlog.get("oldest_pending_age_hours")
+        oldest_text = f"{oldest:.1f}h" if oldest is not None else "—"
+        lines += [
+            f"| Backlog pending / cap | {backlog['pending']} / {backlog['limit']} "
+            f"({backlog['raw_ideas']} raw ideas, {backlog['specs_waiting']} specs waiting; "
+            f"oldest {oldest_text}) |",
+        ]
+    lines += ["", "### Alerts", ""]
     if report["alerts"]:
         lines.extend(f"- {alert}" for alert in report["alerts"])
     else:
         lines.append("No alerts.")
+
+    yield_rows = report.get("generator_yield") or []
+    if yield_rows:
+        lines += [
+            "",
+            "### Generator yield (all time)",
+            "",
+            "| Source | Total | Open | Approved | Closed after approval | Declined |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+        for row in yield_rows:
+            lines.append(
+                f"| `{row['source']}` | {row['total']} | {row['open']} | {row['approved']} | "
+                f"{row['closed_after_approval']} | {row['declined']} |"
+            )
+
+    generators = report.get("generators") or {}
+    health = generators.get("generators") or []
+    if health:
+        lines += [
+            "",
+            "### Generator health",
+            "",
+            "| Generator | Last run | 7d failures / runs |",
+            "| --- | --- | --- |",
+        ]
+        for row in health:
+            last = row.get("last_conclusion") or "never"
+            lines.append(
+                f"| {row['workflow']} | {last} | {row['failures_7d']} / {row['runs_7d']} |"
+            )
+    top_failing = generators.get("top_failing_workflows") or []
+    if top_failing:
+        lines += ["", "### Top failing workflows (7d)", ""]
+        lines += [
+            f"- {row['workflow']}: {row['failures']} failed / {row['total']} completed"
+            for row in top_failing
+        ]
+
     lines.extend(
         [
             "",
@@ -426,6 +630,7 @@ def load_config(env: dict[str, str] | None = None) -> dict[str, Any]:
         "stale_needs_human_hours": _float(
             "STALE_NEEDS_HUMAN_HOURS", DEFAULT_STALE_NEEDS_HUMAN_HOURS
         ),
+        "backlog_max_pending": _int("BACKLOG_MAX_PENDING", _backlog_limit()),
     }
 
 
@@ -513,7 +718,7 @@ def fetch_open_issues(repo: str) -> list[dict[str, Any]]:
             page.get("issues") or [] if isinstance(page, dict) else []
         )
         for item in items if isinstance(items, list) else []:
-            if not isinstance(item, dict) or item.get("pull_request"):
+            if not isinstance(item, dict) or item.get("pull_request") is not None:
                 continue
             issue = {
                 "number": item.get("number"),
@@ -526,6 +731,40 @@ def fetch_open_issues(repo: str) -> list[dict[str, Any]]:
             }
             if is_trusted_issue(issue):
                 issues.append(issue)
+    return issues
+
+
+def fetch_all_issues(repo: str) -> list[dict[str, Any]]:
+    """All issues (open + closed) with labels/state/timestamps for backlog + yield metrics."""
+    out = gh(
+        repo,
+        "api",
+        f"repos/{repo}/issues?state=all&per_page=100",
+        "--paginate",
+        "--slurp",
+    ).stdout
+    pages = json.loads(out) if out.strip() else []
+    if isinstance(pages, dict):
+        pages = [pages]
+    issues: list[dict[str, Any]] = []
+    for page in pages if isinstance(pages, list) else []:
+        items = page if isinstance(page, list) else (
+            page.get("issues") or [] if isinstance(page, dict) else []
+        )
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict) or item.get("pull_request") is not None:
+                continue
+            issues.append(
+                {
+                    "number": item.get("number"),
+                    "title": item.get("title") or "",
+                    "state": str(item.get("state") or "open").upper(),
+                    "labels": item.get("labels") or [],
+                    "createdAt": item.get("created_at"),
+                    "closedAt": item.get("closed_at"),
+                    "url": item.get("html_url") or item.get("url") or "",
+                }
+            )
     return issues
 
 
@@ -584,9 +823,17 @@ def main(argv: list[str] | None = None) -> int:
     # ops:freeze to pause builds; neither should duplicate or mutate an unrelated issue.
     # Untrusted external issues are excluded even if retitled to match (public repo).
     open_issues = fetch_open_issues(repo)
+    try:
+        all_issues = fetch_all_issues(repo)
+    except (RuntimeError, OSError, json.JSONDecodeError) as exc:
+        print(
+            f"ops-metrics: warning: all-issues fetch failed; backlog/yield degraded: {exc}",
+            file=sys.stderr,
+        )
+        all_issues = open_issues
     assignee = os.environ.get("ISSUE_ASSIGNEE", "sooflee").strip() or "sooflee"
 
-    report = build_report(runs, needs_human_issues, prs, now, config)
+    report = build_report(runs, needs_human_issues, prs, now, config, all_issues=all_issues)
     day = report["last_24h"]
     month = report["month_to_date"]
     needs_human = report["needs_human"]
@@ -599,6 +846,8 @@ def main(argv: list[str] | None = None) -> int:
         f"{month['cap']:.0f} ({month['usage_pct']:.1f}%, {month['budget_status']}); "
         f"needs-human={needs_human['count']} stale={len(needs_human['stale'])}; "
         f"prs={prs_summary['open']} blocking={prs_summary['blocking']}; "
+        f"backlog={report['backlog']['pending']}/{report['backlog']['limit']} "
+        f"yield_sources={len(report['generator_yield'])}; "
         f"alerts={len(report['alerts'])}"
     )
     for alert in report["alerts"]:

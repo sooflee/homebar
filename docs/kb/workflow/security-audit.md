@@ -9,13 +9,15 @@ auditor that files evidence-backed security findings into the backlog.
 
 | Piece | Path | Role |
 |---|---|---|
-| Workflow | `.github/workflows/security-audit.yml` | Weekly (Mon 05:00 UTC) + manual `max_findings` (default 4); installs agent CLI; `permissions: contents: read, issues: write, pull-requests: read, actions: read` |
-| Script | `.github/scripts/security-agent.sh` | Runs agent read-only (`AGENT_MODE=read`), validates strict JSON (one repair retry), dedupes against open/closed issues (title-token Jaccard), opens issues assigned to `ISSUE_ASSIGNEE` with labels `idea`, `lane:<lane>`, `security`, `source:security-audit`; `DRY_RUN=1` prints without creating |
+| Workflow | `.github/workflows/security-audit.yml` | Weekly (Mon 05:00 UTC) + manual `max_findings` (default 4); installs agent CLI; `permissions: contents: read, issues: write, security-events: write, pull-requests: read, actions: read` |
+| Script | `.github/scripts/security-agent.sh` | Runs agent read-only (`AGENT_MODE=read`), validates strict JSON + evidence/quality (`confidence`, `disclosure`) with one repair retry, dedupes titles and advisories, files `disclosure: private` findings as **draft security advisories** (never public issues), and files `disclosure: public` hardening findings as issues assigned to `ISSUE_ASSIGNEE` with labels `idea`, `lane:<lane>`, `security`, `source:security-audit` (subject to the shared backlog cap); `DRY_RUN=1` prints without creating |
 | Prompt | `.github/agent/security-prompt.md` | Threat model + review scope (auth/sessions, bar isolation/IDOR, input validation/SQLi/XSS/SSRF, abuse/rate limiting on public writes, CSP/security headers, secrets/redaction, GitHub Actions permissions & shell injection, supply chain); each finding cites evidence, attack scenario, recommendation, dedupe check; no exploitation/production probing; zero findings is valid |
 | Role variables | `AGENT_SECURITY` / `AGENT_MODEL_SECURITY` | Fallback `AGENT_IDEAS` → `AGENT` / `AGENT_MODEL_*`; default DeepSeek via Claude Code |
 
-Findings land in Agent Ops **Backlog — do we need it?** with the `security` chip/source badge;
-human triage decides `groom`/`spec:approved` or decline.
+Public hardening findings land in Agent Ops **Backlog — do we need it?** with the `security`
+chip/source badge; exploitable or sensitive findings stay in private draft advisories
+(Security → Advisories) and are not printed with details in logs/summaries. Human triage
+decides `groom`/`spec:approved` or decline.
 
 ## 2. Deterministic security scans
 

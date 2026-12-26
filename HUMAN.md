@@ -60,8 +60,7 @@ something breaks.
   (`client_errors` + `server_errors`, release-tagged, retention-pruned) and opens/updates one
   deduped `bug` + `lane:bug` + `source:error-monitor` issue per fingerprint (assigned to you).
 - **Security audit** (weekly Mon 05:00 UTC + manual): read-only security agent reviews code,
-  auth, isolation, headers, secrets and CI; files up to 4 evidence-backed `idea` issues
-  labeled `lane:*`, `security`, `source:security-audit` (zero findings allowed; deduped).
+  auth, isolation, headers, secrets and CI; files up to 4 evidence-backed findings — private draft security advisories for exploitable/sensitive issues, or `idea` issues labeled `lane:*`, `security`, `source:security-audit` for public hardening (zero findings allowed; deduped).
 - **Quality/telemetry issues**: live smoke (now also checks release drift vs `main`), flake
   check and security scan (non-PR failures) open/comment deduped bug issues
   (`source:live-smoke`, `source:flake-check`, `source:security`). G8 gap issues are filed

@@ -792,6 +792,7 @@ def test_ops_metrics_workflow_definition() -> None:
         "FAILURE_RATE_ALERT_PCT",
         "MIN_RUNS",
         "STALE_NEEDS_HUMAN_HOURS",
+        "BACKLOG_MAX_PENDING",
     ):
         assert f"{var}: ${{{{ vars.{var} }}}}" in text
 
@@ -804,6 +805,7 @@ def test_load_config_reads_threshold_env_overrides(monkeypatch: Any) -> None:
     monkeypatch.setenv("FAILURE_RATE_ALERT_PCT", "25")
     monkeypatch.setenv("MIN_RUNS", "3")
     monkeypatch.setenv("STALE_NEEDS_HUMAN_HOURS", "12")
+    monkeypatch.setenv("BACKLOG_MAX_PENDING", "9")
     config = wm.load_config()
     assert config["actions_monthly_cap"] == 1000.0
     assert config["actions_warn_pct"] == 70.0
@@ -811,7 +813,169 @@ def test_load_config_reads_threshold_env_overrides(monkeypatch: Any) -> None:
     assert config["failure_rate_alert_pct"] == 25.0
     assert config["min_runs"] == 3
     assert config["stale_needs_human_hours"] == 12.0
+    assert config["backlog_max_pending"] == 9
 
     # Invalid values fall back to defaults instead of crashing the daily job.
     monkeypatch.setenv("MIN_RUNS", "nope")
     assert wm.load_config()["min_runs"] == 5
+
+
+def test_digest_includes_backlog_yield_generator_health_and_failures() -> None:
+    wm = _load()
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+    runs = [
+        {
+            "workflowName": "Idea scout",
+            "status": "completed",
+            "conclusion": "failure",
+            "createdAt": _iso(now - timedelta(hours=2)),
+            "updatedAt": _iso(now - timedelta(hours=2) + timedelta(minutes=2)),
+        },
+        {
+            "workflowName": "Idea scout",
+            "status": "completed",
+            "conclusion": "success",
+            "createdAt": _iso(now - timedelta(days=2)),
+            "updatedAt": _iso(now - timedelta(days=2) + timedelta(minutes=2)),
+        },
+        {
+            "workflowName": "UX simulation",
+            "status": "completed",
+            "conclusion": "success",
+            "createdAt": _iso(now - timedelta(hours=3)),
+            "updatedAt": _iso(now - timedelta(hours=3) + timedelta(minutes=5)),
+        },
+        {
+            "workflowName": "CI",
+            "status": "completed",
+            "conclusion": "failure",
+            "createdAt": _iso(now - timedelta(hours=1)),
+            "updatedAt": _iso(now - timedelta(hours=1) + timedelta(minutes=1)),
+        },
+    ]
+    issues = [
+        {
+            "number": 1,
+            "state": "OPEN",
+            "labels": [{"name": "idea"}, {"name": "source:scout"}],
+            "createdAt": _iso(now - timedelta(hours=30)),
+        },
+        {
+            "number": 2,
+            "state": "OPEN",
+            "labels": [{"name": "idea"}, {"name": "source:ux-sim"}],
+            "createdAt": _iso(now - timedelta(hours=2)),
+        },
+        {
+            "number": 3,
+            "state": "CLOSED",
+            "labels": [
+                {"name": "idea"},
+                {"name": "spec:approved"},
+                {"name": "source:ux-sim"},
+            ],
+            "createdAt": _iso(now - timedelta(days=2)),
+        },
+        {
+            "number": 4,
+            "state": "CLOSED",
+            "labels": [{"name": "idea"}, {"name": "idea:declined"}, {"name": "source:scout"}],
+            "createdAt": _iso(now - timedelta(days=3)),
+        },
+    ]
+    config = {**_config(), "backlog_max_pending": 2}
+    report = wm.build_report(runs, [], [], now, config, all_issues=issues)
+    assert report["backlog"]["pending"] == 2
+    assert report["backlog"]["full"] is True
+    assert report["backlog"]["oldest_pending_age_hours"] == 30.0
+    assert any("Backlog review queue at cap" in alert for alert in report["alerts"])
+    by_source = {row["source"]: row for row in report["generator_yield"]}
+    assert by_source["source:scout"]["total"] == 2
+    assert by_source["source:scout"]["declined"] == 1
+    assert by_source["source:ux-sim"]["approved"] == 1
+    assert by_source["source:ux-sim"]["closed_after_approval"] == 1
+    health = {row["workflow"]: row for row in report["generators"]["generators"]}
+    assert health["Idea scout"]["last_conclusion"] == "failure"
+    assert health["Idea scout"]["failures_7d"] == 1
+    assert health["UX simulation"]["last_conclusion"] == "success"
+    failing = {row["workflow"]: row for row in report["generators"]["top_failing_workflows"]}
+    assert failing["Idea scout"]["failures"] == 1
+    assert failing["CI"]["failures"] == 1
+    assert any("Generator `Idea scout`" in alert for alert in report["alerts"])
+
+    body = wm.render_digest_body(report)
+    assert "| Backlog pending / cap | 2 / 2" in body
+    assert "### Generator yield (all time)" in body
+    assert "| `source:ux-sim` |" in body
+    assert "### Generator health" in body
+    assert "### Top failing workflows (7d)" in body
+    assert "Idea scout: 1 failed / 2 completed" in body
+
+
+def test_fetch_all_issues_unwraps_pages_filters_prs_and_normalizes(monkeypatch: Any) -> None:
+    wm = _load()
+    calls: list[tuple[str, ...]] = []
+    pages = [
+        [
+            {
+                "number": 1,
+                "title": "Idea",
+                "state": "open",
+                "labels": [{"name": "idea"}],
+                "created_at": "2026-12-26T00:00:00Z",
+                "closed_at": None,
+                "html_url": "https://example.test/issues/1",
+            },
+            {"number": 2, "title": "PR", "pull_request": {}, "state": "open"},
+        ],
+        [
+            {
+                "number": 3,
+                "title": "Closed spec",
+                "state": "closed",
+                "labels": [{"name": "spec:approved"}],
+                "created_at": "2026-12-25T00:00:00Z",
+                "closed_at": "2026-12-25T01:00:00Z",
+                "html_url": "https://example.test/issues/3",
+            }
+        ],
+    ]
+
+    def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, json.dumps(pages), "")
+
+    monkeypatch.setattr(wm, "gh", fake_gh)
+    issues = wm.fetch_all_issues("sooflee/homebar")
+    assert [item["number"] for item in issues] == [1, 3]
+    assert issues[0]["state"] == "OPEN"
+    assert issues[1]["state"] == "CLOSED"
+    assert issues[1]["closedAt"] == "2026-12-25T01:00:00Z"
+    args = calls[0]
+    assert args[0] == "api"
+    assert "repos/sooflee/homebar/issues?state=all&per_page=100" in args[1]
+    assert "--paginate" in args and "--slurp" in args
+
+
+def test_all_issues_fetch_failure_does_not_block_freeze_guard(monkeypatch: Any) -> None:
+    wm = _load()
+    now = datetime.now(UTC)
+    runs = [_run(now - timedelta(minutes=1), 1800.0)]
+    calls: list[tuple[str, ...]] = []
+
+    def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        if args[:1] == ("api",) and "actions/runs" in args[1]:
+            return subprocess.CompletedProcess(args, 0, json.dumps([{"workflow_runs": runs}]), "")
+        if args[:1] == ("api",) and "issues?state=all" in args[1]:
+            return subprocess.CompletedProcess(args, 1, "", "HTTP 500")
+        if args[:2] == ("issue", "create"):
+            return subprocess.CompletedProcess(args, 0, "https://x/y/issues/99\n", "")
+        return subprocess.CompletedProcess(args, 0, "[]", "")
+
+    monkeypatch.setattr(wm, "gh", fake_gh)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.delenv("DRY_RUN", raising=False)
+    assert wm.main([]) == 0
+    creates = [args for args in calls if args[:2] == ("issue", "create")]
+    assert any(wm.FREEZE_TITLE in args for args in creates)
