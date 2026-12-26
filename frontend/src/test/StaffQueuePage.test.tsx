@@ -567,6 +567,127 @@ describe('StaffQueuePage polling lifecycle', () => {
   })
 })
 
+function localTime(iso: string) {
+  return new Date(iso).toLocaleString()
+}
+
+describe('StaffQueuePage duplicate-name heading and action names', () => {
+  it('disambiguates same-name and unnamed queue cards', async () => {
+    const rileyIsoA = '2026-12-26T03:31:47Z'
+    const rileyIsoB = '2026-12-26T03:32:14Z'
+    const guestIsoA = '2026-12-26T03:33:00Z'
+    const guestIsoB = '2026-12-26T03:34:00Z'
+    const tiedIso = '2026-12-26T03:35:00Z'
+    const rileyA = createOrder({
+      id: 'riley-order-a',
+      guest_name: 'Riley',
+      created_at: rileyIsoA,
+    })
+    const rileyB = createOrder({
+      id: 'riley-order-b',
+      guest_name: 'Riley',
+      created_at: rileyIsoB,
+    })
+    const guestA = createOrder({ id: 'guest-order-a', guest_name: '', created_at: guestIsoA })
+    const guestB = createOrder({
+      id: 'guest-order-b',
+      guest_name: '   ',
+      created_at: guestIsoB,
+    })
+    const tiedA = createOrder({
+      id: 'abcdef123456',
+      guest_name: 'Tied',
+      created_at: tiedIso,
+    })
+    const tiedB = createOrder({
+      id: 'fedcba654321',
+      guest_name: 'Tied',
+      created_at: tiedIso,
+    })
+    const unique = createOrder({
+      id: 'unique-order',
+      guest_name: 'Alex',
+      created_at: tiedIso,
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [rileyA, rileyB, guestA, guestB, tiedA, tiedB, unique] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+
+    const rileyHeadingA = await screen.findByRole('heading', {
+      level: 2,
+      name: `Riley · ${localTime(rileyIsoA)}`,
+    })
+    const rileyHeadingB = screen.getByRole('heading', {
+      level: 2,
+      name: `Riley · ${localTime(rileyIsoB)}`,
+    })
+    expect(rileyHeadingA.textContent).not.toBe(rileyHeadingB.textContent)
+    expect(rileyHeadingA.textContent).toContain('Riley')
+    expect(rileyHeadingB.textContent).toContain('Riley')
+
+    const acceptRileyA = screen.getByRole('button', {
+      name: `Accept order for Riley placed ${localTime(rileyIsoA)}`,
+    })
+    const cancelRileyA = screen.getByRole('button', {
+      name: `Cancel order for Riley placed ${localTime(rileyIsoA)}`,
+    })
+    const acceptRileyB = screen.getByRole('button', {
+      name: `Accept order for Riley placed ${localTime(rileyIsoB)}`,
+    })
+    expect(acceptRileyA.textContent).toBe('Accept')
+    expect(cancelRileyA.textContent).toBe('Cancel')
+    expect(acceptRileyB.textContent).toBe('Accept')
+    expect(
+      new Set(
+        [acceptRileyA, acceptRileyB].map((button) => button.getAttribute('aria-label')),
+      ).size,
+    ).toBe(2)
+
+    screen.getByRole('heading', { level: 2, name: `Guest · ${localTime(guestIsoA)}` })
+    screen.getByRole('heading', { level: 2, name: `Guest · ${localTime(guestIsoB)}` })
+    const acceptGuestA = screen.getByRole('button', {
+      name: `Accept order for Guest placed ${localTime(guestIsoA)}`,
+    })
+    const acceptGuestB = screen.getByRole('button', {
+      name: `Accept order for Guest placed ${localTime(guestIsoB)}`,
+    })
+    expect(acceptGuestA.textContent).toBe('Accept')
+    expect(acceptGuestB.textContent).toBe('Accept')
+    expect(acceptGuestA.getAttribute('aria-label')).not.toBe(
+      acceptGuestB.getAttribute('aria-label'),
+    )
+
+    screen.getByRole('heading', {
+      level: 2,
+      name: `Tied · ${localTime(tiedIso)} #abcdef`,
+    })
+    screen.getByRole('heading', {
+      level: 2,
+      name: `Tied · ${localTime(tiedIso)} #fedcba`,
+    })
+    const acceptTiedA = screen.getByRole('button', {
+      name: `Accept order for Tied placed ${localTime(tiedIso)} #abcdef`,
+    })
+    const acceptTiedB = screen.getByRole('button', {
+      name: `Accept order for Tied placed ${localTime(tiedIso)} #fedcba`,
+    })
+    expect(acceptTiedA.getAttribute('aria-label')).not.toBe(
+      acceptTiedB.getAttribute('aria-label'),
+    )
+
+    const uniqueHeading = screen.getByRole('heading', { level: 2, name: 'Alex' })
+    expect(uniqueHeading.textContent).toBe('Alex')
+    expect(screen.getByRole('button', { name: 'Accept order for Alex' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel order for Alex' })).toBeTruthy()
+  })
+})
+
 describe('StaffQueuePage walk-up order form', () => {
   const originalScrollIntoView = Element.prototype.scrollIntoView
   const scrolled: Array<{ element: Element; options: unknown }> = []

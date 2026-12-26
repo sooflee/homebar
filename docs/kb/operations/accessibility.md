@@ -136,8 +136,15 @@ When a list repeats the same action label on every row, give each button a targe
 the visible text, styling, disabled state, and click behavior unchanged:
 
 - `frontend/src/pages/StaffQueuePage.tsx` order actions:
-  `aria-label={`${action.label} order for ${order.guest_name || 'Guest'}`}` — e.g. `Accept
-  order for Alex`, `Cancel order for Sam`, `Mark ready order for Riley`.
+  `aria-label={`${action.label} order for ${name}`}` where `name` is the trimmed guest name
+  or `Guest` for blank — e.g. `Accept order for Alex`, `Cancel order for Sam`, `Mark ready
+  order for Riley`. When two or more active orders resolve to the same base display name
+  (including multiple unnamed `Guest` orders), both the card `h2` and the action labels append
+  the local order time (`Riley · 12/26/2026, 3:31:47 AM`, `Accept order for Riley placed
+  12/26/2026, 3:31:47 AM`); if the formatted times also match, `#<first 6 id chars>` is
+  appended to make the names distinct. Visible button text stays `Accept` / `Cancel` /
+  `Start preparing` / `Mark ready` / `Mark served`, and unique-name orders keep the plain
+  heading and `Accept order for <name>` labels.
 - `frontend/src/pages/AdminShiftCodesPage.tsx` revoke actions:
   `aria-label={`Revoke shift code ${code.label || 'Unlabeled'} created ${formatTime(code.created_at)}`}`
   — the visible text stays `Revoke`.
@@ -165,10 +172,11 @@ Covered by `frontend/src/test/StaffQueuePage.test.tsx`,
 names`), `frontend/e2e/admin-shift-codes.spec.ts` (`repeated revoke buttons have distinct
 accessible names`), `frontend/e2e/menu-manager.spec.ts` (`repeated menu-manager row actions
 have distinct accessible names`), and `frontend/e2e/guest-orders.spec.ts` (`repeated Order
-again links have distinct accessible names`). Two rows with the same guest name (or two
-unnamed `Guest` orders), two menu rows with the same name, or two orders with identical
-guest name, items, and creation time still share a name by design; disambiguating those is a
-possible follow-up.
+again links have distinct accessible names`, plus `frontend/e2e/staff-queue.spec.ts`'s
+`same-name queue cards have distinct headings and action names`). Two menu rows with the same
+name or non-queue rows with identical guest name, items, and creation time still share a name
+by design; disambiguating those is a possible follow-up. Staff queue cards with the same guest
+name (or multiple unnamed `Guest` orders) are disambiguated as described above.
 
 ## Guest phone touch targets (44x44 CSS px)
 
