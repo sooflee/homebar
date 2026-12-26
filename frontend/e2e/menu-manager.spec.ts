@@ -217,48 +217,65 @@ test('new drink form defaults to the first category', async ({ page }) => {
 test('admin returns to the admin dashboard from staff pages and opens order history', async ({
   page,
 }) => {
-  await page.goto('/login')
-  await page.getByLabel('Email').fill('demo@example.com')
-  await page.getByLabel('Password').fill('demo-password')
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await page.waitForURL('**/admin')
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const guestName = `E2E History Guest ${suffix}`
+  const created = await page.request.post('/api/bars/demo-bar/orders', {
+    data: {
+      guest_token: `menu-history-${suffix}`,
+      guest_name: guestName,
+      items: [{ drink_id: 'drink-negroni', quantity: 1 }],
+    },
+  })
+  expect(created.status()).toBe(201)
+  const createdOrder = (await created.json()) as { id: string }
 
-  const adminNav = page.getByRole('navigation', { name: 'Admin sections' })
-  await adminNav.getByRole('link', { name: 'Menu management' }).click()
-  await page.waitForURL('**/staff/menu')
-  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  try {
+    await page.goto('/login')
+    await page.getByLabel('Email').fill('demo@example.com')
+    await page.getByLabel('Password').fill('demo-password')
+    await page.getByRole('button', { name: 'Log in' }).click()
+    await page.waitForURL('**/admin')
 
-  const staffNav = page.getByRole('navigation', { name: 'Staff navigation' })
-  const menuBack = staffNav.getByRole('link', { name: 'Back to admin' })
-  await expect(menuBack).toBeVisible()
-  await expect(menuBack).toHaveAttribute('href', '/admin')
-  const menuBackBox = await menuBack.boundingBox()
-  expect(menuBackBox?.height ?? 0).toBeGreaterThanOrEqual(44)
-  await screenshot(page, 'admin-menu-back-to-admin.png')
+    const adminNav = page.getByRole('navigation', { name: 'Admin sections' })
+    await adminNav.getByRole('link', { name: 'Menu management' }).click()
+    await page.waitForURL('**/staff/menu')
+    await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
 
-  await staffNav.getByRole('link', { name: 'Order queue' }).click()
-  await page.waitForURL('**/staff/queue')
-  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
-  const queueHeader = page.locator('.queue-header')
-  const queueBack = queueHeader.getByRole('link', { name: 'Back to admin' })
-  await expect(queueBack).toBeVisible()
-  await expect(queueBack).toHaveAttribute('href', '/admin')
-  const queueBackBox = await queueBack.boundingBox()
-  expect(queueBackBox?.height ?? 0).toBeGreaterThanOrEqual(44)
-  await expect(queueHeader.getByRole('link', { name: 'Menu' })).toBeVisible()
-  await expect(queueHeader.getByRole('button', { name: 'New walk-up order' })).toBeVisible()
-  await expect(queueHeader.getByRole('button', { name: 'Send feedback' })).toBeVisible()
-  await expect(queueHeader.getByRole('button', { name: 'Sign out' })).toBeVisible()
-  await screenshot(page, 'admin-queue-back-to-admin.png')
+    const staffNav = page.getByRole('navigation', { name: 'Staff navigation' })
+    const menuBack = staffNav.getByRole('link', { name: 'Back to admin' })
+    await expect(menuBack).toBeVisible()
+    await expect(menuBack).toHaveAttribute('href', '/admin')
+    const menuBackBox = await menuBack.boundingBox()
+    expect(menuBackBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+    await screenshot(page, 'admin-menu-back-to-admin.png')
 
-  await queueBack.click()
-  await page.waitForURL('**/admin')
-  await adminNav.getByRole('link', { name: 'Order history' }).click()
-  await page.waitForURL('**/admin/orders')
-  await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
-  await expect(page.getByText('Alex').first()).toBeVisible()
-  await expect(page.getByText('Sam').first()).toBeVisible()
-  await screenshot(page, 'admin-orders-after-back.png')
+    await staffNav.getByRole('link', { name: 'Order queue' }).click()
+    await page.waitForURL('**/staff/queue')
+    await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+    const queueHeader = page.locator('.queue-header')
+    const queueBack = queueHeader.getByRole('link', { name: 'Back to admin' })
+    await expect(queueBack).toBeVisible()
+    await expect(queueBack).toHaveAttribute('href', '/admin')
+    const queueBackBox = await queueBack.boundingBox()
+    expect(queueBackBox?.height ?? 0).toBeGreaterThanOrEqual(44)
+    await expect(queueHeader.getByRole('link', { name: 'Menu' })).toBeVisible()
+    await expect(queueHeader.getByRole('button', { name: 'New walk-up order' })).toBeVisible()
+    await expect(queueHeader.getByRole('button', { name: 'Send feedback' })).toBeVisible()
+    await expect(queueHeader.getByRole('button', { name: 'Sign out' })).toBeVisible()
+    await screenshot(page, 'admin-queue-back-to-admin.png')
+
+    await queueBack.click()
+    await page.waitForURL('**/admin')
+    await adminNav.getByRole('link', { name: 'Order history' }).click()
+    await page.waitForURL('**/admin/orders')
+    await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
+    await expect(page.getByText(guestName).first()).toBeVisible()
+    await screenshot(page, 'admin-orders-after-back.png')
+  } finally {
+    await page.request.patch(`/api/staff/orders/${createdOrder.id}`, {
+      data: { status: 'cancelled' },
+    })
+  }
 })
 
 test('admin dashboard links directly to the order queue', async ({ page }) => {
