@@ -25,6 +25,14 @@ RETENTION_POLICIES: dict[str, tuple[int, int]] = {
 }
 ALLOWED_ERROR_TABLES = frozenset(RETENTION_POLICIES)
 
+# Per-bar retention cap for tables written by public guests (issue #243): one bar's
+# traffic must never evict another bar's rows.
+BAR_RETENTION_POLICIES: dict[str, tuple[int, int]] = {
+    "funnel_events": (90, 5000),
+    "feedback": (90, 500),
+}
+PUBLIC_EVENT_RATE_LIMIT_MAX_ROWS = 10_000
+
 # Public client-error reports: fixed 60-second window per hashed client IP.
 CLIENT_ERROR_RATE_LIMIT = 30
 CLIENT_ERROR_RATE_WINDOW_SECONDS = 60
@@ -97,6 +105,98 @@ async def prune_error_table(
             ")",
             (resolved_max_rows,),
         )
+
+
+async def prune_bar_scoped_table(
+    db: Any,
+    table: str,
+    *,
+    bar_id: str | None,
+    days: int | None = None,
+    max_rows_per_bar: int | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Delete old rows and cap newest rows for a single ``bar_id`` only.
+
+    ``bar_id`` ``None`` (unattributed funnel events) is its own bucket. Only the
+    allowlisted public tables are accepted; failures are swallowed so writes succeed.
+    """
+    if table not in BAR_RETENTION_POLICIES:
+        raise ValueError(f"unsupported bar-scoped table: {table}")
+    policy_days, policy_max = BAR_RETENTION_POLICIES[table]
+    resolved_days = policy_days if days is None else days
+    resolved_max = policy_max if max_rows_per_bar is None else max_rows_per_bar
+    current = now or datetime.now(UTC)
+    cutoff = (current - timedelta(days=resolved_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with contextlib.suppress(Exception):
+        await db.execute(
+            f"DELETE FROM {table} WHERE bar_id IS ? AND created_at < ?",
+            (bar_id, cutoff),
+        )
+    with contextlib.suppress(Exception):
+        await db.execute(
+            f"DELETE FROM {table} WHERE bar_id IS ? AND id IN ("
+            f"SELECT id FROM {table} WHERE bar_id IS ? "
+            "ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?"
+            ")",
+            (bar_id, bar_id, resolved_max),
+        )
+
+
+async def allow_public_event_write(
+    db: Any,
+    *,
+    scope: str,
+    bar_id: str | None,
+    event: str,
+    client_ip: str,
+    limit: int,
+    window_seconds: int,
+    now: datetime | None = None,
+) -> bool:
+    """Count one public funnel/feedback write for a hashed client in a fixed UTC window.
+
+    Only a SHA-256 hash of the scope, bar, event, client IP and window start is stored,
+    never raw IPs or bar ids. Expired buckets are pruned best-effort. Returns ``False``
+    once the window's count exceeds ``limit``.
+    """
+    if local_e2e_rate_limits_disabled():
+        return True
+    current = now or _utcnow()
+    current = (
+        current.replace(tzinfo=UTC) if current.tzinfo is None else current.astimezone(UTC)
+    )
+    window_start_ts = int(current.timestamp()) // window_seconds * window_seconds
+    window_start = datetime.fromtimestamp(window_start_ts, UTC)
+    window_key = window_start.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_at = (window_start + timedelta(seconds=window_seconds)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    now_iso = current.strftime("%Y-%m-%dT%H:%M:%SZ")
+    key = hashlib.sha256(
+        f"public|{scope}|{bar_id}|{event}|{client_ip}|{window_key}".encode()
+    ).hexdigest()
+
+    with contextlib.suppress(Exception):
+        await db.execute(
+            "DELETE FROM public_event_rate_limits WHERE expires_at <= ?", (now_iso,)
+        )
+    await db.execute(
+        "INSERT INTO public_event_rate_limits (key, count, expires_at) VALUES (?, 1, ?) "
+        "ON CONFLICT(key) DO UPDATE SET count = count + 1",
+        (key, expires_at),
+    )
+    row = await db.fetch_one(
+        "SELECT count FROM public_event_rate_limits WHERE key = ?", (key,)
+    )
+    count = int(row["count"]) if row is not None else 0
+    with contextlib.suppress(Exception):
+        await db.execute(
+            "DELETE FROM public_event_rate_limits WHERE rowid NOT IN ("
+            "SELECT rowid FROM public_event_rate_limits ORDER BY rowid DESC LIMIT ?)",
+            (PUBLIC_EVENT_RATE_LIMIT_MAX_ROWS,),
+        )
+    return count <= limit
 
 
 async def allow_client_error_report(

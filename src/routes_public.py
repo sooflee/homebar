@@ -23,8 +23,10 @@ from deps import DbSession
 from error_store import (
     allow_client_error_report,
     allow_guest_order,
+    allow_public_event_write,
     client_ip,
     local_e2e_rate_limits_disabled,
+    prune_bar_scoped_table,
     prune_error_table,
 )
 from menu import fetch_bar_by_slug, fetch_public_menu
@@ -35,8 +37,10 @@ router = APIRouter(prefix="/api/bars", tags=["public"])
 RECENT_ORDERS_LIMIT = 20
 FUNNEL_RATE_WINDOW_SECONDS = 60
 FUNNEL_RATE_MAX_PER_SCOPE_EVENT = 60
+FUNNEL_RATE_MAX_PER_CLIENT_PER_EVENT = 10
 FEEDBACK_RATE_WINDOW_SECONDS = 600
 FEEDBACK_RATE_MAX_PER_BAR = 5
+FEEDBACK_RATE_MAX_PER_CLIENT_PER_BAR = 2
 
 TrimmedToken = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
@@ -257,7 +261,9 @@ async def report_client_error(
 
 
 @router.post("/funnel-events", status_code=202, dependencies=[Depends(reject_non_utf8_json)])
-async def record_funnel_event(payload: FunnelEventIn, db: DbSession) -> JSONResponse:
+async def record_funnel_event(
+    payload: FunnelEventIn, request: Request, db: DbSession
+) -> JSONResponse:
     bar_id: str | None = None
     if payload.bar_slug:
         bar = await fetch_bar_by_slug(db, payload.bar_slug)
@@ -267,6 +273,18 @@ async def record_funnel_event(payload: FunnelEventIn, db: DbSession) -> JSONResp
     current = datetime.now(UTC)
     now = current.strftime("%Y-%m-%dT%H:%M:%SZ")
     if not local_e2e_rate_limits_disabled():
+        allowed = await allow_public_event_write(
+            db,
+            scope="funnel",
+            bar_id=bar_id,
+            event=payload.event,
+            client_ip=client_ip(request),
+            limit=FUNNEL_RATE_MAX_PER_CLIENT_PER_EVENT,
+            window_seconds=FUNNEL_RATE_WINDOW_SECONDS,
+            now=current,
+        )
+        if not allowed:
+            return JSONResponse({"detail": "Too many requests"}, status_code=429)
         cutoff = (current - timedelta(seconds=FUNNEL_RATE_WINDOW_SECONDS)).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         )
@@ -290,7 +308,7 @@ async def record_funnel_event(payload: FunnelEventIn, db: DbSession) -> JSONResp
         "INSERT INTO funnel_events (id, bar_id, event, created_at) VALUES (?, ?, ?, ?)",
         (event_id, bar_id, payload.event, now),
     )
-    await prune_error_table(db, "funnel_events", now=current)
+    await prune_bar_scoped_table(db, "funnel_events", bar_id=bar_id, now=current)
     return JSONResponse({"id": event_id}, status_code=202)
 
 
@@ -318,7 +336,7 @@ async def create_feedback_record(
         "VALUES (?, ?, ?, ?, ?, ?)",
         (feedback_id, bar_id, source, payload.kind, payload.message, now),
     )
-    await prune_error_table(db, "feedback", now=current)
+    await prune_bar_scoped_table(db, "feedback", bar_id=bar_id, now=current)
     return JSONResponse(
         {
             "id": feedback_id,
@@ -334,13 +352,25 @@ async def create_feedback_record(
 
 @router.post("/{slug}/feedback", status_code=201, dependencies=[Depends(reject_non_utf8_json)])
 async def create_guest_feedback(
-    slug: str, payload: FeedbackCreate, db: DbSession
+    slug: str, payload: FeedbackCreate, request: Request, db: DbSession
 ) -> JSONResponse:
     bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
     current = datetime.now(UTC)
     if not local_e2e_rate_limits_disabled():
+        allowed = await allow_public_event_write(
+            db,
+            scope="feedback",
+            bar_id=bar["id"],
+            event="feedback",
+            client_ip=client_ip(request),
+            limit=FEEDBACK_RATE_MAX_PER_CLIENT_PER_BAR,
+            window_seconds=FEEDBACK_RATE_WINDOW_SECONDS,
+            now=current,
+        )
+        if not allowed:
+            return JSONResponse({"detail": "Too many requests"}, status_code=429)
         cutoff = (current - timedelta(seconds=FEEDBACK_RATE_WINDOW_SECONDS)).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         )

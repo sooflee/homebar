@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from error_store import prune_error_table
+from error_store import prune_bar_scoped_table, prune_error_table
 from local_db import LocalDatabase
 
 NOW = datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC)
@@ -162,3 +162,93 @@ def test_prune_error_table_caps_funnel_events_to_newest(db: LocalDatabase) -> No
 
     rows = asyncio.run(db.fetch_all("SELECT id FROM funnel_events ORDER BY id"))
     assert [row["id"] for row in rows] == ["c", "d"]
+
+
+def test_prune_bar_scoped_table_keeps_other_bars_rows(db: LocalDatabase) -> None:
+    _insert_bar_for_feedback(db, "bar-a")
+    _insert_bar_for_feedback(db, "bar-b")
+    _insert_feedback(db, "a-old", "bar-a", _ts(4))
+    _insert_feedback(db, "a-new", "bar-a", _ts(3))
+    _insert_feedback(db, "b-old", "bar-b", _ts(2))
+    _insert_feedback(db, "b-new", "bar-b", _ts(1))
+
+    asyncio.run(
+        prune_bar_scoped_table(
+            db, "feedback", bar_id="bar-b", days=90, max_rows_per_bar=1, now=NOW
+        )
+    )
+
+    rows = asyncio.run(db.fetch_all("SELECT id FROM feedback ORDER BY id"))
+    assert [row["id"] for row in rows] == ["a-new", "a-old", "b-new"]
+
+
+def test_prune_bar_scoped_table_deletes_old_rows_for_written_bar(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar_for_feedback(db, "bar-a")
+    _insert_feedback(db, "a-old", "bar-a", _ts(91))
+    _insert_feedback(db, "a-recent", "bar-a", _ts(1))
+
+    asyncio.run(prune_bar_scoped_table(db, "feedback", bar_id="bar-a", now=NOW))
+
+    rows = asyncio.run(db.fetch_all("SELECT id FROM feedback ORDER BY id"))
+    assert [row["id"] for row in rows] == ["a-recent"]
+
+
+def test_prune_bar_scoped_table_handles_null_funnel_bar(db: LocalDatabase) -> None:
+    _insert_bar_for_feedback(db, "bar-a")
+    asyncio.run(
+        db.execute(
+            "INSERT INTO funnel_events (id, bar_id, event, created_at) VALUES (?, ?, ?, ?)",
+            ("bar-a-old", "bar-a", "menu_viewed", _ts(5)),
+        )
+    )
+    asyncio.run(
+        db.execute(
+            "INSERT INTO funnel_events (id, bar_id, event, created_at) VALUES (?, ?, ?, ?)",
+            ("bar-a-new", "bar-a", "menu_viewed", _ts(1)),
+        )
+    )
+    _insert_funnel(db, "null-old", _ts(4))
+    _insert_funnel(db, "null-new", _ts(2))
+
+    asyncio.run(
+        prune_bar_scoped_table(
+            db, "funnel_events", bar_id=None, days=90, max_rows_per_bar=1, now=NOW
+        )
+    )
+
+    rows = asyncio.run(db.fetch_all("SELECT id FROM funnel_events ORDER BY id"))
+    assert [row["id"] for row in rows] == ["bar-a-new", "bar-a-old", "null-new"]
+
+
+def test_prune_bar_scoped_table_rejects_unknown_table(db: LocalDatabase) -> None:
+    with pytest.raises(ValueError, match="unsupported bar-scoped table"):
+        asyncio.run(prune_bar_scoped_table(db, "bars", bar_id="bar-a"))
+
+
+def test_public_event_rate_limit_prunes_expired_buckets(db: LocalDatabase) -> None:
+    from error_store import allow_public_event_write
+
+    asyncio.run(
+        db.execute(
+            "INSERT INTO public_event_rate_limits (key, count, expires_at) "
+            "VALUES (?, ?, ?)",
+            ("expired", 5, "2026-01-01T00:00:00Z"),
+        )
+    )
+    allowed = asyncio.run(
+        allow_public_event_write(
+            db,
+            scope="funnel",
+            bar_id="bar-a",
+            event="menu_viewed",
+            client_ip="203.0.113.1",
+            limit=1,
+            window_seconds=60,
+            now=NOW,
+        )
+    )
+    assert allowed is True
+    rows = asyncio.run(db.fetch_all("SELECT key FROM public_event_rate_limits"))
+    assert "expired" not in [row["key"] for row in rows]
