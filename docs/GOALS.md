@@ -36,8 +36,8 @@ sold-out and free items), builds a cart, submits an order, and tracks its status
 device.
 - **Success signals:** guest can complete menu → cart → order → status in Playwright e2e;
   prices/totals are computed server-side; other guests' orders are not visible.
-- **Tracked by:** #2 ✅, #3 ✅, #4 ✅, #18 ✅, #19 ✅, #8 ✅ (QR/share) shipped. Follow-up:
-  #40 (order-confirmation card links to live status). **Status:** shipped (done).
+- **Tracked by:** #2 ✅, #3 ✅, #4 ✅, #18 ✅, #19 ✅, #8 ✅ (QR/share), #40 ✅
+  (order-confirmation card links to live status). **Status:** shipped (done).
 
 ### G2 — Staff operations
 A bartender or server signs in with a shift code, works the live order queue (accept → prepare

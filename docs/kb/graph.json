@@ -1029,7 +1029,7 @@
       "id": "issue:65",
       "type": "issue",
       "label": "Golden-path party rehearsal on WebKit in CI",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/65"
     },
     {
@@ -1089,7 +1089,7 @@
       "id": "cap:accessibility-closure",
       "type": "capability",
       "label": "Accessibility closure: zero serious/critical axe violations gated in CI",
-      "status": "backlog",
+      "status": "done",
       "paths": [
         "frontend/e2e/",
         "frontend/personas/",
@@ -1151,7 +1151,7 @@
     {
       "id": "decision:0017-phase-1-exit-review",
       "type": "decision",
-      "label": "Phase 1 exit review (updated 2026-12-26: all Phase 1 items shipped; Phase 1 complete)",
+      "label": "Phase 1 exit review: G1/G3 shipped, G2/G5 carry-over, full party-rehearsal golden path",
       "status": "accepted",
       "doc": "docs/kb/decisions/0017-phase-1-exit-review.md"
     },
@@ -1594,6 +1594,13 @@
         "docs/kb/workflow/security-audit.md",
         "docs/kb/operations/funnel-analytics.md"
       ]
+    },
+    {
+      "id": "decision:0023-phase-1-closure",
+      "type": "decision",
+      "label": "Phase 1 closure and G8 feature completion",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0023-phase-1-closure.md"
     }
   ],
   "edges": [
@@ -3606,6 +3613,16 @@
       "from": "cap:feedback-channel",
       "to": "issue:243",
       "rel": "tracked_by"
+    },
+    {
+      "from": "decision:0023-phase-1-closure",
+      "to": "comp:agent-workflow",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0023-phase-1-closure",
+      "to": "decision:0017-phase-1-exit-review",
+      "rel": "affects"
     }
   ]
 }

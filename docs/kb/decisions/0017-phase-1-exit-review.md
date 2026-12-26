@@ -1,9 +1,6 @@
 # 0017 — Phase 1 exit review: G1/G3 shipped, G2/G5 carry-over, full party-rehearsal golden path
 
-**Status:** Accepted (2026-12-21); amended 2026-12-26 — Phase 1 closed: #7 menu management
-and #12 payment-ready display shipped, follow-ups #40/#41 completed, and the golden path now
-covers a single new bar through menu → order → serve → admin history. G2/G5 are marked done
-in GOALS.md/graph.json; remaining work is Phase 2 operational confirmation.
+**Status:** Accepted (2026-12-21)
 
 ## Context
 
@@ -17,10 +14,10 @@ the full party rehearsal.
 | Goal | Status | Evidence | Remaining |
 |---|---|---|---|
 | **G1 — Party-ready guest ordering** | **Shipped** (done) | Guest landing bar-code entry (#18), menu/cart/order (#2/#3), My orders status polling (#4), case-insensitive bar slugs/not-found recovery (#19), QR + share link (#8); full party-rehearsal e2e covers landing → menu → cart → order → My orders → Served; live smoke green on production. | Follow-up polish only: order-confirmation card static Pending without direct status link (#40). |
-| **G2 — Staff operations** | **Shipped (done; updated 2026-12-26)** | Shift-code auth (#5), live order queue + status transitions (#6), walk-up order form (#38), sign-out (#39); admin shift-code UI (#9). | None — #7 menu management shipped. |
+| **G2 — Staff operations** | **In progress — carry-over** | Shift-code auth (#5), live order queue + status transitions (#6), walk-up order form (#38), sign-out (#39); admin shift-code UI (#9). | **#7 menu management** (PR #35 is open, risk med, needs human merge after conflict resolution on `GuestMenu.tsx`). |
 | **G3 — Host control** | **Shipped** (done) | Signup/login + landing entry (#1/#20), bar settings API + page (#21/#37), shift codes create/show-once/revoke (#9), order history page (#10/#36). | None blocking; later polish via ideas. |
 | **G4 — Multi-bar isolation** | **Ongoing invariant** | Every bar-scoped query filters by `bar_id`; auth checks ownership; tests cover cross-bar reads/writes; admin bar settings only edits own bar. | Continuous rule for every new endpoint. |
-| **G5 — Payments-ready, free today** | **Shipped (done; updated 2026-12-26)** | `payments_enabled = 0`, `payment_status = 'not_required'` modeled from day one; prices/totals server-side; guest order snapshot includes payment status; `payment_status` modeled in API. | None — #12 payment-ready display shipped. Phase 3 = Stripe. |
+| **G5 — Payments-ready, free today** | **In progress — carry-over** | `payments_enabled = 0`, `payment_status = 'not_required'` modeled from day one; prices/totals server-side; guest order snapshot includes payment status; `payment_status` modeled in API. | **#12 payment-ready price/payment-status display** (approved spec, blocked behind PR #35's `GuestMenu.tsx` lock). Phase 3 = Stripe. |
 
 ## Golden path: full party rehearsal
 
@@ -43,11 +40,11 @@ When #7 lands, fold the signup bar's menu into the same single-bar rehearsal.
 
 ## Decision / Phase status
 
-- Phase 1 exit review recorded and **updated 2026-12-26: Phase 1 is complete** — G1, G2, G3
-  and G5's payment-ready foundation are shipped/done in `docs/GOALS.md` and
-  `docs/kb/graph.json`; #7/#12 and follow-ups #40/#41 are closed.
-- Phase 2 (G8) is the active phase. All G8 features are shipped; remaining confirmation is
-  the 7-day live-smoke window, a live-party debrief, and the Phase 2 exit review.
+- Phase 1 exit review recorded; **G1 and G3 are marked shipped/done** in `docs/GOALS.md` and
+  `docs/kb/graph.json`. **G2 and G5 remain in progress** with explicit carry-over issues (#7,
+  #12); Phase 1 is not formally closed until those merge.
+- Phase 2 (G8) is the active phase. Its definition of done and gap issues are recorded in
+  `docs/GOALS.md` and decision 0018 / the `source:goal-gap` issues.
 - Non-goals remain unchanged (no real payments, inventory, guest accounts, push, invasive
   tracking).
 

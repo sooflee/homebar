@@ -13,7 +13,7 @@ Source: docs/debriefs/2026-12-26-demo-bar-rehearsal.md Â· source:party-debrief Â
 
 ## What broke or slowed us down
 
-- Manual deployment needed a final migration check plus `make deploy` (Worker upload took ~100s); updating `DEPLOYED_SHA` and re-running live smoke was an easy-to-miss manual step.
+- Manual deployment needed a final migration check plus `make deploy` (Worker upload took ~100s); with Actions deploy disabled there is no `deploy-release` artifact, so setting `DEPLOYED_SHA` and re-running live smoke is an easy-to-miss manual step (if Actions deploy is re-enabled later, its artifact takes precedence over `DEPLOYED_SHA`).
 - The combined full Playwright e2e suite hit an ordering flake in `staff-walkup-order` under parallel workers (a concurrently created order appeared after the new card); the test passed when rerun alone.
 - Manual review of the desktop layout showed most screens were capped to a phone-width column at 1440px; menu manager required very long single-column scrolling.
 - Before the latest fixes, the admin dashboard/login text links and menu-manager availability checkbox were below 44px touch targets, and the 320px cart dialog hid "Place order" below the fold.
@@ -28,7 +28,7 @@ Source: docs/debriefs/2026-12-26-demo-bar-rehearsal.md Â· source:party-debrief Â
 
 ## Follow-up ideas
 
-- Keep the manual-deploy checklist visible: confirm migrations, capture release SHA, verify `/api/health` + Pages meta, refresh `DEPLOYED_SHA`, run live smoke.
+- Keep the manual-deploy checklist visible: confirm migrations, capture release SHA, verify `/api/health` + Pages meta, refresh the `DEPLOYED_SHA` fallback (deploy workflows are currently disabled; a future Actions `deploy-release` artifact would take precedence), and run live smoke.
 - Track the parallel-suite walk-up ordering flake and make the walk-up test match by guest name rather than DOM-last position.
 - Exercise the real-party debrief after the next live event; collect at least one observation from a guest and one from a bartender.
 - Consider a lightweight production runbook card for hosts (QR link, creating a shift code, opening the guest menu).

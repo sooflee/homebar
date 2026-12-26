@@ -37,7 +37,8 @@ it points to stay where they are.
 | Workflow | [decisions/0014-observability-and-quality-automation.md](decisions/0014-observability-and-quality-automation.md) | Live smoke on production + demo bar in D1, 6 personas × Chromium/WebKit + axe, Dependabot/CodeQL/coverage/flake, G8 goals |
 | Workflow | [decisions/0015-merge-gate-pm-metrics.md](decisions/0015-merge-gate-pm-metrics.md) | Merge gate low-risk auto-merge (Free-plan workaround), golden-path e2e, PM plan + metrics panels |
 | Workflow | [decisions/0016-throughput-levers.md](decisions/0016-throughput-levers.md) | Throughput: WIP 5 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, lighter review/alignment models, daily Scout/UX |
-| Workflow | [decisions/0017-phase-1-exit-review.md](decisions/0017-phase-1-exit-review.md) | Phase 1 exit review (G1/G3 shipped; G2/G5 carry-over #7/#12) + full party-rehearsal golden path |
+| Workflow | [decisions/0017-phase-1-exit-review.md](decisions/0017-phase-1-exit-review.md) | Phase 1 exit review (G1/G3 shipped; G2/G5 carry-over #7/#12) + full party-rehearsal golden path; superseded by decision 0023 |
+| Workflow | [decisions/0023-phase-1-closure.md](decisions/0023-phase-1-closure.md) | Phase 1 closure and G8 feature completion (all G8 features shipped; operational confirmation remains) |
 | Workflow | [decisions/0018-systematic-idea-generation.md](decisions/0018-systematic-idea-generation.md) | G8 gap issues #52–#56, deterministic Scout signals, security failure issues, 3 dogfood personas, triage discipline |
 | Workflow | [decisions/0019-auto-conflict-repair.md](decisions/0019-auto-conflict-repair.md) | Conflict repair workflow: auto-merge main + agent conflict resolution on open PR branches, bounded, verifies before push |
 | Workflow | [decisions/0020-error-monitor-security-audit-release.md](decisions/0020-error-monitor-security-audit-release.md) | Error monitor + retention, release stamping/stale-deploy detection, Security audit agent, production deploy |
@@ -80,11 +81,11 @@ Canonical documents (not duplicated here):
 ## Current status snapshot
 
 - Product: live on Cloudflare (Pages + Worker + D1). G1 guest ordering, G2 staff operations
-  (including menu management via `/api/staff/menu/*` + `/staff/menu`, issue #7), and G3 host
-  control are shipped; G5 payment-ready display (#12) is the remaining Phase 1 carry-over
-  once #7 merges (decision 0017). The golden path is the full single-bar party rehearsal on a
-  newly created bar (host signup → shift code → staff menu management → guest order → staff
-  serves → guest status → admin history).
+  (including menu management via `/api/staff/menu/*` + `/staff/menu`, issue #7), G3 host
+  control, and G5 payment-ready display (#12) are shipped; Phase 1 is complete (decision
+  0023). The golden path is the full single-bar party rehearsal on a newly created bar (host
+  signup → shift code → staff menu management → guest order → staff serves → guest status →
+  admin history) on Chromium and WebKit.
 - Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
   a `Goals:` header from `docs/GOALS.md`).
 - Build pipeline: implemented (scheduler → agent → `make check` → repro gate → Playwright
@@ -127,11 +128,12 @@ Canonical documents (not duplicated here):
   `.github/agent/prod-critic-prompt.md`); weekly, post-Deploy and manual runs open up to 4
   deduped `idea`+`source:prod-audit` issues and upload `prod-audit-artifacts`. See
   [workflow/ux-sim.md](workflow/ux-sim.md#read-only-production-persona-audit).
-- G8 party-proof reliability: live smoke, full golden path, WebKit/axe personas, frontend
-  error capture (#43) and performance budgets (#42, PR #51) shipped; G8 gap issues #52
-  (analytics), #53 (Worker error logging), #54 (error→issue pipeline), #55 (accessibility
-  closure), #56 (post-party debrief loop) plus #41 (feedback link) tracked in the graph;
-  Phase 2 DoD in `docs/GOALS.md`.
+- G8 party-proof reliability: all G8 features are shipped — live smoke, full golden path on
+  Chromium + WebKit, WebKit/axe personas, frontend error capture (#43), performance budgets
+  (#42, PR #51), privacy-friendly funnel analytics (#52), Worker error logging (#53),
+  error→issue pipeline (#54), accessibility closure (#55), post-party debrief loop (#56) and
+  feedback link (#41). Remaining Phase 2 confirmation: 7 consecutive days of green live
+  smoke, a live-party debrief, and the Phase 2 exit review (see `docs/GOALS.md`).
 - Systematic idea signals: `scripts/idea_signals.py` audits graph capability gaps,
   out-of-scope bullets from closed specs/PRs, TODO/FIXME markers and recent failed runs, and
   is appended to the Idea Scout prompt; security scan failures outside PRs open deduped
