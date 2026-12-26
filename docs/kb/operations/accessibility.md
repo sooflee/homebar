@@ -139,10 +139,13 @@ the visible text, styling, disabled state, and click behavior unchanged:
   `aria-label={`${action.label} order for ${name}`}` where `name` is the trimmed guest name
   or `Guest` for blank — e.g. `Accept order for Alex`, `Cancel order for Sam`, `Mark ready
   order for Riley`. When two or more active orders resolve to the same base display name
-  (including multiple unnamed `Guest` orders), both the card `h2` and the action labels append
-  the local order time (`Riley · 12/26/2026, 3:31:47 AM`, `Accept order for Riley placed
-  12/26/2026, 3:31:47 AM`); if the formatted times also match, `#<first 6 id chars>` is
-  appended to make the names distinct. Visible button text stays `Accept` / `Cancel` /
+  (including multiple unnamed `Guest` orders), the card `h2` visibly shows only the base name
+  (`Riley`, `Guest`) and appends the disambiguating detail `placed <local order time>` inside a
+  `.visually-hidden` span, so the heading's accessible name is e.g. `Riley placed 12/26/2026,
+  3:31:47 AM`; action labels use the same detail (`Accept order for Riley placed 12/26/2026,
+  3:31:47 AM`). If the formatted times also match, `#<first 6 id chars>` is appended to make
+  the names distinct. The single visible `<time>` line stays directly beneath the heading, so
+  the timestamp is not shown twice. Visible button text stays `Accept` / `Cancel` /
   `Start preparing` / `Mark ready` / `Mark served`, and unique-name orders keep the plain
   heading and `Accept order for <name>` labels.
 - `frontend/src/pages/AdminShiftCodesPage.tsx` revoke actions:

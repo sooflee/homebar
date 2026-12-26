@@ -571,6 +571,15 @@ function localTime(iso: string) {
   return new Date(iso).toLocaleString()
 }
 
+function visibleHeadingText(heading: HTMLElement) {
+  const hidden = heading.querySelector('.visually-hidden')
+  return Array.from(heading.childNodes)
+    .filter((node) => node !== hidden)
+    .map((node) => node.textContent ?? '')
+    .join('')
+    .trim()
+}
+
 describe('StaffQueuePage duplicate-name heading and action names', () => {
   it('disambiguates same-name and unnamed queue cards', async () => {
     const rileyIsoA = '2026-12-26T03:31:47Z'
@@ -621,15 +630,21 @@ describe('StaffQueuePage duplicate-name heading and action names', () => {
 
     const rileyHeadingA = await screen.findByRole('heading', {
       level: 2,
-      name: `Riley · ${localTime(rileyIsoA)}`,
+      name: `Riley placed ${localTime(rileyIsoA)}`,
     })
     const rileyHeadingB = screen.getByRole('heading', {
       level: 2,
-      name: `Riley · ${localTime(rileyIsoB)}`,
+      name: `Riley placed ${localTime(rileyIsoB)}`,
     })
     expect(rileyHeadingA.textContent).not.toBe(rileyHeadingB.textContent)
-    expect(rileyHeadingA.textContent).toContain('Riley')
-    expect(rileyHeadingB.textContent).toContain('Riley')
+    expect(visibleHeadingText(rileyHeadingA)).toBe('Riley')
+    expect(visibleHeadingText(rileyHeadingB)).toBe('Riley')
+    const rileyCardA = rileyHeadingA.closest('li')
+    const rileyCardB = rileyHeadingB.closest('li')
+    expect(rileyCardA?.querySelectorAll('time')).toHaveLength(1)
+    expect(rileyCardB?.querySelectorAll('time')).toHaveLength(1)
+    expect(rileyCardA?.querySelector('time')?.textContent).toBe(localTime(rileyIsoA))
+    expect(rileyCardB?.querySelector('time')?.textContent).toBe(localTime(rileyIsoB))
 
     const acceptRileyA = screen.getByRole('button', {
       name: `Accept order for Riley placed ${localTime(rileyIsoA)}`,
@@ -649,8 +664,18 @@ describe('StaffQueuePage duplicate-name heading and action names', () => {
       ).size,
     ).toBe(2)
 
-    screen.getByRole('heading', { level: 2, name: `Guest · ${localTime(guestIsoA)}` })
-    screen.getByRole('heading', { level: 2, name: `Guest · ${localTime(guestIsoB)}` })
+    const guestHeadingA = screen.getByRole('heading', {
+      level: 2,
+      name: `Guest placed ${localTime(guestIsoA)}`,
+    })
+    const guestHeadingB = screen.getByRole('heading', {
+      level: 2,
+      name: `Guest placed ${localTime(guestIsoB)}`,
+    })
+    expect(visibleHeadingText(guestHeadingA)).toBe('Guest')
+    expect(visibleHeadingText(guestHeadingB)).toBe('Guest')
+    expect(guestHeadingA.closest('li')?.querySelectorAll('time')).toHaveLength(1)
+    expect(guestHeadingB.closest('li')?.querySelectorAll('time')).toHaveLength(1)
     const acceptGuestA = screen.getByRole('button', {
       name: `Accept order for Guest placed ${localTime(guestIsoA)}`,
     })
@@ -663,14 +688,16 @@ describe('StaffQueuePage duplicate-name heading and action names', () => {
       acceptGuestB.getAttribute('aria-label'),
     )
 
-    screen.getByRole('heading', {
+    const tiedHeadingA = screen.getByRole('heading', {
       level: 2,
-      name: `Tied · ${localTime(tiedIso)} #abcdef`,
+      name: `Tied placed ${localTime(tiedIso)} #abcdef`,
     })
-    screen.getByRole('heading', {
+    const tiedHeadingB = screen.getByRole('heading', {
       level: 2,
-      name: `Tied · ${localTime(tiedIso)} #fedcba`,
+      name: `Tied placed ${localTime(tiedIso)} #fedcba`,
     })
+    expect(visibleHeadingText(tiedHeadingA)).toBe('Tied')
+    expect(visibleHeadingText(tiedHeadingB)).toBe('Tied')
     const acceptTiedA = screen.getByRole('button', {
       name: `Accept order for Tied placed ${localTime(tiedIso)} #abcdef`,
     })
@@ -683,6 +710,7 @@ describe('StaffQueuePage duplicate-name heading and action names', () => {
 
     const uniqueHeading = screen.getByRole('heading', { level: 2, name: 'Alex' })
     expect(uniqueHeading.textContent).toBe('Alex')
+    expect(uniqueHeading.querySelector('.visually-hidden')).toBeNull()
     expect(screen.getByRole('button', { name: 'Accept order for Alex' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Cancel order for Alex' })).toBeTruthy()
   })

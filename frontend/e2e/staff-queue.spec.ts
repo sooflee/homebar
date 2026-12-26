@@ -232,13 +232,30 @@ test('same-name queue cards have distinct headings and action names', async ({ p
   ]
   const orderIds: string[] = []
 
+  const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
   const assertDistinct = async (cards: Locator[], baseName: string) => {
-    const headingTexts = await Promise.all(cards.map((card) => card.locator('h2').innerText()))
-    expect(headingTexts).toHaveLength(2)
-    for (const heading of headingTexts) {
-      expect(heading).toContain(baseName)
+    expect(cards).toHaveLength(2)
+    const details: string[] = []
+    for (const card of cards) {
+      const heading = card.locator('h2')
+      await expect(heading).toBeVisible()
+      const visibleText = await heading.evaluate((element) => {
+        const clone = element.cloneNode(true) as HTMLElement
+        clone.querySelectorAll('.visually-hidden').forEach((node) => node.remove())
+        return clone.textContent?.trim() ?? ''
+      })
+      expect(visibleText).toBe(baseName)
+      await expect(card.locator('time')).toHaveCount(1)
+      const timeText = await card.locator('time').innerText()
+      await expect(heading).toHaveAccessibleName(
+        new RegExp(`^${escapeRegExp(baseName)} placed ${escapeRegExp(timeText)}`),
+      )
+      const detail = await heading.locator('.visually-hidden').textContent()
+      expect(detail).toContain(`placed ${timeText}`)
+      details.push((detail ?? '').trim())
     }
-    expect(new Set(headingTexts).size).toBe(2)
+    expect(new Set(details).size).toBe(2)
 
     for (const action of ['Accept', 'Cancel'] as const) {
       const labels: Array<string | null> = []

@@ -116,7 +116,7 @@ function formatTime(timestamp: string): string {
   return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString()
 }
 
-type OrderAccessibleName = { heading: string; labelSuffix: string }
+type OrderAccessibleName = { heading: string; headingDetail: string; labelSuffix: string }
 
 function baseDisplayName(order: Order): string {
   return order.guest_name.trim() || 'Guest'
@@ -139,15 +139,17 @@ function orderAccessibleNames(orders: Order[]): Map<string, OrderAccessibleName>
   for (const order of orders) {
     const base = baseDisplayName(order)
     if ((baseCounts.get(base) ?? 0) < 2) {
-      names.set(order.id, { heading: base, labelSuffix: base })
+      names.set(order.id, { heading: base, headingDetail: '', labelSuffix: base })
       continue
     }
     const time = formatTime(order.created_at)
     const key = `${base}\u0000${time}`
     const idSuffix = (timeCounts.get(key) ?? 0) > 1 ? ` #${order.id.slice(0, 6)}` : ''
+    const detail = `placed ${time}${idSuffix}`
     names.set(order.id, {
-      heading: `${base} · ${time}${idSuffix}`,
-      labelSuffix: `${base} placed ${time}${idSuffix}`,
+      heading: base,
+      headingDetail: detail,
+      labelSuffix: `${base} ${detail}`,
     })
   }
   return names
@@ -804,6 +806,7 @@ export default function StaffQueuePage() {
             const isNew = order.id === createdOrderId
             const names = orderNames.get(order.id) ?? {
               heading: baseDisplayName(order),
+              headingDetail: '',
               labelSuffix: baseDisplayName(order),
             }
             return (
@@ -818,7 +821,15 @@ export default function StaffQueuePage() {
               >
                 <div className="queue-card-header">
                   <div>
-                    <h2 tabIndex={-1}>{names.heading}</h2>
+                    <h2 tabIndex={-1}>
+                      {names.heading}
+                      {names.headingDetail && (
+                        <>
+                          {' '}
+                          <span className="visually-hidden">{names.headingDetail}</span>
+                        </>
+                      )}
+                    </h2>
                     <time dateTime={order.created_at}>{formatTime(order.created_at)}</time>
                   </div>
                   <span className="queue-status" data-status={order.status}>
