@@ -29,6 +29,10 @@ if [ "$1" = "issue" ] && [ "$2" = "create" ]; then
   printf 'https://example.test/issues/42\\n'
   exit 0
 fi
+if [ "$1" = "api" ] && [[ "$*" == *"issues?state=open"* ]]; then
+  printf '[%s]\\n' "$(cat "$GH_EXISTING")"
+  exit 0
+fi
 if [ "$1" = "api" ] && [[ "$*" == *"security-advisories?"* ]]; then
   if [ "${GH_ADVISORY_LIST_FAIL:-}" = "1" ]; then exit 1; fi
   cat "$GH_ADVISORIES"

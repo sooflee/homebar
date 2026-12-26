@@ -64,3 +64,5 @@ same Agent Ops **Backlog — do we need it?** triage flow as UX-sim and Idea Sco
 `ux-sim.yml` replays fixed journeys for broad surface coverage (Chromium + WebKit, axe).
 `user-sim.yml` explores *task completion* — a planner chooses realistic goals and a runner
 records where the task breaks, complementing scripted coverage without touching production.
+
+Findings require confidence, reproduction steps, goal ids, evidence, and dedupe check; filing stops at the shared backlog cap (`backlog_max_pending`, default 15).

@@ -158,7 +158,7 @@ as that token's identity and the runs start automatically.
 - Auto-groom labels: `agent:grooming` (scheduler dispatched Groom spec; removed when the spec
   posts or on failure → `agent:needs-human`), `needs-spec` (approved, waiting for a free
   groom slot). Config: `groom_wip_limit: 2`, `auto_groom_ideas: true`,
-  `spec_review_buffer: 3` in `docs/kb/concurrency.json`.
+  `spec_review_buffer: 5` in `docs/kb/concurrency.json`.
 - Scheduler labels: `priority:p0`, `priority:p1` (optional), `agent:queued`, `blocked:conflict`
   (scheduler-managed); config `docs/kb/concurrency.json` (`wip_limit` 5, `groom_wip_limit` 3,
   `spec_review_buffer` 5, `serialize_paths`, `hot_path_groups`, 

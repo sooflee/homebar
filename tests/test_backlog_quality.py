@@ -72,3 +72,39 @@ def test_generators_use_backlog_guard_and_security_uses_private_advisories() -> 
         encoding="utf-8"
     )
     assert "security-events: write" in workflow
+
+
+def test_fetch_open_backlog_unwraps_paginated_pages_and_skips_prs() -> None:
+    import json
+    import subprocess
+
+    bq = _load()
+    calls: list[list[str]] = []
+    payload = [
+        [
+            {
+                "number": 1,
+                "title": "idea",
+                "state": "open",
+                "labels": [{"name": "idea"}],
+                "created_at": "2026-12-26T00:00:00Z",
+            },
+            {"number": 2, "title": "pr", "pull_request": {}},
+        ],
+        [{"number": 3, "title": "spec", "state": "open", "labels": []}],
+    ]
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
+
+    original = bq.subprocess.run
+    bq.subprocess.run = fake_run
+    try:
+        issues = bq.fetch_open_backlog("sooflee/homebar")
+    finally:
+        bq.subprocess.run = original
+    assert [item["number"] for item in issues] == [1, 3]
+    assert issues[0]["state"] == "OPEN"
+    assert "--paginate" in calls[0] and "--slurp" in calls[0]
+    assert "issues?state=open&per_page=100" in calls[0][2]

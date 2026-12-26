@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -20,9 +21,10 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG_PATH = ROOT / "docs" / "kb" / "concurrency.json"
 
 
-def labels_of(item: Mapping[str, Any]) -> set[str]:
+def labels_of(item: Any) -> set[str]:
+    labels = item.get("labels") if isinstance(item, Mapping) else item
     names: set[str] = set()
-    for label in item.get("labels") or []:
+    for label in labels or []:
         name = label.get("name") if isinstance(label, Mapping) else label
         if name:
             names.add(str(name))
@@ -92,3 +94,45 @@ def backlog_snapshot(
         "remaining": max(0, limit - len(pending)),
         "full": len(pending) >= limit,
     }
+
+
+def fetch_open_backlog(repo: str) -> list[dict[str, Any]]:
+    """Fetch ALL open issues via paginated REST for an accurate backlog-cap check.
+
+    Uses gh's REST pagination rather than `gh issue list --limit 200`, which only returns
+    the newest 200 issues and would silently miss older open idea/spec issues.
+    """
+    proc = subprocess.run(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/issues?state=open&per_page=100",
+            "--paginate",
+            "--slurp",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "gh api failed")
+    pages = json.loads(proc.stdout or "[]")
+    if isinstance(pages, dict):
+        pages = [pages]
+    issues: list[dict[str, Any]] = []
+    for page in pages if isinstance(pages, list) else []:
+        items = page if isinstance(page, list) else (
+            page.get("issues") or [] if isinstance(page, dict) else []
+        )
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict) or item.get("pull_request") is not None:
+                continue
+            issues.append(
+                {
+                    "number": item.get("number"),
+                    "title": item.get("title") or "",
+                    "state": str(item.get("state") or "open").upper(),
+                    "labels": item.get("labels") or [],
+                    "createdAt": item.get("created_at") or item.get("createdAt"),
+                }
+            )
+    return issues

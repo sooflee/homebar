@@ -786,9 +786,14 @@ except json.JSONDecodeError as exc:
     sys.exit(1)
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
 sys.path.insert(0, os.environ.get("SCRIPT_DIR", ".github/scripts"))
-from backlog_quality import backlog_snapshot
+from backlog_quality import backlog_snapshot, fetch_open_backlog
 
-backlog = backlog_snapshot(existing)
+try:
+    open_backlog_issues = fetch_open_backlog(repo)
+except (OSError, RuntimeError, json.JSONDecodeError) as exc:
+    print(f"user-sim: failed to fetch open backlog for cap check: {exc}", file=sys.stderr)
+    sys.exit(1)
+backlog = backlog_snapshot(open_backlog_issues)
 remaining = backlog["remaining"]
 print(
     f"user-sim: backlog pending={backlog['pending']}/{backlog['limit']} "

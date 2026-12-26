@@ -23,6 +23,10 @@ if [ "$1" = "issue" ] && [ "$2" = "list" ]; then
   exit 0
 fi
 if [ "$1" = "label" ]; then exit 0; fi
+if [ "$1" = "api" ] && [[ "$*" == *"issues?state=open"* ]]; then
+  printf '[%s]\\n' "$(cat "$EXISTING_FILE")"
+  exit 0
+fi
 if [ "$1" = "issue" ] && [ "$2" = "create" ]; then
   printf 'https://example.test/issues/9\\n'
   exit 0

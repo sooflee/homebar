@@ -157,6 +157,9 @@ while true; do
     exit 2
   fi
   if parse_findings "$raw_out"; then
+    if [ -s "$parse_err_file" ]; then
+      cat "$parse_err_file" >&2
+    fi
     break
   fi
   if [ "$attempt" -ge 2 ]; then
@@ -182,7 +185,7 @@ findings_file, repo, dry_run, assignee = (
     sys.argv[4],
 )
 sys.path.insert(0, os.environ.get("SCRIPT_DIR", ".github/scripts"))
-from backlog_quality import backlog_snapshot
+from backlog_quality import backlog_snapshot, fetch_open_backlog
 
 data = json.load(open(findings_file, encoding="utf-8"))
 findings = data.get("findings", [])
@@ -290,7 +293,12 @@ except json.JSONDecodeError as exc:
     print(f"security-agent: invalid issue list JSON: {exc}", file=sys.stderr)
     sys.exit(1)
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
-backlog = backlog_snapshot(existing)
+try:
+    open_backlog_issues = fetch_open_backlog(repo)
+except (OSError, RuntimeError, json.JSONDecodeError) as exc:
+    print(f"security-agent: failed to fetch open backlog for cap check: {exc}", file=sys.stderr)
+    sys.exit(1)
+backlog = backlog_snapshot(open_backlog_issues)
 remaining = backlog["remaining"]
 private_findings = [f for f in findings if f.get("disclosure") == "private"]
 advisories = []

@@ -208,7 +208,7 @@ def gh(*args, check=False):
 
 
 sys.path.insert(0, os.environ.get("SCRIPT_DIR", ".github/scripts"))
-from backlog_quality import backlog_snapshot
+from backlog_quality import backlog_snapshot, fetch_open_backlog
 
 try:
     existing_proc = gh(
@@ -227,7 +227,12 @@ except (RuntimeError, json.JSONDecodeError) as exc:
     print(f"idea-scout: failed to list existing issues; refusing to file: {exc}", file=sys.stderr)
     sys.exit(1)
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
-backlog = backlog_snapshot(existing)
+try:
+    open_backlog_issues = fetch_open_backlog(repo)
+except (OSError, RuntimeError, json.JSONDecodeError) as exc:
+    print(f"idea-scout: failed to fetch open backlog for cap check: {exc}", file=sys.stderr)
+    sys.exit(1)
+backlog = backlog_snapshot(open_backlog_issues)
 remaining = backlog["remaining"]
 print(
     f"idea-scout: backlog pending={backlog['pending']}/{backlog['limit']} "

@@ -36,7 +36,7 @@ When `auto_groom_ideas` is true (default), the Scheduler may pre-groom raw `idea
 
 This means new template ideas and Idea Scout issues get a drafted spec waiting for your
 review: you just skim and add `spec:approved` (no need to add `groom`). It will never flood
-you: the ready-for-review buffer is capped at 3. Dependency order is respected: ideas whose
+you: the ready-for-review buffer is capped at 5. Dependency order is respected: ideas whose
 `depends_on` issues are not closed yet are skipped until their prerequisites are done.
 
 ## Dependency gate (`depends_on`)

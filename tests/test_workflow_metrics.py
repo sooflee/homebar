@@ -910,3 +910,48 @@ def test_digest_includes_backlog_yield_generator_health_and_failures() -> None:
     assert "### Generator health" in body
     assert "### Top failing workflows (7d)" in body
     assert "Idea scout: 1 failed / 2 completed" in body
+
+
+def test_fetch_all_issues_unwraps_pages_filters_prs_and_normalizes(monkeypatch: Any) -> None:
+    wm = _load()
+    calls: list[tuple[str, ...]] = []
+    pages = [
+        [
+            {
+                "number": 1,
+                "title": "Idea",
+                "state": "open",
+                "labels": [{"name": "idea"}],
+                "created_at": "2026-12-26T00:00:00Z",
+                "closed_at": None,
+                "html_url": "https://example.test/issues/1",
+            },
+            {"number": 2, "title": "PR", "pull_request": {}, "state": "open"},
+        ],
+        [
+            {
+                "number": 3,
+                "title": "Closed spec",
+                "state": "closed",
+                "labels": [{"name": "spec:approved"}],
+                "created_at": "2026-12-25T00:00:00Z",
+                "closed_at": "2026-12-25T01:00:00Z",
+                "html_url": "https://example.test/issues/3",
+            }
+        ],
+    ]
+
+    def fake_gh(repo: str, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, json.dumps(pages), "")
+
+    monkeypatch.setattr(wm, "gh", fake_gh)
+    issues = wm.fetch_all_issues("sooflee/homebar")
+    assert [item["number"] for item in issues] == [1, 3]
+    assert issues[0]["state"] == "OPEN"
+    assert issues[1]["state"] == "CLOSED"
+    assert issues[1]["closedAt"] == "2026-12-25T01:00:00Z"
+    args = calls[0]
+    assert args[0] == "api"
+    assert "repos/sooflee/homebar/issues?state=all&per_page=100" in args[1]
+    assert "--paginate" in args and "--slurp" in args

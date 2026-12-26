@@ -54,6 +54,11 @@ case "${1:-}" in
       create) printf 'https://example.test/issues/99\\n' ;;
       *) exit 1 ;;
     esac ;;
+  api)
+    case "$*" in
+      *"issues?state=open"*) printf '[%s]\\n' "$(cat "$GH_EXISTING")" ;;
+      *) exit 1 ;;
+    esac ;;
   *) exit 1 ;;
 esac
 """
@@ -480,6 +485,7 @@ def test_findings_are_validated_and_clamped(tmp_path: Path) -> None:
             _finding("[bug] Missing goals", goal_ids=[]),
             _finding("[bug] Missing repro", reproduction_steps=[]),
             _finding("[bug] Missing confidence", confidence=""),
+            _finding("[bug] Missing dedupe", dedupe_checked=""),
             _finding("[bug] Alpha widget crash", evidence=["a.json"]),
             _finding("[bug] Beta checkout spinner", evidence=["b.json"]),
             _finding("[bug] Gamma receipt blank", evidence=["c.json"]),

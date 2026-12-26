@@ -95,3 +95,5 @@ appear in Agent Ops **Backlog — do we need it?** like UX-sim findings.
 They produce evidence → backlog ideas → human says yes → auto-groom spec → human approves
 spec → Builder → Reviewer → Alignment → PR. This keeps every code change goal-aligned and
 prevents slop from plausible-sounding user feedback.
+
+Findings must include confidence, route, viewport, reproduction steps, goal ids, evidence, and dedupe check; generators stop filing at the shared backlog cap (`backlog_max_pending`, default 15).

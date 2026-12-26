@@ -208,12 +208,7 @@ def summarize_needs_human(
 
 
 def _label_names(labels: Any) -> set[str]:
-    names: set[str] = set()
-    for label in labels or []:
-        name = label.get("name") if isinstance(label, dict) else label
-        if name:
-            names.add(str(name))
-    return names
+    return labels_of(labels)
 
 
 def summarize_prs(prs: list[dict[str, Any]]) -> dict[str, int]:
@@ -233,7 +228,6 @@ def summarize_backlog(issues: list[dict[str, Any]], now: datetime, limit: int) -
     for issue in issues:
         if not isinstance(issue, dict) or not is_pending_backlog(issue):
             continue
-        _ = labels_of(issue)
         created = parse_ts(issue.get("createdAt") or issue.get("created_at"))
         if created is not None:
             ages.append(max(0.0, (now - created).total_seconds() / 3600.0))
@@ -724,7 +718,7 @@ def fetch_open_issues(repo: str) -> list[dict[str, Any]]:
             page.get("issues") or [] if isinstance(page, dict) else []
         )
         for item in items if isinstance(items, list) else []:
-            if not isinstance(item, dict) or item.get("pull_request"):
+            if not isinstance(item, dict) or item.get("pull_request") is not None:
                 continue
             issue = {
                 "number": item.get("number"),
@@ -758,7 +752,7 @@ def fetch_all_issues(repo: str) -> list[dict[str, Any]]:
             page.get("issues") or [] if isinstance(page, dict) else []
         )
         for item in items if isinstance(items, list) else []:
-            if not isinstance(item, dict) or item.get("pull_request"):
+            if not isinstance(item, dict) or item.get("pull_request") is not None:
                 continue
             issues.append(
                 {
