@@ -16,7 +16,7 @@
       "type": "goal",
       "goal_id": "G2",
       "label": "Staff operations",
-      "status": "in_progress",
+      "status": "done",
       "doc": "docs/GOALS.md"
     },
     {
@@ -40,7 +40,7 @@
       "type": "goal",
       "goal_id": "G5",
       "label": "Payments-ready, free today",
-      "status": "in_progress",
+      "status": "done",
       "doc": "docs/GOALS.md"
     },
     {
@@ -229,7 +229,7 @@
       "id": "cap:payment-display",
       "type": "capability",
       "label": "Payment-ready price and payment-status display",
-      "status": "in_progress"
+      "status": "done"
     },
     {
       "id": "cap:stripe-payments",
@@ -316,7 +316,7 @@
     {
       "id": "cap:ux-sim",
       "type": "capability",
-      "label": "UX persona simulation agents (9 personas Chromium + WebKit + read-only critic \u2192 backlog ideas)",
+      "label": "UX persona simulation agents (9 personas Chromium + WebKit + read-only critic → backlog ideas)",
       "status": "current",
       "paths": [
         "frontend/personas/",
@@ -331,7 +331,7 @@
     {
       "id": "cap:prod-audit",
       "type": "capability",
-      "label": "Read-only production persona audit (Chromium + WebKit + critic \u2192 backlog ideas)",
+      "label": "Read-only production persona audit (Chromium + WebKit + critic → backlog ideas)",
       "status": "current",
       "paths": [
         "frontend/production/",
@@ -488,7 +488,7 @@
       "id": "issue:12",
       "type": "issue",
       "label": "Payment-ready price and payment-status display",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/12"
     },
     {
@@ -767,7 +767,7 @@
     {
       "id": "cap:golden-path-e2e",
       "type": "capability",
-      "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup \u2192 shift code \u2192 staff menu \u2192 guest order \u2192 staff serves \u2192 guest status \u2192 admin history)",
+      "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup → shift code → staff menu → guest order → staff serves → guest status → admin history)",
       "status": "current",
       "paths": [
         "frontend/e2e/golden-path.spec.ts",
@@ -787,7 +787,7 @@
     {
       "id": "cap:error-monitoring",
       "type": "capability",
-      "label": "Frontend error recovery + Worker/API logging + deduped error\u2192issue pipeline (#43, #53, #54)",
+      "label": "Frontend error recovery + Worker/API logging + deduped error→issue pipeline (#43, #53, #54)",
       "status": "done",
       "paths": [
         "src/routes_public.py",
@@ -805,7 +805,7 @@
     {
       "id": "cap:analytics-funnel",
       "type": "capability",
-      "label": "Privacy-friendly guest funnel analytics (menu \u2192 cart \u2192 order \u2192 status)",
+      "label": "Privacy-friendly guest funnel analytics (menu → cart → order → status)",
       "status": "done",
       "doc": "docs/kb/operations/funnel-analytics.md",
       "paths": [
@@ -957,7 +957,7 @@
       "id": "issue:40",
       "type": "issue",
       "label": "Order confirmation card links to live order status",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/40"
     },
     {
@@ -986,7 +986,7 @@
     {
       "id": "issue:52",
       "type": "issue",
-      "label": "Privacy-friendly guest funnel analytics (menu \u2192 cart \u2192 order \u2192 status)",
+      "label": "Privacy-friendly guest funnel analytics (menu → cart → order → status)",
       "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/52"
     },
@@ -994,7 +994,7 @@
       "id": "issue:53",
       "type": "issue",
       "label": "Log Worker/API errors with structured, PII-free records",
-      "status": "in_progress",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/53"
     },
     {
@@ -1008,14 +1008,14 @@
       "id": "issue:55",
       "type": "issue",
       "label": "Accessibility closure: axe serious/critical gate on shipped pages",
-      "status": "in_progress",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/55"
     },
     {
       "id": "issue:56",
       "type": "issue",
       "label": "Post-party debrief template and feedback-to-backlog loop",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/56"
     },
     {
@@ -1029,7 +1029,7 @@
       "id": "issue:65",
       "type": "issue",
       "label": "Golden-path party rehearsal on WebKit in CI",
-      "status": "backlog",
+      "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/65"
     },
     {
@@ -1075,7 +1075,7 @@
     {
       "id": "cap:error-issue-pipeline",
       "type": "capability",
-      "label": "Deduped error\u2192issue pipeline (frontend + Worker errors)",
+      "label": "Deduped error→issue pipeline (frontend + Worker errors)",
       "status": "current",
       "paths": [
         ".github/workflows/error-monitor.yml",
@@ -1089,7 +1089,7 @@
       "id": "cap:accessibility-closure",
       "type": "capability",
       "label": "Accessibility closure: zero serious/critical axe violations gated in CI",
-      "status": "backlog",
+      "status": "done",
       "paths": [
         "frontend/e2e/",
         "frontend/personas/",
@@ -1208,7 +1208,7 @@
     {
       "id": "cap:security-audit",
       "type": "capability",
-      "label": "Security audit agent (weekly read-only security review \u2192 private draft advisories for exploitable findings, public hardening issues)",
+      "label": "Security audit agent (weekly read-only security review → private draft advisories for exploitable findings, public hardening issues)",
       "status": "done",
       "paths": [
         ".github/workflows/security-audit.yml",
@@ -1406,7 +1406,7 @@
     {
       "id": "cap:user-sim",
       "type": "capability",
-      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic \u2192 deduped backlog ideas)",
+      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas)",
       "status": "current",
       "doc": "docs/kb/workflow/user-sim.md",
       "paths": [
@@ -1594,6 +1594,13 @@
         "docs/kb/workflow/security-audit.md",
         "docs/kb/operations/funnel-analytics.md"
       ]
+    },
+    {
+      "id": "decision:0023-phase-1-closure",
+      "type": "decision",
+      "label": "Phase 1 closure and G8 feature completion",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0023-phase-1-closure.md"
     }
   ],
   "edges": [
@@ -3606,6 +3613,16 @@
       "from": "cap:feedback-channel",
       "to": "issue:243",
       "rel": "tracked_by"
+    },
+    {
+      "from": "decision:0023-phase-1-closure",
+      "to": "comp:agent-workflow",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0023-phase-1-closure",
+      "to": "decision:0017-phase-1-exit-review",
+      "rel": "affects"
     }
   ]
 }
