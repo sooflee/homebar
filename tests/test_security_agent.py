@@ -12,6 +12,10 @@ SCRIPT = ROOT / ".github" / "scripts" / "security-agent.sh"
 
 CLAUDE_STUB = """#!/usr/bin/env bash
 cat >/dev/null
+if [ "${CLAUDE_FAIL:-}" = "1" ]; then
+  cat "$SECURITY_REPLY" >&2
+  exit 1
+fi
 cat "$SECURITY_REPLY"
 """
 
@@ -88,7 +92,7 @@ def _run(
     extra: dict[str, str] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], Path, Path, Path]:
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+    bin_dir.mkdir(parents=True, exist_ok=True)
     _write_exec(bin_dir / "claude", CLAUDE_STUB)
     _write_exec(bin_dir / "gh", GH_STUB)
     existing = tmp_path / "existing.json"
@@ -225,3 +229,115 @@ def test_private_advisory_post_failure_fails_closed(tmp_path: Path) -> None:
     assert "private_failed=1" in proc.stdout
     assert "private advisory filing failed" in proc.stderr
     assert "Auth bypass in internal digest" not in summary.read_text(encoding="utf-8")
+
+
+def test_dropped_private_finding_withholds_scan_summary(tmp_path: Path) -> None:
+    findings = {
+        "scan_summary": "Found Auth bypass in internal digest; details withheld check.",
+        "findings": [
+            {
+                "title": "[bug] Auth bypass in internal digest",
+                "lane": "bug",
+                "severity": "high",
+                "disclosure": "private",
+                "goal_ids": ["G7"],
+                "problem": "p",
+                "evidence": ["src/auth.py:1"],
+                "attack_scenario": "a",
+                "recommendation": "r",
+                "dedupe_checked": "checked",
+            }
+        ],
+    }
+    proc, payload, summary, gh_log = _run(tmp_path, findings)
+    assert proc.returncode == 0, proc.stderr
+    assert "private_findings_were_filed" not in proc.stdout
+    for text in (proc.stdout, proc.stderr, summary.read_text(encoding="utf-8")):
+        assert "Auth bypass in internal digest" not in text
+        assert "Found Auth bypass" not in text
+    assert not payload.exists()
+    assert "issue create" not in gh_log.read_text(encoding="utf-8")
+
+
+def test_missing_disclosure_defaults_to_private(tmp_path: Path) -> None:
+    finding = _private_finding()
+    finding.pop("disclosure")
+    proc, payload, _, gh_log = _run(
+        tmp_path, {"scan_summary": "ok", "findings": [finding]}
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "private_advisories=1" in proc.stdout
+    assert payload.is_file()
+    assert "issue create" not in gh_log.read_text(encoding="utf-8")
+
+
+def test_public_finding_stops_at_backlog_cap(tmp_path: Path) -> None:
+    existing = [
+        {
+            "number": i,
+            "title": f"[idea] Pending {i}",
+            "state": "OPEN",
+            "labels": [{"name": "idea"}],
+        }
+        for i in range(1, 16)
+    ]
+    one = existing[:1]
+    cap_dir = tmp_path / "cap"
+    bin_dir = cap_dir / "bin"
+    bin_dir.mkdir(parents=True)
+    _write_exec(bin_dir / "claude", CLAUDE_STUB)
+    _write_exec(bin_dir / "gh", GH_STUB)
+    (cap_dir / "existing.json").write_text(json.dumps(one), encoding="utf-8")
+    (cap_dir / "advisories.json").write_text("[[]]", encoding="utf-8")
+    (cap_dir / "reply.json").write_text(
+        json.dumps({"scan_summary": "ok", "findings": [_public_finding()]}), encoding="utf-8"
+    )
+    env = os.environ.copy()
+    for key in (
+        "AGENT_MODE",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "PUSH_TOKEN",
+        "DEEPSEEK_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "GITHUB_STEP_SUMMARY",
+        "DRY_RUN",
+    ):
+        env.pop(key, None)
+    env.update(
+        {
+            "PATH": f"{bin_dir}:{env['PATH']}",
+            "AGENT": "claude",
+            "ANTHROPIC_API_KEY": "dummy",
+            "GH_TOKEN": "dummy",
+            "GITHUB_REPOSITORY": "sooflee/homebar",
+            "ISSUE_ASSIGNEE": "sooflee",
+            "MAX_FINDINGS": "4",
+            "BACKLOG_MAX_PENDING": "1",
+            "GH_LOG": str(cap_dir / "gh.log"),
+            "GH_EXISTING": str(cap_dir / "existing.json"),
+            "GH_ADVISORIES": str(cap_dir / "advisories.json"),
+            "SECURITY_REPLY": str(cap_dir / "reply.json"),
+            "ADVISORY_PAYLOAD": str(cap_dir / "advisory.json"),
+        }
+    )
+    proc = subprocess.run(
+        ["bash", str(SCRIPT)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "backlog=1/1" in proc.stdout
+    assert "created=0" in proc.stdout
+    assert "backlog cap reached" in proc.stdout
+    assert "issue create" not in (cap_dir / "gh.log").read_text(encoding="utf-8")
+
+
+def test_agent_failure_does_not_echo_private_reply(tmp_path: Path) -> None:
+    findings = {"scan_summary": "ok", "findings": [_private_finding()]}
+    proc, _, summary, _ = _run(tmp_path, findings, extra={"CLAUDE_FAIL": "1"})
+    assert proc.returncode != 0
+    assert "details withheld" in proc.stderr
+    summary_text = summary.read_text(encoding="utf-8") if summary.exists() else ""
+    for text in (proc.stdout, proc.stderr, summary_text):
+        assert "Auth bypass in internal digest" not in text
+        assert "Bearer comparison fails open" not in text

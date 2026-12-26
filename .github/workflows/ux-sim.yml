@@ -34,6 +34,7 @@ jobs:
       MAX_FINDINGS: ${{ inputs.max_findings || '4' }}
       UX_ARTIFACT_DIR: /tmp/ux-artifacts
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+      BACKLOG_MAX_PENDING: ${{ vars.BACKLOG_MAX_PENDING }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

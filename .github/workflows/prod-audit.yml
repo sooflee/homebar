@@ -40,6 +40,7 @@ jobs:
       AGENT_MODEL: ${{ vars.AGENT_MODEL_PROD || vars.AGENT_MODEL_UX || vars.AGENT_MODEL }}
       MAX_FINDINGS: ${{ inputs.max_findings || '4' }}
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+      BACKLOG_MAX_PENDING: ${{ vars.BACKLOG_MAX_PENDING }}
       LIVE_BASE_URL: ${{ vars.LIVE_BASE_URL || 'https://homebar-8d5.pages.dev' }}
       UX_ARTIFACT_DIR: /tmp/prod-audit-artifacts
       SOURCE_LABEL: source:prod-audit

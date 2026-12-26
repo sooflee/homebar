@@ -229,19 +229,27 @@ def gh(*args):
 sys.path.insert(0, os.environ.get("SCRIPT_DIR", ".github/scripts"))
 from backlog_quality import backlog_snapshot
 
-existing = json.loads(
-    gh(
-        "issue",
-        "list",
-        "--state",
-        "all",
-        "--limit",
-        "200",
-        "--json",
-        "number,title,state,labels",
-    ).stdout
-    or "[]"
+existing_proc = gh(
+    "issue",
+    "list",
+    "--state",
+    "all",
+    "--limit",
+    "200",
+    "--json",
+    "number,title,state,labels",
 )
+if existing_proc.returncode != 0:
+    print(
+        "ux-sim: failed to list existing issues for dedupe/backlog; refusing to file",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+try:
+    existing = json.loads(existing_proc.stdout or "[]")
+except json.JSONDecodeError as exc:
+    print(f"ux-sim: invalid issue list JSON: {exc}", file=sys.stderr)
+    sys.exit(1)
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
 backlog = backlog_snapshot(existing)
 remaining = backlog["remaining"]

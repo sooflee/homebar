@@ -40,7 +40,11 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 from backlog_quality import backlog_limit as _backlog_limit  # noqa: E402
-from backlog_quality import backlog_snapshot  # noqa: E402
+from backlog_quality import (  # noqa: E402
+    backlog_snapshot,  # noqa: E402
+    is_pending_backlog,
+    labels_of,
+)
 
 DIGEST_TITLE = "[ops] Workflow health digest"
 DIGEST_LABEL = "source:ops-metrics"
@@ -63,7 +67,6 @@ DEFAULT_ACTIONS_FREEZE_PCT = 90.0
 DEFAULT_FAILURE_RATE_ALERT_PCT = 40.0
 DEFAULT_MIN_RUNS = 5
 DEFAULT_STALE_NEEDS_HUMAN_HOURS = 24.0
-DEFAULT_BACKLOG_MAX_PENDING = 15
 GENERATOR_WORKFLOWS = (
     "Idea scout",
     "UX simulation",
@@ -228,15 +231,9 @@ def summarize_backlog(issues: list[dict[str, Any]], now: datetime, limit: int) -
     snap = backlog_snapshot(issues, env={"BACKLOG_MAX_PENDING": str(limit)})
     ages = []
     for issue in issues:
-        if not isinstance(issue, dict):
+        if not isinstance(issue, dict) or not is_pending_backlog(issue):
             continue
-        labels = _label_names(issue.get("labels"))
-        if issue.get("state", "OPEN").upper() not in {"OPEN", "OPENED"}:
-            continue
-        if "idea:declined" in labels or "spec:approved" in labels:
-            continue
-        if "spec:ready-for-review" not in labels and "idea" not in labels:
-            continue
+        _ = labels_of(issue)
         created = parse_ts(issue.get("createdAt") or issue.get("created_at"))
         if created is not None:
             ages.append(max(0.0, (now - created).total_seconds() / 3600.0))

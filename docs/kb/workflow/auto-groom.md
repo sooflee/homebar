@@ -31,7 +31,7 @@ Candidate = open issue with `spec:approved`, no `<!-- homebar-agent:spec -->` co
 When `auto_groom_ideas` is true (default), the Scheduler may pre-groom raw `idea` issues
 (no `spec:ready-for-review` / `spec:approved` / `agent:grooming` / `agent:needs-human` /
 `agent:running` / `agent:queued`, no open agent PR) into specs — but only while fewer than
-`spec_review_buffer` (default **3**) specs are awaiting human review
+`spec_review_buffer` (default **5**) specs are awaiting human review
 (`spec:ready-for-review` without `spec:approved`), and only up to the free groom slots.
 
 This means new template ideas and Idea Scout issues get a drafted spec waiting for your

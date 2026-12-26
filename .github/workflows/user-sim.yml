@@ -41,6 +41,7 @@ jobs:
       MAX_SCENARIOS: ${{ inputs.max_scenarios || '4' }}
       MAX_FINDINGS: ${{ inputs.max_findings || '4' }}
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+      BACKLOG_MAX_PENDING: ${{ vars.BACKLOG_MAX_PENDING }}
       USER_SIM_ARTIFACT_DIR: /tmp/user-sim-artifacts
       USER_SIM_BASE_URL: http://127.0.0.1:4173
       SOURCE_LABEL: source:user-sim

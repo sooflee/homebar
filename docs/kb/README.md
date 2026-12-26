@@ -31,7 +31,7 @@ it points to stay where they are.
 | Workflow | [workflow/ops-metrics.md](workflow/ops-metrics.md) | Daily control-plane telemetry: 24h/7d failure rate + month-to-date Actions minutes, deduped `[ops] Workflow health digest` issue, stale `agent:needs-human` alerts, and the `ops:freeze` budget guard that pauses the Scheduler |
 | Workflow | [workflow/agent-recovery.md](workflow/agent-recovery.md) | Agent recovery: auto-clear stale `agent:needs-human` labels when a PR is green, reviewed and aligned; deduped recovery comment; blocked states keep the label |
 | Workflow | [workflow/error-monitor.md](workflow/error-monitor.md) | Error capture → retention-pruned D1 tables → bearer-protected digest → deduped `source:error-monitor` issues; release metadata + stale-deploy live-smoke check |
-| Workflow | [workflow/security-audit.md](workflow/security-audit.md) | Security audit agent: weekly read-only code/CI/security review → deduped `security` + `source:security-audit` issues; deterministic Bandit/npm-audit scans |
+| Workflow | [workflow/security-audit.md](workflow/security-audit.md) | Security audit agent: weekly read-only code/CI/security review → private draft advisories for exploitable findings, public `security` + `source:security-audit` hardening issues; deterministic Bandit/npm-audit scans |
 | Workflow | [workflow/red-team.md](workflow/red-team.md) | Scoped red-team adversarial testing: bounded local-loopback probes across 8 personas, rules of engagement + kill switch, sanitized count-only summary artifact, deduped private draft security advisories (never public exploit details) |
 | Workflow | [decisions/0013-multi-harness-per-role-agents.md](decisions/0013-multi-harness-per-role-agents.md) | Agent harnesses (Claude Code/DeepSeek, Claude, OpenCode, Codex) + per-role repo variables (`AGENT_BUILD`, `AGENT_REVIEW`, …) |
 | Workflow | [decisions/0014-observability-and-quality-automation.md](decisions/0014-observability-and-quality-automation.md) | Live smoke on production + demo bar in D1, 6 personas × Chromium/WebKit + axe, Dependabot/CodeQL/coverage/flake, G8 goals |
@@ -146,7 +146,7 @@ Canonical documents (not duplicated here):
   `deploy-release` artifact (or `DEPLOYED_SHA` fallback before the first Actions deploy), so
   batched CD can legitimately run behind `main` while drift is still caught.
 - Security audit: weekly read-only agent audits auth/isolation/headers/secrets/CI and files
-  up to 4 `idea` issues labeled `security` + `source:security-audit` (zero ok, deduped).
+  up to 4 findings: private draft advisories for exploitable/sensitive issues, public `idea` issues labeled `security` + `source:security-audit` for hardening (zero ok, deduped).
 - Scoped red team: weekly bounded adversarial workflow (`.github/workflows/red-team.yml`,
   `.github/scripts/red-team.sh`) probes a local seeded demo server only (loopback enforced,
   request/timeout/kill-switch limits, read-only reused servers), covers 8 personas including

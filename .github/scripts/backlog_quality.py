@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Shared backlog capacity + finding-quality helpers for backlog generators.
 
-Generators call these helpers before filing issues so they:
-  * respect a human-review backlog cap (``backlog_max_pending`` in
-    ``docs/kb/concurrency.json``, overridable with ``BACKLOG_MAX_PENDING``),
-  * validate the evidence/quality fields every generated finding must carry, and
-  * stop filing once the cap is reached instead of flooding the backlog.
+Generators call these helpers before filing issues so they respect a human-review backlog
+cap (``backlog_max_pending`` in ``docs/kb/concurrency.json``, overridable with
+``BACKLOG_MAX_PENDING``) and stop filing once the cap is reached instead of flooding the
+backlog. Per-generator parsers enforce their evidence/quality fields before filing.
 """
 
 from __future__ import annotations

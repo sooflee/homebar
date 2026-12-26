@@ -37,6 +37,7 @@ jobs:
       AGENT_MODEL: ${{ vars.AGENT_MODEL_SECURITY || vars.AGENT_MODEL_IDEAS || vars.AGENT_MODEL }}
       MAX_FINDINGS: ${{ inputs.max_findings || '4' }}
       ISSUE_ASSIGNEE: ${{ vars.ISSUE_ASSIGNEE || 'sooflee' }}
+      BACKLOG_MAX_PENDING: ${{ vars.BACKLOG_MAX_PENDING }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

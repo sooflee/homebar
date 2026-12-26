@@ -52,10 +52,14 @@ allowed_lanes = {"bug", "feature", "test", "refactor"}
 allowed_sev = {"high", "med", "low"}
 valid = []
 dropped = []
+has_private_raw = False
 for i, item in enumerate(obj["findings"]):
     if not isinstance(item, dict):
         dropped.append(f"findings[{i}] is not an object")
         continue
+    raw_disclosure = str(item.get("disclosure") or "private").strip().lower()
+    if raw_disclosure != "public":
+        has_private_raw = True
     title = str(item.get("title") or "").strip()
     lane = str(item.get("lane") or "").strip()
     goal_ids = (
@@ -116,6 +120,7 @@ for i, item in enumerate(obj["findings"]):
 for note in dropped:
     print(f"WARN: dropped finding: {note}", file=sys.stderr)
 obj["findings"] = valid[:max_findings]
+obj["has_private_raw"] = has_private_raw
 obj["scan_summary"] = str(obj.get("scan_summary") or "").strip()
 print(json.dumps(obj, ensure_ascii=False))
 PY
@@ -141,13 +146,14 @@ while true; do
     current_prompt="$repair_prompt"
   fi
 
+  agent_err="$(mktemp)"
   set +e
-  AGENT_MODE=read "$SCRIPT_DIR/agent-run.sh" "$current_prompt" > "$raw_out"
+  AGENT_MODE=read "$SCRIPT_DIR/agent-run.sh" "$current_prompt" > "$raw_out" 2> "$agent_err"
   rc=$?
   set -e
   if [ "$rc" -ne 0 ]; then
-    echo "security-agent: agent run failed (exit $rc)" >&2
-    tail -n 25 "$raw_out" >&2 || true
+    # Never echo raw agent output/stderr here: it may contain private finding details.
+    echo "security-agent: agent run failed (exit $rc); details withheld" >&2
     exit 2
   fi
   if parse_findings "$raw_out"; then
@@ -272,7 +278,17 @@ existing_proc = gh(
     "--json",
     "number,title,state,labels",
 )
-existing = json.loads(existing_proc.stdout or "[]") if existing_proc.returncode == 0 else []
+if existing_proc.returncode != 0:
+    print(
+        "security-agent: failed to list existing issues for dedupe/backlog; refusing to file",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+try:
+    existing = json.loads(existing_proc.stdout or "[]")
+except json.JSONDecodeError as exc:
+    print(f"security-agent: invalid issue list JSON: {exc}", file=sys.stderr)
+    sys.exit(1)
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
 backlog = backlog_snapshot(existing)
 remaining = backlog["remaining"]
@@ -416,9 +432,10 @@ for finding in findings:
     created.append({"title": cand_title, "url": url})
     print(f"created: {url}")
 
+withhold_details = bool(private_findings) or bool(data.get("has_private_raw"))
 scan_summary = (
     "Security audit completed (private finding details withheld)."
-    if private_findings
+    if withhold_details
     else data.get("scan_summary", "")
 )
 private_created = sum(1 for r in private_reports if r.get("status") in {"created", "would-create"})

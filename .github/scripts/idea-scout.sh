@@ -210,8 +210,8 @@ def gh(*args, check=False):
 sys.path.insert(0, os.environ.get("SCRIPT_DIR", ".github/scripts"))
 from backlog_quality import backlog_snapshot
 
-existing = json.loads(
-    gh(
+try:
+    existing_proc = gh(
         "issue",
         "list",
         "--state",
@@ -220,9 +220,12 @@ existing = json.loads(
         "200",
         "--json",
         "number,title,state,labels",
-    ).stdout
-    or "[]"
-)
+        check=True,
+    )
+    existing = json.loads(existing_proc.stdout or "[]")
+except (RuntimeError, json.JSONDecodeError) as exc:
+    print(f"idea-scout: failed to list existing issues; refusing to file: {exc}", file=sys.stderr)
+    sys.exit(1)
 existing_titles = [(int(item["number"]), item["title"], item.get("state", "")) for item in existing]
 backlog = backlog_snapshot(existing)
 remaining = backlog["remaining"]
