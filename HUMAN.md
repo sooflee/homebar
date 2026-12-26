@@ -18,7 +18,7 @@ clean PRs.
 | **Approve specs** | Add **`spec:approved`** (Agent Ops **Backlog → ✓ Approve spec & build**, or `gh issue edit N --add-label spec:approved`) **after reading the spec** | This is where scope/value judgment lives |
 | **Backlog decisions** | Agent Ops **Backlog — do we need it?** → `✓ Yes — draft spec` / `✓ Approve spec & build` / `↻ Regenerate` / `✕ Not now`, or labels/comments | Yes/no on Scout + UX-sim + template ideas |
 | **Answer goal questions** | Reply on the PR, then re-run **Goal alignment** (`gh workflow run alignment.yml -f pr_number=N`) | `needs-goal-confirmation` needs a human decision |
-| **Merge PRs (risk med/high)** | GitHub UI or `gh pr merge N -R sooflee/homebar --squash --delete-branch` | Small safe `risk:med` + `risk:low` PRs with `agent:reviewed` + `goal:aligned` + all checks green auto-merge via the **Merge gate** (GitHub Free has no branch protection/merge queue); high, large/protected med, and anything with `needs-*` stay for you. Conflicts are auto-repaired by **Conflict repair** (bounded; flags `agent:needs-human` if it can’t resolve) |
+| **Merge PRs (risk med/high)** | GitHub UI or `gh pr merge N -R sooflee/homebar --squash --delete-branch` | Small, non-protected `risk:low` and `risk:med` PRs (≤300 changed lines, no protected paths) with `agent:reviewed` + `goal:aligned` + all checks green auto-merge via the **Merge gate**; high, oversized, protected-path, or blocking-label PRs stay for you. Conflicts are auto-repaired by **Conflict repair** (bounded; flags `agent:needs-human` if it can’t resolve) |
 | **Resolve failures** | `agent:needs-human` issues / `needs-revision` PRs, then clear the label | Human decides retry, fix, or close |
 | **Prioritize / order** | `priority:p0` / `priority:p1` labels, `depends_on` edges in `graph.json` | Ordering is a product call |
 | **Secrets, keys, budgets, settings** | GitHub secrets/variables, Cloudflare secrets, Actions minutes, API spend | Security / money |
@@ -264,10 +264,10 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
     and per-role overrides `AGENT_BUILD`, `AGENT_FIX`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`,
     `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX` (with matching `AGENT_MODEL_<ROLE>`), e.g.
     `gh variable set AGENT_REVIEW -b opencode -R sooflee/homebar` +
-    `AGENT_MODEL_REVIEW=deepseek/deepseek-v4-pro`. One-off test:
+    `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`. One-off test:
     `gh workflow run review.yml -R sooflee/homebar -f pr_number=N -f agent=opencode`.
     Harnesses: `deepseek`/`claude` = Claude Code; `opencode` = OpenCode CLI (DeepSeek
-    provider, model default `deepseek/deepseek-v4-pro`); `codex` = Codex CLI on DeepSeek's
+    provider, model default `deepseek/deepseek-flash`); `codex` = Codex CLI on DeepSeek's
     OpenAI-compatible API (model default `deepseek-chat`).
   - `AGENT_PUSH_TOKEN` (optional recommended): a fine-grained PAT with **Contents R/W,
     Pull requests R/W, Issues R/W, Workflows R/W, Metadata read**. (**Workflows: Read and
@@ -289,8 +289,10 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 - **Switch agent**: set repo variable `AGENT=claude` (+ secret); no workflow edits needed.
 - **Deploy**: `make db-migrate-remote` then `make deploy` (Worker + Pages) locally, or approve
   the `deploy:ready` issue with `deploy:approved` / manually `workflow_dispatch` `Deploy`. After
-  a manual deploy set `DEPLOYED_SHA` to the deployed short SHA (`gh variable set DEPLOYED_SHA
-  --body <sha> -R sooflee/homebar`) so live smoke compares the right baseline. Live URL
+  a local manual deploy, live smoke's baseline comes first from the latest successful Actions
+  `Deploy` artifact (`deploy-release`); only if none exists does it fall back to `DEPLOYED_SHA`
+  (`gh variable set DEPLOYED_SHA --body <sha> -R sooflee/homebar`). After an Actions deploy has
+  recorded an artifact, use `workflow_dispatch` on `Deploy` to update it. Live URL
   https://homebar-8d5.pages.dev.
 - **Budgets**: watch GitHub Actions minutes (private repo ~2,000/mo free) and DeepSeek spend.
   Levers: `wip_limit`, `groom_wip_limit`, scout/UX cron cadence, workflow disable.

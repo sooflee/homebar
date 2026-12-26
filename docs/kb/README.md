@@ -142,7 +142,9 @@ Canonical documents (not duplicated here):
 - Error monitor & release safety: `client_errors` / `server_errors` carry the build/Worker
   `release` and are pruned (30d / newest 1000/table); `GET /api/internal/error-digest` feeds
   `error-monitor.yml` → deduped `source:error-monitor` issues; `/api/health.release` + SPA
-  `<meta name="homebar-release">` are checked by live smoke against `main` (stale deploy fails).
+  `<meta name="homebar-release">` are checked by live smoke against the latest successful Deploy
+  `deploy-release` artifact (or `DEPLOYED_SHA` fallback before the first Actions deploy), so
+  batched CD can legitimately run behind `main` while drift is still caught.
 - Security audit: weekly read-only agent audits auth/isolation/headers/secrets/CI and files
   up to 4 `idea` issues labeled `security` + `source:security-audit` (zero ok, deduped).
 - Scoped red team: weekly bounded adversarial workflow (`.github/workflows/red-team.yml`,

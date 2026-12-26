@@ -144,7 +144,8 @@ in the page/component's own CSS file imported by it. To add a screen, create a n
   issue with the target SHA; a human adds `deploy:approved` (or manually dispatches `Deploy`)
   to apply D1 migrations, build frontend, `pywrangler deploy` (Worker), then
   `wrangler pages deploy frontend/dist` (Pages SPA + Functions). Nothing deploys automatically;
-  live smoke compares production to the last `deploy-release` artifact (or `DEPLOYED_SHA`).
+  live smoke compares production to the latest successful Deploy `deploy-release` artifact,
+falling back to `DEPLOYED_SHA` only before the first Actions deploy.
 - `.github/workflows/groom.yml` — issues labeled `groom` get an agent-drafted spec comment.
 - `.github/workflows/scheduler.yml` + `.github/scripts/scheduler.py` — the single dispatcher:
   enforces WIP limit, file-conflict locks, hot-path serialization, and priority labels

@@ -79,9 +79,10 @@ Pages); manual `workflow_dispatch` of `Deploy` deploys current `main`. Nothing d
 automatically. Actions deploys need repo secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts,
 Pages, D1 edit) and `CLOUDFLARE_ACCOUNT_ID`; encrypted D1 backups need
 `D1_BACKUP_PASSPHRASE` and fail closed without it. Set the Worker secret `SESSION_SECRET`
-with `npx wrangler secret put SESSION_SECRET`; after a manual deploy update the
-`DEPLOYED_SHA` repo variable so live smoke can check release drift. See
-[docs/RUNBOOK.md](docs/RUNBOOK.md#cloudflare-deployment).
+with `npx wrangler secret put SESSION_SECRET`. Live smoke compares production against the
+last successful `Deploy` workflow's `deploy-release` artifact; `DEPLOYED_SHA` is only the
+fallback before the first Actions deploy (or trigger `Deploy` manually to record a new
+baseline). See [docs/RUNBOOK.md](docs/RUNBOOK.md#cloudflare-deployment).
 
 ## Agentic workflow
 
@@ -111,10 +112,10 @@ merging), playbooks, and command cheat sheet.
    (headless Chromium, mobile viewport, seeded demo bar). It then opens a PR (`Closes #N`)
    with the repro log, validation notes, and screenshots published to the `pr-assets` branch
    and embedded in the PR body. Every PR gets a fresh review loop + goal-alignment check; the
-   **Merge gate** auto-merges `risk:low` PRs and small safe `risk:med` PRs (≤300 changed
+   **Merge gate** auto-merges small, non-protected `risk:low` and `risk:med` PRs (≤300 changed
    lines, no protected paths) that are `agent:reviewed` + `goal:aligned` with all checks green;
-   `risk:high`, large/protected med PRs, and anything with a blocking label still need a human
-   (see `docs/kb/decisions/0015`).
+   `risk:high`, oversized, protected-path, or blocking-label PRs still need a human
+   (see `docs/kb/decisions/0015` and `scripts/merge_policy.py`).
    Parallel-safe structure: backend endpoints go in domain routers
    (`src/routes_*.py`), frontend pages are new files in `frontend/src/pages/` (auto-routed),
    and new migrations use timestamped names.
