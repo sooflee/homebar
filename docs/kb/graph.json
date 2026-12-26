@@ -3481,11 +3481,6 @@
       "rel": "serves"
     },
     {
-      "from": "goal:agent-workflow",
-      "to": "cap:backlog-quality",
-      "rel": "requires"
-    },
-    {
       "from": "cap:backlog-quality",
       "to": "comp:agent-workflow",
       "rel": "implemented_in"
@@ -3519,16 +3514,6 @@
       "from": "decision:0022-backlog-quality-and-private-advisories",
       "to": "comp:agent-workflow",
       "rel": "affects"
-    },
-    {
-      "from": "decision:0022-backlog-quality-and-private-advisories",
-      "to": "goal:agent-workflow",
-      "rel": "supports"
-    },
-    {
-      "from": "decision:0022-backlog-quality-and-private-advisories",
-      "to": "goal:quality-operability",
-      "rel": "supports"
     }
   ]
 }
