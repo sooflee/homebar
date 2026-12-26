@@ -113,19 +113,16 @@ feedback and errors flowing back into the idea/backlog loop.
   gates CI; personas run on Chromium + **WebKit**, axe finds zero serious/critical issues on
   shipped pages and gates CI.
 - **Tracked by:** #43 ✅ (frontend error recovery + client error capture), #42 ✅ (performance
-  budgets, PR #51), #41 (in-app feedback link), #52 (analytics/funnel), #53 (Worker/API
-  error logging), #54 (error→issue pipeline), #55 (accessibility closure), #56 (post-party
-  debrief loop), plus `cap:*` nodes in `docs/kb/graph.json`.
-  **Status:** in progress (live smoke, full golden path, WebKit/axe personas, frontend error
-  capture and performance budgets shipped; analytics, feedback, Worker logging, error→issue
-  pipeline, accessibility gate and debrief loop pending).
+  budgets, PR #51), #41 ✅ (in-app feedback link), #52 ✅ (analytics/funnel), #53 ✅
+  (Worker/API error logging), #54 ✅ (error→issue pipeline), #55 ✅ (accessibility closure),
+  #56 ✅ (post-party debrief loop), plus `cap:*` nodes in `docs/kb/graph.json`.
+  **Status:** in progress (all G8 features shipped; remaining: 7-day live-smoke clock, a
+  live-party debrief, and the Phase 2 exit review).
 
 ## Phase 2 definition of done (G8)
 
 Phase 2 is complete when all of these are true on `main` and production:
 
-- [ ] **Live smoke green for 7 consecutive days** (2-hourly + post-deploy) and
-      `source:live-smoke` has no open failure.
 - [ ] **Live smoke green for 7 consecutive days** (2-hourly + post-deploy) and
       `source:live-smoke` has no open failure. (Post-deploy clock started 2026-12-26.)
 - [x] **Full party-rehearsal golden path green** in CI on Chromium and WebKit
@@ -151,12 +148,12 @@ Phase 2 is complete when all of these are true on `main` and production:
 
 ## Phases / roadmap
 
-1. **Phase 1 — MVP foundation (exit review 0017):** G1 and G3 shipped; G4 ongoing; G2
-   carry-over #7 menu management (PR #35 open/conflicting) and G5 carry-over #12
-   payment-ready display (blocked behind PR #35); follow-ups #40/#41.
-2. **Phase 2 — Party-proof hardening (current):** G8 reliability/observability — G8 gap
-   issues #52–#56 plus #41–#43; accessibility & WebKit parity; UX simulation findings;
-   post-party debrief loop.
+1. **Phase 1 — MVP foundation (complete; exit review 0017):** G1, G2, G3 and G5
+   payment-ready foundation shipped; #7/#12 and follow-ups #40/#41 closed; G4 remains an
+   ongoing invariant.
+2. **Phase 2 — Party-proof hardening (current):** G8 reliability/observability — G8 features
+   shipped (#41–#43, #52–#56); remaining is operational confirmation: 7-day live-smoke
+   window, a live-party debrief, and the Phase 2 exit review.
 3. **Phase 3 — Guest payments:** Stripe/tap-to-pay behind `payments_enabled` (G5), order
    payment states, webhooks, staff comp/void flows.
 
