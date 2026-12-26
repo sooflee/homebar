@@ -316,7 +316,7 @@
     {
       "id": "cap:ux-sim",
       "type": "capability",
-      "label": "UX persona simulation agents (9 personas Chromium + WebKit + read-only critic → backlog ideas)",
+      "label": "UX persona simulation agents (9 personas Chromium + WebKit + read-only critic \u2192 backlog ideas)",
       "status": "current",
       "paths": [
         "frontend/personas/",
@@ -330,7 +330,7 @@
     {
       "id": "cap:prod-audit",
       "type": "capability",
-      "label": "Read-only production persona audit (Chromium + WebKit + critic → backlog ideas)",
+      "label": "Read-only production persona audit (Chromium + WebKit + critic \u2192 backlog ideas)",
       "status": "current",
       "paths": [
         "frontend/production/",
@@ -763,7 +763,7 @@
     {
       "id": "cap:golden-path-e2e",
       "type": "capability",
-      "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup → shift code → staff menu → guest order → staff serves → guest status → admin history)",
+      "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup \u2192 shift code \u2192 staff menu \u2192 guest order \u2192 staff serves \u2192 guest status \u2192 admin history)",
       "status": "current",
       "paths": [
         "frontend/e2e/golden-path.spec.ts",
@@ -783,7 +783,7 @@
     {
       "id": "cap:error-monitoring",
       "type": "capability",
-      "label": "Frontend error recovery + Worker/API logging + deduped error→issue pipeline (#43, #53, #54)",
+      "label": "Frontend error recovery + Worker/API logging + deduped error\u2192issue pipeline (#43, #53, #54)",
       "status": "done",
       "paths": [
         "src/routes_public.py",
@@ -801,7 +801,7 @@
     {
       "id": "cap:analytics-funnel",
       "type": "capability",
-      "label": "Privacy-friendly guest funnel analytics (menu → cart → order → status)",
+      "label": "Privacy-friendly guest funnel analytics (menu \u2192 cart \u2192 order \u2192 status)",
       "status": "done",
       "doc": "docs/kb/operations/funnel-analytics.md",
       "paths": [
@@ -816,7 +816,8 @@
         "frontend/src/test/funnelAnalytics.test.ts",
         "frontend/src/test/guestFunnel.test.tsx",
         "frontend/e2e/guest-funnel.spec.ts",
-        "docs/kb/operations/funnel-analytics.md"
+        "docs/kb/operations/funnel-analytics.md",
+        "migrations/202612260530_issue-243_public_event_rate_limits.sql"
       ]
     },
     {
@@ -831,7 +832,8 @@
         "frontend/src/FeedbackForm.tsx",
         "frontend/src/FeedbackForm.css",
         "frontend/e2e/feedback.spec.ts",
-        "tests/test_feedback.py"
+        "tests/test_feedback.py",
+        "migrations/202612260530_issue-243_public_event_rate_limits.sql"
       ]
     },
     {
@@ -980,7 +982,7 @@
     {
       "id": "issue:52",
       "type": "issue",
-      "label": "Privacy-friendly guest funnel analytics (menu → cart → order → status)",
+      "label": "Privacy-friendly guest funnel analytics (menu \u2192 cart \u2192 order \u2192 status)",
       "status": "done",
       "url": "https://github.com/sooflee/homebar/issues/52"
     },
@@ -1069,7 +1071,7 @@
     {
       "id": "cap:error-issue-pipeline",
       "type": "capability",
-      "label": "Deduped error→issue pipeline (frontend + Worker errors)",
+      "label": "Deduped error\u2192issue pipeline (frontend + Worker errors)",
       "status": "current",
       "paths": [
         ".github/workflows/error-monitor.yml",
@@ -1202,7 +1204,7 @@
     {
       "id": "cap:security-audit",
       "type": "capability",
-      "label": "Security audit agent (weekly read-only security review → private draft advisories for exploitable findings, public hardening issues)",
+      "label": "Security audit agent (weekly read-only security review \u2192 private draft advisories for exploitable findings, public hardening issues)",
       "status": "done",
       "paths": [
         ".github/workflows/security-audit.yml",
@@ -1400,7 +1402,7 @@
     {
       "id": "cap:user-sim",
       "type": "capability",
-      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas)",
+      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic \u2192 deduped backlog ideas)",
       "status": "current",
       "doc": "docs/kb/workflow/user-sim.md",
       "paths": [
@@ -1557,6 +1559,30 @@
       "label": "Shared backlog capacity/quality guard and private draft advisories for exploitable security findings",
       "status": "accepted",
       "doc": "docs/kb/decisions/0022-backlog-quality-and-private-advisories.md"
+    },
+    {
+      "id": "issue:243",
+      "type": "issue",
+      "label": "Bounded per-client throttles and bar-scoped retention for public feedback/funnel",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/243"
+    },
+    {
+      "id": "cap:public-event-rate-limits",
+      "type": "capability",
+      "label": "Hashed per-client throttles and bar-scoped retention for public feedback/funnel writes",
+      "status": "done",
+      "doc": "docs/kb/operations/funnel-analytics.md",
+      "paths": [
+        "src/error_store.py",
+        "src/routes_public.py",
+        "migrations/202612260530_issue-243_public_event_rate_limits.sql",
+        "tests/test_feedback.py",
+        "tests/test_funnel_events.py",
+        "tests/test_error_store.py",
+        "docs/kb/workflow/security-audit.md",
+        "docs/kb/operations/funnel-analytics.md"
+      ]
     }
   ],
   "edges": [
@@ -3514,6 +3540,51 @@
       "from": "decision:0022-backlog-quality-and-private-advisories",
       "to": "comp:agent-workflow",
       "rel": "affects"
+    },
+    {
+      "from": "goal:party-proof-reliability",
+      "to": "cap:public-event-rate-limits",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:quality-operability",
+      "to": "cap:public-event-rate-limits",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:243",
+      "to": "goal:party-proof-reliability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:243",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:public-event-rate-limits",
+      "to": "issue:243",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:public-event-rate-limits",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:public-event-rate-limits",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:analytics-funnel",
+      "to": "issue:243",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:feedback-channel",
+      "to": "issue:243",
+      "rel": "tracked_by"
     }
   ]
 }
