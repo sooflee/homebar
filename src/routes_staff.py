@@ -55,7 +55,7 @@ router = APIRouter(prefix="/api/staff", tags=["staff"])
 
 
 class StaffSessionRequest(BaseModel):
-    code: str
+    code: str = Field(max_length=64)
 
 
 def _bar_json(row: dict[str, Any]) -> dict[str, Any]:
@@ -87,7 +87,7 @@ def _secret_error() -> JSONResponse:
     return JSONResponse({"detail": "SESSION_SECRET is not configured"}, status_code=500)
 
 
-@router.post("/session")
+@router.post("/session", dependencies=[Depends(reject_non_utf8_json)])
 async def staff_login(
     payload: StaffSessionRequest, request: Request, db: DbSession
 ) -> JSONResponse:
@@ -262,7 +262,7 @@ async def list_staff_orders(
     return JSONResponse({"orders": await _orders_json(db, orders)})
 
 
-@router.patch("/orders/{order_id}")
+@router.patch("/orders/{order_id}", dependencies=[Depends(reject_non_utf8_json)])
 async def update_staff_order(
     order_id: str, payload: OrderStatusUpdate, request: Request, db: DbSession
 ) -> JSONResponse:
@@ -434,7 +434,7 @@ async def list_staff_categories(session: StaffSession, db: DbSession) -> JSONRes
     return JSONResponse({"categories": [category_json(row) for row in rows]})
 
 
-@router.post("/menu/categories")
+@router.post("/menu/categories", dependencies=[Depends(reject_non_utf8_json)])
 async def create_staff_category(
     payload: CategoryCreate, session: StaffSession, db: DbSession
 ) -> JSONResponse:
@@ -460,7 +460,9 @@ async def create_staff_category(
     return JSONResponse({"category": category_json(row)}, status_code=201)
 
 
-@router.patch("/menu/categories/{category_id}")
+@router.patch(
+    "/menu/categories/{category_id}", dependencies=[Depends(reject_non_utf8_json)]
+)
 async def update_staff_category(
     category_id: str,
     payload: CategoryUpdate,
@@ -525,7 +527,7 @@ async def list_staff_drinks(session: StaffSession, db: DbSession) -> JSONRespons
     return JSONResponse({"drinks": [drink_json(row) for row in rows]})
 
 
-@router.post("/menu/drinks")
+@router.post("/menu/drinks", dependencies=[Depends(reject_non_utf8_json)])
 async def create_staff_drink(
     payload: DrinkCreate, session: StaffSession, db: DbSession
 ) -> JSONResponse:
@@ -587,7 +589,9 @@ async def create_staff_drink(
     return JSONResponse({"drink": drink_json(row)}, status_code=201)
 
 
-@router.patch("/menu/drinks/{drink_id}")
+@router.patch(
+    "/menu/drinks/{drink_id}", dependencies=[Depends(reject_non_utf8_json)]
+)
 async def update_staff_drink(
     drink_id: str,
     payload: DrinkUpdate,

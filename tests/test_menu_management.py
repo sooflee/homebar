@@ -451,7 +451,7 @@ def test_menu_drink_validation_unicode_and_normalization(client: TestClient) -> 
         {"name": "\ud800", "price_cents": 100},
     )
     assert bad_name.status_code == 422
-    assert bad_name.json() == {"detail": "Drink name must be 1-80 characters"}
+    assert bad_name.json() == {"detail": "Invalid UTF-8 string"}
     bad_description = _ascii_request(
         client,
         "POST",
@@ -459,7 +459,7 @@ def test_menu_drink_validation_unicode_and_normalization(client: TestClient) -> 
         {"name": "Negroni", "description": "\ud800", "price_cents": 100},
     )
     assert bad_description.status_code == 422
-    assert bad_description.json() == {"detail": "Description must be 0-500 characters"}
+    assert bad_description.json() == {"detail": "Invalid UTF-8 string"}
     bad_image = _ascii_request(
         client,
         "POST",
@@ -467,7 +467,7 @@ def test_menu_drink_validation_unicode_and_normalization(client: TestClient) -> 
         {"name": "Negroni", "price_cents": 100, "image_url": "https://example.com/\ud800"},
     )
     assert bad_image.status_code == 422
-    assert bad_image.json() == {"detail": IMG_MSG}
+    assert bad_image.json() == {"detail": "Invalid UTF-8 string"}
 
     blank = client.post(
         "/api/staff/menu/drinks",
