@@ -7,7 +7,8 @@ import { classifyRequest } from './readOnly'
 // Read-only production persona audit. Every journey installs an /api/** route guard:
 // safe reads pass through, analytics/error beacons are stubbed locally with 204, and any
 // other mutation is blocked with 403 and recorded as a violation (which fails the test).
-// Steps themselves are observations for the LLM critic — only guard violations fail.
+// Steps are observations for the LLM critic; strict steps (failOnError) fail on an
+// assertion timeout, and guard violations always fail the test.
 
 type AuditGuard = {
   violations: string[]
@@ -133,20 +134,40 @@ test('prod-staff-readonly', async ({ page }, testInfo) => {
       return login
     })
 
-    await s.step('GET /staff/queue and inspect the order queue without status actions', async () => {
-      await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
-      await page.waitForTimeout(400)
-      await s.shot('staff-queue')
-      return `${JSON.stringify(await pageDigest(page))} || ${await axeSummary(page)}`
-    })
+    await s.step(
+      'GET /staff/queue and inspect the order queue without status actions',
+      async () => {
+        await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+        await expect(page.getByText('Loading queue…')).toHaveCount(0)
+        await expect(page.getByRole('link', { name: 'Menu' })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'New walk-up order' })).toBeVisible()
+        await s.shot('staff-queue')
+        return `${JSON.stringify(await pageDigest(page))} || ${await axeSummary(page)}`
+      },
+      { failOnError: true },
+    )
 
-    await s.step('GET /staff/menu and inspect the menu manager without submitting forms', async () => {
-      const response = await page.goto('/staff/menu')
-      await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
-      await page.waitForTimeout(400)
-      await s.shot('staff-menu')
-      return `status=${response?.status() ?? 'none'} ${JSON.stringify(await pageDigest(page))} || ${await axeSummary(page)}`
-    })
+    await s.step(
+      'GET /staff/menu and inspect the menu manager without submitting forms',
+      async () => {
+        const response = await page.goto('/staff/menu')
+        await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Categories', level: 2 })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Drinks', level: 2 })).toBeVisible()
+        await expect(
+          page
+            .getByRole('navigation', { name: 'Staff navigation' })
+            .getByRole('link', { name: 'Order queue' }),
+        ).toBeVisible()
+        await expect(
+          page.getByRole('button', { name: /^Mark (sold out|available) / }).first(),
+        ).toBeVisible()
+        await expect(page.getByText('Loading menu…')).toHaveCount(0)
+        await s.shot('staff-menu')
+        return `status=${response?.status() ?? 'none'} ${JSON.stringify(await pageDigest(page))} || ${await axeSummary(page)}`
+      },
+      { failOnError: true },
+    )
 
     await s.step('summarize failed network responses', async () =>
       failedResponseSummary(guard.failedResponses),
