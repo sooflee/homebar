@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -54,12 +55,20 @@ export function personaSession(
   })
   page.on('pageerror', (error) => record.pageErrors.push(String(error)))
 
-  async function step(action: string, run: () => Promise<string>) {
+  async function step(
+    action: string,
+    run: () => Promise<string>,
+    options?: { failOnError?: boolean },
+  ) {
     const started = Date.now()
     let observation = ''
+    let failure: unknown
+    let failed = false
     try {
       observation = await run()
     } catch (error) {
+      failed = true
+      failure = error
       observation = `ERROR: ${String(error)}`
     }
     record.steps.push({
@@ -67,6 +76,9 @@ export function personaSession(
       observation: observation.replace(/\s+/g, ' ').trim().slice(0, 1800),
       ms: Date.now() - started,
     })
+    if (failed && options?.failOnError) {
+      throw failure
+    }
   }
 
   async function shot(label: string) {
