@@ -173,6 +173,20 @@ make deploy              # deploy-worker + deploy-pages
 Individual targets: `make deploy-worker` (build frontend + `pywrangler deploy`) and
 `make deploy-pages` (build frontend + `wrangler pages deploy`).
 
+Live smoke resolves its expected release from the **latest successful Actions `Deploy`
+workflow's `deploy-release` artifact first**. `DEPLOYED_SHA` is only a fallback when no
+successful Deploy artifact exists (for example the first local-only deploy):
+
+```sh
+gh variable set DEPLOYED_SHA --body "$(git rev-parse --short=7 HEAD)" -R sooflee/homebar
+```
+
+Once an Actions `Deploy` has uploaded an artifact, changing `DEPLOYED_SHA` alone is ignored;
+trigger `Deploy` via `workflow_dispatch` after a local `make deploy` to record a new
+`deploy-release` baseline (it needs the Cloudflare secrets). Verify
+`https://homebar-8d5.pages.dev/api/health` and the Pages `<meta name="homebar-release">` both
+report the deployed short SHA, then run live smoke.
+
 ### GitHub Actions deploy (batched, human-approved CD)
 
 `.github/workflows/deploy-candidate.yml` runs on push to `main` (plus a daily cron) and
@@ -198,8 +212,8 @@ secrets:
 - `CLOUDFLARE_API_TOKEN` — Cloudflare API token with Workers Scripts, Pages, and D1 edit
 - `CLOUDFLARE_ACCOUNT_ID`
 
-Until an automated deploy creates a `deploy-release` artifact, live smoke falls back to the
-`DEPLOYED_SHA` repo variable for its drift baseline (set it after manual deploys).
+Live smoke prefers the latest successful Actions `Deploy` run's `deploy-release` artifact;
+`DEPLOYED_SHA` is only the fallback before any such artifact exists.
 
 ## Backup and restore (D1)
 
@@ -338,11 +352,14 @@ gitignored. They are safe to delete and recreate via `make worker-dev` or
 1. Open an issue, then add the `groom` label (or dispatch **Groom spec** with `issue_number`).
    The workflow posts a spec comment and sets `spec:ready-for-review`.
 2. A human reviews and adds `spec:approved`.
-3. The **Scheduler** enforces WIP limit 3, file locks, hot paths, and priorities from
-   `docs/kb/concurrency.json`, then dispatches the build.
+3. The **Scheduler** enforces WIP limit 5 (3 auto-grooms), file locks, hot paths, and
+   priorities from `docs/kb/concurrency.json`, then dispatches the build.
 4. The build runs `make check`, the repro gate, and Playwright user validation, then a fresh
    reviewer loop and the goal-alignment check.
-5. The PR awaits human review — auto-merge is not enabled yet (decision 0004).
+5. Small, non-protected `risk:low`/`risk:med` PRs that are `agent:reviewed` + `goal:aligned`
+   with all checks green auto-merge via the **Merge gate**; high, oversized, protected-path,
+   or blocking-label PRs await human merge. Conflicting branches are handled by **Conflict
+   repair**.
 
 Labels: `idea`, `groom`, `spec:ready-for-review`, `spec:approved`, `lane:*`, `risk:*`,
 `priority:p0`, `priority:p1`, `agent:queued`, `agent:running`, `agent:needs-human`,
@@ -350,9 +367,12 @@ Labels: `idea`, `groom`, `spec:ready-for-review`, `spec:approved`, `lane:*`, `ri
 `needs-goal-confirmation`.
 
 Switching agents via repo variables (no workflow edits): `AGENT` = `deepseek` (default),
-`claude`, or `opencode`; optional `AGENT_MODEL` (e.g. `deepseek-chat`). Secrets:
-`DEEPSEEK_API_KEY` and/or `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN`. Grooming runs
-read-only; builds run write-mode. "Allow GitHub Actions to create and approve pull requests"
+`claude`, `opencode` (default model `deepseek/deepseek-flash`), or `codex` (DeepSeek
+OpenAI-compatible API, default model `deepseek-chat`); optional `AGENT_MODEL` (e.g.
+`deepseek-chat`). Secrets: `DEEPSEEK_API_KEY` and/or `ANTHROPIC_API_KEY` /
+`CLAUDE_CODE_OAUTH_TOKEN`. Read-only roles enforce per-harness restrictions (Claude
+`--allowedTools`/`--disallowedTools`, OpenCode V2 permission denies with no `--auto`, Codex
+`-s read-only`); builds run write-mode. "Allow GitHub Actions to create and approve pull requests"
 must stay enabled in repo settings.
 
 Scheduler dry-run:

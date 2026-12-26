@@ -1,6 +1,8 @@
 # 0015 — Merge gate (low-risk auto-merge on GitHub Free), golden-path e2e, PM plan + metrics in Agent Ops
 
-**Status:** Accepted (2026-12-21)
+**Status:** Accepted (2026-12-21); update (2026-12-25): small safe `risk:med` PRs (≤300
+changed lines, no protected paths) may now also auto-merge; high, oversized, protected-path,
+and blocking-label PRs stay human.
 
 ## Context
 
