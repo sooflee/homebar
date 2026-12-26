@@ -74,7 +74,8 @@ never run with a GitHub token (same boundary as #161):
 4. **`publish` (token-bearing, `fix-checks.sh publish`):** validates/extracts the
    `agent-runtime` and `verify-runtime` artifacts and validates/applies the
    `verified-workspace` artifact (strips `.git`/symlinks via `validate_artifact_tar.py`),
-   refuses to push if the branch moved after verification, commits
+   refuses to push if the branch moved after verification (fails closed when the verified
+   base SHA or staging workspace is missing), commits
    (`Auto-fix failing checks for PR #N (attempt N)`) and pushes to the PR branch with the
    writer PAT → CI + Review re-run automatically. Posts `### Auto-fix attempt N` with the
    fixer's summary + pushed SHA. If the agent errored or verification failed it posts the
@@ -111,8 +112,12 @@ gh workflow run fix.yml -R sooflee/homebar -f pr_number=22 -f force=true
 - Only pushes when `make check` + Playwright e2e pass locally in the tokenless `verify` job;
   failed attempts discard the working tree. If the branch moves after verification and
   before publish, nothing is pushed and the PR is flagged `agent:needs-human`.
-- Requires `AGENT_PUSH_TOKEN` (writer PAT) so pushes re-trigger CI/Review; without it the
-  workflow fails fast.
+- Requires `AGENT_PUSH_TOKEN` (writer PAT) so pushes re-trigger CI/Review; without it
+  `publish` fails when it tries to push (after any agent/verify run), and no failure comment
+  or label can be posted because the writer token is absent.
+- Agent and verify jobs avoid shared npm/Playwright caches because they check out untrusted
+  PR content; their dependency setup is tolerant so the fixer can still run when a PR's
+  lockfiles are out of sync or a registry call fails.
 - Goal alignment failures are never auto-fixed.
 - Concurrency group `fix-<branch|pr>` serializes fixers per PR.
 

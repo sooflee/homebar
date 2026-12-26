@@ -65,7 +65,6 @@ jobs:
       branch: ${{ steps.prepare.outputs.branch }}
       head_sha: ${{ steps.prepare.outputs.head_sha }}
       attempt: ${{ steps.prepare.outputs.attempt }}
-      max_attempts: ${{ steps.prepare.outputs.max_attempts }}
     steps:
       # Check out main, then pin to the dispatched workflow commit ($GITHUB_SHA) so the
       # harness tarball is taken from exactly the commit this run was started from.
@@ -129,6 +128,8 @@ jobs:
 
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
+      # No dependency/browser caches here: this job checks out untrusted PR content, and
+      # caches are shared with the default branch (cache poisoning risk).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
@@ -165,8 +166,8 @@ jobs:
 
       - name: Install dependencies and Playwright Chromium
         run: |
-          uv sync --frozen
-          (cd frontend && npm ci && npx playwright install --with-deps chromium)
+          uv sync --frozen || uv sync || true
+          (cd frontend && npm ci && npx playwright install --with-deps chromium) || true
 
       - name: Run fixer agent (write mode, tokenless)
         env:
@@ -244,6 +245,8 @@ jobs:
 
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
 
+      # No dependency/browser caches here: this job checks out untrusted PR content, and
+      # caches are shared with the default branch (cache poisoning risk).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
@@ -282,8 +285,8 @@ jobs:
 
       - name: Install dependencies and Playwright Chromium
         run: |
-          uv sync --frozen
-          (cd frontend && npm ci && npx playwright install --with-deps chromium)
+          uv sync --frozen || uv sync || true
+          (cd frontend && npm ci && npx playwright install --with-deps chromium) || true
 
       - name: Run verification (tokenless)
         env:
@@ -346,9 +349,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
-      issues: write
-      pull-requests: write
+      contents: read
     steps:
       - name: Checkout trusted main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -433,16 +434,13 @@ jobs:
         env:
           PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
           PR_NUMBER: ${{ needs.prepare.outputs.pr_number }}
-          ISSUE_NUMBER: ${{ needs.prepare.outputs.issue_number }}
           BRANCH: ${{ needs.prepare.outputs.branch }}
           ATTEMPT: ${{ needs.prepare.outputs.attempt }}
-          MAX_ATTEMPTS: ${{ needs.prepare.outputs.max_attempts }}
           AGENT_RESULT: ${{ needs.agent.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
           FIX_APPLY_DIR: /tmp/apply-workspace
           FIX_SUMMARY_FILE: /tmp/fix-runtime/agent-summary.txt
           FIX_AGENT_RC_FILE: /tmp/fix-runtime/agent-rc
-          FIX_AGENT_STDERR_FILE: /tmp/fix-runtime/agent-stderr.log
           FIX_VERIFY_RC_FILE: /tmp/fix-verify-runtime/verify-rc
           FIX_VERIFY_REASON_FILE: /tmp/fix-verify-runtime/reason.txt
           FIX_VERIFY_BASE_FILE: /tmp/fix-verify-runtime/base-sha

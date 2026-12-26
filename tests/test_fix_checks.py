@@ -91,6 +91,12 @@ if [[ -n "${STUB_MAKE_FAIL:-}" ]]; then
   printf 'make failed\\n'
   exit 1
 fi
+if [[ -n "${STUB_MAKE_FAIL_SECOND:-}" && -n "${STUB_MAKE_COUNT_FILE:-}" ]]; then
+  if [[ "$(wc -l < "$STUB_MAKE_COUNT_FILE")" -ge 2 ]]; then
+    printf 'make failed after rebase\\n'
+    exit 1
+  fi
+fi
 printf 'make ok\\n'
 if [[ -n "${STUB_CONCURRENT_REPO:-}" && ! -f "${STUB_CONCURRENT_MARKER:-/nonexistent}" ]]; then
   touch "$STUB_CONCURRENT_MARKER"
@@ -490,23 +496,55 @@ def test_fix_checks_rebases_and_publishes_when_branch_moves_concurrently(
     tmp_path: Path,
 ) -> None:
     ctx = _setup_repo(tmp_path)
+    make_count = tmp_path / "make-count"
     stages = _run_pipeline(
         ctx,
         tmp_path,
         verify_extra={
             "STUB_CONCURRENT_REPO": str(ctx["concurrent"]),
             "STUB_CONCURRENT_MARKER": str(tmp_path / "concurrent.done"),
+            "STUB_MAKE_COUNT_FILE": str(make_count),
         },
     )
     for name in ("prepare", "agent", "verify", "publish"):
         assert stages[name].returncode == 0, f"{name}: {stages[name].stderr}"
     assert "origin/agent/issue-7 moved during fix" in stages["verify"].stdout
     assert "re-running verification after rebase" in stages["verify"].stdout
+    assert len(make_count.read_text(encoding="utf-8").splitlines()) >= 2, (
+        "a rebased tree must be re-verified before publish is allowed to push"
+    )
     assert "fix: pushed" in stages["publish"].stdout
     files = _remote_files(ctx)
     assert "fix.txt" in files and "concurrent.txt" in files
     log = (tmp_path / "gh.log").read_text(encoding="utf-8")
     assert "pr comment 42" in log
+
+
+def test_fix_checks_flags_human_when_reverify_after_rebase_fails(tmp_path: Path) -> None:
+    ctx = _setup_repo(tmp_path)
+    make_count = tmp_path / "make-count"
+    stages = _run_pipeline(
+        ctx,
+        tmp_path,
+        verify_extra={
+            "STUB_CONCURRENT_REPO": str(ctx["concurrent"]),
+            "STUB_CONCURRENT_MARKER": str(tmp_path / "concurrent.done"),
+            "STUB_MAKE_COUNT_FILE": str(make_count),
+            "STUB_MAKE_FAIL_SECOND": "1",
+        },
+    )
+    assert stages["verify"].returncode != 0
+    assert "re-running verification after rebase" in stages["verify"].stdout
+    assert "verification failed" in stages["verify"].stderr
+    assert len(make_count.read_text(encoding="utf-8").splitlines()) == 2
+    assert stages["publish"].returncode == 0, stages["publish"].stderr
+    log = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "checks were still failing after rebasing onto the latest branch" in log
+    assert "Local check tail" in log
+    assert "make failed after rebase" in log
+    assert "agent:needs-human" in log
+    files = _remote_files(ctx)
+    assert "fix.txt" not in files and "concurrent.txt" in files
 
 
 def test_fix_checks_flags_human_when_rebase_conflicts(tmp_path: Path) -> None:
@@ -532,6 +570,28 @@ def test_fix_checks_flags_human_when_rebase_conflicts(tmp_path: Path) -> None:
     assert remote_fix == "conflicting remote change"
 
 
+def test_fix_checks_flags_human_when_push_is_rejected_once_after_verification(
+    tmp_path: Path,
+) -> None:
+    ctx = _setup_repo(tmp_path)
+    stages = _run_pipeline(
+        ctx,
+        tmp_path,
+        publish_extra={
+            "STUB_REJECT_ONCE_REPO": str(ctx["concurrent"]),
+            "STUB_REJECT_ONCE_MARKER": str(tmp_path / "reject-once.done"),
+        },
+    )
+    assert stages["verify"].returncode == 0, stages["verify"].stderr
+    assert stages["publish"].returncode == 0, stages["publish"].stderr
+    assert "push attempt 1 rejected" in stages["publish"].stdout
+    log = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "branch agent/issue-7 moved after verification" in log
+    assert "agent:needs-human" in log
+    files = _remote_files(ctx)
+    assert "fix.txt" not in files and "rejected.txt" in files
+
+
 def test_fix_checks_flags_human_when_branch_moves_after_verification(tmp_path: Path) -> None:
     ctx = _setup_repo(tmp_path)
 
@@ -553,6 +613,55 @@ def test_fix_checks_flags_human_when_branch_moves_after_verification(tmp_path: P
     assert "moved.txt" in files and "fix.txt" not in files
 
 
+def test_fix_checks_fails_closed_when_verified_base_sha_is_missing(tmp_path: Path) -> None:
+    ctx = _setup_repo(tmp_path)
+
+    def truncate_base_sha() -> None:
+        (tmp_path / "verify-runtime" / "base-sha").write_text("", encoding="utf-8")
+
+    stages = _run_pipeline(ctx, tmp_path, before_publish=truncate_base_sha)
+    assert stages["verify"].returncode == 0, stages["verify"].stderr
+    assert stages["publish"].returncode == 0, stages["publish"].stderr
+    log = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "verified base commit was missing" in log
+    assert "nothing pushed" in log
+    assert "agent:needs-human" in log
+    files = _remote_files(ctx)
+    assert "fix.txt" not in files
+
+
+def test_fix_checks_posts_failure_comment_when_verify_workspace_is_missing(
+    tmp_path: Path,
+) -> None:
+    ctx = _setup_repo(tmp_path)
+
+    def remove_apply_dir() -> None:
+        shutil.rmtree(tmp_path / "apply-workspace")
+
+    stages = _run_pipeline(ctx, tmp_path, before_publish=remove_apply_dir)
+    assert stages["verify"].returncode == 0, stages["verify"].stderr
+    assert stages["publish"].returncode == 0, stages["publish"].stderr
+    log = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "verified workspace artifact was missing" in log
+    assert "agent:needs-human" in log
+    files = _remote_files(ctx)
+    assert "fix.txt" not in files
+
+
+def test_fix_checks_fails_closed_when_verify_job_failed_after_script(
+    tmp_path: Path,
+) -> None:
+    ctx = _setup_repo(tmp_path)
+    stages = _run_pipeline(ctx, tmp_path, publish_extra={"VERIFY_RESULT": "failure"})
+    assert stages["verify"].returncode == 0, stages["verify"].stderr
+    assert stages["publish"].returncode == 0, stages["publish"].stderr
+    log = (tmp_path / "gh.log").read_text(encoding="utf-8")
+    assert "verification job failed after the fixer's changes" in log
+    assert "agent:needs-human" in log
+    files = _remote_files(ctx)
+    assert "fix.txt" not in files
+
+
 def test_fix_checks_flags_human_when_pushes_keep_being_rejected(tmp_path: Path) -> None:
     ctx = _setup_repo(tmp_path)
     stages = _run_pipeline(ctx, tmp_path, publish_extra={"STUB_REJECT_ALWAYS": "1"})
@@ -562,28 +671,6 @@ def test_fix_checks_flags_human_when_pushes_keep_being_rejected(tmp_path: Path) 
     log = (tmp_path / "gh.log").read_text(encoding="utf-8")
     assert "push to agent/issue-7 was rejected after retries" in log
     assert "agent:needs-human" in log
-
-
-def test_fix_checks_flags_human_when_push_is_rejected_once_after_verification(
-    tmp_path: Path,
-) -> None:
-    ctx = _setup_repo(tmp_path)
-    stages = _run_pipeline(
-        ctx,
-        tmp_path,
-        publish_extra={
-            "STUB_REJECT_ONCE_REPO": str(ctx["concurrent"]),
-            "STUB_REJECT_ONCE_MARKER": str(tmp_path / "reject-once.done"),
-        },
-    )
-    assert stages["verify"].returncode == 0, stages["verify"].stderr
-    assert stages["publish"].returncode == 0, stages["publish"].stderr
-    assert "push attempt 1 rejected" in stages["publish"].stdout
-    log = (tmp_path / "gh.log").read_text(encoding="utf-8")
-    assert "push to agent/issue-7 was rejected after retries" in log
-    assert "agent:needs-human" in log
-    files = _remote_files(ctx)
-    assert "fix.txt" not in files and "rejected.txt" in files
 
 
 def test_fix_checks_agent_error_posts_comment_and_labels_human(tmp_path: Path) -> None:

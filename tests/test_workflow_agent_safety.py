@@ -629,6 +629,19 @@ def test_fix_write_agents_run_in_tokenless_jobs_with_artifact_handoff() -> None:
         assert needle in sanitize
 
 
+def test_fix_untrusted_jobs_avoid_shared_caches_and_tolerate_setup_errors() -> None:
+    jobs = _jobs(FIX_WORKFLOW.read_text(encoding="utf-8"))
+    assert _job_permissions(jobs["publish"]) == {"contents": "read"}
+    for name in ("agent", "verify"):
+        job = jobs[name]
+        assert "cache: npm" not in job
+        assert "actions/cache" not in job
+        assert "Cache Playwright browsers" not in job
+        install = _step_block(_steps(job), "Install dependencies and Playwright Chromium")
+        assert "uv sync --frozen || uv sync || true" in install
+        assert "|| true" in install
+
+
 def test_fix_checks_script_separates_tokenless_agent_from_token_bearing_modes() -> None:
     text = (SCRIPTS / "fix-checks.sh").read_text(encoding="utf-8")
     assert 'export GH_TOKEN="$PUSH_TOKEN"' not in text

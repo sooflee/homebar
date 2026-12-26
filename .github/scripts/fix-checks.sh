@@ -167,7 +167,6 @@ I already tried **${attempts}** automatic fix attempt(s) on this PR and checks a
     set_output branch "$BRANCH"
     set_output head_sha "$BRANCH_SHA"
     set_output attempt "$attempt"
-    set_output max_attempts "$MAX_ATTEMPTS"
     echo "fix: prepared untrusted context for PR #$PR_NUMBER branch $BRANCH (attempt ${attempt}/${MAX_ATTEMPTS})"
     ;;
 
@@ -273,6 +272,8 @@ I already tried **${attempts}** automatic fix attempt(s) on this PR and checks a
               reason="rebase onto origin/${BRANCH} conflicted (branch moved or update conflicted; nothing pushed)"
             fi
           fi
+        else
+          echo "fix: warning: could not fetch origin/$BRANCH to check for concurrent updates" >&2
         fi
       fi
     fi
@@ -314,6 +315,9 @@ I already tried **${attempts}** automatic fix attempt(s) on this PR and checks a
       if [ "$AGENT_RESULT" = "success" ]; then agent_rc=0; else agent_rc=1; fi
     fi
     agent_rc="${agent_rc:-1}"
+    if [ -n "${AGENT_RESULT:-}" ] && [ "$AGENT_RESULT" != "success" ]; then
+      agent_rc=1
+    fi
 
     if [ "$agent_rc" != "0" ]; then
       echo "fix: fixer agent failed to run (exit $agent_rc)"
@@ -348,18 +352,24 @@ The fixer agent failed to run (exit ${agent_rc}). A human needs to look." >/dev/
       if [ "$VERIFY_RESULT" = "success" ]; then verify_rc=0; else verify_rc=1; fi
     fi
     verify_rc="${verify_rc:-1}"
+    if [ -n "${VERIFY_RESULT:-}" ] && [ "$VERIFY_RESULT" != "success" ]; then
+      verify_rc=1
+    fi
     if [ "$verify_rc" != "0" ]; then
       reason="checks were still failing after the fixer's changes (nothing pushed)"
       if [ -s "$FIX_VERIFY_REASON_FILE" ]; then
         reason="$(cat "$FIX_VERIFY_REASON_FILE")"
+      elif [ -n "${VERIFY_RESULT:-}" ] && [ "$VERIFY_RESULT" != "success" ]; then
+        reason="verification job failed after the fixer's changes (nothing pushed)"
       fi
       post_failure "$reason"
       exit 0
     fi
 
-    if [ -n "${FIX_APPLY_DIR:-}" ] && [ ! -d "$FIX_APPLY_DIR" ]; then
-      echo "fix: missing verified workspace staging dir ($FIX_APPLY_DIR)" >&2
-      exit 1
+    if [ -z "${FIX_APPLY_DIR:-}" ] || [ ! -d "$FIX_APPLY_DIR" ]; then
+      echo "fix: missing verified workspace staging dir (${FIX_APPLY_DIR:-unset})" >&2
+      post_failure "verified workspace artifact was missing (nothing pushed)"
+      exit 0
     fi
 
     writer_git config --unset-all "http.https://github.com/.extraheader" >/dev/null 2>&1 || true
@@ -371,27 +381,29 @@ The fixer agent failed to run (exit ${agent_rc}). A human needs to look." >/dev/
       post_failure "could not fetch ${BRANCH} before pushing (nothing pushed)"
       exit 0
     fi
+    verified_base=""
     if [ -s "$FIX_VERIFY_BASE_FILE" ]; then
       verified_base="$(tr -d '[:space:]' < "$FIX_VERIFY_BASE_FILE")"
-      remote_sha="$(writer_git rev-parse "origin/${BRANCH}")"
-      if [ "$verified_base" != "$remote_sha" ]; then
-        post_failure "branch ${BRANCH} moved after verification (expected ${verified_base:0:12}, remote ${remote_sha:0:12}; nothing pushed)"
-        exit 0
-      fi
+    fi
+    if [ -z "$verified_base" ]; then
+      echo "fix: missing or empty verified base SHA ($FIX_VERIFY_BASE_FILE)" >&2
+      post_failure "verified base commit was missing (cannot confirm branch ${BRANCH} is unchanged; nothing pushed)"
+      exit 0
+    fi
+    remote_sha="$(writer_git rev-parse "origin/${BRANCH}")"
+    if [ "$verified_base" != "$remote_sha" ]; then
+      post_failure "branch ${BRANCH} moved after verification (expected ${verified_base:0:12}, remote ${remote_sha:0:12}; nothing pushed)"
+      exit 0
     fi
 
-    writer_git reset -q --hard "origin/${BRANCH}" 2>/dev/null || true
-    writer_git clean -fdq
     writer_git checkout -q -B "$BRANCH" "origin/${BRANCH}"
     writer_git reset -q --hard "origin/${BRANCH}"
     writer_git clean -fdq
 
-    if [ -n "${FIX_APPLY_DIR:-}" ]; then
-      find "$FIX_APPLY_DIR" -name .git -prune -exec rm -rf {} + 2>/dev/null || true
-      find "$FIX_APPLY_DIR" -type l -delete
-      writer_git ls-files -z | xargs -0 rm -f
-      cp -a "$FIX_APPLY_DIR/." .
-    fi
+    find "$FIX_APPLY_DIR" -name .git -prune -exec rm -rf {} + 2>/dev/null || true
+    find "$FIX_APPLY_DIR" -type l -delete
+    writer_git ls-files -z | xargs -0 rm -f
+    cp -a "$FIX_APPLY_DIR/." .
 
     if [ -z "$(git status --porcelain)" ]; then
       post_failure "the fixer made no changes (nothing pushed)"
@@ -404,12 +416,20 @@ The fixer agent failed to run (exit ${agent_rc}). A human needs to look." >/dev/
     writer_git commit -q -m "Auto-fix failing checks for PR #${PR_NUMBER} (attempt ${attempt})"
 
     pushed=0
+    rejection_reason="push to ${BRANCH} was rejected after retries (branch moved or update conflicted; nothing pushed)"
     for push_attempt in 1 2 3; do
       if writer_git push -q origin "HEAD:${BRANCH}"; then
         pushed=1
         break
       fi
       echo "fix: push attempt $push_attempt rejected — retrying push to $BRANCH"
+      if writer_git fetch -q origin "$BRANCH" 2>/dev/null; then
+        remote_sha="$(writer_git rev-parse "origin/${BRANCH}" 2>/dev/null || true)"
+        if [ -n "$remote_sha" ] && [ "$remote_sha" != "$verified_base" ]; then
+          rejection_reason="branch ${BRANCH} moved after verification (expected ${verified_base:0:12}, remote ${remote_sha:0:12}; nothing pushed)"
+          break
+        fi
+      fi
       sleep 2
     done
     if [ "$pushed" -eq 1 ]; then
@@ -427,7 +447,7 @@ ${summary_excerpt}
     writer_git fetch -q origin "$BRANCH" || true
     writer_git reset -q --hard "origin/${BRANCH}" || true
     writer_git clean -fdq || true
-    post_failure "push to ${BRANCH} was rejected after retries (branch moved or update conflicted; nothing pushed)"
+    post_failure "$rejection_reason"
     ;;
 
   *)
