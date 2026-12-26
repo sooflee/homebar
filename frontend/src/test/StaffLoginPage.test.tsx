@@ -78,8 +78,12 @@ describe('StaffLoginPage error handling', () => {
     )
   })
 
-  it('shows a generic server error when detail is missing or not a string', async () => {
-    stubFetchResult(new Response(JSON.stringify({ detail: ['nope'] }), { status: 500 }))
+  it.each([
+    ['detail is not a string', { detail: ['nope'] }],
+    ['detail is missing', {}],
+    ['detail is empty', { detail: '' }],
+  ])('shows a generic server error when %s', async (_label, body) => {
+    stubFetchResult(new Response(JSON.stringify(body), { status: 500 }))
     renderPage()
 
     await waitFor(() =>
