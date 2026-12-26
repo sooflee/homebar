@@ -7,6 +7,25 @@ import type { Page } from '@playwright/test'
 
 export const ARTIFACT_DIR = process.env.UX_ARTIFACT_DIR || '/tmp/ux-artifacts'
 
+export const MAX_OBSERVATION_CHARS = 1800
+
+export function formatObservation(raw: string, maxChars = MAX_OBSERVATION_CHARS): string {
+  const normalized = raw.replace(/\s+/g, ' ').trim()
+  const marker = '|| axe:'
+  const markerIndex = normalized.indexOf(marker)
+  if (markerIndex === -1) {
+    return normalized.slice(0, maxChars)
+  }
+  const digest = normalized.slice(0, markerIndex).trim()
+  const tail = normalized.slice(markerIndex)
+  if (!digest) {
+    return tail
+  }
+  const budget = Math.max(0, maxChars - tail.length - 1)
+  const cappedDigest = digest.slice(0, budget).trimEnd()
+  return cappedDigest ? `${cappedDigest} ${tail}` : tail
+}
+
 type StepRecord = { action: string; observation: string; ms: number }
 
 type PersonaRecord = {
@@ -73,7 +92,7 @@ export function personaSession(
     }
     record.steps.push({
       action,
-      observation: observation.replace(/\s+/g, ' ').trim().slice(0, 1800),
+      observation: formatObservation(observation),
       ms: Date.now() - started,
     })
     if (failed && options?.failOnError) {

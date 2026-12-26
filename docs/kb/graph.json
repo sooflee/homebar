@@ -320,6 +320,7 @@
       "status": "current",
       "paths": [
         "frontend/personas/",
+        "frontend/scripts/persona-observation.test.ts",
         "frontend/playwright.personas.config.ts",
         ".github/agent/ux-critic-prompt.md",
         ".github/scripts/ux-sim.sh",
@@ -334,6 +335,8 @@
       "status": "current",
       "paths": [
         "frontend/production/",
+        "frontend/personas/helpers.ts",
+        "frontend/scripts/persona-observation.test.ts",
         "frontend/playwright.production.config.ts",
         ".github/agent/prod-critic-prompt.md",
         ".github/workflows/prod-audit.yml"

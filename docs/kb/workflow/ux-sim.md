@@ -22,6 +22,9 @@ Every persona runs in both **chromium** and **webkit** (iPhone-ish Safari engine
 are `persona-<name>-<project>.json` + `persona-<name>-<project>-*.png`. Steps include DOM
 digests, console/page errors, screenshots and **axe** accessibility summaries
 (`@axe-core/playwright`: critical/serious/moderate violations) via `axeSummary(page)`.
+Observations are capped at 1,800 characters, but only the digest before the first `|| axe:`
+marker is shortened: the full axe summary (including any later sections and multiple axe
+verdicts) is always preserved so dense pages cannot truncate accessibility evidence.
 
 1. **`first-time-guest`** (mobile 390×844) — landing page, enters `demo-bar` in the bar-code
    form to open the menu, adds a drink, opens the cart, then `/b/does-not-exist`.
