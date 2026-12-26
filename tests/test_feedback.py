@@ -181,12 +181,18 @@ def test_guest_feedback_is_rate_limited_per_bar(
     _insert_bar(db, "bar-other", "other-bar")
     _insert_shift_code(db, "bar-demo", "DEMO-CODE-0001")
 
-    for _ in range(5):
+    for index in range(5):
         assert client.post(
-            "/api/bars/demo-bar/feedback", json={"message": "spam"}
+            "/api/bars/demo-bar/feedback",
+            json={"message": "spam"},
+            headers={"cf-connecting-ip": f"198.51.100.{index + 1}"},
         ).status_code == 201
 
-    limited = client.post("/api/bars/demo-bar/feedback", json={"message": "spam"})
+    limited = client.post(
+        "/api/bars/demo-bar/feedback",
+        json={"message": "spam"},
+        headers={"cf-connecting-ip": "198.51.100.99"},
+    )
     assert limited.status_code == 429
     assert limited.json() == {"detail": "Too many requests"}
     assert _feedback_count(db, "bar-demo") == 5
@@ -311,3 +317,59 @@ def test_staff_feedback_accepts_paired_surrogate_escape(db: LocalDatabase) -> No
     row = asyncio.run(db.fetch_one("SELECT message FROM feedback"))
     assert row is not None
     assert row["message"] == "ok \U0001f600"
+
+
+def test_guest_feedback_is_rate_limited_per_client_before_bar_budget(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+    url = "/api/bars/demo-bar/feedback"
+
+    for _ in range(2):
+        assert client.post(
+            url, json={"message": "from a"}, headers={"cf-connecting-ip": "203.0.113.1"}
+        ).status_code == 201
+
+    throttled = client.post(
+        url, json={"message": "from a"}, headers={"cf-connecting-ip": "203.0.113.1"}
+    )
+    assert throttled.status_code == 429
+    assert throttled.json() == {"detail": "Too many requests"}
+
+    # Client B still has its own sub-budget and the bar cap still has room.
+    assert client.post(
+        url, json={"message": "from b"}, headers={"cf-connecting-ip": "203.0.113.2"}
+    ).status_code == 201
+
+    # Two more distinct clients fill the bar budget to 5; a 6th fresh client is capped.
+    for ip in ("203.0.113.3", "203.0.113.4"):
+        assert client.post(
+            url, json={"message": "fill"}, headers={"cf-connecting-ip": ip}
+        ).status_code == 201
+    bar_limited = client.post(
+        url, json={"message": "overflow"}, headers={"cf-connecting-ip": "203.0.113.5"}
+    )
+    assert bar_limited.status_code == 429
+    assert bar_limited.json() == {"detail": "Too many requests"}
+    assert _feedback_count(db, "bar-demo") == 5
+
+
+def test_public_event_rate_limit_table_stores_only_hashed_keys(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+    raw_ip = "203.0.113.77"
+    assert client.post(
+        "/api/bars/demo-bar/feedback",
+        json={"message": "hi"},
+        headers={"cf-connecting-ip": raw_ip},
+    ).status_code == 201
+
+    rows = asyncio.run(db.fetch_all("SELECT * FROM public_event_rate_limits"))
+    assert len(rows) == 1
+    row = rows[0]
+    assert set(row) == {"key", "count", "expires_at"}
+    assert len(row["key"]) == 64
+    assert raw_ip not in row["key"]
+    assert raw_ip not in str(row.values())
+    assert "bar-demo" not in str(row.values())

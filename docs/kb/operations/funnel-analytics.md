@@ -1,6 +1,6 @@
 # Guest funnel analytics (privacy-friendly, aggregate-only)
 
-**Status:** Current (issues #52 and #80, serves G8 + G4; constrained by the privacy non-goal).
+**Status:** Current (issues #52, #80, and #243, serves G8 + G4; constrained by the privacy non-goal).
 
 Cookie-free aggregate counters show where guests drop off during a party:
 `menu_viewed → cart_opened → order_placed → orders_viewed`. Counts are raw aggregate
@@ -27,16 +27,23 @@ Stored in `funnel_events.event` (CHECK-constrained, allowlisted):
 - Missing, blank, or unknown `bar_slug` stores `bar_id = NULL` (reported under the
   `(unknown)` bucket); the endpoint never creates or modifies bars.
 - Success: `202` with `{"id": "<uuid4 hex>"}`.
-- Rate limit: 60 accepted events per `(bar_id, event)` scope in a rolling 60-second window
+- Rate limit: 60 accepted events per `(bar_id, event)` scope in a 60-second window
   (`FUNNEL_RATE_WINDOW_SECONDS` / `FUNNEL_RATE_MAX_PER_SCOPE_EVENT` in
-  `src/routes_public.py`). Missing/unknown `bar_slug` rows share the `(NULL, event)` bucket;
-  other event types and bars have independent budgets. Over budget returns `429` with
-  `{"detail": "Too many requests"}` and inserts no row. The limiter counts existing indexed
-  rows only (best-effort, no IP/token tracking, works on LocalDatabase and D1).
-- Retention: accepted writes prune `funnel_events` to 90 days and the newest 20,000 rows
-  via `prune_error_table` (`src/error_store.py`, best-effort, inline like `client_errors`).
-- The handler never reads request headers, cookies, or query params and never logs the
-  payload.
+  `src/routes_public.py`), plus a per-client sub-budget of 10 events per
+  `(bar_id, event, client)` per 60 seconds (`FUNNEL_RATE_MAX_PER_CLIENT_PER_EVENT`) checked
+  first so one anonymous client cannot exhaust a bar's quota. Client identity is
+  `error_store.client_ip(request)` (`cf-connecting-ip`, else peer host) and only its
+  SHA-256 hash is stored in `public_event_rate_limits`
+  (`migrations/202612260530_issue-243_public_event_rate_limits.sql`, capped at 10,000
+  newest buckets and expired buckets pruned best-effort). Missing/unknown `bar_slug` rows
+  share the `(NULL, event)` bucket for the bar cap and their own client hash scope; other
+  event types and bars have independent budgets. Over budget returns `429` with
+  `{"detail": "Too many requests"}` and inserts no row.
+- Retention: accepted writes prune `funnel_events` to 90 days and the newest 5,000 rows
+  **per bar** via `prune_bar_scoped_table` (`src/error_store.py`, best-effort, inline like
+  `client_errors`); `bar_id = NULL` unattributed rows are their own bucket. One bar's spam
+  cannot evict another bar's rows. Guest feedback uses the same helper with a 500-row
+  per-bar cap.
 
 ## Privacy guarantees
 
@@ -45,8 +52,10 @@ Stored in `funnel_events.event` (CHECK-constrained, allowlisted):
 agents, session IDs, cookies, or free-form metadata. The frontend emitter
 (`frontend/src/funnelAnalytics.ts`) sends only `event` and optional `bar_slug` with
 `keepalive: true`, never reads `localStorage`/`guest_token`, and swallows failures so
-ordering is never blocked or delayed. The write limiter counts existing indexed rows only and
-adds no stored identifiers.
+ordering is never blocked or delayed. The handler reads only the client-IP header to
+compute the time-windowed SHA-256 rate-limit bucket key in `public_event_rate_limits`; it
+never stores or logs the raw IP, guest token, payload, cookies, or query params, and
+`funnel_events` itself still stores no identifiers.
 
 ## Live smoke guard
 
@@ -72,5 +81,5 @@ rounded to 4 decimals (`null` when the denominator is 0). Missing DB files or qu
 print a short message to stderr and exit non-zero.
 
 Out of scope for now: admin dashboards/charts/CSV export, unique-guest deduplication,
-session/campaign attribution, edge/WAF rate limits, per-IP counters, and scheduled retention
-jobs (retention is pruned inline on accepted writes).
+session/campaign attribution, edge/WAF rate limits, raw-IP tracking or per-person analytics,
+and scheduled retention jobs (retention is pruned inline on accepted writes).

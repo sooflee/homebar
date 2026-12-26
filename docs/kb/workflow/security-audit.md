@@ -43,9 +43,18 @@ monitoring. Recommended next slices (not yet implemented):
 - **Rate limiting / abuse protection** on public write and auth endpoints
   (`/api/auth/login|signup`, `/api/staff/session`, `/api/bars/*/orders`,
   `/api/bars/client-errors`) via Cloudflare rules or a lightweight Worker limiter.
-  **Bounded since #80:** `funnel_events` and `feedback` now have retention pruning (90 days;
-  newest 20,000 / 2,000 rows) and lightweight D1-backed write limits (`60` funnel events per
-  `(bar, event)` per 60 s; `5` guest feedback per bar per 10 min, `429` on overflow).
+  **Bounded since #80:** `funnel_events` and `feedback` now have retention pruning and
+  lightweight D1-backed write limits (`60` funnel events per `(bar, event)` per 60 s; `5`
+  guest feedback per bar per 10 min, `429` on overflow). **Hardened since #243:** each
+  throttle also has a per-client sub-budget keyed by a SHA-256 hash of the client IP from
+  `cf-connecting-ip` (`10` funnel events per `(bar or null, event)` per 60 s; `2` guest
+  feedback per bar per 10 min) checked before the bar cap, using the hashed-key
+  `public_event_rate_limits` table (migration
+  `202612260530_issue-243_public_event_rate_limits.sql`; expired buckets pruned; no raw IP,
+  bar id, or PII stored). Retention pruning for these public tables is now bar-scoped
+  (`90` days; newest `5,000` funnel events / `500` feedback per bar, with `NULL` unattributed
+  funnel events as their own bucket) so one bar's spam cannot evict another bar's rows;
+  `prune_error_table`'s global policies remain for `client_errors`/`server_errors`.
   **Bounded since #122:** `POST /api/bars/*/orders` has a hashed-key per-bar limiter
   (`10`/min per guest token, `120`/min per client IP, `429` + `Retry-After` before insert,
   bounded `order_rate_limits` table from migration

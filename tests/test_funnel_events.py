@@ -146,10 +146,18 @@ def test_record_funnel_event_rate_limits_per_bar_and_event(
     _insert_bar(db, "bar-other", "other-bar")
     body = {"event": "menu_viewed", "bar_slug": "demo-bar"}
 
-    for _ in range(60):
-        assert client.post("/api/bars/funnel-events", json=body).status_code == 202
+    for index in range(60):
+        assert client.post(
+            "/api/bars/funnel-events",
+            json=body,
+            headers={"cf-connecting-ip": f"198.51.100.{index + 1}"},
+        ).status_code == 202
 
-    limited = client.post("/api/bars/funnel-events", json=body)
+    limited = client.post(
+        "/api/bars/funnel-events",
+        json=body,
+        headers={"cf-connecting-ip": "198.51.100.99"},
+    )
     assert limited.status_code == 429
     assert limited.json() == {"detail": "Too many requests"}
     count = asyncio.run(
@@ -219,3 +227,68 @@ def test_record_funnel_event_rejects_non_utf8_encodable_strings(
     assert response.json() == {"detail": "Invalid UTF-8 string"}
     assert _count(db, "funnel_events") == 0
     assert _count(db, "server_errors") == 0
+
+
+def test_record_funnel_event_is_rate_limited_per_client_before_bar_budget(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-demo", "demo-bar")
+    body = {"event": "menu_viewed", "bar_slug": "demo-bar"}
+    client_a = {"cf-connecting-ip": "203.0.113.10"}
+    client_b = {"cf-connecting-ip": "203.0.113.11"}
+
+    for _ in range(10):
+        assert client.post(
+            "/api/bars/funnel-events", json=body, headers=client_a
+        ).status_code == 202
+
+    throttled = client.post("/api/bars/funnel-events", json=body, headers=client_a)
+    assert throttled.status_code == 429
+    assert throttled.json() == {"detail": "Too many requests"}
+
+    assert client.post(
+        "/api/bars/funnel-events", json=body, headers=client_b
+    ).status_code == 202
+
+    # Fill the remaining bar budget from distinct clients; a fresh client is then capped
+    # by the bar+event cap rather than its own sub-budget.
+    for index in range(49):
+        assert client.post(
+            "/api/bars/funnel-events",
+            json=body,
+            headers={"cf-connecting-ip": f"203.0.114.{index + 1}"},
+        ).status_code == 202
+    bar_limited = client.post(
+        "/api/bars/funnel-events",
+        json=body,
+        headers={"cf-connecting-ip": "203.0.115.1"},
+    )
+    assert bar_limited.status_code == 429
+    count = asyncio.run(
+        db.fetch_one(
+            "SELECT COUNT(*) AS count FROM funnel_events "
+            "WHERE bar_id = ? AND event = ?",
+            ("bar-demo", "menu_viewed"),
+        )
+    )
+    assert count is not None
+    assert count["count"] == 60
+
+
+def test_record_funnel_event_null_bar_is_rate_limited_per_client(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    body = {"event": "menu_viewed"}
+    client_a = {"cf-connecting-ip": "203.0.113.20"}
+    client_b = {"cf-connecting-ip": "203.0.113.21"}
+
+    for _ in range(10):
+        assert client.post(
+            "/api/bars/funnel-events", json=body, headers=client_a
+        ).status_code == 202
+    assert client.post(
+        "/api/bars/funnel-events", json=body, headers=client_a
+    ).status_code == 429
+    assert client.post(
+        "/api/bars/funnel-events", json=body, headers=client_b
+    ).status_code == 202
