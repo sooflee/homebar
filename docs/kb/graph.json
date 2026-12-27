@@ -1792,21 +1792,6 @@
       "rel": "constrains"
     },
     {
-      "from": "goal:payments-ready",
-      "to": "cap:payment-actions",
-      "rel": "requires"
-    },
-    {
-      "from": "goal:staff-operations",
-      "to": "cap:payment-actions",
-      "rel": "requires"
-    },
-    {
-      "from": "goal:host-control",
-      "to": "cap:payment-actions",
-      "rel": "requires"
-    },
-    {
       "from": "constraint:no-live-payments",
       "to": "cap:payment-actions",
       "rel": "constrains"
@@ -3835,6 +3820,11 @@
       "from": "decision:0024-phase-2-exit-review",
       "to": "decision:0023-phase-1-closure",
       "rel": "affects"
+    },
+    {
+      "from": "cap:payment-actions",
+      "to": "issue:286",
+      "rel": "tracked_by"
     }
   ]
 }

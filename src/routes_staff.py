@@ -340,8 +340,9 @@ async def update_staff_order_payment(
         [
             (
                 "UPDATE orders SET payment_status = ?, updated_at = ? "
-                "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'",
-                (target, timestamp, order_id, session["bar_id"]),
+                "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid' "
+                "AND NOT EXISTS (SELECT 1 FROM payment_events WHERE order_id = ?)",
+                (target, timestamp, order_id, session["bar_id"], order_id),
             ),
             (
                 "INSERT INTO payment_events (id, bar_id, order_id, action, from_status, "
