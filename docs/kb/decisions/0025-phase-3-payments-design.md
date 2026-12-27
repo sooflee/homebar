@@ -1,10 +1,10 @@
-# 0024 — Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void
+# 0025 — Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void
 
 **Status:** Proposed (pending human owner acceptance; issue #280)
 
 > Proposed design for review. No provider code, migrations, secrets, or live charges exist
 > until the human owner accepts this ADR in a comment on issue #280 and follow-up
-> implementation issues reference ADR 0024.
+> implementation issues reference ADR 0025.
 
 ## Context
 
@@ -180,9 +180,11 @@ When `payments_enabled = 1`:
 - **Late settlement success:** any `checkout.session.completed` with
   `session.payment_status = 'paid'` or `checkout.session.async_payment_succeeded` that
   cannot transition an `unpaid` order to `paid` — including for a `comped`/`void` order,
-  or a locally `expired`/`failed`/`cancelled` payment — is recorded in `payment_events` with
-  `outcome = 'needs_review'` and mutates nothing (reconciliation for the owner; no automatic
-  refund). Never silently drop captured money as `ignored`.
+  a locally `expired`/`failed`/`cancelled` payment, or an amount/currency mismatch — is
+  recorded in `payment_events` with `outcome = 'needs_review'` and mutates nothing
+  (reconciliation for the owner; no automatic refund). A duplicate success event for an
+  already `succeeded` payment + `paid` order is recorded as `ignored` (no-op), not
+  `needs_review`. Never silently drop captured money as `ignored`.
 
 ## API & webhook contract
 
@@ -229,17 +231,42 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   provider with the same `Idempotency-Key`, and the loser returns 202/409 with `Retry-After`.
   An in-progress Stripe idempotency-key error is retryable with backoff. The success write is
   **conditional**: `UPDATE payments SET status = 'open', ... WHERE id = ? AND status =
-  'creating'`, followed by re-checking the order is still `unpaid` and in a
-  non-cancelled/non-served status before returning `checkout_url`; if the row/order changed
-  while the provider call was in flight, do not return the URL and best-effort expire the
-  provider session (set `provider_expire_pending = 1` only if the payment has an open
-  provider session id). On a definitive provider error mark it `failed`. Only after the
-  provider definitively reports failure (or the key is no longer retryable) may `creating`
-  move to `failed` to allow a fresh payment row.
+  'creating'`, followed by re-checking the order before returning `checkout_url`. If the
+  conditional update matched 0 rows (a concurrent winner or webhook/staff transition won),
+  re-read the payment/order: if the active payment is `open` + unexpired and order is
+  `unpaid`, reuse/return that existing session (do **not** expire the healthy winner's
+  session); if payment is `processing` or order is paid/comped/void/cancelled return the
+  appropriate 409. Only when the payment/order is actually cancelled/voided/comped (or the
+  order is no longer payable) should the request best-effort expire a provider session it
+  created (set `provider_expire_pending = 1` only when that payment has an open session id),
+  and never expire a `succeeded` payment. On a definitive provider error mark it `failed`.
+  Only after the provider definitively reports failure (or the key is no longer retryable)
+  may `creating` move to `failed` to allow a fresh payment row.
 - **Processing payment:** if the order's active payment is `processing` (delayed method
   awaiting settlement), checkout returns 409 `{"detail": "Payment is processing"}` without
   creating or returning a Checkout Session; the guest UI disables Pay and shows the
-  processing state.
+  processing state. A bounded reconciliation path (`PAYMENTS_PROCESSING_RECONCILE_MINUTES`,
+  default 15) queries the provider's Checkout Session/payment status for a `processing` row
+  older than the window and applies the same guarded success/failure transition (or records
+  `needs_review` on mismatch/provider ambiguity); when the provider is unavailable staff can
+  still comp/void. This prevents a missed async webhook from blocking retry forever.
+
+### Order response fields (payment state + currency)
+
+Existing order JSON responses (`GET /api/bars/{slug}/orders[/{id}]`, `GET/POST
+/api/staff/orders`, `GET /api/admin/orders`) gain read-only fields:
+
+- `currency` — the order's `orders.currency` snapshot, so guest/staff/admin UIs format each
+  order's totals with the currency it was created in (even after a bar currency change);
+  tests cover an order created before and after a currency change.
+- `payment_state` — the active payment's `payments.status` (`creating|open|processing|
+  succeeded|failed|expired|cancelled`) or `null` when no payment row exists, so the guest
+  My orders/confirmation UI can show "processing" without creating a session as a side
+  effect.
+- For the owning guest and bar-scoped staff/admin responses, include the active
+  `checkout_url` and `expires_at` when the active payment is `open`/`unexpired`, enabling
+  the staff queue walk-up checkout link/QR without an extra endpoint or side-effect POST.
+  Unknown/cross-bar requests still never expose these fields.
 
 ### Staff walk-up orders
 
@@ -291,18 +318,23 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      a fresh event id; an insert count of 0 means this `provider_event_id` was already
      delivered and is a true 2xx no-op (no further statements mutate anything; guards below
      also make duplicates no-ops even if Stripe retries concurrently).
-  2. Conditional `UPDATE payments ... WHERE id = ? AND status = expected` guarded by
-     `NOT EXISTS (SELECT 1 FROM payment_events WHERE provider_event_id = ? AND id != ?)`,
-     and conditional `UPDATE orders ... WHERE id = ? AND payment_status = 'unpaid'` guarded
-     by `EXISTS (SELECT 1 FROM payments WHERE id = ? AND status = to_status)`; only the
-     statement whose change count is 1 won.
-  3. A final conditional `UPDATE payment_events SET outcome = CASE WHEN <payment & order
-     reached expected statuses> THEN 'processed' WHEN <settlement success that could not
-     apply> THEN 'needs_review' ELSE 'ignored' END WHERE id = ?`.
-  Return 2xx after the batch; if `batch_changes` shows the event insert was 0 it was a
-  duplicate; if updates were 0 the loser's event row is persisted as
-  `ignored`/`needs_review` and never overwrites the winner. Duplicate
-  `provider_event_id` unique failures are a 2xx no-op; no 5xx/retry loop.
+  2. Conditional `UPDATE payments ... WHERE id = ? AND status = expected AND
+     amount_cents = ? AND upper(currency) = ?` (amount/currency normalized: Stripe's
+     lowercase currency uppercased), guarded by `NOT EXISTS (SELECT 1 FROM payment_events
+     WHERE provider_event_id = ? AND id != ?)`; conditional `UPDATE orders ... WHERE id = ?
+     AND payment_status = 'unpaid'` guarded by `EXISTS (SELECT 1 FROM payments WHERE id = ?
+     AND status = to_status)`. A mismatch skips the mutations entirely and records the
+     outcome below. Only the statement whose change count is 1 won.
+  3. Decide the event outcome from **this event's change counts and pre-read state**, never
+     from the final row statuses alone: `insert_count == 0` → duplicate delivery, 2xx
+     no-op; `payment_count == 1 && order_count == 1` → `processed`; settlement success with
+     `payment_count == 0`/`order_count == 0` while the pre-read payment/order is not already
+     `succeeded`+`paid` and not a duplicate delivery → `needs_review` (captured funds need
+     reconciliation, including lost-to-comp/void/cancelled/expired/failed/mismatch); a
+     duplicate success for an already `succeeded`+`paid` row → `ignored`. A final guarded
+     `UPDATE payment_events SET outcome = ? WHERE id = ?` persists that outcome; the loser
+     never overwrites the winner. Duplicate `provider_event_id` unique failures are a 2xx
+     no-op; no 5xx/retry loop.
 
 ### Admin toggle / kill switch
 
@@ -365,10 +397,12 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   `"{t}.{raw_body}"` with `STRIPE_WEBHOOK_SECRET` using stdlib `hmac`/`hashlib`, and
   compare in constant time (`hmac.compare_digest`). Reject missing/malformed signatures, no
   matching `v1`, or timestamps outside ±300 seconds with 400.
-- **Replay/dedupe:** every processed webhook event stores `payment_events.provider_event_id`
-  (unique); a duplicate returns 2xx with no state change. The event insert and state change
-  happen atomically via the existing DB `batch()` path. Unknown event types are recorded (or
-  ignored) and return 2xx.
+- **Replay/dedupe:** every processed/matched webhook event stores
+  `payment_events.provider_event_id` (unique); a duplicate returns 2xx with no state change.
+  The event insert and conditional state change happen atomically via the new
+  `batch_changes()` protocol above. Unknown/unmatched event types are acknowledged 2xx
+  without persisting (see Webhook); matched no-op events are persisted with
+  `outcome = 'ignored'`/`needs_review` as defined there.
 - **Logging:** never log raw webhook bodies, signatures, secret/publishable keys, guest
   tokens, card data, or payment details.
 
@@ -453,8 +487,8 @@ Exact names (only documented here; this ticket adds none):
 
 ## Rollout & human gates
 
-- **Human acceptance gate:** the owner accepts ADR 0024 in a comment on issue #280 before
-  any implementation spec; follow-up implementation issues must reference ADR 0024.
+- **Human acceptance gate:** the owner accepts ADR 0025 in a comment on issue #280 before
+  any implementation spec; follow-up implementation issues must reference ADR 0025.
 - **No live charges until explicitly approved:** owner alone sets production
   `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET`, validates against Stripe test mode, and
   then enables `payments_enabled` / clears `PAYMENTS_KILL_SWITCH` (the rollout gate). The

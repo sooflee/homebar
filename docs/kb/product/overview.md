@@ -65,7 +65,7 @@ Free today: `bars.payments_enabled = 0`, orders are created with `payment_status
 'not_required'`. Prices (`price_cents`), totals (`total_cents`), and payment status are
 modeled now so a payment provider (Stripe / tap-to-pay) can be added later behind the flag.
 The Phase 3 design is **proposed** in
-[ADR 0024](../decisions/0024-phase-3-payments-design.md) (hosted Stripe Checkout, proposed
+[ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, proposed
 `payments`/`payment_events` schema, webhooks, comp/void, mock-provider tests, human rollout
 gate); no provider code, migrations, or secrets exist yet — see `docs/PRD.md` "Payments
 (designed now, wired later)".

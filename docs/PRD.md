@@ -76,7 +76,7 @@ Transitions are validated server-side; invalid transitions return 409. `served` 
 ## Payments (designed now, wired later)
 
 The Phase 3 guest payments design is proposed in
-[ADR 0024](kb/decisions/0024-phase-3-payments-design.md) (pending human owner acceptance;
+[ADR 0025](kb/decisions/0025-phase-3-payments-design.md) (pending human owner acceptance;
 no provider code or secrets exist yet).
 
 - `orders.payment_status`: `not_required` (payments disabled — current default),
@@ -98,11 +98,11 @@ no provider code or secrets exist yet).
   table-driven 0/2-decimal allowlist; unsupported currencies are rejected with 422. `paid`
   is terminal — refunds are out of scope for Phase 3.
 - Proposed schema (not migrated): `payments` (including `provider_expire_pending`) and
-  `payment_events` tables plus an `orders.currency` snapshot; see ADR 0024 for columns,
+  `payment_events` tables plus an `orders.currency` snapshot; see ADR 0025 for columns,
   indexes, state machines, API/webhook contracts, and idempotency rules.
 - Provider configuration is fail-closed via `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
   `PAYMENTS_PROVIDER`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`. CI, pytest, and e2e use
-  only a network-free mock provider. No live money moves until the owner accepts ADR 0024,
+  only a network-free mock provider. No live money moves until the owner accepts ADR 0025,
   validates Stripe test mode, and explicitly enables payments.
 - MVP UI shows prices and totals; if `payments_enabled` is off, no pay button.
 

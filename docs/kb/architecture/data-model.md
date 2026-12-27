@@ -21,10 +21,10 @@ specs ship)
 | `server_errors` | Bounded Worker/API server error records for unhandled `/api/*` exceptions (issues #53/#75; pruned to 30 days / newest 1000) | `id`, `request_id`, `bar_id` (SET NULL, best-effort), `method`, `path` (pathname only, redacted), `status_code` (500), `error_type`, `error_message` (redacted, bounded), `release`, `created_at` |
 | `funnel_events` | Cookie-free aggregate guest funnel counters (issue #52; no guest token, IP, user agent, or per-person id) | `id`, `bar_id` (SET NULL), `event` (`menu_viewed`\|`cart_opened`\|`order_placed`\|`orders_viewed`), `created_at` |
 
-## Planned Phase 3 payment schema (ADR 0024 — proposed, not migrated)
+## Planned Phase 3 payment schema (ADR 0025 — proposed, not migrated)
 
 The Phase 3 design in
-[ADR 0024](../decisions/0024-phase-3-payments-design.md) proposes, but does **not** yet
+[ADR 0025](../decisions/0025-phase-3-payments-design.md) proposes, but does **not** yet
 migrate:
 
 - `payments` — `id`, `bar_id`, `order_id`, `provider` (`stripe`),
