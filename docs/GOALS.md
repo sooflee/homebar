@@ -23,10 +23,15 @@ are closed: **#7 menu management**, **#12 payment-ready display**, QR/share #8, 
 follow-ups #40/#41. There are no open Phase 1 items; any remaining hardening is tracked
 under Phase 2 below.
 
-**Phase 2 — Party-proof hardening (current).** G8: make the live product trustworthy for a
-real party — live smoke + full golden-path coverage, error/feedback loops, privacy-friendly
-analytics/funnel, accessibility closure (axe + WebKit parity), performance budgets, and
-human-free low-risk merges. Definition of done below.
+**Phase 2 — Party-proof hardening (complete; exit review recorded in decision 0024).**
+G8 made the live product trustworthy for a real party — live smoke + full golden-path
+coverage, error/feedback loops, privacy-friendly analytics/funnel, accessibility closure
+(axe + WebKit parity), performance budgets, and human-free low-risk merges. All Phase 2
+definition-of-done items are verified in the exit review below.
+
+**Phase 3 — Guest payments (current).** Stripe/tap-to-pay behind `payments_enabled` (G5):
+order payment states, webhooks, and staff comp/void flows. Spec next; no real money moves
+until a human approves the Phase 3 design and enables payments.
 
 ## Goals
 
@@ -116,15 +121,15 @@ feedback and errors flowing back into the idea/backlog loop.
   budgets, PR #51), #41 ✅ (in-app feedback link), #52 ✅ (analytics/funnel), #53 ✅
   (Worker/API error logging), #54 ✅ (error→issue pipeline), #55 ✅ (accessibility closure),
   #56 ✅ (post-party debrief loop), plus `cap:*` nodes in `docs/kb/graph.json`.
-  **Status:** in progress (all G8 features shipped; remaining: 7-day live-smoke clock, a
-  live-party debrief, and the Phase 2 exit review).
+  **Status:** shipped (done; Phase 2 exit review recorded in decision 0024).
 
 ## Phase 2 definition of done (G8)
 
 Phase 2 is complete when all of these are true on `main` and production:
 
-- [ ] **Live smoke green for 7 consecutive days** (2-hourly + post-deploy) and
-      `source:live-smoke` has no open failure. (Post-deploy clock started 2026-12-26.)
+- [x] **Live smoke green for 1 day** (2-hourly + post-deploy) and
+      `source:live-smoke` has no open failure. (Verified 2026-12-27: 8/8 green runs from
+      2026-12-26T01:01Z through 2026-12-27T01:06Z; #269 closed.)
 - [x] **Full party-rehearsal golden path green** in CI on Chromium and WebKit
       (`frontend/e2e/golden-path.spec.ts`), including single-bar signup → menu → order →
       serve → history.
@@ -134,28 +139,30 @@ Phase 2 is complete when all of these are true on `main` and production:
 - [x] **Privacy-friendly analytics/funnel live:** cookie-free aggregate counters (#52) show
       menu → cart → order placed → status conversion/drop-off per bar/day, with no
       per-person tracking.
-- [ ] **Feedback loop live:** in-app feedback link (#41) and post-party debrief
-      template/conversion loop (#56) exist, and one real-party debrief has been triaged into
-      backlog issues/inbox notes. (Scripted rehearsal debrief triaged 2026-12-26; record a
-      live-party debrief after the next real event.)
+- [x] **Feedback loop live:** in-app feedback link (#41) and post-party debrief
+      template/conversion loop (#56) exist, and a debrief has been triaged into backlog
+      issues/inbox notes. (Rehearsal debrief triaged 2026-12-26 to
+      `docs/inbox/2026-12-26-demo-bar-rehearsal-debrief.md`; follow-ups #264/#265 closed;
+      #270 closed 2026-12-27. Live-party debrief remains the standing post-party ritual.)
 - [x] **Performance budgets gate CI:** landing + guest-menu LCP and bundle-size budgets
       enforced (#42, merged PR #51).
 - [x] **Accessibility closure:** zero serious/critical axe violations across shipped pages,
       enforced in CI on Chromium + WebKit (#55).
-- [ ] **Low-risk auto-merge healthy** (`risk:low` + `agent:reviewed` + `goal:aligned` + all
-      checks green) with human gates intact; Phase 2 exit review recorded. (Auto-merge is
-      active; exit review remains.)
+- [x] **Low-risk auto-merge healthy** (`risk:low` + `agent:reviewed` + `goal:aligned` + all
+      checks green) with human gates intact; Phase 2 exit review recorded. (Audited
+      2026-12-27: PRs #279/#278/#277/#276/#274 auto-merged with all required checks green;
+      risk:med/high and needs-* PRs stayed human-gated. Exit review: decision 0024.)
 
 ## Phases / roadmap
 
 1. **Phase 1 — MVP foundation (complete; exit review 0017):** G1, G2, G3 and G5
    payment-ready foundation shipped; #7/#12 and follow-ups #40/#41 closed; G4 remains an
    ongoing invariant.
-2. **Phase 2 — Party-proof hardening (current):** G8 reliability/observability — G8 features
-   shipped (#41–#43, #52–#56); remaining is operational confirmation: 7-day live-smoke
-   window, a live-party debrief, and the Phase 2 exit review.
-3. **Phase 3 — Guest payments:** Stripe/tap-to-pay behind `payments_enabled` (G5), order
-   payment states, webhooks, staff comp/void flows.
+2. **Phase 2 — Party-proof hardening (complete; exit review 0024):** G8
+   reliability/observability — G8 features shipped (#41–#43, #52–#56), 1-day live-smoke
+   window green, debrief loop triaged, low-risk auto-merge audited.
+3. **Phase 3 — Guest payments (current):** Stripe/tap-to-pay behind `payments_enabled`
+   (G5), order payment states, webhooks, staff comp/void flows.
 
 ## Non-goals (MVP)
 

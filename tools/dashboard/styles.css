@@ -64,11 +64,275 @@ a:hover {
 }
 
 .boot {
-  padding: 80px 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 36px 0;
   text-align: center;
   color: var(--ink-soft);
   font-family: var(--serif);
   font-size: 18px;
+}
+
+.boot-card {
+  width: min(420px, 100%);
+  padding: 26px 28px 30px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.62), transparent 45%),
+    var(--paper);
+  box-shadow:
+    0 24px 60px -34px rgba(36, 29, 41, 0.45),
+    0 2px 6px rgba(36, 29, 41, 0.05);
+}
+
+.boot-title {
+  margin: 14px 0 2px;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 27px;
+  letter-spacing: -0.02em;
+}
+
+.boot-sub {
+  margin: 0;
+  color: var(--ink-soft);
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.boot small {
+  display: block;
+  margin-top: 5px;
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.boot-error .boot-card {
+  padding-top: 34px;
+}
+
+.boot-badge {
+  width: 54px;
+  height: 54px;
+  margin: 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--red-bg);
+  color: var(--red);
+  font-family: var(--sans);
+  font-size: 26px;
+  font-weight: 800;
+}
+
+#boot-retry {
+  margin-top: 18px;
+}
+
+.boot-progress {
+  width: 170px;
+  height: 4px;
+  margin: 16px auto 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.boot-progress i {
+  display: block;
+  width: 42%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), #d99b60);
+  animation: boot-slide 1.25s ease-in-out infinite;
+}
+
+.launch-scene {
+  position: relative;
+  width: 100%;
+  height: 210px;
+  overflow: hidden;
+  border-radius: 18px;
+  background:
+    radial-gradient(120px 70px at 50% 105%, rgba(249, 173, 94, 0.32), transparent 70%),
+    radial-gradient(260px 180px at 30% 15%, #3c3146 0%, #241d29 72%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.launch-stars,
+.launch-stars::before {
+  position: absolute;
+  inset: 0;
+  content: '';
+  background-image:
+    radial-gradient(1.5px 1.5px at 18% 24%, rgba(255, 248, 232, 0.9), transparent),
+    radial-gradient(1px 1px at 72% 18%, rgba(255, 248, 232, 0.75), transparent),
+    radial-gradient(1.5px 1.5px at 84% 48%, rgba(255, 248, 232, 0.65), transparent),
+    radial-gradient(1px 1px at 34% 62%, rgba(255, 248, 232, 0.55), transparent),
+    radial-gradient(1px 1px at 58% 34%, rgba(255, 248, 232, 0.8), transparent);
+  animation: twinkle 2.6s ease-in-out infinite;
+}
+
+.launch-stars::before {
+  transform: translateY(-18px);
+  opacity: 0.6;
+  animation-delay: -1.3s;
+}
+
+.launch-orbit {
+  position: absolute;
+  left: 50%;
+  bottom: -58px;
+  width: 210px;
+  height: 140px;
+  margin-left: -105px;
+  border: 1px solid rgba(242, 226, 201, 0.22);
+  border-radius: 50%;
+  transform: rotate(-18deg);
+}
+
+.launch-pad {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  width: 92px;
+  height: 12px;
+  margin-left: -46px;
+  border-radius: 50%;
+  background: rgba(242, 226, 201, 0.15);
+  box-shadow: 0 0 24px rgba(240, 164, 87, 0.25);
+}
+
+.rocket-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  width: 54px;
+  margin-left: -27px;
+  transform-origin: center bottom;
+  animation: rocket-hover 1.5s ease-in-out infinite;
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.28));
+}
+
+.rocket {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.rocket-body {
+  fill: #f7ead6;
+}
+
+.rocket-nose {
+  fill: #c8763d;
+}
+
+.rocket-fin {
+  fill: #a65540;
+}
+
+.rocket-band {
+  fill: #d9b784;
+}
+
+.rocket-window {
+  fill: #3c5d74;
+  stroke: #241d29;
+  stroke-width: 2;
+}
+
+.rocket-flame {
+  fill: #f4a259;
+  transform-origin: 32px 74px;
+  animation: flame-flicker 0.16s ease-in-out infinite alternate;
+}
+
+.boot-launch.launching .rocket-wrap {
+  animation: rocket-launch 0.82s cubic-bezier(0.46, 0, 0.88, 0.36) forwards;
+}
+
+.boot-launch.launching .rocket-flame {
+  animation-duration: 0.08s;
+}
+
+.boot-launch.launching .launch-pad {
+  animation: pad-fade 0.5s ease-out forwards;
+}
+
+@keyframes rocket-hover {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes rocket-launch {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  18% {
+    transform: translateY(8px) scale(1.02);
+  }
+  100% {
+    transform: translateY(-272px) scale(0.5);
+    opacity: 0.15;
+  }
+}
+
+@keyframes flame-flicker {
+  from {
+    transform: scaleY(0.82) scaleX(0.92);
+    opacity: 0.85;
+  }
+  to {
+    transform: scaleY(1.12) scaleX(1.05);
+    opacity: 1;
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes pad-fade {
+  to {
+    opacity: 0.25;
+    transform: scaleX(0.7);
+  }
+}
+
+@keyframes boot-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-stars,
+  .rocket-wrap,
+  .rocket-flame,
+  .boot-progress i,
+  .boot-launch.launching .rocket-wrap,
+  .boot-launch.launching .launch-pad {
+    animation: none;
+  }
 }
 
 /* ---------------------------------------------------------------- top bar */
@@ -1053,6 +1317,118 @@ summary:focus-visible {
 }
 
 /* ---------------------------------------------------------------- goals */
+.phase-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #e3cfa9;
+  background: var(--amber-bg);
+  color: #7c4d14;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.phase-now {
+  color: var(--amber);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: right;
+}
+
+.sync-btn-warn {
+  background: var(--red-bg);
+  border-color: #e8c3bb;
+  color: var(--red);
+}
+
+.phase-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 8px;
+  margin: 2px 0 12px;
+}
+
+.phase-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper-2);
+}
+
+.phase-item.completed {
+  background: var(--green-bg);
+  border-color: #c8dfcc;
+}
+
+.phase-item.current {
+  background: var(--amber-bg);
+  border-color: #e6cf9f;
+  box-shadow: 0 0 0 2px rgba(168, 105, 26, 0.08);
+}
+
+.phase-item.upcoming {
+  opacity: 0.72;
+}
+
+.phase-num {
+  width: 25px;
+  height: 25px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.phase-item.completed .phase-num {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+
+.phase-item.current .phase-num {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: #fff;
+}
+
+.phase-text {
+  min-width: 0;
+}
+
+.phase-kicker {
+  color: var(--ink-faint);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.phase-name {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.phase-item .chip {
+  grid-column: 2;
+  justify-self: start;
+  font-size: 10.5px;
+}
+
 .goal {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1208,26 +1584,6 @@ summary:focus-visible {
 }
 
 /* ---------------------------------------------------------------- ops panes */
-.boot .spinner {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  vertical-align: -2px;
-  margin-right: 6px;
-  border-radius: 50%;
-  border: 2px solid #d9cdb9;
-  border-top-color: var(--accent);
-  animation: spin 1s linear infinite;
-}
-
-.boot small {
-  display: inline-block;
-  margin-top: 6px;
-  font-family: var(--sans);
-  font-size: 12.5px;
-  color: var(--ink-faint);
-}
-
 .ops-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
