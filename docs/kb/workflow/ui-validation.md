@@ -57,16 +57,21 @@ npm --prefix frontend run test:e2e          # all e2e (auto-starts seeded API + 
 SHOT_DIR=/tmp/shots npm --prefix frontend run test:e2e   # also save screenshots
 cd frontend && npx playwright test e2e/guest-menu.spec.ts  # single file
 cd frontend && npx playwright install webkit             # install the WebKit engine (once)
-cd frontend && npm run test:e2e:webkit                   # golden path + a11y/touch/dialog gates, WebKit 390×844
+cd frontend && npm run test:e2e:webkit                   # golden path + a11y/touch/dialog + payment gates, WebKit 390×844
+cd frontend && npx playwright test e2e/payment-display.spec.ts  # payment flag-off regression (Chromium)
 ```
 
 CI runs the e2e job (`npm run test:e2e`, Chromium) on every PR and push to `main`, then runs
 the WebKit gate (`npm run test:e2e:webkit`, config
 `frontend/playwright.webkit.config.ts`, `testMatch`
-`/(golden-path|accessibility|touch-targets|dialog-a11y)\.spec\.ts$/`, project `mobile-webkit`,
-`retries: 0` in CI and locally) so WebKit-only failures are never hidden by retries. The
-WebKit gate covers the golden path, the axe accessibility gate, the touch-target gate, and the
-dialog-a11y keyboard/focus contract. The e2e job installs both engines with
+`/(golden-path|accessibility|touch-targets|dialog-a11y|payment-display)\.spec\.ts$/`,
+project `mobile-webkit`, `retries: 0` in CI and locally) so WebKit-only failures are never
+hidden by retries. The WebKit gate covers the golden path, the axe accessibility gate, the
+touch-target gate, the dialog-a11y keyboard/focus contract, and the `payment-display.spec.ts`
+flag-off regression (`payments_enabled = 0`: guest order stays `not_required`, no pay/checkout
+controls, zero provider/off-origin requests). Run the flag-off regression alone with
+`cd frontend && npx playwright test e2e/payment-display.spec.ts` (or add
+`--config playwright.webkit.config.ts` for WebKit). The e2e job installs both engines with
 `npx playwright install --with-deps chromium webkit`, and its browser cache key includes both
 `chromium` and `webkit`. The default `npm run test:e2e` stays Chromium-only and fast.
 `frontend/e2e/golden-path.spec.ts` is the north-star **party rehearsal**: host signup +
