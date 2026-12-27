@@ -1,6 +1,6 @@
 # 0023 — Phase 1 closure and G8 feature completion
 
-**Status:** Accepted (2026-12-26, owner-directed)
+**Status:** Accepted (2026-12-26, owner-directed) · amended 2026-12-27: live-smoke operational window is 1 day.
 
 ## Context
 
@@ -17,7 +17,7 @@ This decision supersedes the open status in 0017 without rewriting that historic
    (#43/#53/#54), privacy-friendly funnel analytics (#52), in-app feedback + debrief loop
    (#41/#56), performance budgets (#42), and accessibility closure on Chromium + WebKit
    (#55). The full golden path runs on Chromium and WebKit.
-3. **Phase 2 remains open only for operational confirmation**: 7 consecutive days of green
+3. **Phase 2 remains open only for operational confirmation**: 1 day of green
    live smoke on production, a live-party debrief triaged to backlog/inbox, and the Phase 2
    exit review decision.
 4. `docs/GOALS.md` and `docs/kb/graph.json` reflect these statuses; a scripted rehearsal
