@@ -95,6 +95,63 @@ describe('GuestMenu', () => {
     expect(cartButton.disabled).toBe(true)
   })
 
+  it('shows a polite empty state when the bar has no drinks', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...menuPayload,
+        categories: [{ id: 'cat-classics', name: 'Classics', sort_order: 0 }],
+        drinks: [],
+      }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByText('No drinks on the menu yet — check back soon.'),
+    ).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 2, name: 'Classics' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cart' })).toBeNull()
+  })
+
+  it('still renders all-sold-out menus instead of the empty state', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...menuPayload,
+        drinks: menuPayload.drinks.map((drink) => ({ ...drink, is_available: false })),
+      }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
+    ).toBeTruthy()
+    expect(
+      screen.queryByText('No drinks on the menu yet — check back soon.'),
+    ).toBeNull()
+    expect(screen.getByText('Negroni')).toBeTruthy()
+    expect(screen.getAllByText('Sold out').length).toBeGreaterThan(0)
+    const cartButton = screen.getByRole('button', { name: 'Cart' }) as HTMLButtonElement
+    expect(cartButton.disabled).toBe(true)
+  })
+
   it('shows a formatted status, link to live status, and dismisses on Back to menu', async () => {
     const mockFetch = vi.fn().mockImplementation((url: string) => {
       if (url === '/api/bars/demo-bar') {

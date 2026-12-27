@@ -57,6 +57,34 @@ test('guest menu accepts a mixed-case bar slug', async ({ page }) => {
   await screenshot(page, 'guest-menu-mixed-case.png')
 })
 
+test('guest menu shows an empty state for a bar with no drinks', async ({ page }) => {
+  await page.route('**/api/bars/empty-bar', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        bar: {
+          slug: 'empty-bar',
+          name: 'Empty Bar',
+          tagline: '',
+          currency: 'USD',
+          payments_enabled: false,
+        },
+        categories: [],
+        drinks: [],
+      }),
+    }),
+  )
+
+  await page.goto('/b/empty-bar')
+
+  await expect(page.getByRole('heading', { name: 'Empty Bar' })).toBeVisible()
+  await expect(page.getByText('No drinks on the menu yet — check back soon.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Classics' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Cart/ })).toHaveCount(0)
+  await screenshot(page, 'guest-menu-empty.png')
+})
+
 test('guest menu recovers from a load error with Retry', async ({ page }) => {
   let failLoads = true
   await page.route('**/api/bars/demo-bar', (route) => {
