@@ -160,7 +160,7 @@ def _assert_single_payment_event(
     reason: str,
     created_at: str,
 ) -> None:
-    events = asyncio.run(db.fetch_all("SELECT * FROM payment_events"))
+    events = asyncio.run(db.fetch_all("SELECT * FROM payment_action_events"))
     assert len(events) == 1
     event = events[0]
     assert set(event) == PAYMENT_EVENT_KEYS
@@ -266,7 +266,7 @@ def test_comp_and_void_from_unpaid_update_order_and_append_audit_event(
     assert voided.status_code == 200
     assert voided.json()["payment_status"] == "void"
     rows = asyncio.run(
-        db.fetch_all("SELECT * FROM payment_events ORDER BY created_at ASC, rowid ASC")
+        db.fetch_all("SELECT * FROM payment_action_events ORDER BY created_at ASC, rowid ASC")
     )
     assert len(rows) == 2
     assert rows[1]["order_id"] == "order-void"
@@ -298,7 +298,7 @@ def test_staff_roles_and_admin_can_comp_or_void(db: LocalDatabase) -> None:
         assert response.json()["payment_status"] == to_status
         event = asyncio.run(
             db.fetch_one(
-                "SELECT action, actor_role, to_status FROM payment_events WHERE order_id = ?",
+                "SELECT action, actor_role, to_status FROM payment_action_events WHERE order_id = ?",
                 (order_id,),
             )
         )
@@ -328,7 +328,7 @@ def test_staff_roles_and_admin_can_comp_or_void(db: LocalDatabase) -> None:
     assert response.json()["payment_status"] == "comped"
     event = asyncio.run(
         db.fetch_one(
-            "SELECT * FROM payment_events WHERE order_id = 'order-admin'"
+            "SELECT * FROM payment_action_events WHERE order_id = 'order-admin'"
         )
     )
     assert event is not None
@@ -374,7 +374,7 @@ def test_invalid_payment_transitions_return_409_without_writes(
             assert order is not None
             assert order["payment_status"] == status
             assert order["updated_at"] == created_at
-    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_action_events"))["n"] == 0
     assert (
         asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM order_events"))["n"]
         == len(order_ids)
@@ -409,7 +409,7 @@ def test_unknown_or_cross_bar_order_returns_404(db: LocalDatabase) -> None:
     assert order is not None
     assert order["payment_status"] == "unpaid"
     assert order["updated_at"] == "2026-01-01T00:00:00Z"
-    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_action_events"))["n"] == 0
 
 
 def test_payment_action_validates_body_and_rejects_non_utf8(
@@ -455,7 +455,7 @@ def test_payment_action_validates_body_and_rejects_non_utf8(
     assert order is not None
     assert order["payment_status"] == "unpaid"
     assert order["updated_at"] == "2026-01-01T00:00:00Z"
-    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_action_events"))["n"] == 0
 
 
 class _RacingDb:
@@ -489,7 +489,7 @@ class _RacingDb:
 
 
 class _FailingAuditDb:
-    """Fail any batch containing a payment_events insert to test transactional rollback."""
+    """Fail any batch containing a payment_action_events insert to test transactional rollback."""
 
     def __init__(self, inner: LocalDatabase) -> None:
         self._inner = inner
@@ -508,7 +508,7 @@ class _FailingAuditDb:
 
     async def batch(self, statements) -> None:
         items = list(statements)
-        if any("INSERT INTO payment_events" in sql for sql, _ in items):
+        if any("INSERT INTO payment_action_events" in sql for sql, _ in items):
             raise RuntimeError("audit insert failed")
         await self._inner.batch(items)
 
@@ -534,7 +534,7 @@ def test_payment_action_rolls_back_order_when_audit_insert_fails(
         )
     )
     assert order is not None and order["payment_status"] == "unpaid"
-    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_action_events"))["n"] == 0
 
 
 def test_payment_action_does_not_duplicate_audit_row_on_same_action_race(
@@ -554,7 +554,7 @@ def test_payment_action_does_not_duplicate_audit_row_on_same_action_race(
             (fixed, order_id),
         )
         await inner.execute(
-            "INSERT INTO payment_events (id, bar_id, order_id, action, from_status, "
+            "INSERT INTO payment_action_events (id, bar_id, order_id, action, from_status, "
             "to_status, actor_role, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 "payment-winner",
@@ -577,7 +577,7 @@ def test_payment_action_does_not_duplicate_audit_row_on_same_action_race(
         "/api/staff/orders/order-same-action/payment", json={"action": "comp"}
     )
     assert response.status_code == 409
-    events = asyncio.run(db.fetch_all("SELECT id FROM payment_events"))
+    events = asyncio.run(db.fetch_all("SELECT id FROM payment_action_events"))
     assert [event["id"] for event in events] == ["payment-winner"]
 
 
@@ -595,7 +595,7 @@ def test_payment_action_does_not_overwrite_concurrent_payment_change(
             ("2026-12-21T00:00:05Z", order_id),
         )
         await inner.execute(
-            "INSERT INTO payment_events (id, bar_id, order_id, action, from_status, "
+            "INSERT INTO payment_action_events (id, bar_id, order_id, action, from_status, "
             "to_status, actor_role, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 "payment-race",
@@ -637,7 +637,7 @@ def test_payment_action_does_not_overwrite_concurrent_payment_change(
     assert order is not None
     assert order["payment_status"] == "void"
     assert order["updated_at"] == "2026-12-21T00:00:05Z"
-    events = asyncio.run(db.fetch_all("SELECT id FROM payment_events"))
+    events = asyncio.run(db.fetch_all("SELECT id FROM payment_action_events"))
     assert [event["id"] for event in events] == ["payment-race"]
 
     missing = client.post(
@@ -645,4 +645,4 @@ def test_payment_action_does_not_overwrite_concurrent_payment_change(
     )
     assert missing.status_code == 404
     assert missing.json() == {"detail": "Order not found"}
-    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 1
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_action_events"))["n"] == 1

@@ -341,16 +341,16 @@ async def update_staff_order_payment(
             (
                 "UPDATE orders SET payment_status = ?, updated_at = ? "
                 "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid' "
-                "AND NOT EXISTS (SELECT 1 FROM payment_events WHERE order_id = ?)",
+                "AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?)",
                 (target, timestamp, order_id, session["bar_id"], order_id),
             ),
             (
-                "INSERT INTO payment_events (id, bar_id, order_id, action, from_status, "
+                "INSERT INTO payment_action_events (id, bar_id, order_id, action, from_status, "
                 "to_status, actor_role, reason, created_at) "
                 "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? "
                 "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
                 "AND payment_status = ? AND updated_at = ?) "
-                "AND NOT EXISTS (SELECT 1 FROM payment_events WHERE order_id = ?)",
+                "AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?)",
                 (
                     event_id,
                     session["bar_id"],
@@ -370,7 +370,7 @@ async def update_staff_order_payment(
             ),
         ]
     )
-    event = await db.fetch_one("SELECT id FROM payment_events WHERE id = ?", (event_id,))
+    event = await db.fetch_one("SELECT id FROM payment_action_events WHERE id = ?", (event_id,))
     if event is None:
         still_exists = await db.fetch_one(
             "SELECT id FROM orders WHERE id = ? AND bar_id = ?",

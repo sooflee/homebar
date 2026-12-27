@@ -16,7 +16,7 @@ tables only used once the corresponding specs ship)
 | `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, timestamps |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
-| `payment_events` | Payment comp/void audit trail (issue #286; never stores guest tokens or names) | `id`, `bar_id` (CASCADE), `order_id` (CASCADE), `action` (`comp`\|`void`), `from_status`, `to_status`, `actor_role` (`bartender`\|`server`\|`admin`), `reason` (trimmed, 0–200 chars), `created_at` |
+| `payment_action_events` | Payment comp/void audit trail (issue #286; never stores guest tokens or names) | `id`, `bar_id` (CASCADE), `order_id` (CASCADE), `action` (`comp`\|`void`), `from_status`, `to_status`, `actor_role` (`bartender`\|`server`\|`admin`), `reason` (trimmed, 0–200 chars), `created_at` |
 | `client_errors` | Bounded frontend error reports (issues #43/#75; pruned to 30 days / newest 1000 by `error_store.prune_error_table`) | `id`, `bar_id` (SET NULL), `route` (pathname only), `error_name`, `error_message` (token-redacted), `release`, `created_at` |
 | `feedback` | In-app guest/staff feedback (issue #41; no PII or guest token stored) | `id`, `bar_id` (CASCADE), `source` (`guest`\|`staff`), `kind` (`bug`\|`idea`), `message` (trimmed, 1–500 chars), `created_at` |
 | `server_errors` | Bounded Worker/API server error records for unhandled `/api/*` exceptions (issues #53/#75; pruned to 30 days / newest 1000) | `id`, `request_id`, `bar_id` (SET NULL, best-effort), `method`, `path` (pathname only, redacted), `status_code` (500), `error_type`, `error_message` (redacted, bounded), `release`, `created_at` |
@@ -51,7 +51,7 @@ tables only used once the corresponding specs ship)
 - **Payment actions (issue #286):** staff/admin `POST /api/staff/orders/{id}/payment`
   (`{action: "comp"|"void", reason?}`) accepts only `unpaid → comped` and `unpaid → void`;
   every other transition returns 409 without writes, and the conditional order update +
-  `payment_events` insert are one atomic batch (no `order_events` write). No payment
+  `payment_action_events` insert are one atomic batch (no `order_events` write). No payment
   provider is called and `paid → void`/refunds are out of scope.
 - **Error retention/digest:** `error_store.prune_error_table` runs best-effort on each error
   insert (30-day age cutoff + newest 1000 rows per table); `GET /api/internal/error-digest`

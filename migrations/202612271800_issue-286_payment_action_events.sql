@@ -1,7 +1,7 @@
--- 202612271800_issue-286_payment_events.sql — auditable staff/admin comp and void
+-- 202612271800_issue-286_payment_action_events.sql — auditable staff/admin comp and void
 -- payment actions (issue #286).
 
-CREATE TABLE IF NOT EXISTS payment_events (
+CREATE TABLE IF NOT EXISTS payment_action_events (
     id TEXT PRIMARY KEY,
     bar_id TEXT NOT NULL REFERENCES bars(id) ON DELETE CASCADE,
     order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -13,5 +13,5 @@ CREATE TABLE IF NOT EXISTS payment_events (
     created_at TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_payment_events_order ON payment_events(order_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_payment_events_bar ON payment_events(bar_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_payment_action_events_order ON payment_action_events(order_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_payment_action_events_bar ON payment_action_events(bar_id, created_at);

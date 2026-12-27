@@ -1715,7 +1715,7 @@
       "label": "Staff/admin comp and void payment actions with audit trail",
       "status": "done",
       "paths": [
-        "migrations/202612271800_issue-286_payment_events.sql",
+        "migrations/202612271800_issue-286_payment_action_events.sql",
         "src/routes_staff.py",
         "tests/test_payment_actions.py"
       ]
