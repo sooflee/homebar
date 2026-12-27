@@ -7,15 +7,19 @@
 
 export type PaymentStatus = 'not_required' | 'unpaid' | 'paid' | 'comped' | 'void'
 
-export function formatMoney(cents: number, currency: string): string {
-  if (cents === 0) {
-    return 'Free'
-  }
+export function formatMoneyAmount(cents: number, currency: string): string {
   try {
     return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100)
   } catch {
     return `${currency} ${(cents / 100).toFixed(2)}`
   }
+}
+
+export function formatMoney(cents: number, currency: string): string {
+  if (cents === 0) {
+    return 'Free'
+  }
+  return formatMoneyAmount(cents, currency)
 }
 
 const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
