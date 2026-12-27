@@ -584,49 +584,53 @@ function GuestMenu({ slug }: { slug: string }) {
         </section>
       )}
 
-      <div className="menu-sections">
-        {sections.map((section) => (
-          <section key={section.id ?? 'other'} className="menu-section">
-            <h2 className="menu-category">{section.name}</h2>
-            <ul className="menu-drinks">
-              {section.drinks.map((drink) => (
-                <li
-                  key={drink.id}
-                  className={drink.is_available ? 'drink' : 'drink drink--soldout'}
-                >
-                  {drink.image_url && (
-                    <img className="drink-thumb" src={drink.image_url} alt="" />
-                  )}
-                  <div className="drink-info">
-                    <div className="drink-heading">
-                      <span className="drink-name">{drink.name}</span>
-                      {!drink.is_available && (
-                        <span className="drink-soldout">Sold out</span>
+      {sections.length === 0 ? (
+        <p className="menu-empty">No drinks on the menu yet — check back soon.</p>
+      ) : (
+        <div className="menu-sections">
+          {sections.map((section) => (
+            <section key={section.id ?? 'other'} className="menu-section">
+              <h2 className="menu-category">{section.name}</h2>
+              <ul className="menu-drinks">
+                {section.drinks.map((drink) => (
+                  <li
+                    key={drink.id}
+                    className={drink.is_available ? 'drink' : 'drink drink--soldout'}
+                  >
+                    {drink.image_url && (
+                      <img className="drink-thumb" src={drink.image_url} alt="" />
+                    )}
+                    <div className="drink-info">
+                      <div className="drink-heading">
+                        <span className="drink-name">{drink.name}</span>
+                        {!drink.is_available && (
+                          <span className="drink-soldout">Sold out</span>
+                        )}
+                      </div>
+                      {drink.description && (
+                        <p className="drink-description">{drink.description}</p>
                       )}
                     </div>
-                    {drink.description && (
-                      <p className="drink-description">{drink.description}</p>
+                    <span className="drink-price">
+                      {formatMoney(drink.price_cents, menu.bar.currency)}
+                    </span>
+                    {drink.is_available && (
+                      <button
+                        type="button"
+                        className="drink-add"
+                        aria-label={`Add ${drink.name}`}
+                        onClick={() => addDrink(drink.id)}
+                      >
+                        Add
+                      </button>
                     )}
-                  </div>
-                  <span className="drink-price">
-                    {formatMoney(drink.price_cents, menu.bar.currency)}
-                  </span>
-                  {drink.is_available && (
-                    <button
-                      type="button"
-                      className="drink-add"
-                      aria-label={`Add ${drink.name}`}
-                      onClick={() => addDrink(drink.id)}
-                    >
-                      Add
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
 
       {cartOpen && (
         <div className="cart-overlay">
@@ -740,17 +744,19 @@ function GuestMenu({ slug }: { slug: string }) {
         </div>
       )}
 
-      <div className="cart-bar">
-        <button
-          ref={cartButtonRef}
-          type="button"
-          className="cart-button"
-          disabled={cartCount === 0}
-          onClick={openCart}
-        >
-          {cartCount === 0 ? 'Cart' : `Cart (${cartCount})`}
-        </button>
-      </div>
+      {sections.length > 0 && (
+        <div className="cart-bar">
+          <button
+            ref={cartButtonRef}
+            type="button"
+            className="cart-button"
+            disabled={cartCount === 0}
+            onClick={openCart}
+          >
+            {cartCount === 0 ? 'Cart' : `Cart (${cartCount})`}
+          </button>
+        </div>
+      )}
     </main>
   )
 }
