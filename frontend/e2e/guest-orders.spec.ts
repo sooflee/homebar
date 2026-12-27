@@ -274,6 +274,12 @@ test('unknown bar shows not found on the orders page', async ({ page }) => {
   await page.goto('/b/does-not-exist/orders')
 
   await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
+  await expect(page.locator('main p')).toHaveText(
+    "We couldn't find a bar at this link. Check the link for typos, or use Back to Homebar.",
+  )
+  const backLink = page.getByRole('link', { name: 'Back to Homebar' })
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/')
   await screenshot(page, 'guest-orders-not-found.png')
 })
 
