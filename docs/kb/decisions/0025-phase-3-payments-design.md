@@ -74,8 +74,8 @@ both local SQLite and D1.
 ```sql
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,
-  bar_id TEXT NOT NULL REFERENCES bars(id),
-  order_id TEXT NOT NULL REFERENCES orders(id),
+  bar_id TEXT NOT NULL REFERENCES bars(id) ON DELETE CASCADE,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   provider TEXT NOT NULL,                      -- 'stripe'
   provider_session_id TEXT UNIQUE,             -- Stripe Checkout Session id
   provider_payment_intent_id TEXT,
@@ -93,9 +93,9 @@ CREATE TABLE IF NOT EXISTS payments (
 
 CREATE TABLE IF NOT EXISTS payment_events (
   id TEXT PRIMARY KEY,
-  bar_id TEXT NOT NULL REFERENCES bars(id),
-  payment_id TEXT REFERENCES payments(id),
-  order_id TEXT REFERENCES orders(id),
+  bar_id TEXT NOT NULL REFERENCES bars(id) ON DELETE CASCADE,
+  payment_id TEXT REFERENCES payments(id) ON DELETE CASCADE,
+  order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,
   source TEXT NOT NULL,                        -- stripe_webhook|staff
   provider_event_id TEXT UNIQUE,               -- unique for webhook dedupe; NULL for staff events
   event_type TEXT NOT NULL,
@@ -224,11 +224,11 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   `checkout:{order_id}:{payment_id}`, then call the provider with that `Idempotency-Key`.
   Treat `creating` as a short lease (`updated_at` max age 60s). While the lease is fresh, a
   concurrent request that loses the `idx_payments_one_active` race re-reads the active row
-  and returns 202/409 with `Retry-After` (never a 500 or a missing `checkout_url`, and no
+  and returns **202** with `Retry-After` (never a 500 or a missing `checkout_url`, and no
   parallel provider create). If the `creating` row's lease is older than 60s (crashed/timeout
   request), the request conditionally claims it (`UPDATE payments SET updated_at = now WHERE
   id = ? AND status = 'creating' AND updated_at <= now - 60s`); the winner re-drives the
-  provider with the same `Idempotency-Key`, and the loser returns 202/409 with `Retry-After`.
+  provider with the same `Idempotency-Key`, and the loser returns **202** with `Retry-After`.
   An in-progress Stripe idempotency-key error is retryable with backoff. The success write is
   **conditional**: `UPDATE payments SET status = 'open', ... WHERE id = ? AND status =
   'creating'`, followed by re-checking the order before returning `checkout_url`. If the
@@ -245,11 +245,21 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
 - **Processing payment:** if the order's active payment is `processing` (delayed method
   awaiting settlement), checkout returns 409 `{"detail": "Payment is processing"}` without
   creating or returning a Checkout Session; the guest UI disables Pay and shows the
-  processing state. A bounded reconciliation path (`PAYMENTS_PROCESSING_RECONCILE_MINUTES`,
-  default 15) queries the provider's Checkout Session/payment status for a `processing` row
-  older than the window and applies the same guarded success/failure transition (or records
+  processing state. A bounded reconciliation path (`PAYMENTS_RECONCILE_MINUTES`, default 15)
+  queries the provider's Checkout Session/payment status for `processing` rows older than
+  the window and applies the same guarded success/failure transition (or records
   `needs_review` on mismatch/provider ambiguity); when the provider is unavailable staff can
   still comp/void. This prevents a missed async webhook from blocking retry forever.
+  **Trigger:** a Cloudflare Cron Trigger (scheduled entrypoint added to `src/worker.py` /
+  `wrangler.jsonc` in the implementation slice) runs the reconcile routine every
+  `PAYMENTS_RECONCILE_MINUTES` and retries `provider_expire_pending` sessions; there is no
+  long-running process, and existing guest/staff polling may also invoke the same bounded
+  reconcile opportunistically if the scheduled pass has not run recently.
+- **Checkout rate limit:** both guest and staff walk-up checkout-session endpoints reuse the
+  existing hashed-client/bar public-event throttle (`error_store.allow_public_event_write`,
+  scope `payment`, event `checkout`, 10 requests / 60 seconds per client per bar, with the
+  guest-token/IP key and staff-session/bar key) and return 429 + `Retry-After` before any
+  provider call or payment-row insert; tests cover the 429 bound.
 
 ### Order response fields (payment state + currency)
 
@@ -327,23 +337,29 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      outcome below. Only the statement whose change count is 1 won.
   3. Decide the event outcome from **this event's change counts and pre-read state**, never
      from the final row statuses alone: `insert_count == 0` → duplicate delivery, 2xx
-     no-op; `payment_count == 1 && order_count == 1` → `processed`; settlement success with
-     `payment_count == 0`/`order_count == 0` while the pre-read payment/order is not already
-     `succeeded`+`paid` and not a duplicate delivery → `needs_review` (captured funds need
-     reconciliation, including lost-to-comp/void/cancelled/expired/failed/mismatch); a
-     duplicate success for an already `succeeded`+`paid` row → `ignored`. A final guarded
-     `UPDATE payment_events SET outcome = ? WHERE id = ?` persists that outcome; the loser
-     never overwrites the winner. Duplicate `provider_event_id` unique failures are a 2xx
-     no-op; no 5xx/retry loop.
+     no-op. Explicit outcome matrix:
+     - Settlement success (`completed` with `payment_status='paid'`, or
+       `async_payment_succeeded`): expects payment + order updates; both `1` → `processed`;
+       a non-duplicate settlement success that cannot apply (amount/currency mismatch,
+       expired/failed/cancelled/comped/void/paid/order terminal) → `needs_review`; a
+       duplicate success for an already `succeeded`+`paid` row → `ignored`.
+     - Non-settlement payment transitions (`completed` with `payment_status='unpaid'` →
+       `processing`, `async_payment_failed`, `expired`): payment update expected `1` with
+       **no order update required** (`order_count` expected `0`) → `processed` when
+       `payment_count == 1`; if `payment_count == 0` → `ignored` (no-op/terminal/duplicate).
+     A final guarded `UPDATE payment_events SET outcome = ? WHERE id = ?` persists that
+     outcome; the loser never overwrites the winner. Duplicate `provider_event_id` unique
+     failures are a 2xx no-op; no 5xx/retry loop.
 
 ### Admin toggle / kill switch
 
 - `PATCH /api/admin/bar` accepts admin-only boolean `payments_enabled`.
-- Enabling returns 409 or 422 when the active payments provider is not configured for the
-  environment (production `PAYMENTS_PROVIDER=stripe` requires `STRIPE_SECRET_KEY`,
-  `STRIPE_WEBHOOK_SECRET`, and a valid canonical-origin `PUBLIC_BASE_URL`;
-  `PAYMENTS_PROVIDER=mock` in local/test/e2e counts as configured), when the bar currency
-  is unsupported, or when the kill switch is active. `disabled` never enables.
+- Enabling returns deterministic errors: **422** when the bar currency is unsupported (fix
+  the setting first); **409** when the active payments provider is not configured for the
+  environment or the kill switch is active (configuration/state conflict; production
+  `PAYMENTS_PROVIDER=stripe` requires `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and a
+  valid canonical-origin `PUBLIC_BASE_URL`; `PAYMENTS_PROVIDER=mock` in local/test/e2e
+  counts as configured). `disabled` never enables.
 - Disabling stops new checkout sessions only; already-paid webhooks continue to be accepted
   and are never hidden.
 - `PAYMENTS_KILL_SWITCH=1` blocks new checkout-session creation and, while a bar requires
@@ -416,6 +432,7 @@ Exact names (only documented here; this ticket adds none):
 | `STRIPE_WEBHOOK_SECRET` | Worker secret | Webhook signing secret for `Stripe-Signature` verification |
 | `PAYMENTS_PROVIDER` | Worker var | `stripe` \| `mock` \| `disabled`; default `disabled`, production `stripe`, `mock` only in local/test with `HOMEBAR_LOCAL_DB` set |
 | `PAYMENTS_KILL_SWITCH` | Worker var | `1` blocks new checkout sessions (and queued order creation while a bar requires payments) |
+| `PAYMENTS_RECONCILE_MINUTES` | Worker var | Processing reconciliation + expire-retry cadence in minutes (default 15); invoked by the Cloudflare Cron Trigger/opportunistic read hook |
 | `PUBLIC_BASE_URL` | Worker var | Canonical origin used to build `success_url`/`cancel_url`; never trust the `Host` header |
 
 - No `STRIPE_PUBLISHABLE_KEY` and no Stripe.js in Phase 3 (hosted Checkout only).
@@ -448,7 +465,13 @@ Exact names (only documented here; this ticket adds none):
 
 - Future endpoints: `POST /api/staff/orders/{order_id}/comp` and
   `POST /api/staff/orders/{order_id}/void`; both require `payment_status = 'unpaid'`
-  (otherwise 409).
+  (otherwise 409). The order write is **conditional**:
+  `UPDATE orders SET payment_status = ? WHERE id = ? AND bar_id = ? AND payment_status =
+  'unpaid'` in the same atomic batch as payment cancellation/audit; inspect its change
+  count before cancelling active payments. On 0 rows re-read the order/payment: return 409
+  if it is already paid/comped/void, and record `needs_review` if a settlement webhook won
+  the race (never overwrite a terminal `paid` order or cancel a succeeded payment). Add a
+  race test for webhook-success vs comp/void.
 - Any active staff session (`bartender` or `server`) or admin may comp an `unpaid` order
   (`unpaid → comped`; the order stays active in the queue) or void it (`unpaid → void`; the
   order is also cancelled from `pending|accepted|preparing`, and any active payment in
