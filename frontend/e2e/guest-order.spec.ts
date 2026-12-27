@@ -88,3 +88,60 @@ test('guest sees a server error and keeps the cart when ordering fails', async (
   await expect(dialog).toContainText('Negroni')
   await screenshot(page, 'guest-order-error.png')
 })
+
+test('guest sees the unavailable drink named and the menu refreshed after a 409', async ({
+  page,
+}) => {
+  let menuRequests = 0
+  let staleMenu = false
+  await page.route('**/api/bars/demo-bar', async (route) => {
+    menuRequests += 1
+    const response = await route.fetch()
+    const body = (await response.json()) as {
+      drinks: Array<{ id: string; is_available: boolean }>
+    }
+    if (staleMenu) {
+      body.drinks = body.drinks.map((drink) =>
+        drink.id === 'drink-negroni' ? { ...drink, is_available: false } : drink,
+      )
+    }
+    await route.fulfill({ response, json: body })
+  })
+  await page.route('**/api/bars/demo-bar/orders', async (route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        detail: 'Negroni is not available',
+        unavailable_drink_ids: ['drink-negroni'],
+      }),
+    })
+  })
+
+  await page.goto('/b/demo-bar')
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add Negroni' })).toBeVisible()
+  await page.getByRole('button', { name: 'Add Negroni' }).click()
+  await page.getByRole('button', { name: 'Add Margarita' }).click()
+  await page.getByRole('button', { name: 'Cart (2)' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Your cart' })
+  await expect(dialog).toBeVisible()
+  const menuRequestsBeforeOrder = menuRequests
+  staleMenu = true
+  await page.getByRole('button', { name: 'Place order' }).click()
+
+  await expect(page.getByRole('alert')).toHaveText(
+    'Negroni is not available. Removed from cart.',
+  )
+  await expect(dialog.locator('.cart-line-name')).toHaveText(['Margarita'])
+  await expect(dialog.locator('.cart-total')).toHaveText('$11.00')
+  await expect.poll(() => menuRequests).toBeGreaterThan(menuRequestsBeforeOrder)
+  await screenshot(page, 'guest-order-unavailable-error.png')
+
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('button', { name: 'Add Negroni' })).toHaveCount(0)
+  const negroniRow = page.locator('li.drink', { hasText: 'Negroni' })
+  await expect(negroniRow).toContainText('Sold out')
+  await screenshot(page, 'guest-order-unavailable-menu.png')
+})

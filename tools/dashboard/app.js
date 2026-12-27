@@ -12,7 +12,99 @@ let timer = null
 let refreshDeadline = Date.now() + REFRESH_MS
 let lastInteraction = 0
 let lastNeedsCount = null
+let launching = false
+let launchTimer = null
+let syncStatus = null
+let syncChecking = false
 const SNAPSHOT_KEY = 'homebar-agent-ops-snapshot-v1'
+const ROCKET_SVG = `
+  <svg class="rocket" viewBox="0 0 64 104" aria-hidden="true">
+    <path class="rocket-flame" d="M24 74h16l-3.2 10.5L32 100l-4.8-15.5z" />
+    <path class="rocket-fin" d="M14 50 4 68v13l10-8zM50 50l10 18v13l-10-8z" />
+    <path class="rocket-body" d="M32 3c-11 10-17 26-17 45v22h34V48C49 29 43 13 32 3z" />
+    <path class="rocket-nose" d="M32 3c5.4 5 9.3 12.2 11.6 21H20.4C22.7 15.2 26.6 8 32 3z" />
+    <circle class="rocket-window" cx="32" cy="39" r="7.5" />
+    <path class="rocket-band" d="M16 62h32v7H16z" />
+  </svg>`
+
+function renderBoot() {
+  if (lastError && !state) {
+    return `<div class="boot boot-error" role="alert">
+      <div class="boot-card">
+        <div class="boot-badge error" aria-hidden="true">!</div>
+        <h1 class="boot-title">Mission control offline</h1>
+        <p class="boot-sub">Could not load Agent Ops state.</p>
+        <small>${esc(lastError)}</small>
+        <button class="btn" id="boot-retry" type="button">Try again</button>
+      </div>
+    </div>`
+  }
+  return `<div class="boot boot-launch ${launching ? 'launching' : ''}" role="status" aria-live="polite">
+    <div class="boot-card">
+      <div class="launch-scene" aria-hidden="true">
+        <span class="launch-stars"></span>
+        <span class="launch-orbit"></span>
+        <span class="rocket-wrap">${ROCKET_SVG}</span>
+        <span class="launch-pad"></span>
+      </div>
+      <h1 class="boot-title">Agent Ops</h1>
+      <p class="boot-sub">${launching ? 'Liftoff — mission control ready' : 'Loading mission control…'}</p>
+      <small>${launching ? 'Engaging dashboard…' : 'Fetching GitHub state, production health, scheduler plan…'}</small>
+      <div class="boot-progress" aria-hidden="true"><i></i></div>
+    </div>
+  </div>`
+}
+
+function renderSyncNotice() {
+  if (!syncStatus) return ''
+  if (syncChecking) return '<div class="notice-banner">Checking local main vs origin/main…</div>'
+  if (syncStatus.behind == null) {
+    return syncStatus.fetchError
+      ? `<div class="error-banner"><b>Local sync check failed:</b> ${esc(syncStatus.fetchError)}</div>`
+      : ''
+  }
+  const dirty = syncStatus.dirtyCount
+    ? ` Working tree has ${syncStatus.dirtyCount} uncommitted path${syncStatus.dirtyCount === 1 ? '' : 's'}.`
+    : ''
+  if (syncStatus.warning) {
+    return `<div class="error-banner sync-warning"><b>Local main is ${syncStatus.behind} commits behind origin/main</b> (warn threshold ${syncStatus.threshold}).${dirty} Snapshot/merge before trusting local Agent Ops files. <code>git fetch origin && git merge --ff-only origin/main</code></div>`
+  }
+  if (syncStatus.behind > 0) {
+    return `<div class="notice-banner sync-behind">Local main is ${syncStatus.behind} commit${syncStatus.behind === 1 ? '' : 's'} behind origin/main (warn threshold ${syncStatus.threshold}).${esc(dirty)}</div>`
+  }
+  if (syncStatus.ahead > 0) {
+    return `<div class="notice-banner sync-behind">Local ${esc(syncStatus.branch || 'branch')} is ${syncStatus.ahead} commit${syncStatus.ahead === 1 ? '' : 's'} ahead of origin/main.${esc(dirty)}</div>`
+  }
+  if (syncStatus.fetchError) {
+    return `<div class="notice-banner sync-behind">Could not fetch origin/main (${esc(syncStatus.fetchError)}); compared against the last fetched origin/main.</div>`
+  }
+  return ''
+}
+
+function phaseStatusLabel(status) {
+  if (status === 'completed') return 'completed'
+  if (status === 'current') return 'current'
+  return 'upcoming'
+}
+
+function renderPhaseTrack(phases) {
+  if (!phases?.length) return ''
+  return `<div class="phase-track" aria-label="Phase roadmap">
+    ${phases
+      .map((phase) => {
+        const status = phase.status || 'upcoming'
+        return `<div class="phase-item ${status}">
+          <span class="phase-num" aria-hidden="true">${status === 'completed' ? '✓' : phase.number}</span>
+          <div class="phase-text">
+            <div class="phase-kicker">Phase ${phase.number}</div>
+            <div class="phase-name">${esc(phase.title)}</div>
+          </div>
+          <span class="chip ${status === 'completed' ? 'green' : status === 'current' ? 'amber' : ''}">${phaseStatusLabel(status)}</span>
+        </div>`
+      })
+      .join('')}
+  </div>`
+}
 
 function captureUi() {
   const openDetails = [...document.querySelectorAll('details[data-key]')]
@@ -667,7 +759,8 @@ function renderGoals(s) {
       : ''
   return `
     <section class="card" id="goals">
-      <header><h2>Goals</h2><span class="hint">${esc(s.phase ?? '')}</span></header>
+      <header><h2>Goals</h2><span class="phase-now">${esc(s.phase ?? '')}</span></header>
+      ${renderPhaseTrack(s.phases)}
       ${stale}
       ${rows}
       ${dodHtml}
@@ -773,10 +866,9 @@ function renderOps(s) {
 
 function render() {
   const s = state
-  if (!s) {
-    app.innerHTML = lastError
-      ? `<div class="boot">Could not load state.<br /><small>${esc(lastError)}</small></div>`
-      : `<div class="boot"><span class="spinner" aria-hidden="true"></span> Loading mission control…<br /><small>Fetching GitHub state, production health, scheduler plan…</small></div>`
+  if (!s || launching) {
+    app.innerHTML = renderBoot()
+    document.getElementById('boot-retry')?.addEventListener('click', () => load(true))
     return
   }
   const ui = captureUi()
@@ -857,6 +949,7 @@ function render() {
         <h1>Agent Ops</h1>
         <span class="sub">agent mission control · <a href="${esc(s.repoUrl)}" target="_blank" rel="noreferrer">${esc(s.repo)}</a></span>
       </div>
+      ${s.phase ? `<span class="phase-badge" title="Current phase from docs/GOALS.md">${esc(s.phase)}</span>` : ''}
       <span class="spacer"></span>
       <span class="live ${lastError ? 'error' : ''}" aria-live="polite"><span class="dot"></span>${lastError ? 'stale — refresh failed' : `live · updated ${timeAgo(s.generatedAt)} · <span id="refresh-countdown">next ${countdown}s</span>`}</span>
       <nav class="topnav" aria-label="Sections">
@@ -868,8 +961,10 @@ function render() {
         <a class="btn" href="#goals">Goals</a>
       </nav>
       ${alertButton}
+      <button class="btn ${syncStatus?.warning ? 'sync-btn-warn' : ''}" id="check-sync" title="Fetch origin/main and compare local main" ${syncChecking ? 'disabled' : ''}>${syncChecking ? 'Checking local…' : syncStatus?.warning ? `⚠ Behind ${syncStatus.behind}` : syncStatus?.behind > 0 ? `Behind ${syncStatus.behind}` : syncStatus && syncStatus.behind === 0 ? '✓ Local up to date' : 'Local sync'}</button>
       <button class="btn" id="refresh" aria-label="Refresh dashboard" ${loading ? 'disabled' : ''}>${loading ? 'Refreshing…' : '↻ Refresh'}</button>
     </header>
+    ${renderSyncNotice()}
     ${lastError ? `<div class="error-banner"><b>Refresh failed:</b> ${esc(lastError)} — showing the last good snapshot.</div>` : ''}
     ${actionError ? `<div class="error-banner"><b>Action failed:</b> ${esc(actionError)} <button class="btn small" id="dismiss-action-error">Dismiss</button></div>` : ''}
     ${actionNotice ? `<div class="notice-banner">✓ ${esc(actionNotice)} <button class="btn small" id="dismiss-action-notice">Dismiss</button></div>` : ''}
@@ -895,6 +990,7 @@ function render() {
   `
   restoreUi(ui)
   document.getElementById('refresh')?.addEventListener('click', () => load(true))
+  document.getElementById('check-sync')?.addEventListener('click', () => checkLocalSync())
   document.getElementById('dismiss-action-error')?.addEventListener('click', () => {
     actionError = null
     render()
@@ -956,10 +1052,28 @@ async function runAction(payload, key) {
   }
 }
 
+async function checkLocalSync() {
+  if (syncChecking) return
+  syncChecking = true
+  render()
+  try {
+    const res = await fetch('/api/sync-status', { cache: 'no-store' })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
+    syncStatus = body
+  } catch (error) {
+    syncStatus = { behind: null, threshold: 10, warning: true, fetchError: String(error?.message ?? error) }
+  } finally {
+    syncChecking = false
+    render()
+  }
+}
+
 async function load(force = false) {
   if (loading) return
+  const firstLoad = state === null
   loading = true
-  render()
+  if (!launching) render()
   try {
     const res = await fetch(`/api/state${force ? '?force=1' : ''}`, { cache: 'no-store' })
     if (!res.ok) {
@@ -975,6 +1089,15 @@ async function load(force = false) {
       localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(state))
     } catch {
       // Storage may be unavailable/full; rendering still works.
+    }
+    if (firstLoad) {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+      launching = true
+      clearTimeout(launchTimer)
+      launchTimer = setTimeout(() => {
+        launching = false
+        render()
+      }, reduced ? 150 : 950)
     }
   } catch (error) {
     lastError = String(error?.message ?? error)
@@ -1009,6 +1132,7 @@ for (const eventName of ['pointerdown', 'keydown', 'input']) {
 }
 
 load()
+checkLocalSync()
 timer = setInterval(() => {
   if (document.hidden) return
   if (Date.now() - lastInteraction < 5000 || actionBusyKey) return

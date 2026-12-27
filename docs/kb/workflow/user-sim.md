@@ -33,7 +33,9 @@ backlog issues for human triage.
    (`scripts/e2e-backend.sh`) per scenario, runs each scenario in Chromium, and writes
    `scenario-<id>.json` artifacts to `USER_SIM_ARTIFACT_DIR` with per-step DOM digests
    (headings/buttons/links/text/overflow), console errors, page errors, failed network
-   requests, any blocked mutation attempts, and screenshots. Restarting the backend per
+   requests, any blocked mutation attempts, and screenshots. Browser-aborted requests
+   (`net::ERR_ABORTED`, e.g. React StrictMode effect cleanup) are ignored, while HTTP
+   `>= 400` responses and other failed requests are still recorded. Restarting the backend per
    scenario keeps mutating tasks (orders, shift codes, menu/settings edits) from leaking
    into later scenarios. Scenario steps record errors instead of aborting the run.
    `expect_text` matches only visible elements (ignoring hidden elements such as closed

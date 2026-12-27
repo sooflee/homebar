@@ -386,6 +386,17 @@ async def create_guest_feedback(
     )
 
 
+def _unavailable_drinks_detail(drinks: list[dict[str, Any]]) -> str:
+    names = [drink["name"] for drink in drinks]
+    if len(names) == 1:
+        subject, verb = names[0], "is"
+    elif len(names) == 2:
+        subject, verb = f"{names[0]} and {names[1]}", "are"
+    else:
+        subject, verb = f"{', '.join(names[:-1])} and {names[-1]}", "are"
+    return f"{subject} {verb} not available"
+
+
 async def create_guest_order(
     db: DbSession,
     slug: str,
@@ -400,6 +411,8 @@ async def create_guest_order(
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
 
     resolved: list[tuple[OrderItemIn, dict[str, Any]]] = []
+    unavailable: list[dict[str, Any]] = []
+    unavailable_ids: set[str] = set()
     for item in payload.items:
         drink = await db.fetch_one(
             "SELECT id, name, price_cents, is_available FROM drinks "
@@ -408,9 +421,18 @@ async def create_guest_order(
         )
         if drink is None:
             return JSONResponse({"detail": "Drink not found"}, status_code=404)
-        if not drink["is_available"]:
-            return JSONResponse({"detail": "Drink is not available"}, status_code=409)
         resolved.append((item, drink))
+        if not drink["is_available"] and drink["id"] not in unavailable_ids:
+            unavailable_ids.add(drink["id"])
+            unavailable.append(drink)
+    if unavailable:
+        return JSONResponse(
+            {
+                "detail": _unavailable_drinks_detail(unavailable),
+                "unavailable_drink_ids": [drink["id"] for drink in unavailable],
+            },
+            status_code=409,
+        )
 
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     order_id = uuid4().hex
