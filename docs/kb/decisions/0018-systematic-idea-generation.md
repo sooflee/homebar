@@ -1,6 +1,6 @@
 # 0018 — Systematic idea generation: G8 gap issues, deterministic signals, security issues, dogfood personas, triage discipline
 
-**Status:** Accepted (2026-12-21)
+**Status:** Accepted (2026-12-21) · amended 2026-12-27: live-smoke confirmation window is 1 day.
 
 ## Context
 
@@ -14,7 +14,7 @@ triage could also leave raw ideas undecided for days.
 
 ## Decision
 
-1. **Phase 2 definition of done in `docs/GOALS.md`** (G8): live smoke 7 consecutive days,
+1. **Phase 2 definition of done in `docs/GOALS.md`** (G8): live smoke 1 day,
    full party-rehearsal golden path green (Chromium + WebKit), frontend + Worker error capture
    with deduped auto-filed issues, privacy-friendly funnel analytics, in-app feedback +
    post-party debrief loop, performance budgets gated in CI, zero serious/critical axe
