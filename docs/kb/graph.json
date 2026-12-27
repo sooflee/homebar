@@ -89,7 +89,7 @@
     {
       "id": "cap:guest-cart",
       "type": "capability",
-      "label": "Guest cart, reorder prefill, and order submission",
+      "label": "Guest cart, reorder prefill, unavailable-item recovery, and order submission",
       "status": "done",
       "paths": [
         "src/routes_public.py",
@@ -97,6 +97,7 @@
         "src/local_db.py",
         "frontend/src/GuestMenu.tsx",
         "frontend/src/GuestMenu.css",
+        "frontend/src/test/GuestMenu.test.tsx",
         "frontend/src/test/GuestReorder.test.tsx",
         "frontend/src/guestToken.ts",
         "frontend/src/orderStatus.ts",

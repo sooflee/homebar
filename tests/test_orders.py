@@ -218,7 +218,89 @@ def test_create_order_rejects_unavailable_drink(client: TestClient, db: LocalDat
     )
 
     assert response.status_code == 409
-    assert response.json() == {"detail": "Drink is not available"}
+    assert response.json() == {
+        "detail": "Lager is not available",
+        "unavailable_drink_ids": ["drink-1"],
+    }
+    assert _order_counts(db) == (0, 0, 0)
+
+
+def test_create_order_names_all_unavailable_drinks(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-lager", "bar-1", "Lager", is_available=0)
+    _insert_drink(db, "drink-wine", "bar-1", "Wine", is_available=0)
+    _insert_drink(db, "drink-negroni", "bar-1", "Negroni", price_cents=1200)
+
+    response = client.post(
+        "/api/bars/my-bar/orders",
+        json={
+            "guest_token": "guest-1",
+            "items": [
+                {"drink_id": "drink-lager", "quantity": 1},
+                {"drink_id": "drink-negroni", "quantity": 1},
+                {"drink_id": "drink-lager", "quantity": 2},
+                {"drink_id": "drink-wine", "quantity": 1},
+            ],
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Lager and Wine are not available",
+        "unavailable_drink_ids": ["drink-lager", "drink-wine"],
+    }
+    assert _order_counts(db) == (0, 0, 0)
+
+
+def test_create_order_names_three_unavailable_drinks(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-lager", "bar-1", "Lager", is_available=0)
+    _insert_drink(db, "drink-wine", "bar-1", "Wine", is_available=0)
+    _insert_drink(db, "drink-soda", "bar-1", "Soda", is_available=0)
+
+    response = client.post(
+        "/api/bars/my-bar/orders",
+        json={
+            "guest_token": "guest-1",
+            "items": [
+                {"drink_id": "drink-lager", "quantity": 1},
+                {"drink_id": "drink-wine", "quantity": 1},
+                {"drink_id": "drink-soda", "quantity": 1},
+            ],
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Lager, Wine and Soda are not available",
+        "unavailable_drink_ids": ["drink-lager", "drink-wine", "drink-soda"],
+    }
+    assert _order_counts(db) == (0, 0, 0)
+
+
+def test_create_order_rejects_unknown_drink_before_unavailable(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-lager", "bar-1", "Lager", is_available=0)
+
+    response = client.post(
+        "/api/bars/my-bar/orders",
+        json={
+            "guest_token": "guest-1",
+            "items": [
+                {"drink_id": "drink-lager", "quantity": 1},
+                {"drink_id": "missing-drink", "quantity": 1},
+            ],
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Drink not found"}
     assert _order_counts(db) == (0, 0, 0)
 
 
