@@ -867,7 +867,12 @@ export default function StaffQueuePage() {
                         </>
                       )}
                     </h2>
-                    <time dateTime={order.created_at}>{formatTime(order.created_at)}</time>
+                    <time
+                      dateTime={order.created_at}
+                      aria-hidden={names.headingDetail ? 'true' : undefined}
+                    >
+                      {formatTime(order.created_at)}
+                    </time>
                   </div>
                   <span className="queue-status" data-status={order.status}>
                     {order.status}
