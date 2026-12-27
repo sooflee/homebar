@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -230,6 +230,17 @@
       "type": "capability",
       "label": "Payment-ready price and payment-status display",
       "status": "done"
+    },
+    {
+      "id": "cap:payment-actions",
+      "type": "capability",
+      "label": "Staff/admin comp and void payment actions with audit trail",
+      "status": "done",
+      "paths": [
+        "migrations/202612271800_issue-286_payment_events.sql",
+        "src/routes_staff.py",
+        "tests/test_payment_actions.py"
+      ]
     },
     {
       "id": "cap:stripe-payments",
@@ -1683,6 +1694,36 @@
       "from": "constraint:no-live-payments",
       "to": "goal:payments-ready",
       "rel": "constrains"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:payment-actions",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:staff-operations",
+      "to": "cap:payment-actions",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:payment-actions",
+      "rel": "requires"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:payment-actions",
+      "rel": "constrains"
+    },
+    {
+      "from": "cap:payment-actions",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payment-actions",
+      "to": "comp:database",
+      "rel": "implemented_in"
     },
     {
       "from": "goal:agent-workflow",

@@ -44,6 +44,7 @@ from routes_public import (
     FeedbackCreate,
     OrderCreate,
     OrderItemIn,
+    TrimmedItemNote,
     TrimmedNote,
     TrimmedShort,
     create_feedback_record,
@@ -189,6 +190,17 @@ class OrderStatusUpdate(BaseModel):
     status: OrderStatus
 
 
+PaymentAction = Literal["comp", "void"]
+PAYMENT_TRANSITIONS: dict[str, dict[str, str]] = {
+    "unpaid": {"comp": "comped", "void": "void"},
+}
+
+
+class PaymentActionRequest(BaseModel):
+    action: PaymentAction
+    reason: TrimmedItemNote = ""
+
+
 async def _orders_json(db: DbSession, orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not orders:
         return []
@@ -294,6 +306,61 @@ async def update_staff_order(
         "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
         "VALUES (?, ?, ?, ?, ?)",
         (uuid4().hex, order_id, payload.status, session["role"], timestamp),
+    )
+    updated = await db.fetch_one(
+        f"SELECT {ORDER_COLUMNS} FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, session["bar_id"]),
+    )
+    assert updated is not None
+    return JSONResponse((await _orders_json(db, [updated]))[0])
+
+
+@router.post(
+    "/orders/{order_id}/payment", dependencies=[Depends(reject_non_utf8_json)]
+)
+async def update_staff_order_payment(
+    order_id: str, payload: PaymentActionRequest, request: Request, db: DbSession
+) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    order = await db.fetch_one(
+        "SELECT id, bar_id, payment_status FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, session["bar_id"]),
+    )
+    if order is None:
+        return JSONResponse({"detail": "Order not found"}, status_code=404)
+    target = PAYMENT_TRANSITIONS.get(order["payment_status"], {}).get(payload.action)
+    if target is None:
+        return JSONResponse({"detail": "Invalid payment transition"}, status_code=409)
+
+    timestamp = utc_now()
+    changed = await db.execute(
+        "UPDATE orders SET payment_status = ?, updated_at = ? "
+        "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'",
+        (target, timestamp, order_id, session["bar_id"]),
+    )
+    if changed == 0:
+        still_exists = await db.fetch_one(
+            "SELECT id FROM orders WHERE id = ? AND bar_id = ?",
+            (order_id, session["bar_id"]),
+        )
+        if still_exists is None:
+            return JSONResponse({"detail": "Order not found"}, status_code=404)
+        return JSONResponse({"detail": "Invalid payment transition"}, status_code=409)
+    await db.execute(
+        "INSERT INTO payment_events (id, bar_id, order_id, action, from_status, "
+        "to_status, actor_role, reason, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            uuid4().hex,
+            session["bar_id"],
+            order_id,
+            payload.action,
+            order["payment_status"],
+            target,
+            session["role"],
+            payload.reason,
+            timestamp,
+        ),
     )
     updated = await db.fetch_one(
         f"SELECT {ORDER_COLUMNS} FROM orders WHERE id = ? AND bar_id = ?",

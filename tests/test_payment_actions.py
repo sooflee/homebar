@@ -1,0 +1,555 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from auth import hash_shift_code
+from local_db import LocalDatabase
+from main import create_app
+
+SECRET = "test-session-secret"
+NOW = "2026-12-21T00:00:00Z"
+UUID4_HEX = re.compile(r"^[0-9a-f]{32}$")
+TIMESTAMP_Z = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+ORDER_KEYS = {
+    "id",
+    "guest_name",
+    "status",
+    "payment_status",
+    "total_cents",
+    "note",
+    "created_at",
+    "updated_at",
+    "items",
+}
+PAYMENT_EVENT_KEYS = {
+    "id",
+    "bar_id",
+    "order_id",
+    "action",
+    "from_status",
+    "to_status",
+    "actor_role",
+    "reason",
+    "created_at",
+}
+
+
+@pytest.fixture(autouse=True)
+def session_secret_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SESSION_SECRET", SECRET)
+
+
+def _client(db: LocalDatabase) -> TestClient:
+    app = create_app()
+    app.state.db = db
+    return TestClient(app)
+
+
+def _insert_bar(
+    db: LocalDatabase,
+    bar_id: str,
+    slug: str,
+    *,
+    name: str = "My Bar",
+    payments_enabled: int = 1,
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (bar_id, slug, name, "Cocktails at home", "USD", payments_enabled, NOW, NOW),
+        )
+    )
+
+
+def _insert_shift_code(
+    db: LocalDatabase, bar_id: str, code: str, role: str = "bartender"
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO shift_codes (id, bar_id, code_hash, label, role, created_by, "
+            "created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL)",
+            (f"shift-{bar_id}-{role}", bar_id, hash_shift_code(code), role, role, NOW),
+        )
+    )
+
+
+def _staff_client(db: LocalDatabase, code: str) -> TestClient:
+    client = _client(db)
+    response = client.post("/api/staff/session", json={"code": code})
+    assert response.status_code == 200
+    return client
+
+
+def _insert_order(
+    db: LocalDatabase,
+    order_id: str,
+    bar_id: str,
+    *,
+    status: str = "pending",
+    guest_name: str = "Guest",
+    guest_token: str = "token",
+    created_at: str = NOW,
+    updated_at: str | None = None,
+    total_cents: int = 0,
+    payment_status: str = "unpaid",
+    note: str = "",
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
+            "total_cents, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                order_id,
+                bar_id,
+                guest_token,
+                guest_name,
+                status,
+                payment_status,
+                total_cents,
+                note,
+                created_at,
+                updated_at or created_at,
+            ),
+        )
+    )
+
+
+def _insert_item(
+    db: LocalDatabase,
+    item_id: str,
+    order_id: str,
+    *,
+    drink_name: str = "Negroni",
+    unit_price_cents: int = 1200,
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO order_items (id, order_id, drink_id, drink_name, unit_price_cents, "
+            "quantity, note) VALUES (?, ?, NULL, ?, ?, 1, '')",
+            (item_id, order_id, drink_name, unit_price_cents),
+        )
+    )
+
+
+def _insert_event(
+    db: LocalDatabase, event_id: str, order_id: str, status: str, actor_role: str = "guest"
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (event_id, order_id, status, actor_role, NOW),
+        )
+    )
+
+
+def _assert_single_payment_event(
+    db: LocalDatabase,
+    *,
+    bar_id: str,
+    order_id: str,
+    action: str,
+    to_status: str,
+    actor_role: str,
+    reason: str,
+    created_at: str,
+) -> None:
+    events = asyncio.run(db.fetch_all("SELECT * FROM payment_events"))
+    assert len(events) == 1
+    event = events[0]
+    assert set(event) == PAYMENT_EVENT_KEYS
+    assert UUID4_HEX.match(event["id"])
+    assert event["bar_id"] == bar_id
+    assert event["order_id"] == order_id
+    assert event["action"] == action
+    assert event["from_status"] == "unpaid"
+    assert event["to_status"] == to_status
+    assert event["actor_role"] == actor_role
+    assert event["reason"] == reason
+    assert event["created_at"] == created_at
+
+
+def _post_json_ascii(client: TestClient, path: str, body: dict):
+    """Send JSON with ``\\uXXXX`` escapes (httpx's json= uses ensure_ascii=False)."""
+    return client.post(
+        path,
+        content=json.dumps(body).encode("ascii"),
+        headers={"Content-Type": "application/json"},
+    )
+
+
+def test_comp_and_void_from_unpaid_update_order_and_append_audit_event(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0001", "bartender")
+    _insert_order(
+        db,
+        "order-comp",
+        "bar-1",
+        status="accepted",
+        guest_name="Alex",
+        guest_token="guest-secret-token",
+        created_at="2026-12-21T00:00:01Z",
+        total_cents=2400,
+        note="No ice",
+        payment_status="unpaid",
+    )
+    _insert_item(db, "item-comp", "order-comp")
+    _insert_event(db, "event-comp", "order-comp", "accepted", "bartender")
+    client = _staff_client(db, "BAR1-CODE-0001")
+
+    response = client.post(
+        "/api/staff/orders/order-comp/payment",
+        json={"action": "comp", "reason": "  spilled drink  "},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == ORDER_KEYS
+    assert body["id"] == "order-comp"
+    assert body["payment_status"] == "comped"
+    assert body["status"] == "accepted"
+    assert body["guest_name"] == "Alex"
+    assert body["total_cents"] == 2400
+    assert body["note"] == "No ice"
+    assert body["created_at"] == "2026-12-21T00:00:01Z"
+    assert TIMESTAMP_Z.match(body["updated_at"])
+    assert body["updated_at"] != "2026-12-21T00:00:01Z"
+    assert [item["id"] for item in body["items"]] == ["item-comp"]
+    assert "guest_token" not in response.text
+    assert "bar_id" not in response.text
+
+    order = asyncio.run(
+        db.fetch_one("SELECT * FROM orders WHERE id = 'order-comp'")
+    )
+    assert order is not None
+    assert order["payment_status"] == "comped"
+    assert order["status"] == "accepted"
+    assert order["total_cents"] == 2400
+    assert order["note"] == "No ice"
+    assert order["guest_name"] == "Alex"
+    assert order["guest_token"] == "guest-secret-token"
+    assert order["created_at"] == "2026-12-21T00:00:01Z"
+    assert order["updated_at"] == body["updated_at"]
+    _assert_single_payment_event(
+        db,
+        bar_id="bar-1",
+        order_id="order-comp",
+        action="comp",
+        to_status="comped",
+        actor_role="bartender",
+        reason="spilled drink",
+        created_at=body["updated_at"],
+    )
+    events = asyncio.run(
+        db.fetch_all("SELECT status FROM order_events WHERE order_id = 'order-comp'")
+    )
+    assert [event["status"] for event in events] == ["accepted"]
+
+    guest = _client(db)
+    status_history = guest.get(
+        "/api/bars/my-bar/orders/order-comp", params={"guest_token": "guest-secret-token"}
+    ).json()["status_history"]
+    assert [entry["status"] for entry in status_history] == ["accepted"]
+
+    _insert_order(db, "order-void", "bar-1", status="pending", payment_status="unpaid")
+    voided = client.post(
+        "/api/staff/orders/order-void/payment", json={"action": "void"}
+    )
+    assert voided.status_code == 200
+    assert voided.json()["payment_status"] == "void"
+    rows = asyncio.run(
+        db.fetch_all("SELECT * FROM payment_events ORDER BY created_at ASC, rowid ASC")
+    )
+    assert len(rows) == 2
+    assert rows[1]["order_id"] == "order-void"
+    assert rows[1]["action"] == "void"
+    assert rows[1]["from_status"] == "unpaid"
+    assert rows[1]["to_status"] == "void"
+    assert rows[1]["actor_role"] == "bartender"
+    assert rows[1]["reason"] == ""
+    assert rows[1]["created_at"] == voided.json()["updated_at"]
+
+
+def test_staff_roles_and_admin_can_comp_or_void(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-BARTENDER", "bartender")
+    _insert_shift_code(db, "bar-1", "BAR1-SERVER", "server")
+    bartender = _staff_client(db, "BAR1-BARTENDER")
+    server = _staff_client(db, "BAR1-SERVER")
+
+    for role, client, action, to_status in (
+        ("bartender", bartender, "comp", "comped"),
+        ("server", server, "void", "void"),
+    ):
+        order_id = f"order-{role}"
+        _insert_order(db, order_id, "bar-1", payment_status="unpaid")
+        response = client.post(
+            f"/api/staff/orders/{order_id}/payment", json={"action": action}
+        )
+        assert response.status_code == 200
+        assert response.json()["payment_status"] == to_status
+        event = asyncio.run(
+            db.fetch_one(
+                "SELECT action, actor_role, to_status FROM payment_events WHERE order_id = ?",
+                (order_id,),
+            )
+        )
+        assert event is not None
+        assert event["action"] == action
+        assert event["actor_role"] == role
+        assert event["to_status"] == to_status
+
+    admin = _client(db)
+    signup = admin.post(
+        "/api/auth/signup",
+        json={
+            "email": "host@example.com",
+            "password": "correct horse",
+            "bar_name": "Admin Bar",
+            "slug": "admin-bar",
+        },
+    )
+    assert signup.status_code == 201
+    admin_bar_id = signup.json()["bar"]["id"]
+    _insert_order(db, "order-admin", admin_bar_id, payment_status="unpaid")
+    response = admin.post(
+        "/api/staff/orders/order-admin/payment",
+        json={"action": "comp", "reason": "host comp"},
+    )
+    assert response.status_code == 200
+    assert response.json()["payment_status"] == "comped"
+    event = asyncio.run(
+        db.fetch_one(
+            "SELECT * FROM payment_events WHERE order_id = 'order-admin'"
+        )
+    )
+    assert event is not None
+    assert event["bar_id"] == admin_bar_id
+    assert event["action"] == "comp"
+    assert event["actor_role"] == "admin"
+    assert event["reason"] == "host comp"
+
+
+def test_invalid_payment_transitions_return_409_without_writes(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0003")
+    client = _staff_client(db, "BAR1-CODE-0003")
+
+    created_at = "2026-01-01T00:00:00Z"
+    order_ids: list[str] = []
+    for index, status in enumerate(("not_required", "paid", "comped", "void")):
+        for action in ("comp", "void"):
+            order_id = f"order-{index}-{action}"
+            order_ids.append(order_id)
+            _insert_order(
+                db,
+                order_id,
+                "bar-1",
+                payment_status=status,
+                created_at=created_at,
+                updated_at=created_at,
+            )
+            _insert_event(db, f"event-{index}-{action}", order_id, "pending")
+            response = client.post(
+                f"/api/staff/orders/{order_id}/payment", json={"action": action}
+            )
+            assert response.status_code == 409
+            assert response.json() == {"detail": "Invalid payment transition"}
+            order = asyncio.run(
+                db.fetch_one(
+                    "SELECT payment_status, updated_at FROM orders WHERE id = ?",
+                    (order_id,),
+                )
+            )
+            assert order is not None
+            assert order["payment_status"] == status
+            assert order["updated_at"] == created_at
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
+    assert (
+        asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM order_events"))["n"]
+        == len(order_ids)
+    )
+
+
+def test_unknown_or_cross_bar_order_returns_404(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_bar(db, "bar-2", "other-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0004")
+    _insert_order(
+        db,
+        "order-other",
+        "bar-2",
+        payment_status="unpaid",
+        created_at="2026-01-01T00:00:00Z",
+    )
+    client = _staff_client(db, "BAR1-CODE-0004")
+
+    for order_id in ("order-other", "missing-order"):
+        response = client.post(
+            f"/api/staff/orders/{order_id}/payment", json={"action": "comp"}
+        )
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Order not found"}
+
+    order = asyncio.run(
+        db.fetch_one(
+            "SELECT payment_status, updated_at FROM orders WHERE id = 'order-other'"
+        )
+    )
+    assert order is not None
+    assert order["payment_status"] == "unpaid"
+    assert order["updated_at"] == "2026-01-01T00:00:00Z"
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
+
+
+def test_payment_action_validates_body_and_rejects_non_utf8(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0005")
+    _insert_order(
+        db,
+        "order-1",
+        "bar-1",
+        payment_status="unpaid",
+        created_at="2026-01-01T00:00:00Z",
+    )
+    anonymous = _client(db)
+    response = anonymous.post(
+        "/api/staff/orders/order-1/payment", json={"action": "comp"}
+    )
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Not authenticated"}
+
+    client = _staff_client(db, "BAR1-CODE-0005")
+    for payload in (
+        {},
+        {"action": "refund"},
+        {"action": "comp", "reason": "x" * 201},
+        {"action": "comp", "reason": 123},
+    ):
+        response = client.post("/api/staff/orders/order-1/payment", json=payload)
+        assert response.status_code == 422
+
+    non_utf8 = _post_json_ascii(
+        client, "/api/staff/orders/order-1/payment", {"action": "comp", "reason": "\ud800"}
+    )
+    assert non_utf8.status_code == 422
+    assert non_utf8.json() == {"detail": "Invalid UTF-8 string"}
+
+    order = asyncio.run(
+        db.fetch_one(
+            "SELECT payment_status, updated_at FROM orders WHERE id = 'order-1'"
+        )
+    )
+    assert order is not None
+    assert order["payment_status"] == "unpaid"
+    assert order["updated_at"] == "2026-01-01T00:00:00Z"
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
+
+
+class _RacingDb:
+    """Run a callback once, after the endpoint reads an order's payment status."""
+
+    def __init__(self, inner: LocalDatabase, on_order_read) -> None:
+        self._inner = inner
+        self._on_order_read = on_order_read
+        self._raced: set[str] = set()
+
+    async def fetch_one(self, sql: str, params=()):
+        row = await self._inner.fetch_one(sql, params)
+        if sql.startswith("SELECT id, bar_id, payment_status FROM orders"):
+            order_id = params[0]
+            if order_id not in self._raced:
+                self._raced.add(order_id)
+                await self._on_order_read(self._inner, order_id)
+        return row
+
+    async def fetch_all(self, sql: str, params=()):
+        return await self._inner.fetch_all(sql, params)
+
+    async def execute(self, sql: str, params=()) -> int:
+        return await self._inner.execute(sql, params)
+
+    async def execute_many(self, statements) -> None:
+        await self._inner.execute_many(statements)
+
+    async def batch(self, statements) -> None:
+        await self._inner.batch(statements)
+
+
+def test_payment_action_does_not_overwrite_concurrent_payment_change(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0006")
+    _insert_order(db, "order-race", "bar-1", payment_status="unpaid")
+    _insert_order(db, "order-race-deleted", "bar-1", payment_status="unpaid")
+
+    async def rival_payment(inner: LocalDatabase, order_id: str) -> None:
+        await inner.execute(
+            "UPDATE orders SET payment_status = 'void', updated_at = ? WHERE id = ?",
+            ("2026-12-21T00:00:05Z", order_id),
+        )
+        await inner.execute(
+            "INSERT INTO payment_events (id, bar_id, order_id, action, from_status, "
+            "to_status, actor_role, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "payment-race",
+                "bar-1",
+                order_id,
+                "void",
+                "unpaid",
+                "void",
+                "bartender",
+                "",
+                "2026-12-21T00:00:05Z",
+            ),
+        )
+
+    async def rival_delete(inner: LocalDatabase, order_id: str) -> None:
+        await inner.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+
+    async def on_read(inner: LocalDatabase, order_id: str) -> None:
+        if order_id == "order-race":
+            await rival_payment(inner, order_id)
+        else:
+            await rival_delete(inner, order_id)
+
+    racing_db = _RacingDb(db, on_read)
+    client = _client(racing_db)
+    login = client.post("/api/staff/session", json={"code": "BAR1-CODE-0006"})
+    assert login.status_code == 200
+
+    response = client.post(
+        "/api/staff/orders/order-race/payment", json={"action": "comp"}
+    )
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Invalid payment transition"}
+    order = asyncio.run(
+        db.fetch_one(
+            "SELECT payment_status, updated_at FROM orders WHERE id = 'order-race'"
+        )
+    )
+    assert order is not None
+    assert order["payment_status"] == "void"
+    assert order["updated_at"] == "2026-12-21T00:00:05Z"
+    events = asyncio.run(db.fetch_all("SELECT id FROM payment_events"))
+    assert [event["id"] for event in events] == ["payment-race"]
+
+    missing = client.post(
+        "/api/staff/orders/order-race-deleted/payment", json={"action": "comp"}
+    )
+    assert missing.status_code == 404
+    assert missing.json() == {"detail": "Order not found"}
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 1

@@ -65,6 +65,14 @@ Free today: `bars.payments_enabled = 0`, orders are created with `payment_status
 modeled now so a payment provider (Stripe / tap-to-pay) can be added later behind the flag.
 No payment provider code exists yet — see `docs/PRD.md` "Payments (designed now, wired later)".
 
+Staff and admins can mark an `unpaid` order as `comped` or `void` via
+`POST /api/staff/orders/{order_id}/payment` (`{action: "comp"|"void", reason?}`, reason
+trimmed and ≤200 chars). The endpoint is bar-scoped, accepts bartender/server shift sessions
+and admin sessions, rejects every other payment transition with 409, and appends one audit
+row to `payment_events` per successful transition (actor role, action, from/to status,
+bounded reason, timestamp). `paid` transitions, refunds, `paid → void`, and provider calls
+remain out of scope; the staff/admin comp/void UI is a follow-up.
+
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
 cents + currency as `$12.50` (or `Free` for 0) and `formatPaymentStatus` maps the stored
 status codes to human labels (`Not required`, `Unpaid`, `Paid`, `Comp`, `Void`). Admin order
