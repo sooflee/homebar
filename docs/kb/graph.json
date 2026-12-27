@@ -781,7 +781,9 @@
       "status": "current",
       "paths": [
         ".github/scripts/merge-gate.sh",
-        ".github/workflows/merge-gate.yml"
+        ".github/workflows/merge-gate.yml",
+        "scripts/merge_policy.py",
+        "tests/test_merge_policy.py"
       ]
     },
     {

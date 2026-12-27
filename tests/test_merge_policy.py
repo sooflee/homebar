@@ -21,13 +21,13 @@ def _load() -> ModuleType:
 
 def test_risk_low_allows_auto_merge_only_for_small_safe_changes() -> None:
     mp = _load()
-    mode, _ = mp.evaluate({"risk:low", "goal:aligned"}, ["src/menu.py"], 120, 30)
+    mode, _ = mp.evaluate({"risk:low", "goal:aligned"}, ["frontend/src/money.ts"], 120, 30)
     assert mode == "low"
     # Agent-declared risk:low cannot bypass protected paths or size limits (#171).
     for path in ("src/auth.py", "migrations/202612231200_x.sql", ".github/workflows/ci.yml"):
-        mode, why = mp.evaluate({"risk:low"}, ["src/menu.py", path], 10, 5)
+        mode, why = mp.evaluate({"risk:low"}, ["frontend/src/money.ts", path], 10, 5)
         assert mode is None and "protected path" in why
-    mode, why = mp.evaluate({"risk:low"}, ["src/menu.py"], 301, 0)
+    mode, why = mp.evaluate({"risk:low"}, ["frontend/src/money.ts"], 301, 0)
     assert mode is None and "301" in why
 
 
@@ -42,8 +42,8 @@ def test_small_safe_risk_med_allows_auto_merge() -> None:
     assert mode == "med"
     assert "under budget" in reason
     # boundary exactly 300 is allowed; 301 requires a human
-    assert mp.evaluate({"risk:med"}, ["src/menu.py"], 300, 0)[0] == "med"
-    mode, why = mp.evaluate({"risk:med"}, ["src/menu.py"], 300, 1)
+    assert mp.evaluate({"risk:med"}, ["frontend/src/money.ts"], 300, 0)[0] == "med"
+    mode, why = mp.evaluate({"risk:med"}, ["frontend/src/money.ts"], 300, 1)
     assert mode is None and "301" in why
 
 
@@ -62,14 +62,14 @@ def test_risk_med_protected_paths_and_high_stay_human() -> None:
         "pyproject.toml",
         "scripts/deploy_gate.py",
     ):
-        mode, why = mp.evaluate({"risk:med"}, ["src/menu.py", path], 10, 5)
+        mode, why = mp.evaluate({"risk:med"}, ["frontend/src/money.ts", path], 10, 5)
         assert mode is None, f"{path} must stay human-merged"
         assert "protected path" in why
-    mode, why = mp.evaluate({"risk:high"}, ["src/menu.py"], 10, 5)
+    mode, why = mp.evaluate({"risk:high"}, ["frontend/src/money.ts"], 10, 5)
     assert mode is None and "human" in why
-    mode, why = mp.evaluate({"goal:aligned"}, ["src/menu.py"], 10, 5)
+    mode, why = mp.evaluate({"goal:aligned"}, ["frontend/src/money.ts"], 10, 5)
     assert mode is None and "missing risk" in why
-    mode, why = mp.evaluate({"risk:low", "risk:med"}, ["src/menu.py"], 10, 5)
+    mode, why = mp.evaluate({"risk:low", "risk:med"}, ["frontend/src/money.ts"], 10, 5)
     assert mode is None and "ambiguous" in why
 
 
@@ -92,12 +92,38 @@ def test_dependabot_requires_risk_low_and_respects_protected_and_size() -> None:
 
 def test_effective_risk_escalates_protected_paths_and_large_low_diffs() -> None:
     mp = _load()
-    assert mp.effective_risk("low", ["src/menu.py"], 100, 50) == "low"
+    assert mp.effective_risk("low", ["frontend/src/money.ts"], 100, 50) == "low"
     assert mp.effective_risk("low", ["src/auth.py"], 1, 1) == "high"
     assert mp.effective_risk("med", [".github/workflows/ci.yml"], 1, 1) == "high"
-    assert mp.effective_risk("low", ["src/menu.py"], 200, 101) == "med"
-    assert mp.effective_risk("high", ["src/menu.py"], 1, 1) == "high"
-    assert mp.effective_risk("bogus", ["src/menu.py"], 1, 1) == "med"
+    assert mp.effective_risk("low", ["frontend/src/money.ts"], 200, 101) == "med"
+    assert mp.effective_risk("high", ["frontend/src/money.ts"], 1, 1) == "high"
+    assert mp.effective_risk("bogus", ["frontend/src/money.ts"], 1, 1) == "med"
+
+
+def test_security_boundary_paths_are_protected() -> None:
+    mp = _load()
+    paths = (
+        "src/routes_public.py",
+        "src/routes_staff.py",
+        "src/routes_admin.py",
+        "src/routes_internal.py",
+        "src/error_logging.py",
+        "src/error_store.py",
+        "src/menu.py",
+        "functions/_lib/security-headers.js",
+        "functions/[[path]].js",
+        "functions/api/[[path]].js",
+        "frontend/public/_headers",
+    )
+    for path in paths:
+        assert mp.is_protected_path(path), f"{path} must be protected"
+        for labels in ({"risk:low"}, {"risk:med"}):
+            mode, why = mp.evaluate(labels, [path], 10, 5)
+            assert mode is None, f"{path} must require a human merge"
+            assert "protected path" in why
+        assert mp.evaluate({"risk:low"}, [path], 10, 5, dependabot=True)[0] is None
+        assert mp.effective_risk("low", [path], 10, 5) == "high"
+        assert mp.effective_risk("med", [path], 10, 5) == "high"
 
 
 def test_merge_gate_retries_when_base_branch_moves() -> None:
