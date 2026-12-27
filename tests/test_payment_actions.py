@@ -537,6 +537,50 @@ def test_payment_action_rolls_back_order_when_audit_insert_fails(
     assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
 
 
+def test_payment_action_does_not_duplicate_audit_row_on_same_action_race(
+    db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import routes_staff
+
+    fixed = "2026-12-21T00:00:00Z"
+    monkeypatch.setattr(routes_staff, "utc_now", lambda: fixed)
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0008")
+    _insert_order(db, "order-same-action", "bar-1", payment_status="unpaid")
+
+    async def rival_comp(inner: LocalDatabase, order_id: str) -> None:
+        await inner.execute(
+            "UPDATE orders SET payment_status = 'comped', updated_at = ? WHERE id = ?",
+            (fixed, order_id),
+        )
+        await inner.execute(
+            "INSERT INTO payment_events (id, bar_id, order_id, action, from_status, "
+            "to_status, actor_role, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                "payment-winner",
+                "bar-1",
+                order_id,
+                "comp",
+                "unpaid",
+                "comped",
+                "bartender",
+                "",
+                fixed,
+            ),
+        )
+
+    client = _client(_RacingDb(db, rival_comp))
+    login = client.post("/api/staff/session", json={"code": "BAR1-CODE-0008"})
+    assert login.status_code == 200
+
+    response = client.post(
+        "/api/staff/orders/order-same-action/payment", json={"action": "comp"}
+    )
+    assert response.status_code == 409
+    events = asyncio.run(db.fetch_all("SELECT id FROM payment_events"))
+    assert [event["id"] for event in events] == ["payment-winner"]
+
+
 def test_payment_action_does_not_overwrite_concurrent_payment_change(
     db: LocalDatabase,
 ) -> None:

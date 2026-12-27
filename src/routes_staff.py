@@ -348,7 +348,8 @@ async def update_staff_order_payment(
                 "to_status, actor_role, reason, created_at) "
                 "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? "
                 "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
-                "AND payment_status = ? AND updated_at = ?)",
+                "AND payment_status = ? AND updated_at = ?) "
+                "AND NOT EXISTS (SELECT 1 FROM payment_events WHERE order_id = ?)",
                 (
                     event_id,
                     session["bar_id"],
@@ -363,6 +364,7 @@ async def update_staff_order_payment(
                     session["bar_id"],
                     target,
                     timestamp,
+                    order_id,
                 ),
             ),
         ]
