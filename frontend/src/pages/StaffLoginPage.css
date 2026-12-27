@@ -8,11 +8,14 @@
   padding: 3rem 1.5rem;
 }
 
-.staff-login .back-link {
+.staff-login .staff-login-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
   margin: 0 0 1rem;
 }
 
-.staff-login .back-link a {
+.staff-login .staff-login-links a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -20,7 +23,7 @@
   font-weight: 600;
 }
 
-.staff-login .back-link a:focus-visible {
+.staff-login .staff-login-links a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
