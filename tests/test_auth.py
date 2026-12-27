@@ -540,3 +540,23 @@ def test_signup_concurrent_duplicate_slug_returns_409(db: LocalDatabase) -> None
     assert response.json() == {"detail": "Slug is already taken"}
     assert _count(db, "bars") == 1
     assert _count(db, "users") == 0
+
+
+def test_signup_trims_slug_whitespace(client: TestClient, db: LocalDatabase) -> None:
+    response = _signup(client, slug="  my-bar\t")
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["bar"]["slug"] == "my-bar"
+    row = asyncio.run(db.fetch_one("SELECT slug FROM bars WHERE id = ?", (body["bar"]["id"],)))
+    assert row is not None
+    assert row["slug"] == "my-bar"
+    assert client.get("/api/bars/my-bar").status_code == 200
+
+
+def test_signup_padded_reserved_slug_is_reserved(client: TestClient, db: LocalDatabase) -> None:
+    response = _signup(client, slug="  admin  ")
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Slug is reserved"}
+    assert _count(db, "bars") == 0

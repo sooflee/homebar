@@ -28,7 +28,9 @@ export default function HostAuthForm({ mode }: { mode: Mode }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
-          isSignup ? { email, password, bar_name: barName, slug } : { email, password },
+          isSignup
+            ? { email, password, bar_name: barName, slug: slug.trim() }
+            : { email, password },
         ),
       })
       if (response.ok) {

@@ -156,6 +156,39 @@ describe('HostAuthForm login redirect', () => {
       expect(screen.getByText('/admin')).toBeTruthy()
     })
   })
+  it('trims leading and trailing whitespace from the signup slug', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    renderLogin('/signup', 'signup')
+
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'host@example.com' },
+    })
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'password123' },
+    })
+    fireEvent.change(screen.getByLabelText('Bar name'), {
+      target: { value: 'Test Bar' },
+    })
+    fireEvent.change(screen.getByLabelText('Slug'), {
+      target: { value: '  test-bar  ' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create bar' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('/admin')).toBeTruthy()
+    })
+    const signupCall = fetchMock.mock.calls.find(
+      ([url]) => url === '/api/auth/signup',
+    )
+    if (!signupCall) throw new Error('Expected a signup request')
+    const body = JSON.parse((signupCall[1] as RequestInit).body as string) as { slug: string }
+    expect(body.slug).toBe('test-bar')
+  })
 })
 
 describe('signed-out admin pages redirect to login with their current admin path', () => {
