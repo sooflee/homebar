@@ -560,6 +560,7 @@ const state = {
   routeResults: [],
   expectTextResolved: [],
   emitErrors: process.env.FAKE_EMIT_ERRORS === '1',
+  emitAbort: process.env.FAKE_EMIT_ABORT === '1',
   failRole: process.env.FAKE_FAIL_ROLE || '',
 }
 
@@ -640,6 +641,15 @@ class FakePage {
       }
       for (const callback of this.handlers.pageerror || []) {
         callback(new Error('page boom'))
+      }
+    }
+    if (state.emitAbort) {
+      for (const callback of this.handlers.requestfailed || []) {
+        callback({
+          method: () => 'GET',
+          url: () => `${state.baseURL.replace(/\/$/, '')}/api/staff/me`,
+          failure: () => ({ errorText: 'net::ERR_ABORTED' }),
+        })
       }
     }
     return { status: () => 200 }
@@ -769,7 +779,7 @@ def _run_embedded_runner(
     artifacts.mkdir()
     state_file = tmp_path / "runner-state.json"
     env = os.environ.copy()
-    for key in ("FAKE_EMIT_ERRORS", "FAKE_FAIL_ROLE"):
+    for key in ("FAKE_EMIT_ERRORS", "FAKE_EMIT_ABORT", "FAKE_FAIL_ROLE"):
         env.pop(key, None)
     env.update(
         {
@@ -837,6 +847,23 @@ def test_playwright_runner_executes_steps_and_records_errors(tmp_path: Path) -> 
     assert "press:Enter" in state["actions"]
     assert "expect_text:Order placed" in state["actions"]
     assert "expect_role:heading:Order queue" in state["actions"]
+
+
+def test_playwright_runner_ignores_aborted_requests(tmp_path: Path) -> None:
+    scenario = _scenario(
+        "staff-walk-up-order",
+        steps=[{"action": "goto", "url": "/staff"}],
+    )
+    artifact, _state = _run_embedded_runner(
+        tmp_path,
+        [scenario],
+        base_url="http://127.0.0.1:4173",
+        extra_env={"FAKE_EMIT_ERRORS": "1", "FAKE_EMIT_ABORT": "1"},
+    )
+    assert artifact["networkErrors"] == [
+        "500 GET /api/broken",
+        "FAILED POST /api/fail net::ERR_FAILED",
+    ]
 
 
 def test_playwright_runner_expect_text_ignores_hidden_option_before_visible_text(

@@ -9,7 +9,29 @@
   </head>
   <body>
     <div id="app" class="app">
-      <div class="boot">Loading mission control…</div>
+      <div class="boot boot-launch" role="status" aria-live="polite">
+        <div class="boot-card">
+          <div class="launch-scene" aria-hidden="true">
+            <span class="launch-stars"></span>
+            <span class="launch-orbit"></span>
+            <span class="rocket-wrap">
+              <svg class="rocket" viewBox="0 0 64 104" aria-hidden="true">
+                <path class="rocket-flame" d="M24 74h16l-3.2 10.5L32 100l-4.8-15.5z" />
+                <path class="rocket-fin" d="M14 50 4 68v13l10-8zM50 50l10 18v13l-10-8z" />
+                <path class="rocket-body" d="M32 3c-11 10-17 26-17 45v22h34V48C49 29 43 13 32 3z" />
+                <path class="rocket-nose" d="M32 3c5.4 5 9.3 12.2 11.6 21H20.4C22.7 15.2 26.6 8 32 3z" />
+                <circle class="rocket-window" cx="32" cy="39" r="7.5" />
+                <path class="rocket-band" d="M16 62h32v7H16z" />
+              </svg>
+            </span>
+            <span class="launch-pad"></span>
+          </div>
+          <h1 class="boot-title">Agent Ops</h1>
+          <p class="boot-sub">Loading mission control…</p>
+          <small>Fetching GitHub state, production health, scheduler plan…</small>
+          <div class="boot-progress" aria-hidden="true"><i></i></div>
+        </div>
+      </div>
     </div>
     <script type="module" src="/app.js"></script>
   </body>

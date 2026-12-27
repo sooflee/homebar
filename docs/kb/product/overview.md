@@ -19,7 +19,13 @@ deployment — bars are isolated by slug and staff sessions.
 ## Flow
 
 1. Host signs up, gets a bar slug, adds menu and creates shift codes.
-2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. Staff can also
+2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. If a drink becomes
+   unavailable while it is in a guest's cart, `POST /api/bars/{slug}/orders` returns `409`
+   with a named `detail` (`<Name> is not available`, or `<A> and <B> are not available` for
+   several items) plus `unavailable_drink_ids`; the guest menu removes those cart lines, shows
+   `<detail>. Removed from cart.`, refreshes the menu so the drink renders as `Sold out`, and
+   disables `Place order` when the cart is empty. Responses without `unavailable_drink_ids`
+   (such as legacy or generic errors) leave the cart unchanged. Staff can also
    create a walk-up order for a guest from `/staff/queue` using the inline "New walk-up order"
    form (optional guest name, available menu drinks and quantities, plus optional order and
    per-drink notes such as table numbers or "no ice"). After a walk-up order is created, the

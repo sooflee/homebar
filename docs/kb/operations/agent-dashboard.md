@@ -39,6 +39,13 @@ make dashboard            # → http://127.0.0.1:4310
     `run_security_audit`, `run_error_monitor`, `run_conflict_repair`, plus per-PR
     `retry_fix`, `rerun_review`, `rerun_alignment`, `repair_conflict_pr` — dispatch via `gh
     workflow run` (PR must be open).
+- Initial load shows a mission-control launch card (starfield, hovering rocket, progress bar);
+  when `/api/state` arrives the rocket flies upward before the dashboard appears (reduced-motion
+  users get a quick reveal without animation).
+- The **Local sync** button (`GET /api/sync-status`) fetches `origin/main`, compares the local
+  checkout (`ahead`/`behind`/dirty count), and warns when local `main` is at or above
+  `DASHBOARD_BEHIND_WARN` commits behind (default 10). It shows a small notice for smaller
+  drift and never mutates the working tree.
 - The page auto-refreshes every 10 seconds with a countdown; it pauses when the tab is
   hidden, while you are interacting (5s after pointer/keyboard input), or while an action is
   running. The server caches state for 4 seconds (auxiliary production/workflow data 30s;
@@ -63,7 +70,7 @@ make dashboard            # → http://127.0.0.1:4310
 | **Backlog — do we need it?** | open `spec:ready-for-review` (not approved) issues + raw `idea` issues without a spec | Header has **✓ Approve spec & build all (N)** (confirm dialog; adds `spec:approved` to every waiting spec, disabled at 0). Each item asks **"Do we need this feature?"** with the spec's Problem excerpt and goal ids (from the spec comment / issue body; G1–G8), source badge (Scout / UX simulation / Goal gap / Security / Idea), lane + goal chips, age. Buttons: specs → ✓ Approve spec & build (`spec:approved`), ↻ Regenerate (`groom`), ✕ Not now (decline & close); raw ideas → ✓ Yes — draft spec (`groom`), ✕ Not now. Errors show in a banner; state refreshes after each action. Empty state explains the daily Scout/UX cadence and links to GitHub issues. |
 | **Needs you** | labels + derived state | Complete human queue: goal-confirmation/revision/agent:needs-human blockers, **ready risk med/high merges** (clean + aligned + all checks green), **failing checks with no active Fix checks run**, **stale production deploy / failed health check**, and **specs awaiting approval**; each with link and relevant action buttons. Plain conflicts handled by Conflict repair are not listed until the agent fails (`agent:needs-human`) |
 | **Latest build pipeline** | latest non-skipped `Build spec` run + step statuses | Verification checklist for the most recent build: implement → `make check` → repro gate → Playwright e2e → open PR → review loop → goal alignment (✓/✗/•/–), current step chip (`now: ...`) while running, run conclusion + link; graceful "starting" message when steps are not posted yet |
-| **Goals** | `docs/GOALS.md` phase + DoD + `docs/kb/graph.json` + git history | G1–G8 with status colors/capability breakdown, Phase 2 DoD progress + checklist, and a **staleness warning** when `docs/GOALS.md` is ≥5 commits behind HEAD (shows commits since last change) |
+| **Goals** | `docs/GOALS.md` phases + DoD + `docs/kb/graph.json` + git history | Current phase badge and phase roadmap (completed / current / upcoming), G1–G8 with status colors/capability breakdown, Phase 2 DoD progress + checklist, and a **staleness warning** when `docs/GOALS.md` is ≥5 commits behind HEAD (shows commits since last change) |
 | **PM plan — what's next** | open issues + labels + PRs + graph `depends_on` + Scheduler `--dry-run` | Grouped collapsible sections (Needs you / Active-ready / Waiting-backlog) with Scheduler blocker detail naming the blocking PRs/paths (e.g. `PR #90 touches frontend/...`), summary chips over all open issues |
 | **Throughput & run time** | workflow runs (last 7d + current month) + merged PRs | Runs, success %, Actions minutes, per-workflow bars, **monthly Actions minutes vs 2,000 Free cap** (approx, from runs), 7-day daily sparkline, merged PRs (7d) split auto-merge vs human, average PR→merge, fix runs / conflict repairs. LLM token cost is still not instrumented (billed separately by DeepSeek) |
 | **Recent activity** | last 12 non-skipped workflow runs | Newest runs first (workflow, event, title, ✓/✗/•, relative time, link). Zero-job `pull_request` failure stubs from `GITHUB_TOKEN`-created agent branches are hidden |

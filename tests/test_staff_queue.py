@@ -741,7 +741,10 @@ def test_staff_create_order_rejects_bad_items_unavailable_and_cross_bar_drinks(
         json={"items": [{"drink_id": "drink-unavailable", "quantity": 1}]},
     )
     assert unavailable.status_code == 409
-    assert unavailable.json() == {"detail": "Drink is not available"}
+    assert unavailable.json() == {
+        "detail": "Lager is not available",
+        "unavailable_drink_ids": ["drink-unavailable"],
+    }
     assert _counts(db) == (0, 0, 0)
 
     mixed = client.post(

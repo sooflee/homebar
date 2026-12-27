@@ -144,8 +144,11 @@ the visible text, styling, disabled state, and click behavior unchanged:
   `.visually-hidden` span, so the heading's accessible name is e.g. `Riley placed 12/26/2026,
   3:31:47 AM`; action labels use the same detail (`Accept order for Riley placed 12/26/2026,
   3:31:47 AM`). If the formatted times also match, `#<first 6 id chars>` is appended to make
-  the names distinct. The single visible `<time>` line stays directly beneath the heading, so
-  the timestamp is not shown twice. Visible button text stays `Accept` / `Cancel` /
+  the names distinct. The single visible `<time>` line stays directly beneath the heading, but
+  for these disambiguated cards it is marked `aria-hidden="true"` so the timestamp is not
+  announced twice (the heading already carries `placed <time>`); unique-name cards keep an
+  unmodified accessible `<time>` line as the single timestamp source. Visible button text
+  stays `Accept` / `Cancel` /
   `Start preparing` / `Mark ready` / `Mark served`, and unique-name orders keep the plain
   heading and `Accept order for <name>` labels.
 - `frontend/src/pages/AdminShiftCodesPage.tsx` revoke actions:
@@ -179,7 +182,11 @@ again links have distinct accessible names`, plus `frontend/e2e/staff-queue.spec
 `same-name queue cards have distinct headings and action names`). Two menu rows with the same
 name or non-queue rows with identical guest name, items, and creation time still share a name
 by design; disambiguating those is a possible follow-up. Staff queue cards with the same guest
-name (or multiple unnamed `Guest` orders) are disambiguated as described above.
+name (or multiple unnamed `Guest` orders) are disambiguated as described above; unit coverage
+of the `aria-hidden` `<time>` (duplicate-name vs unique-name) lives in
+`frontend/src/test/StaffQueuePage.test.tsx` (`hides the duplicate visible timestamp from
+assistive tech on same-name cards only`), and the staff queue e2e specs assert the same
+attribute split.
 
 ## Guest phone touch targets (44x44 CSS px)
 
