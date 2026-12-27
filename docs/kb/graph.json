@@ -228,8 +228,23 @@
     {
       "id": "cap:payment-display",
       "type": "capability",
-      "label": "Payment-ready price and payment-status display",
-      "status": "done"
+      "label": "Payment-ready price and payment-status display (admin order history and guest menu/orders, guest display gated on payments_enabled)",
+      "status": "done",
+      "paths": [
+        "frontend/src/money.ts",
+        "frontend/src/pages/AdminOrdersPage.tsx",
+        "frontend/src/pages/GuestOrdersPage.tsx",
+        "frontend/src/pages/GuestOrdersPage.css",
+        "frontend/src/GuestMenu.tsx",
+        "frontend/src/GuestMenu.css",
+        "frontend/src/test/money.test.ts",
+        "frontend/src/test/AdminOrdersPage.test.tsx",
+        "frontend/src/test/GuestOrdersCard.test.tsx",
+        "frontend/src/test/GuestMenu.test.tsx",
+        "frontend/e2e/payment-display.spec.ts",
+        "frontend/e2e/guest-payment-status.spec.ts",
+        "docs/kb/product/overview.md"
+      ]
     },
     {
       "id": "cap:payment-actions",
@@ -792,7 +807,9 @@
       "status": "current",
       "paths": [
         ".github/scripts/merge-gate.sh",
-        ".github/workflows/merge-gate.yml"
+        ".github/workflows/merge-gate.yml",
+        "scripts/merge_policy.py",
+        "tests/test_merge_policy.py"
       ]
     },
     {
@@ -1612,6 +1629,70 @@
       "label": "Phase 1 closure and G8 feature completion",
       "status": "accepted",
       "doc": "docs/kb/decisions/0023-phase-1-closure.md"
+    },
+    {
+      "id": "issue:280",
+      "type": "issue",
+      "label": "Phase 3 payments design ADR",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/280"
+    },
+    {
+      "id": "issue:281",
+      "type": "issue",
+      "label": "Payments table + state machine",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/281"
+    },
+    {
+      "id": "issue:282",
+      "type": "issue",
+      "label": "Provider config seam + admin toggle",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/282"
+    },
+    {
+      "id": "issue:283",
+      "type": "issue",
+      "label": "Guest checkout API",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/283"
+    },
+    {
+      "id": "issue:284",
+      "type": "issue",
+      "label": "Guest pay/status UI",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/284"
+    },
+    {
+      "id": "issue:285",
+      "type": "issue",
+      "label": "Verified webhook",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/285"
+    },
+    {
+      "id": "issue:286",
+      "type": "issue",
+      "label": "Staff comp/void actions",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/286"
+    },
+    {
+      "id": "issue:287",
+      "type": "issue",
+      "label": "Payment e2e + flag-off regression",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/287"
+    },
+    {
+      "id": "issue:288",
+      "type": "issue",
+      "label": "Phase 3 production readiness and exit review (guest payments)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/288",
+      "doc": "docs/kb/operations/phase3-payments-readiness.md"
     }
   ],
   "edges": [
@@ -3664,6 +3745,61 @@
       "from": "decision:0023-phase-1-closure",
       "to": "decision:0017-phase-1-exit-review",
       "rel": "affects"
+    },
+    {
+      "from": "issue:288",
+      "to": "issue:280",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:288",
+      "to": "issue:281",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:288",
+      "to": "issue:282",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:288",
+      "to": "issue:283",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:288",
+      "to": "issue:284",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:288",
+      "to": "issue:285",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:288",
+      "to": "issue:286",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:288",
+      "to": "issue:287",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:288",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:288",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:stripe-payments",
+      "to": "issue:288",
+      "rel": "tracked_by"
     }
   ]
 }

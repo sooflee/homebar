@@ -183,3 +183,18 @@ test('touch targets: menu manager Available checkbox is at least 44x44 and keybo
     await screenshot(page, `touch-targets-menu-manager-${viewport.width}.png`)
   }
 })
+
+test('touch targets: staff sign-in links are at least 44x44 at 390 and 320', async ({ page }) => {
+  for (const viewport of MOBILE_VIEWPORTS) {
+    await page.setViewportSize(viewport)
+    await page.goto('/staff')
+    await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible()
+    await expectMinTarget(page, page.getByRole('link', { name: 'Back to Homebar' }))
+    await expectMinTarget(page, page.getByRole('link', { name: 'Host log in' }))
+    const fitsViewport = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    )
+    expect(fitsViewport).toBe(true)
+    await screenshot(page, `touch-targets-staff-login-${viewport.width}.png`)
+  }
+})

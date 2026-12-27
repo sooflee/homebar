@@ -3,8 +3,10 @@
 
 - risk:low: auto-merge after review + goal alignment + green checks.
 - risk:med: also auto-merge when the diff is <= MED_MAX_CHANGED_LINES and touches no
-  protected path (auth/session, database core, worker/deps, migrations, workflows/scripts,
-  deploy/CI config, goals, lockfiles/package manifests). Otherwise a human merges it.
+  protected path (auth/session, route handlers, error/rate-limit stores, menu queries,
+  database core, worker/deps, migrations, workflows/scripts, edge Functions, public
+  security headers, deploy/CI config, goals, lockfiles/package manifests). Otherwise a
+  human merges it.
 - risk:high: always a human merge.
 - dependabot PRs: risk:low only (CI checks are enough; AI review/alignment can't run).
 
@@ -22,10 +24,18 @@ MED_MAX_CHANGED_LINES = 300
 PROTECTED_PATHS = {
     "src/auth.py",
     "src/routes_auth.py",
+    "src/routes_public.py",
+    "src/routes_staff.py",
+    "src/routes_admin.py",
+    "src/routes_internal.py",
+    "src/error_logging.py",
+    "src/error_store.py",
+    "src/menu.py",
     "src/db.py",
     "src/deps.py",
     "src/worker.py",
     "src/security_headers.py",
+    "frontend/public/_headers",
     "wrangler.jsonc",
     "docs/GOALS.md",
     "frontend/package.json",
@@ -35,7 +45,7 @@ PROTECTED_PATHS = {
     "scripts/deploy_gate.py",
     "scripts/merge_policy.py",
 }
-PROTECTED_PREFIXES = (".github/", "migrations/")
+PROTECTED_PREFIXES = (".github/", "migrations/", "functions/")
 
 
 def is_protected_path(path: str) -> bool:

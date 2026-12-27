@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import FeedbackForm from './FeedbackForm'
 import { trackFunnelEvent } from './funnelAnalytics'
 import { getGuestToken } from './guestToken'
-import { formatMoney } from './money'
+import { formatMoney, paymentStatusLabel } from './money'
 import { statusLabel } from './orderStatus'
 import { useModalDialog } from './useModalDialog'
 import { usePageTitle } from './usePageTitle'
@@ -55,6 +55,7 @@ type PlacedOrderItem = {
 type PlacedOrder = {
   id: string
   status: string
+  payment_status: string
   total_cents: number
   guest_name: string
   note: string
@@ -103,7 +104,15 @@ function parseReorderOrder(data: unknown): ReorderOrder | null {
 
 function parsePlacedOrder(data: unknown): PlacedOrder {
   if (typeof data !== 'object' || data === null) {
-    return { id: '', status: '', total_cents: 0, guest_name: '', note: '', items: [] }
+    return {
+      id: '',
+      status: '',
+      payment_status: '',
+      total_cents: 0,
+      guest_name: '',
+      note: '',
+      items: [],
+    }
   }
   const order = data as Record<string, unknown>
   const items: PlacedOrderItem[] = []
@@ -129,6 +138,7 @@ function parsePlacedOrder(data: unknown): PlacedOrder {
   return {
     id: typeof order.id === 'string' ? order.id : '',
     status: typeof order.status === 'string' ? order.status : '',
+    payment_status: typeof order.payment_status === 'string' ? order.payment_status : '',
     total_cents:
       typeof order.total_cents === 'number' && Number.isFinite(order.total_cents)
         ? order.total_cents
@@ -330,7 +340,7 @@ function GuestMenu({ slug }: { slug: string }) {
       <main className="menu-error">
         <h1>Bar not found</h1>
         <p>
-          We couldn&apos;t find a bar at this link. Check the link for typos, or{' '}
+          We couldn&apos;t find a bar at this link. Check the link for typos, or use{' '}
           <Link to="/">Back to Homebar</Link>.
         </p>
       </main>
@@ -496,6 +506,11 @@ function GuestMenu({ slug }: { slug: string }) {
           <h2>Order placed</h2>
           <p>Status: {statusLabel(placedOrder.status)}</p>
           <p>Total: {formatMoney(placedOrder.total_cents, menu.bar.currency)}</p>
+          {menu.bar.payments_enabled && placedOrder.payment_status && (
+            <p className="order-success-payment">
+              {paymentStatusLabel(placedOrder.payment_status)}
+            </p>
+          )}
           {placedOrder.guest_name && (
             <p className="order-success-guest">Guest: {placedOrder.guest_name}</p>
           )}

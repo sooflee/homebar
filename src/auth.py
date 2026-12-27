@@ -264,6 +264,10 @@ def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
+def normalize_slug(slug: str) -> str:
+    return slug.strip()
+
+
 def is_valid_email(email: str) -> bool:
     return (
         len(email) <= 254

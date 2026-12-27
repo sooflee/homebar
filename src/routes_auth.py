@@ -26,6 +26,7 @@ from auth import (
     is_valid_slug,
     load_admin_session,
     normalize_email,
+    normalize_slug,
     session_secret,
     sign_session,
     utc_now,
@@ -104,7 +105,7 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
 
     email = normalize_email(payload.email)
     bar_name = payload.bar_name.strip()
-    slug = payload.slug
+    slug = normalize_slug(payload.slug)
     if not is_valid_email(email):
         return JSONResponse({"detail": "Invalid email"}, status_code=422)
     if not 8 <= len(payload.password) <= 128 or not is_utf8_encodable(payload.password):
