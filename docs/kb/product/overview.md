@@ -28,7 +28,9 @@ deployment — bars are isolated by slug and staff sessions.
    (such as legacy or generic errors) leave the cart unchanged. Staff can also
    create a walk-up order for a guest from `/staff/queue` using the inline "New walk-up order"
    form (optional guest name, available menu drinks and quantities, plus optional order and
-   per-drink notes such as table numbers or "no ice"). After a walk-up order is created, the
+   per-drink notes such as table numbers or "no ice"). The draft total shows a formatted zero
+   (`$0.00`) until an item is selected; `Free` appears only for an actual zero-priced
+   selection. After a walk-up order is created, the
    queue shows a `role="status"` confirmation (`Order added for <name>` or `Guest`), scrolls
    the new card into view once and focuses/highlights its heading, while keeping the
    oldest-first serving order. The confirmation and new-card highlight clear after a local
@@ -81,7 +83,8 @@ bounded reason, timestamp). `paid` transitions, refunds, `paid → void`, and pr
 remain out of scope; the staff/admin comp/void UI is a follow-up.
 
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
-cents + currency as `$12.50` (or `Free` for 0), `formatPaymentStatus` maps the stored
+cents + currency as `$12.50` (or `Free` for 0; `formatMoneyAmount` formats the exact amount
+including `$0.00`), `formatPaymentStatus` maps the stored
 status codes to human labels (`Not required`, `Unpaid`, `Paid`, `Comp`, `Void`), and
 `paymentStatusLabel` renders those labels behind a visible `Payment:` prefix (e.g.
 `Payment: Not required`), falling back to the raw status for unrecognized codes. Admin order

@@ -31,9 +31,15 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
   await expect(form.getByText('Margarita', { exact: true })).toBeVisible()
   await expect(form.getByText('House Lager', { exact: true })).toHaveCount(0)
 
+  await expect(form.locator('.walkup-total')).toHaveText('Total: $0.00')
+  await expect(form.getByRole('button', { name: 'Submit order' })).toBeDisabled()
+  await screenshot(page, 'staff-walkup-empty-total.png')
+
+  await form.getByLabel('Quantity for Sparkling Water').fill('1')
+  await expect(form.locator('.walkup-total')).toHaveText('Total: Free')
+
   await form.getByLabel('Guest name (optional)').fill(guestName)
   await form.getByLabel('Quantity for Margarita').fill('2')
-  await form.getByLabel('Quantity for Sparkling Water').fill('1')
   await form.getByLabel('Order note (optional)').fill('Table 3 — no ice')
   await form.getByLabel('Note for Margarita (optional)').fill('No ice, extra lime')
   await expect(form).toContainText('$22.00')

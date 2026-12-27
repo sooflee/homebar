@@ -1,0 +1,301 @@
+"""Server-side payment state machine and bar-scoped persistence helpers.
+
+Worker-safe: uses only the ``Database`` protocol (never ``sqlite3``/``local_db``) and
+raises FastAPI ``HTTPException`` so future routes can propagate them directly. No payment
+provider calls, checkout sessions, or secrets live here.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import uuid4
+
+from fastapi import HTTPException
+
+from auth import utc_now
+from db import Database
+
+PAYMENT_STATUSES = frozenset({"unpaid", "paid", "comped", "void"})
+PAYMENT_TO_ORDER_STATUS = {
+    "unpaid": "unpaid",
+    "paid": "paid",
+    "comped": "comped",
+    "void": "void",
+}
+ALLOWED_PAYMENT_TRANSITIONS = {
+    "unpaid": frozenset({"paid", "comped", "void"}),
+    "paid": frozenset(),
+    "comped": frozenset(),
+    "void": frozenset(),
+}
+
+_PAYMENT_COLUMNS = (
+    "id, bar_id, order_id, amount_cents, currency, status, provider, "
+    "provider_payment_id, provider_checkout_session_id, idempotency_key, "
+    "created_at, updated_at"
+)
+
+
+async def fetch_payment(db: Database, bar_id: str, payment_id: str) -> dict[str, Any] | None:
+    """Return the bar's payment row, or ``None`` for a missing/other-bar payment."""
+    return await db.fetch_one(
+        f"SELECT {_PAYMENT_COLUMNS} FROM payments WHERE id = ? AND bar_id = ?",
+        (payment_id, bar_id),
+    )
+
+
+async def fetch_payment_for_order(
+    db: Database, bar_id: str, order_id: str
+) -> dict[str, Any] | None:
+    """Return the bar's payment for ``order_id``, or ``None`` if missing/other-bar."""
+    return await db.fetch_one(
+        f"SELECT {_PAYMENT_COLUMNS} FROM payments WHERE order_id = ? AND bar_id = ?",
+        (order_id, bar_id),
+    )
+
+
+async def fetch_payment_events(
+    db: Database, bar_id: str, payment_id: str
+) -> list[dict[str, Any]]:
+    """Return a bar's payment events oldest-first (another bar's payment yields ``[]``)."""
+    return await db.fetch_all(
+        "SELECT id, bar_id, payment_id, status, actor_role, provider_event_id, created_at "
+        "FROM payment_events WHERE bar_id = ? AND payment_id = ? "
+        "ORDER BY created_at ASC, rowid ASC",
+        (bar_id, payment_id),
+    )
+
+
+async def create_payment(
+    db: Database,
+    bar_id: str,
+    order_id: str,
+    *,
+    idempotency_key: str,
+    provider: str = "",
+    provider_payment_id: str | None = None,
+    provider_checkout_session_id: str | None = None,
+    actor_role: str = "system",
+    now: str | None = None,
+) -> dict[str, Any]:
+    """Create the order's ``unpaid`` payment plus initial event in one atomic batch."""
+    bar = await db.fetch_one(
+        "SELECT id, currency, payments_enabled FROM bars WHERE id = ?", (bar_id,)
+    )
+    if bar is None or not bar["payments_enabled"]:
+        raise HTTPException(status_code=409, detail="Payments are disabled")
+
+    order = await db.fetch_one(
+        "SELECT id, bar_id, total_cents, payment_status FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, bar_id),
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if not isinstance(idempotency_key, str) or not idempotency_key.strip():
+        raise HTTPException(status_code=422, detail="Idempotency key is required")
+
+    existing = await db.fetch_one(
+        f"SELECT {_PAYMENT_COLUMNS} FROM payments WHERE bar_id = ? AND idempotency_key = ?",
+        (bar_id, idempotency_key),
+    )
+    if existing is not None:
+        if existing["order_id"] == order_id:
+            return existing
+        raise HTTPException(status_code=409, detail="Idempotency key conflict")
+
+    existing_for_order = await db.fetch_one(
+        "SELECT id FROM payments WHERE bar_id = ? AND order_id = ?", (bar_id, order_id)
+    )
+    if existing_for_order is not None:
+        raise HTTPException(status_code=409, detail="Payment already exists")
+
+    if order["payment_status"] != "unpaid":
+        raise HTTPException(status_code=409, detail="Order is not unpaid")
+
+    timestamp = now or utc_now()
+    payment_id = uuid4().hex
+    event_id = uuid4().hex
+    try:
+        await db.batch(
+            [
+                (
+                    "INSERT INTO payments (id, bar_id, order_id, amount_cents, currency, "
+                    "status, provider, provider_payment_id, provider_checkout_session_id, "
+                    "idempotency_key, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, 'unpaid', ?, ?, ?, ?, ?, ?)",
+                    (
+                        payment_id,
+                        bar_id,
+                        order_id,
+                        order["total_cents"],
+                        bar["currency"],
+                        provider,
+                        provider_payment_id,
+                        provider_checkout_session_id,
+                        idempotency_key,
+                        timestamp,
+                        timestamp,
+                    ),
+                ),
+                (
+                    "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+                    "provider_event_id, created_at) VALUES (?, ?, ?, 'unpaid', ?, NULL, ?)",
+                    (event_id, bar_id, payment_id, actor_role, timestamp),
+                ),
+            ]
+        )
+    except Exception as exc:
+        existing = await db.fetch_one(
+            f"SELECT {_PAYMENT_COLUMNS} FROM payments WHERE bar_id = ? AND idempotency_key = ?",
+            (bar_id, idempotency_key),
+        )
+        if existing is not None:
+            if existing["order_id"] == order_id:
+                return existing
+            raise HTTPException(status_code=409, detail="Idempotency key conflict") from None
+        existing_for_order = await db.fetch_one(
+            "SELECT id FROM payments WHERE bar_id = ? AND order_id = ?", (bar_id, order_id)
+        )
+        if existing_for_order is not None:
+            raise HTTPException(status_code=409, detail="Payment already exists") from None
+        message = f"{type(exc).__name__} {exc}".lower()
+        if "unique" in message or "constraint failed" in message or "integrity" in message:
+            raise HTTPException(status_code=409, detail="Payment conflict") from None
+        raise
+    payment = await fetch_payment(db, bar_id, payment_id)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    return payment
+
+
+async def transition_payment(
+    db: Database,
+    bar_id: str,
+    payment_id: str,
+    to_status: str,
+    *,
+    actor_role: str = "system",
+    provider_payment_id: str | None = None,
+    provider_checkout_session_id: str | None = None,
+    provider_event_id: str | None = None,
+    now: str | None = None,
+) -> dict[str, Any]:
+    """Validate and atomically apply a payment transition, mirroring the order status."""
+    payment = await fetch_payment(db, bar_id, payment_id)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    current = payment["status"]
+    if to_status not in PAYMENT_STATUSES or to_status not in ALLOWED_PAYMENT_TRANSITIONS.get(
+        current, frozenset()
+    ):
+        raise HTTPException(status_code=409, detail="Invalid payment transition")
+
+    if provider_event_id is not None:
+        duplicate = await db.fetch_one(
+            "SELECT id FROM payment_events WHERE bar_id = ? AND provider_event_id = ?",
+            (bar_id, provider_event_id),
+        )
+        if duplicate is not None:
+            raise HTTPException(status_code=409, detail="Duplicate provider event")
+
+    timestamp = now or utc_now()
+    event_id = uuid4().hex
+    order_status = PAYMENT_TO_ORDER_STATUS[to_status]
+    statements = [
+        (
+            "UPDATE payments SET status = ?, updated_at = ?, "
+            "provider_payment_id = COALESCE(?, provider_payment_id), "
+            "provider_checkout_session_id = COALESCE(?, provider_checkout_session_id) "
+            "WHERE id = ? AND bar_id = ? AND status = ?",
+            (
+                to_status,
+                timestamp,
+                provider_payment_id,
+                provider_checkout_session_id,
+                payment_id,
+                bar_id,
+                current,
+            ),
+        ),
+        (
+            "UPDATE orders SET payment_status = ?, updated_at = ? "
+            "WHERE id = ? AND bar_id = ? "
+            "AND EXISTS (SELECT 1 FROM payments WHERE id = ? AND bar_id = ? AND status = ?) "
+            "AND NOT EXISTS ("
+            "SELECT 1 FROM payment_events WHERE payment_id = ? AND status = ?)",
+            (
+                order_status,
+                timestamp,
+                payment["order_id"],
+                bar_id,
+                payment_id,
+                bar_id,
+                to_status,
+                payment_id,
+                to_status,
+            ),
+        ),
+        (
+            "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+            "provider_event_id, created_at) "
+            "SELECT ?, ?, ?, ?, ?, ?, ? "
+            "WHERE EXISTS (SELECT 1 FROM payments WHERE id = ? AND bar_id = ? AND status = ?) "
+            "AND NOT EXISTS ("
+            "SELECT 1 FROM payment_events WHERE payment_id = ? AND status = ?)",
+            (
+                event_id,
+                bar_id,
+                payment_id,
+                to_status,
+                actor_role,
+                provider_event_id,
+                timestamp,
+                payment_id,
+                bar_id,
+                to_status,
+                payment_id,
+                to_status,
+            ),
+        ),
+    ]
+    try:
+        await db.batch(statements)
+    except Exception:
+        if provider_event_id is not None:
+            duplicate = await db.fetch_one(
+                "SELECT id FROM payment_events WHERE bar_id = ? AND provider_event_id = ?",
+                (bar_id, provider_event_id),
+            )
+            if duplicate is not None:
+                raise HTTPException(status_code=409, detail="Duplicate provider event") from None
+        if provider_payment_id is not None:
+            conflict = await db.fetch_one(
+                "SELECT p2.id FROM payments p2 JOIN payments p1 ON p1.provider = p2.provider "
+                "WHERE p1.id = ? AND p1.bar_id = ? "
+                "AND p2.provider_payment_id = ? AND p2.id != p1.id",
+                (payment_id, bar_id, provider_payment_id),
+            )
+            if conflict is not None:
+                raise HTTPException(status_code=409, detail="Payment conflict") from None
+        if provider_checkout_session_id is not None:
+            conflict = await db.fetch_one(
+                "SELECT id FROM payments WHERE bar_id = ? AND provider_checkout_session_id = ? "
+                "AND id != ?",
+                (bar_id, provider_checkout_session_id, payment_id),
+            )
+            if conflict is not None:
+                raise HTTPException(status_code=409, detail="Payment conflict") from None
+        raise
+
+    updated = await fetch_payment(db, bar_id, payment_id)
+    event = await db.fetch_one(
+        "SELECT id FROM payment_events WHERE id = ? AND bar_id = ? AND payment_id = ?",
+        (event_id, bar_id, payment_id),
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    if updated["status"] != to_status or event is None:
+        raise HTTPException(status_code=409, detail="Invalid payment transition")
+    return updated

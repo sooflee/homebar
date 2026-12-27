@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { paymentStatusLabel } from '../money'
+import { formatMoney, formatMoneyAmount, paymentStatusLabel } from '../money'
+
+describe('formatMoneyAmount', () => {
+  it('formats exact amounts including zero', () => {
+    expect(formatMoneyAmount(0, 'USD')).toBe('$0.00')
+    expect(formatMoneyAmount(1250, 'USD')).toBe('$12.50')
+  })
+
+  it('falls back to currency code plus amount for invalid currencies', () => {
+    expect(formatMoneyAmount(0, 'NOTACURRENCY')).toBe('NOTACURRENCY 0.00')
+    expect(formatMoneyAmount(1250, 'NOTACURRENCY')).toBe('NOTACURRENCY 12.50')
+  })
+
+  it('keeps formatMoney zero-to-Free behavior', () => {
+    expect(formatMoney(0, 'USD')).toBe('Free')
+    expect(formatMoney(1250, 'USD')).toBe('$12.50')
+  })
+})
 
 describe('paymentStatusLabel', () => {
   it('maps every payment status with a Payment prefix', () => {

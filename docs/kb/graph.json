@@ -248,17 +248,6 @@
       ]
     },
     {
-      "id": "cap:payment-actions",
-      "type": "capability",
-      "label": "Staff/admin comp and void payment actions with audit trail",
-      "status": "done",
-      "paths": [
-        "migrations/202612271800_issue-286_payment_events.sql",
-        "src/routes_staff.py",
-        "tests/test_payment_actions.py"
-      ]
-    },
-    {
       "id": "cap:stripe-payments",
       "type": "capability",
       "label": "Guest payments via Stripe / tap-to-pay",
@@ -1708,6 +1697,28 @@
       "label": "Phase 2 exit review",
       "status": "accepted",
       "doc": "docs/kb/decisions/0024-phase-2-exit-review.md"
+    },
+    {
+      "id": "cap:payments-persistence",
+      "type": "capability",
+      "label": "Payments schema and server-side payment state machine (persistence only, no provider calls)",
+      "status": "done",
+      "paths": [
+        "migrations/202612271800_issue-281_payments.sql",
+        "src/payments.py",
+        "tests/test_payments.py"
+      ]
+    },
+    {
+      "id": "cap:payment-actions",
+      "type": "capability",
+      "label": "Staff/admin comp and void payment actions with audit trail",
+      "status": "done",
+      "paths": [
+        "migrations/202612271800_issue-286_payment_events.sql",
+        "src/routes_staff.py",
+        "tests/test_payment_actions.py"
+      ]
     }
   ],
   "edges": [
@@ -1790,21 +1801,6 @@
       "from": "constraint:no-live-payments",
       "to": "goal:payments-ready",
       "rel": "constrains"
-    },
-    {
-      "from": "constraint:no-live-payments",
-      "to": "cap:payment-actions",
-      "rel": "constrains"
-    },
-    {
-      "from": "cap:payment-actions",
-      "to": "comp:backend",
-      "rel": "implemented_in"
-    },
-    {
-      "from": "cap:payment-actions",
-      "to": "comp:database",
-      "rel": "implemented_in"
     },
     {
       "from": "goal:agent-workflow",
@@ -3820,6 +3816,51 @@
       "from": "decision:0024-phase-2-exit-review",
       "to": "decision:0023-phase-1-closure",
       "rel": "affects"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:payments-persistence",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "issue:281",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:281",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:payments-persistence",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:payment-actions",
+      "rel": "constrains"
+    },
+    {
+      "from": "cap:payment-actions",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payment-actions",
+      "to": "comp:database",
+      "rel": "implemented_in"
     },
     {
       "from": "cap:payment-actions",
