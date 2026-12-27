@@ -21,6 +21,32 @@ specs ship)
 | `server_errors` | Bounded Worker/API server error records for unhandled `/api/*` exceptions (issues #53/#75; pruned to 30 days / newest 1000) | `id`, `request_id`, `bar_id` (SET NULL, best-effort), `method`, `path` (pathname only, redacted), `status_code` (500), `error_type`, `error_message` (redacted, bounded), `release`, `created_at` |
 | `funnel_events` | Cookie-free aggregate guest funnel counters (issue #52; no guest token, IP, user agent, or per-person id) | `id`, `bar_id` (SET NULL), `event` (`menu_viewed`\|`cart_opened`\|`order_placed`\|`orders_viewed`), `created_at` |
 
+## Planned Phase 3 payment schema (ADR 0024 — proposed, not migrated)
+
+The Phase 3 design in
+[ADR 0024](../decisions/0024-phase-3-payments-design.md) proposes, but does **not** yet
+migrate:
+
+- `payments` — `id`, `bar_id`, `order_id`, `provider` (`stripe`),
+  `provider_session_id` (unique), `provider_payment_intent_id`, `amount_cents`,
+  `currency`, `status` (`creating|open|processing|succeeded|failed|expired|cancelled`),
+  `idempotency_key` (unique), `checkout_url`, `expires_at`, `paid_at`, timestamps.
+- `payment_events` — `id`, `bar_id`, `payment_id`, `order_id`, `source`
+  (`stripe_webhook|staff`), `provider_event_id` (unique for webhook dedupe; null for staff),
+  `event_type`, `amount_cents`, `currency`, `actor_role`, `outcome`
+  (`processed|ignored|needs_review`), `created_at`.
+- `orders.currency` — per-order currency snapshot from `bars.currency` at order creation
+  (existing rows backfilled by the implementation migration; since `ALTER TABLE ADD COLUMN`
+  is not rerunnable locally, slice 1 also makes `LocalDatabase.apply_migrations` record
+  applied filenames in `schema_migrations` and skip them on re-open, while D1 already tracks
+  applied migrations).
+- Indexes: `idx_payments_order (order_id, created_at)`,
+  `idx_payments_bar_status (bar_id, status)`, partial unique `idx_payments_one_active`
+  (`WHERE status IN ('creating','open','processing')`), partial unique
+  `idx_payments_one_succeeded` (`WHERE status = 'succeeded'`),
+  `idx_payment_events_order (order_id, created_at)`, and
+  `idx_payment_events_bar (bar_id, created_at)`.
+
 ## Conventions
 
 - **IDs:** application-generated text, `uuid.uuid4().hex` (seeded demo rows use readable ids).

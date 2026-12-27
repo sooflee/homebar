@@ -236,7 +236,8 @@
       "type": "capability",
       "label": "Guest payments via Stripe / tap-to-pay",
       "status": "later_phase",
-      "phase": "Phase 3"
+      "phase": "Phase 3",
+      "doc": "docs/kb/decisions/0024-phase-3-payments-design.md"
     },
     {
       "id": "cap:spec-pipeline",
@@ -1601,6 +1602,13 @@
       "label": "Phase 1 closure and G8 feature completion",
       "status": "accepted",
       "doc": "docs/kb/decisions/0023-phase-1-closure.md"
+    },
+    {
+      "id": "decision:0024-phase-3-payments-design",
+      "type": "decision",
+      "label": "Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void (proposed)",
+      "status": "proposed",
+      "doc": "docs/kb/decisions/0024-phase-3-payments-design.md"
     }
   ],
   "edges": [
@@ -3622,6 +3630,21 @@
     {
       "from": "decision:0023-phase-1-closure",
       "to": "decision:0017-phase-1-exit-review",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0024-phase-3-payments-design",
+      "to": "cap:stripe-payments",
+      "rel": "documents"
+    },
+    {
+      "from": "decision:0024-phase-3-payments-design",
+      "to": "comp:backend",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0024-phase-3-payments-design",
+      "to": "comp:database",
       "rel": "affects"
     }
   ]
