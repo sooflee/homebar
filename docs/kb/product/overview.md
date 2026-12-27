@@ -75,7 +75,8 @@ modeled now so a payment provider (Stripe / tap-to-pay) can be added later behin
 The Phase 3 design is **proposed** in
 [ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, proposed
 `payments`/`payment_events` schema, webhooks, comp/void, mock-provider tests, human rollout
-gate); no provider code, migrations, or secrets exist yet — see `docs/PRD.md` "Payments
+gate); the additive #281 payments persistence migration (`payments`/`payment_events`) is
+already shipped, while no provider code or secrets exist yet — see `docs/PRD.md` "Payments
 (designed now, wired later)".
 
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
