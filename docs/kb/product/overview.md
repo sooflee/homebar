@@ -32,7 +32,8 @@ deployment — bars are isolated by slug and staff sessions.
    (`Note: ...` in a card-level block after the item list) so notes cannot be misattributed
    to the wrong drink.
 3. Staff advance `pending → accepted → preparing → ready → served` (or `cancelled` before
-   served). Each transition is recorded in `order_events`.
+   served). Cancelling an active order asks the staff member to confirm first, while forward
+   actions stay one-tap. Each transition is recorded in `order_events`.
 4. Guests track their own orders on the same device at `/b/{slug}/orders`. Each order card
    labels both per-item notes (`Note: ...`, under the drink) and order-level notes
    (`Note: ...`, below the item list) so notes cannot be misattributed to the wrong drink or
