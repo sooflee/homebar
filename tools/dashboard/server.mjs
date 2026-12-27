@@ -460,6 +460,65 @@ function summarizeChecks(rollup) {
   }
 }
 
+function parsePhaseStatus(note) {
+  const text = String(note ?? '').toLowerCase()
+  if (/\b(complete|completed|done|shipped)\b/.test(text)) return 'completed'
+  if (/\b(current|active|in progress)\b/.test(text)) return 'current'
+  return 'upcoming'
+}
+
+function parsePhaseLine(raw) {
+  const text = String(raw ?? '')
+    .replace(/^Phase\s+/i, '')
+    .replace(/[.:\s]+$/, '')
+  const dash = /^(\d+)\s*[—–-]\s*(.+)$/.exec(text)
+  if (!dash) return null
+  const number = Number(dash[1])
+  const rest = dash[2].trim()
+  const noteMatch = /^(.*?)\s*\(([^()]*)\)$/.exec(rest)
+  const title = (noteMatch ? noteMatch[1] : rest).trim().replace(/[:.\s]+$/, '')
+  const note = noteMatch ? noteMatch[2].trim() : ''
+  if (!title) return null
+  return { number, title, note, status: parsePhaseStatus(note) }
+}
+
+function sectionLines(goalsText, headingRe) {
+  const lines = String(goalsText ?? '').split('\n')
+  const start = lines.findIndex((line) => headingRe.test(line))
+  if (start === -1) return []
+  const out = []
+  for (const line of lines.slice(start + 1)) {
+    if (/^##\s+/.test(line)) break
+    out.push(line)
+  }
+  return out
+}
+
+export function parsePhases(goalsText) {
+  const byNumber = new Map()
+  for (const line of sectionLines(goalsText, /^##\s+Current phase/i)) {
+    const bold = /^\s*\*\*(.+?)\*\*/.exec(line)
+    if (!bold) continue
+    const phase = parsePhaseLine(bold[1])
+    if (!phase) continue
+    const prior = byNumber.get(phase.number)
+    if (!prior || prior.status !== 'completed') byNumber.set(phase.number, phase)
+  }
+  for (const line of sectionLines(goalsText, /^##\s+Phases\s*\/\s*roadmap/i)) {
+    const item = /^\s*\d+\.\s*\*\*(.+?)\*\*/.exec(line)
+    if (!item) continue
+    const phase = parsePhaseLine(item[1])
+    if (!phase) continue
+    const prior = byNumber.get(phase.number)
+    if (!prior) {
+      byNumber.set(phase.number, phase)
+    } else if (prior.status === 'upcoming' && phase.status !== 'upcoming') {
+      byNumber.set(phase.number, { ...prior, status: phase.status, note: phase.note || prior.note })
+    }
+  }
+  return [...byNumber.values()].sort((a, b) => a.number - b.number)
+}
+
 function parsePhase2DoD(goalsText) {
   const lines = String(goalsText ?? '').split('\n')
   const start = lines.findIndex((line) => /^##\s+Phase 2 definition of done/i.test(line))
@@ -564,7 +623,14 @@ async function fetchGoals() {
       ;(dependencies[Number(from[1])] ??= []).push(Number(to[1]))
     }
   }
+  const phases = parsePhases(goalsText)
+  const currentPhase = phases.find((phase) => phase.status === 'current')
   const phaseMatch = /\*\*(Phase[^*]+)\*\*/.exec(goalsText)
+  const phaseLabel = currentPhase
+    ? `Phase ${currentPhase.number} — ${currentPhase.title}`
+    : phaseMatch
+      ? phaseMatch[1].trim()
+      : ''
   let goalsMeta = { stale: false, commitsSince: 0, lastChanged: null, lastCommit: null, lastMessage: null }
   try {
     const last = await execFileP(
@@ -590,7 +656,8 @@ async function fetchGoals() {
   } catch {}
   return {
     goals,
-    phase: phaseMatch ? phaseMatch[1].trim() : '',
+    phase: phaseLabel,
+    phases,
     dependencies,
     phase2DoD: parsePhase2DoD(goalsText),
     goalsMeta,
@@ -1404,6 +1471,7 @@ async function fetchState(force = false) {
     repo: REPO,
     repoUrl: `https://github.com/${REPO}`,
     phase: goals.phase,
+    phases: goals.phases,
     goals: goals.goals,
     concurrency: {
       wipLimit,
@@ -1507,9 +1575,77 @@ function hasValidToken(provided, expected) {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-export function createDashboardServer({ csrfToken, getState: loadState } = {}) {
+const SYNC_BEHIND_WARN = Math.max(1, Number(process.env.DASHBOARD_BEHIND_WARN || 10))
+
+async function gitText(args, timeout = 15_000) {
+  const { stdout } = await execFileP('git', args, { cwd: ROOT, timeout, maxBuffer: 1024 * 1024 })
+  return stdout.trim()
+}
+
+export function classifySyncStatus(raw, threshold = SYNC_BEHIND_WARN) {
+  const behind = Number(raw?.behind ?? 0)
+  const ahead = Number(raw?.ahead ?? 0)
+  return {
+    ...raw,
+    behind,
+    ahead,
+    threshold,
+    warning: behind >= threshold,
+    behindSome: behind > 0,
+  }
+}
+
+export async function getLocalSyncStatus({ fetchRemote = true, threshold = SYNC_BEHIND_WARN } = {}) {
+  const result = {
+    branch: '',
+    head: '',
+    behind: null,
+    ahead: null,
+    dirtyCount: 0,
+    threshold,
+    warning: false,
+    behindSome: false,
+    fetched: false,
+    fetchError: '',
+    checkedAt: new Date().toISOString(),
+  }
+  try {
+    result.branch = await gitText(['rev-parse', '--abbrev-ref', 'HEAD'], 5000)
+    result.head = await gitText(['rev-parse', '--short', 'HEAD'], 5000)
+    const dirty = await gitText(['status', '--porcelain'], 5000)
+    result.dirtyCount = dirty ? dirty.split('\n').filter(Boolean).length : 0
+  } catch (error) {
+    result.fetchError = `local git unavailable: ${error?.message ?? error}`
+    return classifySyncStatus(result, threshold)
+  }
+  if (fetchRemote) {
+    try {
+      await gitText(['fetch', '--quiet', 'origin', 'main'], 15_000)
+      result.fetched = true
+    } catch (error) {
+      result.fetchError = String(error?.message ?? error).slice(0, 200)
+    }
+  }
+  try {
+    // left = commits unique to HEAD (ahead), right = unique to origin/main (behind)
+    const counts = await gitText(['rev-list', '--left-right', '--count', 'HEAD...origin/main'], 5000)
+    const [aheadRaw, behindRaw] = counts.split(/\s+/)
+    result.ahead = Number(aheadRaw) || 0
+    result.behind = Number(behindRaw) || 0
+  } catch (error) {
+    result.fetchError = `${result.fetchError ? `${result.fetchError}; ` : ''}${String(error?.message ?? error)}`.slice(0, 240)
+  }
+  return classifySyncStatus(result, threshold)
+}
+
+export function createDashboardServer({
+  csrfToken,
+  getState: loadState,
+  getSyncStatus: loadSyncStatus,
+} = {}) {
   const token = csrfToken ?? randomBytes(16).toString('hex')
   const readState = loadState ?? getState
+  const readSync = loadSyncStatus ?? (() => getLocalSyncStatus())
   return createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${HOST}`)
   try {
@@ -1535,6 +1671,19 @@ export function createDashboardServer({ csrfToken, getState: loadState } = {}) {
         'cache-control': 'no-store',
       })
       res.end(JSON.stringify({ ...data, csrfToken: token }))
+      return
+    }
+    if (url.pathname === '/api/sync-status') {
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { error: 'Method not allowed' })
+        return
+      }
+      const data = await readSync()
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      })
+      res.end(JSON.stringify(data))
       return
     }
     if (url.pathname === '/api/action') {

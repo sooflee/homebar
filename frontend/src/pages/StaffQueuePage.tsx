@@ -666,8 +666,9 @@ export default function StaffQueuePage() {
     setBusyIds(new Set(busyRef.current))
   }
 
-  async function updateStatus(orderId: string, target: string) {
+  async function updateStatus(orderId: string, target: string, label: string) {
     if (busyRef.current.has(orderId)) return
+    if (target === 'cancelled' && !window.confirm(`Cancel order for ${label}?`)) return
     setActionError(null)
     setBusy(orderId, true)
     try {
@@ -866,7 +867,12 @@ export default function StaffQueuePage() {
                         </>
                       )}
                     </h2>
-                    <time dateTime={order.created_at}>{formatTime(order.created_at)}</time>
+                    <time
+                      dateTime={order.created_at}
+                      aria-hidden={names.headingDetail ? 'true' : undefined}
+                    >
+                      {formatTime(order.created_at)}
+                    </time>
                   </div>
                   <span className="queue-status" data-status={order.status}>
                     {order.status}
@@ -899,7 +905,9 @@ export default function StaffQueuePage() {
                         aria-label={`${action.label} order for ${names.labelSuffix}`}
                         className={action.target === 'cancelled' ? 'queue-cancel' : undefined}
                         disabled={busy}
-                        onClick={() => void updateStatus(order.id, action.target)}
+                        onClick={() =>
+                          void updateStatus(order.id, action.target, names.labelSuffix)
+                        }
                       >
                         {action.label}
                       </button>

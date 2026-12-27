@@ -34,6 +34,9 @@ test('guest menu shows not found for an unknown bar', async ({ page }) => {
   await page.goto('/b/does-not-exist')
 
   await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
+  await expect(page.locator('main p')).toHaveText(
+    "We couldn't find a bar at this link. Check the link for typos, or use Back to Homebar.",
+  )
   const backLink = page.getByRole('link', { name: 'Back to Homebar' })
   await expect(backLink).toBeVisible()
   await expect(backLink).toHaveAttribute('href', '/')

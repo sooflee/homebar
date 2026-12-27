@@ -340,7 +340,7 @@ function GuestMenu({ slug }: { slug: string }) {
       <main className="menu-error">
         <h1>Bar not found</h1>
         <p>
-          We couldn&apos;t find a bar at this link. Check the link for typos, or{' '}
+          We couldn&apos;t find a bar at this link. Check the link for typos, or use{' '}
           <Link to="/">Back to Homebar</Link>.
         </p>
       </main>

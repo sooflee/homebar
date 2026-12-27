@@ -39,6 +39,7 @@ it points to stay where they are.
 | Workflow | [decisions/0016-throughput-levers.md](decisions/0016-throughput-levers.md) | Throughput: WIP 5 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, lighter review/alignment models, daily Scout/UX |
 | Workflow | [decisions/0017-phase-1-exit-review.md](decisions/0017-phase-1-exit-review.md) | Phase 1 exit review (G1/G3 shipped; G2/G5 carry-over #7/#12) + full party-rehearsal golden path; superseded by decision 0023 |
 | Workflow | [decisions/0023-phase-1-closure.md](decisions/0023-phase-1-closure.md) | Phase 1 closure and G8 feature completion (all G8 features shipped; operational confirmation remains) |
+| Workflow | [decisions/0024-phase-2-exit-review.md](decisions/0024-phase-2-exit-review.md) | Phase 2 exit review (G8 DoD verified, Phase 2 complete; Phase 3 guest payments next) |
 | Decisions | [decisions/0024-phase-3-payments-design.md](decisions/0024-phase-3-payments-design.md) | Proposed Phase 3 guest payments design: hosted Stripe Checkout, `payments`/`payment_events` schema, webhooks, comp/void, mock provider, human rollout gate (issue #280) |
 | Workflow | [decisions/0018-systematic-idea-generation.md](decisions/0018-systematic-idea-generation.md) | G8 gap issues #52–#56, deterministic Scout signals, security failure issues, 3 dogfood personas, triage discipline |
 | Workflow | [decisions/0019-auto-conflict-repair.md](decisions/0019-auto-conflict-repair.md) | Conflict repair workflow: auto-merge main + agent conflict resolution on open PR branches, bounded, verifies before push |
@@ -134,8 +135,8 @@ Canonical documents (not duplicated here):
   Chromium + WebKit, WebKit/axe personas, frontend error capture (#43), performance budgets
   (#42, PR #51), privacy-friendly funnel analytics (#52), Worker error logging (#53),
   error→issue pipeline (#54), accessibility closure (#55), post-party debrief loop (#56) and
-  feedback link (#41). Remaining Phase 2 confirmation: 7 consecutive days of green live
-  smoke, a live-party debrief, and the Phase 2 exit review (see `docs/GOALS.md`).
+  feedback link (#41). **Phase 2 is complete** (exit review decision 0024); live-party
+  debriefs continue as the post-party ritual (`HUMAN.md` §4H).
 - Systematic idea signals: `scripts/idea_signals.py` audits graph capability gaps,
   out-of-scope bullets from closed specs/PRs, TODO/FIXME markers and recent failed runs, and
   is appended to the Idea Scout prompt; security scan failures outside PRs open deduped
