@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { usePageTitle } from '../usePageTitle'
 import FeedbackForm from '../FeedbackForm'
+import { formatMoney, formatMoneyAmount } from '../money'
 import './StaffQueuePage.css'
 
 type Bar = {
@@ -98,19 +99,6 @@ const ACTIONS: Record<string, Action[]> = {
 }
 
 const TERMINAL_STATUSES = new Set(['served', 'cancelled'])
-
-function formatPrice(priceCents: number, currency: string): string {
-  if (priceCents === 0) {
-    return 'Free'
-  }
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(
-      priceCents / 100,
-    )
-  } catch {
-    return `${currency} ${(priceCents / 100).toFixed(2)}`
-  }
-}
 
 function formatTime(timestamp: string): string {
   const date = new Date(timestamp)
@@ -366,7 +354,7 @@ function WalkUpOrderForm({
                     <div className="walkup-drink-row">
                       <span className="walkup-drink-name">{drink.name}</span>
                       <span className="walkup-drink-price">
-                        {formatPrice(drink.price_cents, currency)}
+                        {formatMoney(drink.price_cents, currency)}
                       </span>
                     </div>
                     <div className="walkup-qty-field">
@@ -432,7 +420,10 @@ function WalkUpOrderForm({
           />
         </div>
         <p className="walkup-total" aria-live="polite">
-          Total: {formatPrice(totalCents, currency)}
+          Total:{' '}
+          {items.length === 0
+            ? formatMoneyAmount(0, currency)
+            : formatMoney(totalCents, currency)}
         </p>
         {submitError && (
           <p className="queue-alert" role="alert">
@@ -894,7 +885,7 @@ export default function StaffQueuePage() {
                 )}
                 {order.note && <p className="queue-note">Note: {order.note}</p>}
                 <p className="queue-total">
-                  Total: {formatPrice(order.total_cents, state.currency)}
+                  Total: {formatMoney(order.total_cents, state.currency)}
                 </p>
                 {actions.length > 0 && (
                   <div className="queue-actions">
