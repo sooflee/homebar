@@ -73,6 +73,10 @@ test('staff works the order queue end to end and sees new orders via polling', a
   await cardA.getByRole('button', { name: 'Mark served' }).click()
   await expect(page.getByRole('listitem').filter({ hasText: guestAName })).toHaveCount(0)
 
+  page.once('dialog', (dialog) => {
+    expect(dialog.message()).toBe(`Cancel order for ${guestBName}?`)
+    void dialog.accept()
+  })
   await cardB.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.getByRole('listitem').filter({ hasText: guestBName })).toHaveCount(0)
 
@@ -89,6 +93,79 @@ test('staff works the order queue end to end and sees new orders via polling', a
   await expect(cardC).toBeVisible({ timeout: 10000 })
   await expect(cardC).toContainText('2 × Negroni')
   await screenshot(page, 'staff-queue-polled.png')
+})
+
+test('staff confirms before cancelling an order and can keep it', async ({ page }) => {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const guestName = `Confirm Cancel Guest ${suffix}`
+
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  const created = await page.request.post('/api/bars/demo-bar/orders', {
+    data: {
+      guest_token: `queue-confirm-cancel-${suffix}`,
+      guest_name: guestName,
+      items: [{ drink_id: 'drink-negroni', quantity: 1 }],
+    },
+  })
+  expect(created.status()).toBe(201)
+  const createdOrder = (await created.json()) as { id: string }
+
+  const patchUrls: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'PATCH' && request.url().includes('/api/staff/orders/')) {
+      patchUrls.push(request.url())
+    }
+  })
+
+  try {
+    await page.goto('/staff/queue')
+    await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+    const card = page.getByRole('listitem').filter({ hasText: guestName }).last()
+    await expect(card).toBeVisible()
+    await expect(card.locator('.queue-status')).toHaveText('pending')
+    const cancelButton = card.getByRole('button', { name: `Cancel order for ${guestName}` })
+    await expect(
+      card.getByRole('button', { name: `Accept order for ${guestName}` }),
+    ).toBeVisible()
+    await expect(cancelButton).toBeVisible()
+    await screenshot(page, 'staff-queue-cancel-guard.png')
+
+    let dismissedMessage = ''
+    page.once('dialog', (dialog) => {
+      dismissedMessage = dialog.message()
+      void dialog.dismiss()
+    })
+    await cancelButton.click()
+    await expect.poll(() => dismissedMessage).toBe(`Cancel order for ${guestName}?`)
+    await expect(card).toBeVisible()
+    await expect(card.locator('.queue-status')).toHaveText('pending')
+    expect(patchUrls).toHaveLength(0)
+    await screenshot(page, 'staff-queue-cancel-dismissed.png')
+
+    let acceptedMessage = ''
+    page.once('dialog', (dialog) => {
+      acceptedMessage = dialog.message()
+      void dialog.accept()
+    })
+    await cancelButton.click()
+    await expect.poll(() => acceptedMessage).toBe(`Cancel order for ${guestName}?`)
+    await expect(page.getByRole('listitem').filter({ hasText: guestName })).toHaveCount(0)
+    expect(patchUrls).toHaveLength(1)
+    await screenshot(page, 'staff-queue-cancel-confirmed.png')
+  } finally {
+    try {
+      await page.request.patch(`/api/staff/orders/${createdOrder.id}`, {
+        data: { status: 'cancelled' },
+      })
+    } catch {
+      // Best-effort cleanup of the test order.
+    }
+  }
 })
 
 test('queue cards label order and item notes so they cannot be misattributed', async ({
@@ -179,6 +256,13 @@ test('repeated order actions have distinct accessible names', async ({ page }) =
   const cardA = page.getByRole('listitem').filter({ hasText: guestAName }).last()
   const cardB = page.getByRole('listitem').filter({ hasText: guestBName }).last()
 
+  for (const card of [cardA, cardB]) {
+    await expect(card.locator('time')).toHaveCount(1)
+    await expect(card.locator('time')).toBeVisible()
+    expect(await card.locator('time').getAttribute('aria-hidden')).toBeNull()
+    expect((await card.locator('time').innerText()).trim()).not.toBe('')
+  }
+
   // Scope uniqueness to this test's distinct guest names: other specs share the demo bar and
   // may leave same-name orders (e.g. "Alex") whose names match per the spec's naming formula.
   const actionLabels = async (action: 'Accept' | 'Cancel') => [
@@ -209,8 +293,20 @@ test('repeated order actions have distinct accessible names', async ({ page }) =
   await expect(cardA.locator('.queue-status')).toHaveText('accepted')
   await expect(cardB.locator('.queue-status')).toHaveText('pending')
 
+  let cancelMessageA = ''
+  page.once('dialog', (dialog) => {
+    cancelMessageA = dialog.message()
+    void dialog.accept()
+  })
   await page.getByRole('button', { name: `Cancel order for ${guestAName}` }).click()
+  await expect.poll(() => cancelMessageA).toBe(`Cancel order for ${guestAName}?`)
+  let cancelMessageB = ''
+  page.once('dialog', (dialog) => {
+    cancelMessageB = dialog.message()
+    void dialog.accept()
+  })
   await page.getByRole('button', { name: `Cancel order for ${guestBName}` }).click()
+  await expect.poll(() => cancelMessageB).toBe(`Cancel order for ${guestBName}?`)
   await expect(page.getByRole('listitem').filter({ hasText: guestAName })).toHaveCount(0)
   await expect(page.getByRole('listitem').filter({ hasText: guestBName })).toHaveCount(0)
 })
@@ -247,7 +343,11 @@ test('same-name queue cards have distinct headings and action names', async ({ p
       })
       expect(visibleText).toBe(baseName)
       await expect(card.locator('time')).toHaveCount(1)
-      const timeText = await card.locator('time').innerText()
+      const time = card.locator('time')
+      await expect(time).toBeVisible()
+      await expect(time).toHaveAttribute('aria-hidden', 'true')
+      const timeText = await time.innerText()
+      expect(timeText.trim()).not.toBe('')
       await expect(heading).toHaveAccessibleName(
         new RegExp(`^${escapeRegExp(baseName)} placed ${escapeRegExp(timeText)}`),
       )

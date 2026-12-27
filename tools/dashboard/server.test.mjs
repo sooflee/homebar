@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { createDashboardServer } from './server.mjs'
+import { classifySyncStatus, createDashboardServer, parsePhases } from './server.mjs'
 
 const TOKEN = 'test-token'
 let server
@@ -15,6 +15,17 @@ before(async () => {
       stateCalls += 1
       return { ok: true }
     },
+    getSyncStatus: async () => ({
+      branch: 'main',
+      behind: 12,
+      ahead: 0,
+      dirtyCount: 2,
+      threshold: 10,
+      warning: true,
+      behindSome: true,
+      fetched: true,
+      fetchError: '',
+    }),
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   port = server.address().port
@@ -109,6 +120,42 @@ test('rejects missing or wrong X-Dashboard-Token with 403', async () => {
     assert.equal(res.status, 403)
     assert.equal(JSON.parse(res.body).error, 'Invalid or missing CSRF token')
   }
+})
+
+test('parses current phase from GOALS and classifies sync warning threshold', () => {
+  const phases = parsePhases(`## Current phase
+
+**Phase 1 — MVP foundation (complete; exit review 0017).**
+Old.
+
+**Phase 2 — Party-proof hardening (current).** Now.
+
+## Phases / roadmap
+
+1. **Phase 1 — MVP foundation (complete; exit review 0017):** old.
+2. **Phase 2 — Party-proof hardening (current):** now.
+3. **Phase 3 — Guest payments:** next.
+`)
+  assert.deepEqual(
+    phases.map(({ number, status }) => ({ number, status })),
+    [
+      { number: 1, status: 'completed' },
+      { number: 2, status: 'current' },
+      { number: 3, status: 'upcoming' },
+    ],
+  )
+  assert.equal(classifySyncStatus({ behind: 9, ahead: 0 }, 10).warning, false)
+  assert.equal(classifySyncStatus({ behind: 10, ahead: 0 }, 10).warning, true)
+  assert.equal(classifySyncStatus({ behind: 12, ahead: 0 }, 10).behindSome, true)
+})
+
+test('returns local sync warning from /api/sync-status on loopback', async () => {
+  const res = await request('/api/sync-status', { headers: { Host: localHost() } })
+  assert.equal(res.status, 200)
+  const body = JSON.parse(res.body)
+  assert.equal(body.behind, 12)
+  assert.equal(body.warning, true)
+  assert.equal(body.dirtyCount, 2)
 })
 
 test('allows valid local request with token and reaches action validation (400 unknown action)', async () => {

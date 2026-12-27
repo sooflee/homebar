@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -347,7 +347,7 @@
       "id": "cap:prod-audit",
       "type": "capability",
       "label": "Read-only production persona audit (Chromium + WebKit + critic → backlog ideas)",
-      "status": "current",
+      "status": "done",
       "paths": [
         "frontend/production/",
         "frontend/personas/helpers.ts",
@@ -739,7 +739,7 @@
       "type": "goal",
       "goal_id": "G8",
       "label": "Party-proof reliability & observability",
-      "status": "in_progress",
+      "status": "done",
       "doc": "docs/GOALS.md"
     },
     {
@@ -758,7 +758,7 @@
       "id": "cap:live-smoke",
       "type": "capability",
       "label": "Live smoke against production (read-only via shared /api/** route guard that stubs funnel-events/client-errors with 204 and blocks mutations, deduped bug issue on failure with self-healed source:live-smoke label and force_failure verification dispatch; includes signed-out staff queue/menu and guest orders empty state) + seeded demo bar in D1",
-      "status": "current",
+      "status": "done",
       "paths": [
         "frontend/live/smoke.spec.ts",
         "frontend/live/readOnly.ts",
@@ -773,7 +773,7 @@
       "id": "cap:flake-check",
       "type": "capability",
       "label": "Flake check: Playwright e2e suite and Vitest unit suite run twice with retries disabled (deduped bug issue on failure with self-healed source:flake-check label and force_failure verification dispatch)",
-      "status": "current",
+      "status": "done",
       "paths": [
         ".github/workflows/flake-check.yml",
         "scripts/e2e-backend.sh"
@@ -783,7 +783,7 @@
       "id": "cap:golden-path-e2e",
       "type": "capability",
       "label": "Full single-bar party-rehearsal golden-path e2e on Chromium + WebKit (host signup → shift code → staff menu → guest order → staff serves → guest status → admin history)",
-      "status": "current",
+      "status": "done",
       "paths": [
         "frontend/e2e/golden-path.spec.ts",
         "frontend/playwright.webkit.config.ts"
@@ -861,7 +861,7 @@
       "id": "cap:feedback-digest",
       "type": "capability",
       "label": "Bearer-protected internal feedback digest for guest/staff feedback triage",
-      "status": "current",
+      "status": "done",
       "doc": "docs/kb/workflow/party-debrief.md",
       "paths": [
         "src/routes_internal.py",
@@ -1093,7 +1093,7 @@
       "id": "cap:error-issue-pipeline",
       "type": "capability",
       "label": "Deduped error→issue pipeline (frontend + Worker errors)",
-      "status": "current",
+      "status": "done",
       "paths": [
         ".github/workflows/error-monitor.yml",
         ".github/scripts/error_monitor.py",
@@ -1117,7 +1117,7 @@
       "id": "cap:accessibility-gate",
       "type": "capability",
       "label": "Accessibility gate: Playwright axe critical/serious failures on shipped pages + dialog keyboard/focus contract (Chromium + WebKit)",
-      "status": "current",
+      "status": "done",
       "doc": "docs/kb/operations/accessibility.md",
       "paths": [
         "frontend/e2e/accessibility.spec.ts",
@@ -1135,7 +1135,7 @@
       "id": "cap:post-party-feedback",
       "type": "capability",
       "label": "Post-party debrief template + debrief-to-inbox converter into Idea Scout loop",
-      "status": "current",
+      "status": "done",
       "doc": "docs/kb/workflow/party-debrief.md",
       "paths": [
         "docs/debriefs/TEMPLATE.md",
@@ -1424,7 +1424,7 @@
       "id": "cap:user-sim",
       "type": "capability",
       "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas; runner ignores browser-aborted requests)",
-      "status": "current",
+      "status": "done",
       "doc": "docs/kb/workflow/user-sim.md",
       "paths": [
         ".github/workflows/user-sim.yml",
@@ -1689,6 +1689,13 @@
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/288",
       "doc": "docs/kb/operations/phase3-payments-readiness.md"
+    },
+    {
+      "id": "decision:0024-phase-2-exit-review",
+      "type": "decision",
+      "label": "Phase 2 exit review",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0024-phase-2-exit-review.md"
     }
   ],
   "edges": [
@@ -3776,6 +3783,16 @@
       "from": "cap:stripe-payments",
       "to": "issue:288",
       "rel": "tracked_by"
+    },
+    {
+      "from": "decision:0024-phase-2-exit-review",
+      "to": "goal:party-proof-reliability",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0024-phase-2-exit-review",
+      "to": "decision:0023-phase-1-closure",
+      "rel": "affects"
     }
   ]
 }
