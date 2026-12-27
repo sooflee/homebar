@@ -707,6 +707,131 @@ describe('StaffQueuePage polling lifecycle', () => {
   })
 })
 
+describe('StaffQueuePage cancel confirmation', () => {
+  it('asks for confirmation before cancelling and keeps the order when dismissed', async () => {
+    const order = createOrder()
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [order] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const cancel = await screen.findByRole('button', { name: 'Cancel order for Walk-up Guest' })
+    fireEvent.click(cancel)
+
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenCalledWith('Cancel order for Walk-up Guest?')
+    expect(calls.filter((call) => call.method === 'PATCH')).toHaveLength(0)
+    expect(screen.getByRole('heading', { level: 2, name: 'Walk-up Guest' })).toBeTruthy()
+    expect((cancel as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('cancels the order after the confirmation is accepted', async () => {
+    const order = createOrder()
+    let current = order
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    const { calls } = installFetch((url, method, body) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: current.status === 'cancelled' ? [] : [current] })
+      }
+      if (url === `/api/staff/orders/${order.id}` && method === 'PATCH') {
+        const target = (JSON.parse(body ?? '{}') as { status: string }).status
+        current = { ...current, status: target }
+        return jsonResponse(current)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Cancel order for Walk-up Guest' }),
+    )
+    expect(confirm).toHaveBeenCalledWith('Cancel order for Walk-up Guest?')
+
+    await waitFor(() => {
+      expect(screen.queryByText('Walk-up Guest')).toBeNull()
+    })
+    const patches = calls.filter((call) => call.method === 'PATCH')
+    expect(patches).toHaveLength(1)
+    expect(JSON.parse(patches[0].body ?? '{}')).toEqual({ status: 'cancelled' })
+  })
+
+  it('keeps forward actions one-tap without calling confirm', async () => {
+    const order = createOrder()
+    let current = order
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    installFetch((url, method, body) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({
+          orders: current.status === 'served' ? [] : [current],
+        })
+      }
+      if (url === `/api/staff/orders/${order.id}` && method === 'PATCH') {
+        const target = (JSON.parse(body ?? '{}') as { status: string }).status
+        current = { ...current, status: target }
+        return jsonResponse(current)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Accept order for Walk-up Guest' }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Start preparing order for Walk-up Guest' }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Mark ready order for Walk-up Guest' }),
+    )
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Mark served order for Walk-up Guest' }),
+    )
+
+    await waitFor(() => {
+      expect(screen.queryByText('Walk-up Guest')).toBeNull()
+    })
+    expect(confirm).not.toHaveBeenCalled()
+  })
+
+  it('includes the disambiguated label in the cancellation prompt for duplicate names', async () => {
+    const rileyIsoA = '2026-12-26T03:31:47Z'
+    const rileyIsoB = '2026-12-26T03:32:14Z'
+    const rileyA = createOrder({ id: 'riley-a', guest_name: 'Riley', created_at: rileyIsoA })
+    const rileyB = createOrder({ id: 'riley-b', guest_name: 'Riley', created_at: rileyIsoB })
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [rileyA, rileyB] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: `Cancel order for Riley placed ${localTime(rileyIsoA)}`,
+      }),
+    )
+
+    expect(confirm).toHaveBeenCalledWith(
+      `Cancel order for Riley placed ${localTime(rileyIsoA)}?`,
+    )
+  })
+})
+
 function localTime(iso: string) {
   return new Date(iso).toLocaleString()
 }
@@ -1255,6 +1380,7 @@ describe('StaffQueuePage walk-up order form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
 
     expect((await screen.findByRole('status')).textContent).toBe('Order added for Walk-up Guest')
+    vi.stubGlobal('confirm', vi.fn(() => true))
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel order for Walk-up Guest' }))
 
     await waitFor(() => {
@@ -1300,6 +1426,7 @@ describe('StaffQueuePage walk-up order form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
 
     expect((await screen.findByRole('status')).textContent).toBe('Order added')
+    vi.stubGlobal('confirm', vi.fn(() => true))
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel order for Existing Guest' }))
 
     await waitFor(() => {
