@@ -212,19 +212,22 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   `needs_review` (see State machines).
 - **Creating recovery:** insert the `payments` row first as `creating` with idempotency key
   `checkout:{order_id}:{payment_id}`, then call the provider with that `Idempotency-Key`.
-  The success write is **conditional**: `UPDATE payments SET status = 'open', ... WHERE id
-  = ? AND status = 'creating'`, followed by re-checking the order is still `unpaid` and in a
+  Treat `creating` as a short lease (`updated_at` max age 60s). While the lease is fresh, a
+  concurrent request that loses the `idx_payments_one_active` race re-reads the active row
+  and returns 202/409 with `Retry-After` (never a 500 or a missing `checkout_url`, and no
+  parallel provider create). If the `creating` row's lease is older than 60s (crashed/timeout
+  request), the request conditionally claims it (`UPDATE payments SET updated_at = now WHERE
+  id = ? AND status = 'creating' AND updated_at <= now - 60s`); the winner re-drives the
+  provider with the same `Idempotency-Key`, and the loser returns 202/409 with `Retry-After`.
+  An in-progress Stripe idempotency-key error is retryable with backoff. The success write is
+  **conditional**: `UPDATE payments SET status = 'open', ... WHERE id = ? AND status =
+  'creating'`, followed by re-checking the order is still `unpaid` and in a
   non-cancelled/non-served status before returning `checkout_url`; if the row/order changed
   while the provider call was in flight, do not return the URL and best-effort expire the
-  provider session (`provider_expire_pending = 1`). On a definitive provider error mark it
-  `failed`. If a request times out or crashes while `creating`, retries reuse that same
-  `creating` row and `Idempotency-Key` (Stripe returns the same Checkout Session instead of
-  creating a second one). A concurrent request that loses the `idx_payments_one_active` race
-  re-reads the active row: if it is `open` + unexpired return it; if it is still `creating`
-  return 202/409 with `Retry-After` (never a 500 or a missing `checkout_url`, and do not
-  issue a parallel provider create); an in-progress Stripe idempotency-key error is
-  retryable. Only after the provider definitively reports failure (or the key is no longer
-  retryable) may `creating` move to `failed` to allow a fresh payment row.
+  provider session (set `provider_expire_pending = 1` only if the payment has an open
+  provider session id). On a definitive provider error mark it `failed`. Only after the
+  provider definitively reports failure (or the key is no longer retryable) may `creating`
+  move to `failed` to allow a fresh payment row.
 - **Processing payment:** if the order's active payment is `processing` (delayed method
   awaiting settlement), checkout returns 409 `{"detail": "Payment is processing"}` without
   creating or returning a Checkout Session; the guest UI disables Pay and shows the
@@ -299,9 +302,12 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   `metadata.order_id`, `metadata.payment_id`) are routing hints only and never set the
   charge amount.
 - Webhook `amount_total` and `currency` must match the `payments` row (`amount_cents`,
-  `currency`); a mismatch is recorded in `payment_events` with `outcome = 'ignored'` (the
-  only allowed outcomes are `processed|ignored|needs_review`) and no order or payment
-  mutation.
+  `currency`); no mismatch mutates the order or payment. For a **settlement-success** event
+  (`completed` with `payment_status = 'paid'` or `async_payment_succeeded`) the mismatch is
+  recorded in `payment_events` with `outcome = 'needs_review'` (funds may have been captured
+  and must not be hidden as `ignored`). For non-success/ignored events a mismatch is
+  recorded with `outcome = 'ignored'`. The only allowed outcomes are
+  `processed|ignored|needs_review`.
 - `price_cents` / `total_cents` are smallest-currency-unit integers:
   - 2-decimal currency: `1200` = $12.00; Stripe `unit_amount`/`amount` = `total_cents`.
   - Zero-decimal currency (e.g. JPY, KRW): `500` = ¥500; Stripe `unit_amount`/`amount` =
@@ -366,7 +372,12 @@ Exact names (only documented here; this ticket adds none):
   - `StripeProvider`: direct HTTPS REST calls to Stripe (no Stripe SDK; Workers/Pyodide
     safe).
   - `MockProvider`: deterministic local checkout URLs and locally signed test webhooks /
-    events; **no outbound network calls** and no real provider calls.
+    events; **no outbound network calls** and no real provider calls. Its webhook verifier
+    uses the same `Stripe-Signature` format with a fixed non-secret local signing value
+    (`PAYMENTS_PROVIDER=mock` is allowed only with `HOMEBAR_LOCAL_DB` set or an injected
+    test provider), so tests and Playwright can sign/send mock webhooks without any Stripe
+    secrets; `STRIPE_WEBHOOK_SECRET` is never required or read in mock mode, and the mock
+    secret is never accepted when `PAYMENTS_PROVIDER=stripe`.
 - CI, pytest, and Playwright e2e run only with `MockProvider` (`PAYMENTS_PROVIDER=mock` or an
   injected test provider). Unit tests cover signature verification with locally generated
   HMAC fixtures, replay/dedupe, idempotent checkout creation, amount/currency mismatch
@@ -386,20 +397,28 @@ Exact names (only documented here; this ticket adds none):
   `needs_review`). `void` returns 409 when the order status is not
   `pending|accepted|preparing`.
 - **Existing queue cancel path:** `PATCH /api/staff/orders/{order_id}`
-  (`pending|accepted|preparing -> cancelled`) remains the queue's cancel action. When
-  payments are enabled and `payment_status = 'unpaid'`, that cancel is rejected with 409
-  pointing to `POST /api/staff/orders/{order_id}/void`, so an unpaid order can never be
-  cancelled without a payment/audit transition and remain payable. Cancelling a `comped`
-  order via PATCH stays allowed (`payment_status` unchanged). Because checkout requires a
-  non-cancelled order status, a cancelled order can never create a Checkout Session.
+  (`pending|accepted|preparing -> cancelled`) remains the queue's cancel action. For **every
+  order with `payment_status = 'unpaid'` regardless of the current bar flag**, that cancel
+  is rejected with 409 pointing to `POST /api/staff/orders/{order_id}/void`, so an unpaid
+  order can never be cancelled without a payment/audit transition and remain payable (this
+  also covers unpaid orders that outlive `payments_enabled` being turned off). Cancelling a
+  `comped` or `not_required` order via PATCH stays allowed (`payment_status` unchanged).
+  Because checkout requires a non-cancelled order status, a cancelled order can never
+  create a Checkout Session.
+- **Void audit row:** a void that also cancels the order inserts the `order_events` row
+  (`status = 'cancelled'`, `actor_role` = staff/admin role) in the same atomic batch as the
+  orders/payments/payment_events writes so guest `status_history` remains complete.
 - **Comp/void stop collection at the provider:** on comp or void, atomically transition any
   non-terminal payment (`creating|open|processing`) to `cancelled` and set
-  `provider_expire_pending = 1` in the same batch as the order/audit write. Then best-effort
-  call Stripe's `POST /v1/checkout/sessions/{id}/expire` for any `open` session; if the call
-  fails or times out, keep `provider_expire_pending = 1` and retry with bounded backoff on
-  the next payment action/maintenance pass until expire succeeds or returns 404. A late
-  settlement success is still recorded as `needs_review` and can never mark the order paid
-  automatically.
+  `provider_expire_pending = 1` **only when the payment has an `open` provider session with a
+  non-empty `provider_session_id`** (a `creating` row with no session, or a `processing` row
+  whose Checkout Session already completed, cannot be expired; clear/do not set the flag for
+  those). Then best-effort call Stripe's `POST /v1/checkout/sessions/{id}/expire` for those
+  open sessions; if the call fails or times out, keep `provider_expire_pending = 1` and
+  retry with bounded backoff on the next payment action/maintenance pass until expire
+  succeeds, returns 404, or a non-retryable 400 is returned (then clear the flag and record
+  `needs_review`). A late settlement success is still recorded as `needs_review` and can
+  never mark the order paid automatically.
 - `paid` is terminal in Phase 3: there is no refund path; cancelling/voiding a `paid` order
   with `total_cents > 0` is rejected with 409 and deferred to a refund follow-up. Zero-total
   orders are created `paid` with no payment row and no money moved, so they are **exempt**:
