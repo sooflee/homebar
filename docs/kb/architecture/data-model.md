@@ -36,7 +36,8 @@ migrate:
   acknowledged 2xx without persisting), `payment_id`, `order_id`, `source`
   (`stripe_webhook|staff`), `provider_event_id` (unique for webhook dedupe; null for staff),
   `event_type`, `amount_cents`, `currency`, `actor_role`, `outcome`
-  (`processed|ignored|needs_review`), `created_at`.
+  (`received|processed|ignored|needs_review`; `received` is the retry-safe pending state
+  finalized after the atomic batch), `created_at`.
 - `orders.currency` — per-order currency snapshot from `bars.currency` at order creation
   (existing rows backfilled by the implementation migration; since `ALTER TABLE ADD COLUMN`
   is not rerunnable locally, slice 1 also makes `LocalDatabase.apply_migrations` record

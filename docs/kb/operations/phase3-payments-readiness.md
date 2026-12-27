@@ -41,9 +41,11 @@ Every dependency must be closed (merged and verified) before go-live gates can b
 - [ ] **Webhook verification:** the webhook endpoint (#285) is verified against test-mode
   events. Record sanitized evidence in an issue comment covering **signature** verification
   and **replay/idempotency** outcome, with no secrets or PII.
-- [ ] **Kill-switch rehearsal:** with `payments_enabled = 0`, confirm the guest pay UI is
-  hidden and no provider calls occur, orders stay `not_required`, and both
-  `frontend/e2e/golden-path.spec.ts` and the #287 flag-off regression pass.
+- [ ] **Kill-switch rehearsal:** rehearse both levers: (a) admin `payments_enabled = 0`
+  hides pay UI and stops provider calls, keeping `not_required` orders and golden path +
+  #287 flag-off regression green; (b) set `PAYMENTS_KILL_SWITCH=1` and confirm new checkout
+  sessions and payments-enabled order creation return 503 while webhooks still reconcile
+  existing payments. Record both results.
 - [ ] **Automated + security gates:** `make check`, the e2e suite including #287's payment
   e2e and `frontend/e2e/accessibility.spec.ts`, and the security scans
   (`.github/workflows/security.yml`: Bandit + npm audit) pass. Confirm no secrets/PII in
@@ -72,8 +74,11 @@ secrets or PII):
 - Webhook test-mode event:
   - signature verification result:
   - replay/idempotency result:
-- Kill-switch rehearsal (`payments_enabled = 0`; pay UI hidden, no provider calls,
-  `payment_status = 'not_required'`, golden path + #287 flag-off regression):
+- Kill-switch rehearsal:
+  - admin toggle (`payments_enabled = 0`; pay UI hidden, no provider calls,
+    `payment_status = 'not_required'`, golden path + #287 flag-off regression):
+  - env kill switch (`PAYMENTS_KILL_SWITCH=1`; checkout/order creation 503, webhooks still
+    accepted for reconciliation):
 - `make check` summary:
 - E2E / accessibility (`frontend/e2e/accessibility.spec.ts`) results:
 - Security scan results (`.github/workflows/security.yml`):
@@ -84,10 +89,13 @@ secrets or PII):
 
 ## Rollback / kill switch
 
-Turning `payments_enabled = 0` with the #282 admin toggle is the kill switch: it hides the
-guest pay UI and stops provider calls while the free-today path and the golden path stay
-green. Never delete payment rows or edit applied migrations. If provider configuration is
-wrong or verification fails, fail closed to payments off (`payments_enabled = 0`), post the
+There are two kill-switch levers: turning `payments_enabled = 0` with the #282 admin toggle
+hides the guest pay UI and stops provider calls while the free-today path and the golden
+path stay green; setting `PAYMENTS_KILL_SWITCH=1` (ADR 0025) additionally fails closed
+new checkout sessions and queued/guest order creation for payments-enabled bars (503) while
+webhooks remain accepted for reconciliation. Rehearse both. Never delete payment rows or
+edit applied migrations. If provider configuration is wrong or verification fails, fail
+closed to payments off (`payments_enabled = 0` and/or `PAYMENTS_KILL_SWITCH=1`), post the
 sanitized evidence in #288, and do not proceed to live-mode approval.
 
 ## Out of scope / never

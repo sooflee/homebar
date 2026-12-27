@@ -76,12 +76,13 @@ CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY,
   bar_id TEXT NOT NULL REFERENCES bars(id) ON DELETE CASCADE,
   order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL,                      -- 'stripe'
+  provider TEXT NOT NULL CHECK (provider IN ('stripe', 'mock')),
   provider_session_id TEXT UNIQUE,             -- Stripe Checkout Session id
   provider_payment_intent_id TEXT,
   amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
-  currency TEXT NOT NULL,                      -- explicit supported ISO code, e.g. 'USD', 'JPY'
-  status TEXT NOT NULL,                        -- creating|open|processing|succeeded|failed|expired|cancelled
+  currency TEXT NOT NULL CHECK (length(currency) = 3), -- explicit supported ISO code
+  status TEXT NOT NULL CHECK (status IN
+    ('creating', 'open', 'processing', 'succeeded', 'failed', 'expired', 'cancelled')),
   provider_expire_pending INTEGER NOT NULL DEFAULT 0 CHECK (provider_expire_pending IN (0, 1)),
   idempotency_key TEXT UNIQUE,
   checkout_url TEXT,
@@ -96,13 +97,14 @@ CREATE TABLE IF NOT EXISTS payment_events (
   bar_id TEXT NOT NULL REFERENCES bars(id) ON DELETE CASCADE,
   payment_id TEXT REFERENCES payments(id) ON DELETE CASCADE,
   order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,
-  source TEXT NOT NULL,                        -- stripe_webhook|staff
+  source TEXT NOT NULL CHECK (source IN ('stripe_webhook', 'staff')),
   provider_event_id TEXT UNIQUE,               -- unique for webhook dedupe; NULL for staff events
   event_type TEXT NOT NULL,
   amount_cents INTEGER,
   currency TEXT,
   actor_role TEXT,
-  outcome TEXT NOT NULL,                       -- processed|ignored|needs_review
+  outcome TEXT NOT NULL CHECK (outcome IN
+    ('received', 'processed', 'ignored', 'needs_review')), -- received = pending outcome finalize
   created_at TEXT NOT NULL
 );
 
@@ -166,9 +168,9 @@ When `payments_enabled = 1`:
 
 **`payments.status`**
 
-- `creating → open | failed`
+- `creating → open | failed | cancelled`
 - `open → processing | succeeded | failed | expired | cancelled`
-- `processing → succeeded | failed`
+- `processing → succeeded | failed | cancelled`
 - Any non-terminal payment (`creating`, `open`, `processing`) → `cancelled` on staff
   **comp or void** (comp keeps the order active in the queue but stops payment collection).
 - `processing` is entered only by `checkout.session.completed` with
@@ -312,6 +314,10 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   - Any other event type, already-terminal payment no-op, or amount/currency mismatch that
   matches a Homebar payment/order → record the event with `outcome = 'ignored'` (or
   `needs_review` for a late settlement success in the state machines) and mutate nothing.
+- **Event → payment lookup:** resolve the Homebar payment solely by
+  `payments.provider_session_id = event.data.object.id` (bar-scoped); verify
+  `metadata.payment_id`/`metadata.order_id` if present match that row and its bar. An
+  unknown or mismatched object is an unmatched event (below), never trusted for lookup.
 - **Unmatched events:** if a valid-signature event cannot be matched to a Homebar payment
   or order (for example an unknown event type or another Stripe account object), return 2xx
   without persisting it — there is no `bar_id` to satisfy `payment_events.bar_id NOT NULL`,
@@ -324,32 +330,38 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   (LocalDatabase uses `cursor.rowcount`; D1 uses per-statement result change metadata) with
   tests for both adapters (existing callers ignore the return value). Webhook handling then
   runs **one** `batch_changes` per event:
-  1. `INSERT OR IGNORE INTO payment_events (..., provider_event_id, outcome='ignored')` with
-     a fresh event id; an insert count of 0 means this `provider_event_id` was already
-     delivered and is a true 2xx no-op (no further statements mutate anything; guards below
-     also make duplicates no-ops even if Stripe retries concurrently).
-  2. Conditional `UPDATE payments ... WHERE id = ? AND status = expected AND
-     amount_cents = ? AND upper(currency) = ?` (amount/currency normalized: Stripe's
-     lowercase currency uppercased), guarded by `NOT EXISTS (SELECT 1 FROM payment_events
-     WHERE provider_event_id = ? AND id != ?)`; conditional `UPDATE orders ... WHERE id = ?
-     AND payment_status = 'unpaid'` guarded by `EXISTS (SELECT 1 FROM payments WHERE id = ?
-     AND status = to_status)`. A mismatch skips the mutations entirely and records the
-     outcome below. Only the statement whose change count is 1 won.
-  3. Decide the event outcome from **this event's change counts and pre-read state**, never
-     from the final row statuses alone: `insert_count == 0` → duplicate delivery, 2xx
-     no-op. Explicit outcome matrix:
-     - Settlement success (`completed` with `payment_status='paid'`, or
-       `async_payment_succeeded`): expects payment + order updates; both `1` → `processed`;
-       a non-duplicate settlement success that cannot apply (amount/currency mismatch,
-       expired/failed/cancelled/comped/void/paid/order terminal) → `needs_review`; a
-       duplicate success for an already `succeeded`+`paid` row → `ignored`.
-     - Non-settlement payment transitions (`completed` with `payment_status='unpaid'` →
-       `processing`, `async_payment_failed`, `expired`): payment update expected `1` with
-       **no order update required** (`order_count` expected `0`) → `processed` when
-       `payment_count == 1`; if `payment_count == 0` → `ignored` (no-op/terminal/duplicate).
-     A final guarded `UPDATE payment_events SET outcome = ? WHERE id = ?` persists that
-     outcome; the loser never overwrites the winner. Duplicate `provider_event_id` unique
-     failures are a 2xx no-op; no 5xx/retry loop.
+  1. `INSERT OR IGNORE INTO payment_events (..., provider_event_id, outcome='received')`
+     with a fresh event id. An insert count of 0 means this provider event already exists:
+     if its stored `outcome` is final (`processed`/`ignored`/`needs_review`), return 2xx
+     no-op; if it is still `received` (prior delivery crashed before outcome finalize),
+     skip all mutation statements and go straight to step 3 to finalize the stored row
+     (retry-safe recovery; the initial batch was atomic so mutations either all committed
+     with the `received` row or none did). Guards below also make concurrent duplicates
+     no-ops.
+  2. Conditional payment update uses the **transition-source set** in SQL, not one stale
+     pre-read status: `open→processing`, `open|processing→succeeded`, `open|processing→failed`,
+     `open→expired`, with `amount_cents = ? AND upper(currency) = ?` (normalize Stripe's
+     lowercase currency) AND `EXISTS (SELECT 1 FROM orders WHERE id = payments.order_id AND
+     bar_id = ? AND payment_status = 'unpaid')` for settlement/processing transitions; the
+     update is guarded by `EXISTS (SELECT 1 FROM payment_events WHERE id = new_event_id)`
+     and `NOT EXISTS (SELECT 1 FROM payment_events WHERE provider_event_id = ? AND id !=
+     new_event_id)`. Conditional `UPDATE orders ... WHERE id = ? AND bar_id = ? AND
+     payment_status = 'unpaid'` is guarded by `EXISTS (SELECT 1 FROM payments WHERE id = ?
+     AND status = 'succeeded')`. A mismatch skips mutations.
+  3. After the batch returns, compute the outcome from **this batch's change counts and
+     event type** (never final row status alone): `insert_count == 0` duplicate final →
+     2xx no-op; for a new event, settlement success (`completed` with `payment_status='paid'`
+     or `async_payment_succeeded`) with `order_count == 1 && payment_count == 1` →
+     `processed`; settlement success with no winning updates on a not-already-`succeeded`+
+     `paid` payment/order (comped/void/cancelled/expired/failed/mismatch/lost race) →
+     `needs_review`; settlement success duplicate on already `succeeded`+`paid` →
+     `ignored`; non-settlement transitions (`completed` `payment_status='unpaid'` →
+     `processing`, `async_payment_failed`, `expired`) with `payment_count == 1` (and no
+     order update required) → `processed`, else `ignored`. Persist with
+     `UPDATE payment_events SET outcome = ? WHERE id = ? AND outcome = 'received'`
+     (idempotent; a crash before this update leaves `received`, which the next Stripe
+     retry finalizes as above — never a second mutation or wrong final outcome). Duplicate
+     `provider_event_id` unique failures are a 2xx no-op; no 5xx/retry loop.
 
 ### Admin toggle / kill switch
 
