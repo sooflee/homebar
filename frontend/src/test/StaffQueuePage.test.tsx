@@ -979,6 +979,64 @@ describe('StaffQueuePage duplicate-name heading and action names', () => {
     expect(screen.getByRole('button', { name: 'Accept order for Alex' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Cancel order for Alex' })).toBeTruthy()
   })
+
+  it('hides the duplicate visible timestamp from assistive tech on same-name cards only', async () => {
+    const rileyIsoA = '2026-12-26T03:31:47Z'
+    const rileyIsoB = '2026-12-26T03:32:14Z'
+    const alexIso = '2026-12-26T03:33:00Z'
+    const rileyA = createOrder({
+      id: 'riley-order-a',
+      guest_name: 'Riley',
+      created_at: rileyIsoA,
+    })
+    const rileyB = createOrder({
+      id: 'riley-order-b',
+      guest_name: 'Riley',
+      created_at: rileyIsoB,
+    })
+    const alex = createOrder({
+      id: 'alex-order',
+      guest_name: 'Alex',
+      created_at: alexIso,
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [rileyA, rileyB, alex] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+
+    const rileyHeadingA = await screen.findByRole('heading', {
+      level: 2,
+      name: `Riley placed ${localTime(rileyIsoA)}`,
+    })
+    const rileyHeadingB = screen.getByRole('heading', {
+      level: 2,
+      name: `Riley placed ${localTime(rileyIsoB)}`,
+    })
+    const rileyTimeA = rileyHeadingA.closest('li')?.querySelector('time')
+    const rileyTimeB = rileyHeadingB.closest('li')?.querySelector('time')
+    expect(rileyTimeA?.textContent).toBe(localTime(rileyIsoA))
+    expect(rileyTimeB?.textContent).toBe(localTime(rileyIsoB))
+    expect(rileyTimeA?.getAttribute('aria-hidden')).toBe('true')
+    expect(rileyTimeB?.getAttribute('aria-hidden')).toBe('true')
+    expect(
+      screen.getByRole('button', { name: `Accept order for Riley placed ${localTime(rileyIsoA)}` }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: `Cancel order for Riley placed ${localTime(rileyIsoA)}` }),
+    ).toBeTruthy()
+
+    const alexHeading = screen.getByRole('heading', { level: 2, name: 'Alex' })
+    const alexTime = alexHeading.closest('li')?.querySelector('time')
+    expect(alexTime?.textContent).toBe(localTime(alexIso))
+    expect(alexTime?.hasAttribute('aria-hidden')).toBe(false)
+    expect(screen.getByRole('button', { name: 'Accept order for Alex' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel order for Alex' })).toBeTruthy()
+  })
 })
 
 describe('StaffQueuePage walk-up order form', () => {

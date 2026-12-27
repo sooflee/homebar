@@ -256,6 +256,13 @@ test('repeated order actions have distinct accessible names', async ({ page }) =
   const cardA = page.getByRole('listitem').filter({ hasText: guestAName }).last()
   const cardB = page.getByRole('listitem').filter({ hasText: guestBName }).last()
 
+  for (const card of [cardA, cardB]) {
+    await expect(card.locator('time')).toHaveCount(1)
+    await expect(card.locator('time')).toBeVisible()
+    expect(await card.locator('time').getAttribute('aria-hidden')).toBeNull()
+    expect((await card.locator('time').innerText()).trim()).not.toBe('')
+  }
+
   // Scope uniqueness to this test's distinct guest names: other specs share the demo bar and
   // may leave same-name orders (e.g. "Alex") whose names match per the spec's naming formula.
   const actionLabels = async (action: 'Accept' | 'Cancel') => [
@@ -336,7 +343,11 @@ test('same-name queue cards have distinct headings and action names', async ({ p
       })
       expect(visibleText).toBe(baseName)
       await expect(card.locator('time')).toHaveCount(1)
-      const timeText = await card.locator('time').innerText()
+      const time = card.locator('time')
+      await expect(time).toBeVisible()
+      await expect(time).toHaveAttribute('aria-hidden', 'true')
+      const timeText = await time.innerText()
+      expect(timeText.trim()).not.toBe('')
       await expect(heading).toHaveAccessibleName(
         new RegExp(`^${escapeRegExp(baseName)} placed ${escapeRegExp(timeText)}`),
       )
