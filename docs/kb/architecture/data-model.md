@@ -1,8 +1,8 @@
 # Data model
 
 **Status:** Current (schema in `migrations/0001_initial.sql` plus append-only migrations such
-as `202612211600_issue-43_client_errors.sql`; some tables only used once the corresponding
-specs ship)
+as `202612211600_issue-43_client_errors.sql` and `202612271800_issue-281_payments.sql`; some
+tables only used once the corresponding specs ship)
 
 ## Tables
 
@@ -20,6 +20,8 @@ specs ship)
 | `feedback` | In-app guest/staff feedback (issue #41; no PII or guest token stored) | `id`, `bar_id` (CASCADE), `source` (`guest`\|`staff`), `kind` (`bug`\|`idea`), `message` (trimmed, 1–500 chars), `created_at` |
 | `server_errors` | Bounded Worker/API server error records for unhandled `/api/*` exceptions (issues #53/#75; pruned to 30 days / newest 1000) | `id`, `request_id`, `bar_id` (SET NULL, best-effort), `method`, `path` (pathname only, redacted), `status_code` (500), `error_type`, `error_message` (redacted, bounded), `release`, `created_at` |
 | `funnel_events` | Cookie-free aggregate guest funnel counters (issue #52; no guest token, IP, user agent, or per-person id) | `id`, `bar_id` (SET NULL), `event` (`menu_viewed`\|`cart_opened`\|`order_placed`\|`orders_viewed`), `created_at` |
+| `payments` | One payment record per order (issue #281; no guest PII/secrets) | `id`, `bar_id` (CASCADE), `order_id` (unique, CASCADE), `amount_cents` (>= 0), `currency` (3 chars), `status` (`unpaid`\|`paid`\|`comped`\|`void`), `provider`, `provider_payment_id`, `provider_checkout_session_id`, `idempotency_key` (unique per bar), timestamps |
+| `payment_events` | Payment state audit trail (issue #281) | `id`, `bar_id` (CASCADE), `payment_id` (CASCADE), `status`, `actor_role` (default `system`), `provider_event_id` (unique per bar), `created_at`; unique `(payment_id, status)` |
 
 ## Conventions
 
@@ -34,6 +36,17 @@ specs ship)
   from `pending|accepted|preparing`; `served`/`cancelled` terminal; invalid transition → 409.
 - **Payment status:** `not_required` while `payments_enabled=0`; `unpaid`, `paid`, `comped`,
   `void` for the future payment flow.
+- **Payment persistence & state machine (issue #281):** `src/payments.py` creates the
+  order's `payments` row (snapshotting the order `total_cents` and bar `currency`) plus its
+  initial `unpaid` `payment_events` row atomically. Allowed transitions are
+  `unpaid → paid|comped|void`; `paid`, `comped`, and `void` are terminal; anything else is
+  409. Each transition atomically updates `payments`, mirrors `orders.payment_status` via
+  `PAYMENT_TO_ORDER_STATUS`, and appends one `payment_events` row — `orders.status` and
+  `order_events` never change. Lookups are bar-scoped, `(bar_id, idempotency_key)` is
+  idempotent, duplicate `provider_event_id` per bar is rejected, and `create_payment` calls
+  with `payments_enabled = 0` fail 409 without touching orders. No provider calls, secrets, guest
+  PII, or backfill; the migration is additive and existing orders/`not_required` behavior is
+  unchanged.
 - **Error retention/digest:** `error_store.prune_error_table` runs best-effort on each error
   insert (30-day age cutoff + newest 1000 rows per table); `GET /api/internal/error-digest`
   groups `client_errors`/`server_errors` by fingerprint for the Error monitor workflow.

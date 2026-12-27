@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -1601,6 +1601,24 @@
       "label": "Phase 1 closure and G8 feature completion",
       "status": "accepted",
       "doc": "docs/kb/decisions/0023-phase-1-closure.md"
+    },
+    {
+      "id": "issue:281",
+      "type": "issue",
+      "label": "Payments table migration and server-side payment state machine",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/281"
+    },
+    {
+      "id": "cap:payments-persistence",
+      "type": "capability",
+      "label": "Payments schema and server-side payment state machine (persistence only, no provider calls)",
+      "status": "done",
+      "paths": [
+        "migrations/202612271800_issue-281_payments.sql",
+        "src/payments.py",
+        "tests/test_payments.py"
+      ]
     }
   ],
   "edges": [
@@ -3623,6 +3641,36 @@
       "from": "decision:0023-phase-1-closure",
       "to": "decision:0017-phase-1-exit-review",
       "rel": "affects"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:payments-persistence",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "issue:281",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:281",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:payments-persistence",
+      "rel": "constrains"
     }
   ]
 }
