@@ -149,6 +149,13 @@ function parsePlacedOrder(data: unknown): PlacedOrder {
   }
 }
 
+function parseUnavailableDrinkIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(
+    (id): id is string => typeof id === 'string' && id.trim().length > 0,
+  )
+}
+
 function buildReorderCart(
   order: ReorderOrder,
   menu: Menu,
@@ -463,13 +470,43 @@ function GuestMenu({ slug }: { slug: string }) {
         return
       }
       let detail = 'Could not place order'
+      let unavailableIds: string[] = []
       try {
-        const body = (await res.json()) as { detail?: unknown }
+        const body = (await res.json()) as {
+          detail?: unknown
+          unavailable_drink_ids?: unknown
+        }
         if (typeof body.detail === 'string') {
           detail = body.detail
         }
+        if (res.status === 409) {
+          unavailableIds = parseUnavailableDrinkIds(body.unavailable_drink_ids)
+        }
       } catch {
         // Ignore non-JSON error bodies and keep the fallback message.
+      }
+      if (res.status === 409 && unavailableIds.length > 0) {
+        const removedIds = new Set(unavailableIds)
+        setCart((current) => {
+          const next = { ...current }
+          for (const drinkId of removedIds) {
+            delete next[drinkId]
+          }
+          return next
+        })
+        setError(`${detail}. Removed from cart.`)
+        try {
+          const menuRes = await fetch(`/api/bars/${encodeURIComponent(slug)}`)
+          if (menuRes.ok) {
+            const refreshedMenu = (await menuRes.json()) as Menu
+            if (mountedRef.current) {
+              setState({ status: 'ready', menu: refreshedMenu })
+            }
+          }
+        } catch {
+          // Best-effort refresh: keep the current menu, removal, and alert.
+        }
+        return
       }
       setError(detail)
     } catch {
@@ -695,7 +732,7 @@ function GuestMenu({ slug }: { slug: string }) {
               type="button"
               className="place-order-button"
               onClick={() => void placeOrder()}
-              disabled={submitting}
+              disabled={submitting || cartLines.length === 0}
             >
               {submitting ? 'Placing order…' : 'Place order'}
             </button>
