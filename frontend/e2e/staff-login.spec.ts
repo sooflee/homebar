@@ -18,6 +18,27 @@ test('staff sign-in links back to Homebar', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Get started' })).toBeVisible()
 })
 
+test('staff sign-in links to host login', async ({ page }) => {
+  await page.goto('/staff')
+
+  const backLink = page.getByRole('link', { name: 'Back to Homebar' })
+  await expect(backLink).toBeVisible()
+  await expect(backLink).toHaveAttribute('href', '/')
+
+  const hostLink = page.getByRole('link', { name: 'Host log in' })
+  await expect(hostLink).toBeVisible()
+  await expect(hostLink).toHaveAttribute('href', '/login')
+  const box = await hostLink.boundingBox()
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+  await screenshot(page, 'staff-login-host-login.png')
+
+  await hostLink.click()
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await expect(page.getByLabel('Email')).toBeVisible()
+  await expect(page.getByLabel('Password')).toBeVisible()
+})
+
 test('staff signs in with a valid shift code and redirects to the queue', async ({ page }) => {
   await page.goto('/staff')
 

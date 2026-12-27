@@ -32,7 +32,8 @@ deployment — bars are isolated by slug and staff sessions.
    (`Note: ...` in a card-level block after the item list) so notes cannot be misattributed
    to the wrong drink.
 3. Staff advance `pending → accepted → preparing → ready → served` (or `cancelled` before
-   served). Each transition is recorded in `order_events`.
+   served). Cancelling an active order asks the staff member to confirm first, while forward
+   actions stay one-tap. Each transition is recorded in `order_events`.
 4. Guests track their own orders on the same device at `/b/{slug}/orders`. Each order card
    labels both per-item notes (`Note: ...`, under the drink) and order-level notes
    (`Note: ...`, below the item list) so notes cannot be misattributed to the wrong drink or
@@ -66,14 +67,18 @@ modeled now so a payment provider (Stripe / tap-to-pay) can be added later behin
 No payment provider code exists yet — see `docs/PRD.md` "Payments (designed now, wired later)".
 
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
-cents + currency as `$12.50` (or `Free` for 0) and `formatPaymentStatus` maps the stored
-status codes to human labels (`Not required`, `Unpaid`, `Paid`, `Comp`, `Void`). Admin order
+cents + currency as `$12.50` (or `Free` for 0), `formatPaymentStatus` maps the stored
+status codes to human labels (`Not required`, `Unpaid`, `Paid`, `Comp`, `Void`), and
+`paymentStatusLabel` renders those labels behind a visible `Payment:` prefix (e.g.
+`Payment: Not required`), falling back to the raw status for unrecognized codes. Admin order
 history renders order/item totals with `formatMoney` and each row's payment status with
-`formatPaymentStatus` behind a visible `Payment:` label (e.g. `Payment: Not required`), falling
-back to the raw status for unrecognized codes. The guest menu renders prices with
-`formatMoney`; the guest cart/order and staff queue views should reuse these helpers as they
-grow. The only payment seam is the documented comment in that module — no provider code, pay
-button, or secrets belong in the frontend until `payments_enabled` is turned on in Phase 3.
+`paymentStatusLabel`. Guests see the same payment status on My orders cards and the order
+confirmation card only when the bar payload's `payments_enabled` is true; when payments are
+disabled the guest pages render no payment-status text, no pay controls, and make no payment
+or provider requests. The guest menu renders prices with `formatMoney`; the staff queue view
+should reuse these helpers as it grows. The only payment seam is the documented comment in
+that module — no provider code, pay button, or secrets belong in the frontend until
+`payments_enabled` is turned on in Phase 3.
 
 ## Non-goals (MVP)
 

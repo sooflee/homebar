@@ -264,3 +264,34 @@ test('admin sees inline validation and slug-conflict errors', async ({
   expect(currentBody.slug).toBe(slug)
   expect(currentBody.currency).toBe('USD')
 })
+
+test('saving a slug with surrounding whitespace trims it to match the preview', async ({
+  context,
+  page,
+}) => {
+  const id = uniqueId()
+  await signupAdmin(context, id)
+  const newSlug = `trimmed-bar-${id}`
+
+  await page.goto('/admin/settings')
+  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+  await page.getByLabel('Slug').fill(`  ${newSlug}  `)
+
+  const warning = page.locator('#settings-slug-change')
+  await expect(warning).toBeVisible()
+  await expect(warning).toContainText(`/b/${newSlug}.`)
+  await screenshot(page, 'admin-settings-slug-trimmed-warning.png')
+
+  await page.getByRole('button', { name: 'Save settings' }).click()
+  await expect(page.getByRole('status')).toHaveText('Settings saved.')
+  await expect(page.getByLabel('Slug')).toHaveValue(newSlug)
+  await expect(page.locator('.guest-link')).toContainText(`/b/${newSlug}`)
+  await expect(page.getByRole('link', { name: 'View guest menu' })).toHaveAttribute(
+    'href',
+    `/b/${newSlug}`,
+  )
+  await screenshot(page, 'admin-settings-slug-trimmed-saved.png')
+
+  const updated = await context.request.get(`/api/bars/${newSlug}`)
+  expect(updated.status()).toBe(200)
+})

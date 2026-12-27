@@ -30,5 +30,12 @@ export function formatPaymentStatus(status: PaymentStatus): string {
   return PAYMENT_STATUS_LABELS[status]
 }
 
+export function paymentStatusLabel(status: string): string {
+  const label = Object.prototype.hasOwnProperty.call(PAYMENT_STATUS_LABELS, status)
+    ? PAYMENT_STATUS_LABELS[status as PaymentStatus]
+    : status
+  return `Payment: ${label}`
+}
+
 // Backwards-compatible alias for existing callers; prefer formatMoney for new code.
 export const formatPrice = formatMoney
