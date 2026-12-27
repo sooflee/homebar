@@ -26,6 +26,7 @@ from auth import (
     is_utf8_encodable,
     is_valid_slug,
     load_admin_session,
+    normalize_slug,
     session_secret,
     utc_now,
 )
@@ -147,6 +148,7 @@ async def update_admin_bar(
         value = supplied["slug"]
         if not isinstance(value, str):
             return JSONResponse({"detail": "Invalid slug"}, status_code=422)
+        value = normalize_slug(value)
         if value in RESERVED_SLUGS:
             return JSONResponse({"detail": "Slug is reserved"}, status_code=422)
         if not is_valid_slug(value):

@@ -264,3 +264,26 @@ def test_patch_bar_concurrent_slug_conflict_returns_409(db: LocalDatabase) -> No
     assert response.json() == {"detail": "Slug is already taken"}
     assert _bar_row(db, signup["bar"]["id"])["slug"] == "my-bar"
     assert asyncio.run(db.fetch_one("SELECT id FROM bars WHERE slug = 'taken-slug'")) is not None
+
+
+def test_patch_bar_trims_slug_whitespace(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    signup, token = _signup(client)
+    response = _patch_bar(client, token, {"slug": "  new-bar  "})
+    assert response.status_code == 200
+    assert response.json()["slug"] == "new-bar"
+    assert _bar_row(db, signup["bar"]["id"])["slug"] == "new-bar"
+    assert client.get("/api/bars/my-bar").status_code == 404
+    assert client.get("/api/bars/new-bar").status_code == 200
+
+
+def test_patch_bar_padded_reserved_slug_is_reserved(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    signup, token = _signup(client)
+    before = _bar_row(db, signup["bar"]["id"])
+    response = _patch_bar(client, token, {"slug": "  admin  "})
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Slug is reserved"}
+    assert _bar_row(db, signup["bar"]["id"]) == before

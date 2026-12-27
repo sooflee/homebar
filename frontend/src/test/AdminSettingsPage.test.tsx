@@ -28,7 +28,7 @@ function mockFetch(initial = barPayload()) {
         status: 200,
         json: async () => ({
           ...initial,
-          slug: body.slug.trim(),
+          slug: body.slug,
           name: body.name,
           tagline: body.tagline,
           currency: body.currency,
@@ -106,6 +106,30 @@ describe('AdminSettingsPage slug help and change warning', () => {
       expect(screen.getByRole('status').textContent).toBe('Settings saved.')
     })
     expect(document.getElementById('settings-slug-change')).toBeNull()
+    expect(screen.getByText('/b/party-bar')).toBeTruthy()
+  })
+
+  it('sends a trimmed slug in the PATCH body and shows the trimmed guest link', async () => {
+    const fetchMock = mockFetch()
+    renderPage()
+
+    const slugInput = await screen.findByLabelText('Slug')
+    fireEvent.change(slugInput, { target: { value: '  party-bar  ' } })
+    const warning = document.getElementById('settings-slug-change')
+    expect(warning?.textContent).toContain('/b/party-bar.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe('Settings saved.')
+    })
+    const patchCall = fetchMock.mock.calls.find(
+      ([url, init]) => url === '/api/admin/bar' && (init as RequestInit | undefined)?.method === 'PATCH',
+    )
+    if (!patchCall) throw new Error('Expected a PATCH request')
+    const body = JSON.parse((patchCall[1] as RequestInit).body as string) as { slug: string }
+    expect(body.slug).toBe('party-bar')
+    expect((slugInput as HTMLInputElement).value).toBe('party-bar')
     expect(screen.getByText('/b/party-bar')).toBeTruthy()
   })
 })
