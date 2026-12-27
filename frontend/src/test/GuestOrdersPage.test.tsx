@@ -170,3 +170,30 @@ describe('GuestOrdersPage auto-update helper', () => {
     expect(screen.queryByText(HELPER_TEXT)).toBeNull()
   })
 })
+
+describe('GuestOrdersPage not-found state', () => {
+  it('shows a complete recovery sentence when the bar is not found', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => ({ detail: 'Bar not found' }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+
+    render(
+      <MemoryRouter initialEntries={['/b/does-not-exist/orders']}>
+        <Routes>
+          <Route path="/b/:slug/orders" element={<GuestOrdersPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
+    const link = screen.getByRole('link', { name: 'Back to Homebar' })
+    expect(link.getAttribute('href')).toBe('/')
+    expect(link.closest('p')?.textContent).toBe(
+      "We couldn't find a bar at this link. Check the link for typos, or use Back to Homebar.",
+    )
+  })
+})
