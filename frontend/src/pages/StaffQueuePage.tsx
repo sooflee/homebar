@@ -79,6 +79,7 @@ type DrinkSection = { id: string | null; name: string; drinks: MenuDrink[] }
 type Action = { label: string; target: string }
 
 const POLL_MS = 3000
+const LOAD_TIMEOUT_MS = 10_000
 
 const ACTIONS: Record<string, Action[]> = {
   pending: [
@@ -452,7 +453,13 @@ export default function StaffQueuePage() {
   const navigate = useNavigate()
   const [state, setState] = useState<QueueState>({ kind: 'loading' })
   const [loadAttempt, setLoadAttempt] = useState(0)
-  usePageTitle(state.kind === 'signed-out' ? 'Staff sign in required' : 'Order queue')
+  usePageTitle(
+    state.kind === 'loading'
+      ? 'Checking sign-in'
+      : state.kind === 'signed-out'
+        ? 'Staff sign in required'
+        : 'Order queue',
+  )
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
@@ -487,6 +494,15 @@ export default function StaffQueuePage() {
     let cancelled = false
     aliveRef.current = true
     pollingStoppedRef.current = false
+    const controller = new AbortController()
+    let loadTimeoutId: ReturnType<typeof setTimeout> | undefined
+
+    function clearLoadTimeout() {
+      if (loadTimeoutId !== undefined) {
+        clearTimeout(loadTimeoutId)
+        loadTimeoutId = undefined
+      }
+    }
 
     async function refresh(options: { reconcileCreated?: boolean } = {}): Promise<boolean> {
       if (cancelled || pollingStoppedRef.current) return false
@@ -521,31 +537,43 @@ export default function StaffQueuePage() {
     refreshRef.current = refresh
 
     async function load() {
+      loadTimeoutId = setTimeout(() => {
+        loadTimeoutId = undefined
+        controller.abort()
+        if (!cancelled && !pollingStoppedRef.current) {
+          setState({ kind: 'error' })
+        }
+      }, LOAD_TIMEOUT_MS)
       try {
-        const meRes = await fetch('/api/staff/me')
-        if (cancelled || pollingStoppedRef.current) return
+        const meRes = await fetch('/api/staff/me', { signal: controller.signal })
+        if (cancelled || pollingStoppedRef.current || controller.signal.aborted) return
         if (meRes.status === 401) {
+          clearLoadTimeout()
           handleUnauthorized()
           return
         }
         if (!meRes.ok) {
+          clearLoadTimeout()
           setState({ kind: 'error' })
           return
         }
         const me = (await meRes.json()) as { bar: Bar; role?: string }
-        if (cancelled || pollingStoppedRef.current) return
-        const ordersRes = await fetch('/api/staff/orders')
-        if (cancelled || pollingStoppedRef.current) return
+        if (cancelled || pollingStoppedRef.current || controller.signal.aborted) return
+        const ordersRes = await fetch('/api/staff/orders', { signal: controller.signal })
+        if (cancelled || pollingStoppedRef.current || controller.signal.aborted) return
         if (ordersRes.status === 401) {
+          clearLoadTimeout()
           handleUnauthorized()
           return
         }
         if (!ordersRes.ok) {
+          clearLoadTimeout()
           setState({ kind: 'error' })
           return
         }
         const data = (await ordersRes.json()) as OrdersResponse
-        if (cancelled || pollingStoppedRef.current) return
+        if (cancelled || pollingStoppedRef.current || controller.signal.aborted) return
+        clearLoadTimeout()
         setState({
           kind: 'ready',
           barSlug: me.bar.slug,
@@ -558,7 +586,8 @@ export default function StaffQueuePage() {
           void refresh()
         }, POLL_MS)
       } catch {
-        if (!cancelled && !pollingStoppedRef.current) {
+        clearLoadTimeout()
+        if (!cancelled && !pollingStoppedRef.current && !controller.signal.aborted) {
           setState({ kind: 'error' })
         }
       }
@@ -568,6 +597,8 @@ export default function StaffQueuePage() {
     return () => {
       cancelled = true
       aliveRef.current = false
+      clearLoadTimeout()
+      controller.abort()
       if (intervalRef.current !== undefined) {
         clearInterval(intervalRef.current)
         intervalRef.current = undefined
@@ -688,7 +719,12 @@ export default function StaffQueuePage() {
       <main className="staff-queue">
         <header className="queue-header">
           <div className="queue-header-text">
-            <h1>Order queue</h1>
+            <h1>Checking sign-in…</h1>
+          </div>
+          <div className="queue-header-actions">
+            <Link to="/staff" className="queue-menu-link">
+              Staff sign in
+            </Link>
           </div>
         </header>
         <p className="queue-status-text">Loading queue…</p>
