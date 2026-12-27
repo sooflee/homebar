@@ -129,6 +129,10 @@ test('walk-up confirmation banner clears once the created order is served or can
 
   const cancelledGuest = `Cancelled Guest ${suffix}`
   const cancelledCard = await createWalkUp(cancelledGuest)
+  page.once('dialog', (dialog) => {
+    expect(dialog.message()).toBe(`Cancel order for ${cancelledGuest}?`)
+    void dialog.accept()
+  })
   await cancelledCard
     .getByRole('button', { name: `Cancel order for ${cancelledGuest}` })
     .click()
@@ -215,6 +219,10 @@ test('walk-up confirmation banner clears when another device serves or cancels t
       .locator('.queue-list .queue-card')
       .filter({ hasText: cancelledGuest })
     await expect(cancelledCardOnB).toBeVisible({ timeout: 10000 })
+    secondPage.once('dialog', (dialog) => {
+      expect(dialog.message()).toBe(`Cancel order for ${cancelledGuest}?`)
+      void dialog.accept()
+    })
     await cancelledCardOnB
       .getByRole('button', { name: `Cancel order for ${cancelledGuest}` })
       .click()
