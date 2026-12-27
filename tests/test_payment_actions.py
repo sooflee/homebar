@@ -488,6 +488,55 @@ class _RacingDb:
         await self._inner.batch(statements)
 
 
+class _FailingAuditDb:
+    """Fail any batch containing a payment_events insert to test transactional rollback."""
+
+    def __init__(self, inner: LocalDatabase) -> None:
+        self._inner = inner
+
+    async def fetch_one(self, sql: str, params=()):
+        return await self._inner.fetch_one(sql, params)
+
+    async def fetch_all(self, sql: str, params=()):
+        return await self._inner.fetch_all(sql, params)
+
+    async def execute(self, sql: str, params=()) -> int:
+        return await self._inner.execute(sql, params)
+
+    async def execute_many(self, statements) -> None:
+        await self._inner.execute_many(statements)
+
+    async def batch(self, statements) -> None:
+        items = list(statements)
+        if any("INSERT INTO payment_events" in sql for sql, _ in items):
+            raise RuntimeError("audit insert failed")
+        await self._inner.batch(items)
+
+
+def test_payment_action_rolls_back_order_when_audit_insert_fails(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0007")
+    _insert_order(db, "order-audit-fail", "bar-1", payment_status="unpaid")
+    client = _client(_FailingAuditDb(db))
+    login = client.post("/api/staff/session", json={"code": "BAR1-CODE-0007"})
+    assert login.status_code == 200
+
+    response = client.post(
+        "/api/staff/orders/order-audit-fail/payment", json={"action": "comp"}
+    )
+    assert response.status_code == 500
+
+    order = asyncio.run(
+        db.fetch_one(
+            "SELECT payment_status FROM orders WHERE id = 'order-audit-fail'"
+        )
+    )
+    assert order is not None and order["payment_status"] == "unpaid"
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
+
+
 def test_payment_action_does_not_overwrite_concurrent_payment_change(
     db: LocalDatabase,
 ) -> None:

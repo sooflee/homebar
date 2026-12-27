@@ -333,12 +333,42 @@ async def update_staff_order_payment(
         return JSONResponse({"detail": "Invalid payment transition"}, status_code=409)
 
     timestamp = utc_now()
-    changed = await db.execute(
-        "UPDATE orders SET payment_status = ?, updated_at = ? "
-        "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'",
-        (target, timestamp, order_id, session["bar_id"]),
+    event_id = uuid4().hex
+    # Order status + audit row commit atomically; the guarded INSERT only exists when the
+    # conditional UPDATE won the race, so a failed audit insert cannot leave a silent change.
+    await db.batch(
+        [
+            (
+                "UPDATE orders SET payment_status = ?, updated_at = ? "
+                "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'",
+                (target, timestamp, order_id, session["bar_id"]),
+            ),
+            (
+                "INSERT INTO payment_events (id, bar_id, order_id, action, from_status, "
+                "to_status, actor_role, reason, created_at) "
+                "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? "
+                "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
+                "AND payment_status = ? AND updated_at = ?)",
+                (
+                    event_id,
+                    session["bar_id"],
+                    order_id,
+                    payload.action,
+                    order["payment_status"],
+                    target,
+                    session["role"],
+                    payload.reason,
+                    timestamp,
+                    order_id,
+                    session["bar_id"],
+                    target,
+                    timestamp,
+                ),
+            ),
+        ]
     )
-    if changed == 0:
+    event = await db.fetch_one("SELECT id FROM payment_events WHERE id = ?", (event_id,))
+    if event is None:
         still_exists = await db.fetch_one(
             "SELECT id FROM orders WHERE id = ? AND bar_id = ?",
             (order_id, session["bar_id"]),
@@ -346,22 +376,6 @@ async def update_staff_order_payment(
         if still_exists is None:
             return JSONResponse({"detail": "Order not found"}, status_code=404)
         return JSONResponse({"detail": "Invalid payment transition"}, status_code=409)
-    await db.execute(
-        "INSERT INTO payment_events (id, bar_id, order_id, action, from_status, "
-        "to_status, actor_role, reason, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            uuid4().hex,
-            session["bar_id"],
-            order_id,
-            payload.action,
-            order["payment_status"],
-            target,
-            session["role"],
-            payload.reason,
-            timestamp,
-        ),
-    )
     updated = await db.fetch_one(
         f"SELECT {ORDER_COLUMNS} FROM orders WHERE id = ? AND bar_id = ?",
         (order_id, session["bar_id"]),
