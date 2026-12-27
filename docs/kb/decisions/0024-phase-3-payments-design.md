@@ -80,8 +80,9 @@ CREATE TABLE IF NOT EXISTS payments (
   provider_session_id TEXT UNIQUE,             -- Stripe Checkout Session id
   provider_payment_intent_id TEXT,
   amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
-  currency TEXT NOT NULL,                      -- 3 uppercase letters, e.g. 'USD', 'JPY'
+  currency TEXT NOT NULL,                      -- explicit supported ISO code, e.g. 'USD', 'JPY'
   status TEXT NOT NULL,                        -- creating|open|processing|succeeded|failed|expired|cancelled
+  provider_expire_pending INTEGER NOT NULL DEFAULT 0 CHECK (provider_expire_pending IN (0, 1)),
   idempotency_key TEXT UNIQUE,
   checkout_url TEXT,
   expires_at TEXT,
@@ -150,9 +151,13 @@ When `payments_enabled = 1`:
 - Zero-total orders skip Checkout and are created `paid` directly, with no `payments` row.
   They may still be cancelled through the existing staff cancel path (see Staff comp/void
   rules), because no money moved; `payment_status` stays `paid`.
-- The staff queue may show `unpaid` orders, but advancing an order to `accepted` is allowed
-  only when `payment_status` is `paid` or `comped` (otherwise 409). Staff can comp or void an
-  unpaid order.
+- Acceptance/payment gate keys on the **order's** `payment_status`, not the current bar
+  flag: advancing an order to `accepted` is rejected with 409 only when
+  `payment_status = 'unpaid'`; `paid`, `comped`, and legacy `not_required` (orders created
+  before the bar enabled payments, plus zero-total orders) remain acceptable regardless of
+  whether `payments_enabled` is currently 0 or 1. Disabling payments therefore cannot make
+  unpaid orders free to accept, and enabling cannot strand pre-toggle orders. Staff can comp
+  or void an `unpaid` order.
 - A delayed payment method leaves the order `unpaid` while its payment is `processing`; the
   order becomes `paid` only when funds settle, never on `checkout.session.completed` alone.
 
@@ -161,16 +166,20 @@ When `payments_enabled = 1`:
 - `creating → open | failed`
 - `open → processing | succeeded | failed | expired | cancelled`
 - `processing → succeeded | failed`
-- Any non-terminal payment (`creating`, `open`, `processing`) → `cancelled` on staff void.
+- Any non-terminal payment (`creating`, `open`, `processing`) → `cancelled` on staff
+  **comp or void** (comp keeps the order active in the queue but stops payment collection).
 - `processing` is entered only by `checkout.session.completed` with
   `session.payment_status = 'unpaid'`; the order stays `unpaid` until
   `async_payment_succeeded` or `async_payment_failed`.
 - Terminal states (`succeeded`, `failed`, `expired`, `cancelled`) are immutable.
-- Already-terminal payments ignore later webhooks: the event is recorded with
-  `outcome = 'ignored'` and nothing mutates (except the late-success case below).
-- A late success webhook for a `comped`/`void` order or a `cancelled` payment is recorded in
-  `payment_events` with `outcome = 'needs_review'` and does **not** mutate the order or
-  payment (reconciliation for the owner; no automatic refund).
+- Already-terminal payments ignore later non-success events: the event is recorded with
+  `outcome = 'ignored'` and nothing mutates.
+- **Late settlement success:** any `checkout.session.completed` with
+  `session.payment_status = 'paid'` or `checkout.session.async_payment_succeeded` that
+  cannot transition an `unpaid` order to `paid` — including for a `comped`/`void` order,
+  or a locally `expired`/`failed`/`cancelled` payment — is recorded in `payment_events` with
+  `outcome = 'needs_review'` and mutates nothing (reconciliation for the owner; no automatic
+  refund). Never silently drop captured money as `ignored`.
 
 ## API & webhook contract
 
@@ -198,16 +207,28 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   `open` with `expires_at <= now`, atomically transition it to `expired` (`UPDATE payments
   SET status = 'expired' WHERE id = ? AND status = 'open' AND expires_at <= ?`) and then
   create the new payment. This unblocks `idx_payments_one_active` when a
-  `checkout.session.expired` webhook is delayed or missed; the later webhook is a no-op.
+  `checkout.session.expired` webhook is delayed or missed; the later `expired` webhook is a
+  no-op, while a later settlement success for that expired payment is recorded as
+  `needs_review` (see State machines).
 - **Creating recovery:** insert the `payments` row first as `creating` with idempotency key
-  `checkout:{order_id}:{payment_id}`, then call the provider with that `Idempotency-Key`; on
-  success update the row to `open` with session id, URL, and `expires_at`; on a definitive
-  provider error mark it `failed`. If a request times out or crashes while `creating`,
-  retries reuse that same `creating` row and the same `Idempotency-Key` (Stripe returns the
-  same Checkout Session instead of creating a second one). A concurrent request that loses
-  the `idx_payments_one_active` race re-reads and reuses the active row. Only after the
-  provider definitively reports failure (or the idempotency key is no longer retryable) may
-  `creating` move to `failed` to allow a fresh payment row.
+  `checkout:{order_id}:{payment_id}`, then call the provider with that `Idempotency-Key`.
+  The success write is **conditional**: `UPDATE payments SET status = 'open', ... WHERE id
+  = ? AND status = 'creating'`, followed by re-checking the order is still `unpaid` and in a
+  non-cancelled/non-served status before returning `checkout_url`; if the row/order changed
+  while the provider call was in flight, do not return the URL and best-effort expire the
+  provider session (`provider_expire_pending = 1`). On a definitive provider error mark it
+  `failed`. If a request times out or crashes while `creating`, retries reuse that same
+  `creating` row and `Idempotency-Key` (Stripe returns the same Checkout Session instead of
+  creating a second one). A concurrent request that loses the `idx_payments_one_active` race
+  re-reads the active row: if it is `open` + unexpired return it; if it is still `creating`
+  return 202/409 with `Retry-After` (never a 500 or a missing `checkout_url`, and do not
+  issue a parallel provider create); an in-progress Stripe idempotency-key error is
+  retryable. Only after the provider definitively reports failure (or the key is no longer
+  retryable) may `creating` move to `failed` to allow a fresh payment row.
+- **Processing payment:** if the order's active payment is `processing` (delayed method
+  awaiting settlement), checkout returns 409 `{"detail": "Payment is processing"}` without
+  creating or returning a Checkout Session; the guest UI disables Pay and shows the
+  processing state.
 
 ### Staff walk-up orders
 
@@ -240,14 +261,22 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   - `checkout.session.async_payment_failed` → payment `processing|open -> failed`; the order
     stays `unpaid` so the guest can retry or staff can comp/void.
   - `checkout.session.expired` → payment `open -> expired`; the order stays `unpaid`.
-  - Any other event type, already-terminal payment no-op, or amount/currency mismatch →
-    record the event with `outcome = 'ignored'` (or `needs_review` for the late-success case
-    in the state machines) and mutate nothing.
-- Return 2xx for valid-signature duplicate or unknown events (no state change), 400 for
-  invalid/expired signatures or malformed payloads, 413 for oversized bodies, and 503 when
-  the webhook secret or provider is not configured.
-- On a state-changing event, records a `payment_events` row and updates `payments.status`
-  and `orders.payment_status` atomically in one DB batch.
+  - Any other event type, already-terminal payment no-op, or amount/currency mismatch that
+  matches a Homebar payment/order → record the event with `outcome = 'ignored'` (or
+  `needs_review` for a late settlement success in the state machines) and mutate nothing.
+- **Unmatched events:** if a valid-signature event cannot be matched to a Homebar payment
+  or order (for example an unknown event type or another Stripe account object), return 2xx
+  without persisting it — there is no `bar_id` to satisfy `payment_events.bar_id NOT NULL`,
+  and an ignorable event must never become a 5xx. `payment_events.bar_id` stays `NOT NULL`.
+- Return 2xx for valid-signature duplicate or unknown/unmatched events (no state change),
+  400 for invalid/expired signatures or malformed payloads, 413 for oversized bodies, and
+  503 when the webhook secret or provider is not configured.
+- On a state-changing event, conditional writes inside one DB batch (`UPDATE ... WHERE
+  status = expected` for payments/orders and `INSERT OR IGNORE` for the event) record a
+  `payment_events` row and update `payments.status` and `orders.payment_status` atomically;
+  zero affected rows means a concurrent transition won and the loser re-reads and records
+  `ignored`/`needs_review` rather than overwriting it. Duplicate `provider_event_id`
+  unique-constraint errors map to a 2xx no-op.
 
 ### Admin toggle / kill switch
 
@@ -277,10 +306,18 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   - 2-decimal currency: `1200` = $12.00; Stripe `unit_amount`/`amount` = `total_cents`.
   - Zero-decimal currency (e.g. JPY, KRW): `500` = ¥500; Stripe `unit_amount`/`amount` =
     `total_cents` (no ×100).
-- Phase 3 supports only ISO 4217 0-decimal and 2-decimal currencies. Documented zero-decimal
-  list for validation: `BIF, CLP, DJF, GNF, JPY, KMF, KRW, PYG, RWF, UGX, VND, VUV, XAF, XOF,
-  XPF`. Any other currency (including 3-decimal ones such as BHD/KWD or unknown codes) is
-  rejected with 422 for Phase 3.
+- Phase 3 uses an **explicit table-driven allowlist** (never "anything not zero-decimal"):
+  - Supported zero-decimal codes (exponent 0): `JPY`, `KRW`.
+  - Supported two-decimal codes (exponent 2): `USD`, `EUR`, `GBP`, `CAD`, `AUD`, `NZD`.
+  - Every other code is rejected with 422 for Phase 3 — including all three-decimal ISO
+    codes (`BHD`, `IQD`, `JOD`, `KWD`, `LYD`, `OMR`, `TND`), Stripe minor-unit edge cases
+    (`MGA`, `MRU`, `ISK`), zero-decimal codes outside the allowlist, and unknown codes.
+  - `PATCH /api/admin/bar` rejects changing `currency` while `payments_enabled = 1` unless
+    the new code is in this table; enabling payments also rejects bars with unsupported
+    currency (422). Admin can change currency while payments are disabled, then enable.
+  - Table-driven tests cover every allowed code, all listed denied codes, and unknown
+    codes, and assert Stripe `unit_amount`/`amount` equals `total_cents` for allowed codes
+    (no implicit ×100 for exponent-0 currencies).
 - In the implementation follow-up, frontend `formatMoney` must become currency-exponent
   aware (using `Intl.NumberFormat` / minor-unit exponents) instead of hard-coding `/100`.
 
@@ -355,6 +392,14 @@ Exact names (only documented here; this ticket adds none):
   cancelled without a payment/audit transition and remain payable. Cancelling a `comped`
   order via PATCH stays allowed (`payment_status` unchanged). Because checkout requires a
   non-cancelled order status, a cancelled order can never create a Checkout Session.
+- **Comp/void stop collection at the provider:** on comp or void, atomically transition any
+  non-terminal payment (`creating|open|processing`) to `cancelled` and set
+  `provider_expire_pending = 1` in the same batch as the order/audit write. Then best-effort
+  call Stripe's `POST /v1/checkout/sessions/{id}/expire` for any `open` session; if the call
+  fails or times out, keep `provider_expire_pending = 1` and retry with bounded backoff on
+  the next payment action/maintenance pass until expire succeeds or returns 404. A late
+  settlement success is still recorded as `needs_review` and can never mark the order paid
+  automatically.
 - `paid` is terminal in Phase 3: there is no refund path; cancelling/voiding a `paid` order
   with `total_cents > 0` is rejected with 409 and deferred to a refund follow-up. Zero-total
   orders are created `paid` with no payment row and no money moved, so they are **exempt**:
@@ -394,25 +439,29 @@ Exact names (only documented here; this ticket adds none):
 
 ## Follow-up implementation slices
 
-Each slice needs its own `spec:approved` issue referencing ADR 0024, in order:
+The follow-up work maps onto the existing Phase 3 issues; extend an existing spec before
+building if its current slice is narrower than this ADR:
 
-1. **Schema + order currency snapshot** — migration for `payments`, `payment_events`,
-   `orders.currency`, indexes, and backfill; `LocalDatabase.apply_migrations` tracking in
-   `schema_migrations` so the `ALTER TABLE` runs once locally; provider config/kill-switch
-   settings.
-2. **Provider interface + MockProvider + StripeProvider** — signature verification,
-   idempotency, mismatch/replay handling; unit tests with no network.
-3. **Order creation & acceptance gating** — `payments_enabled` order paths (unpaid vs zero
-   total vs not_required), staff accept gating, admin `payments_enabled` toggle
-   (provider-configured check covers `MockProvider` in local/test), zero-total cancel
+1. **Schema + order currency snapshot** — **#281**: migration for `payments`,
+   `payment_events`, `orders.currency` (+ `provider_expire_pending` if not already added),
+   indexes, backfill, and state machine; `LocalDatabase.apply_migrations` tracking in
+   `schema_migrations` so the `ALTER TABLE` runs once locally.
+2. **Provider interface + MockProvider + StripeProvider + config/kill switch + admin
+   toggle** — **#282**: provider seam (including signature verification/idempotency/
+   mismatch/replay helpers), config validation, `payments_enabled` toggle, and kill switch.
+3. **Order creation & acceptance gating** — **#281/#282**: `payments_enabled` order paths
+   (unpaid vs zero-total vs not_required), order-keyed acceptance gate, zero-total cancel
    exemption.
-4. **Guest + walk-up checkout sessions + pay UI** — guest endpoint, staff walk-up endpoint
-   returning a checkout link/QR, stale `open`/`creating` recovery, redirect and return to
-   orders page; exponent-aware `formatMoney`.
-5. **Webhook endpoint** — verify, dedupe, `payment_status` mapping (paid vs processing vs
-   async success/failure/expired), atomic state updates, needs-review recording.
-6. **Staff comp/void endpoints + queue UI** — roles, audit events, paid-order 409
-   (zero-total exempt), PATCH cancel → `/void` reconciliation, walk-up checkout link/QR.
-7. **Admin payments settings UI + kill switch** — toggle, disable semantics, docs/runbook.
-8. **Payments rollout checklist** — owner Stripe test-mode validation, secrets, and live
-   enablement gate.
+4. **Guest checkout session API + pay/status UI** — **#283 + #284**: checkout endpoint,
+   creating/processing/stale-open recovery, provider return + polling UI, exponent-aware
+   `formatMoney`; **#287** adds deterministic mocked-provider Playwright coverage and the
+   flag-off regression (and UI validation/screenshots per AGENTS.md rule 11).
+5. **Webhook endpoint** — **#285**: verify, dedupe, `payment_status` mapping (paid vs
+   processing vs async success/failure/expired), atomic conditional state updates,
+   needs-review/unmatched-event handling.
+6. **Staff comp/void endpoints + queue UI** — **#286**: roles, audit events, provider
+   session cancel/expire, paid-order 409 (zero-total exempt), PATCH cancel → `/void`
+   reconciliation, plus staff UI controls.
+7. **Admin payments settings UI + rollout/exit** — **#284** (walk-up checkout link/QR and
+   pay UI surfaces) and **#288** (owner Stripe test-mode validation, secrets, kill-switch
+   rehearsal, human live-mode gate, and Phase 3 exit review).

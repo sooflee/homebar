@@ -30,8 +30,10 @@ migrate:
 - `payments` — `id`, `bar_id`, `order_id`, `provider` (`stripe`),
   `provider_session_id` (unique), `provider_payment_intent_id`, `amount_cents`,
   `currency`, `status` (`creating|open|processing|succeeded|failed|expired|cancelled`),
+  `provider_expire_pending` (0/1 retry flag for comp/void session expiry),
   `idempotency_key` (unique), `checkout_url`, `expires_at`, `paid_at`, timestamps.
-- `payment_events` — `id`, `bar_id`, `payment_id`, `order_id`, `source`
+- `payment_events` — `id`, `bar_id` (`NOT NULL`; unmatched/foreign webhook events are
+  acknowledged 2xx without persisting), `payment_id`, `order_id`, `source`
   (`stripe_webhook|staff`), `provider_event_id` (unique for webhook dedupe; null for staff),
   `event_type`, `amount_cents`, `currency`, `actor_role`, `outcome`
   (`processed|ignored|needs_review`), `created_at`.

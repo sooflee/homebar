@@ -91,11 +91,15 @@ no provider code or secrets exist yet).
   when payment settles (`payment_status=paid` or async success; delayed methods stay
   `processing`/`unpaid`). Staff may comp or void an `unpaid` order (any active staff session
   or admin; audit event recorded; the existing cancel path rejects unpaid orders with 409
-  pointing to void), zero-total paid orders may still be cancelled normally, and acceptance
-  requires `paid` or `comped`. `paid` is terminal — refunds are out of scope for Phase 3.
-- Proposed schema (not migrated): `payments` and `payment_events` tables plus an
-  `orders.currency` snapshot; see ADR 0024 for columns, indexes, state machines, API/webhook
-  contracts, and idempotency rules.
+  pointing to void; comp/void also cancel active payments and expire open provider sessions),
+  zero-total paid orders may still be cancelled normally, and acceptance rejects only orders
+  whose stored status is `unpaid` (`paid`, `comped`, and legacy `not_required` remain
+  acceptable regardless of the current bar flag). Currency support is an explicit
+  table-driven 0/2-decimal allowlist; unsupported currencies are rejected with 422. `paid`
+  is terminal — refunds are out of scope for Phase 3.
+- Proposed schema (not migrated): `payments` (including `provider_expire_pending`) and
+  `payment_events` tables plus an `orders.currency` snapshot; see ADR 0024 for columns,
+  indexes, state machines, API/webhook contracts, and idempotency rules.
 - Provider configuration is fail-closed via `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
   `PAYMENTS_PROVIDER`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`. CI, pytest, and e2e use
   only a network-free mock provider. No live money moves until the owner accepts ADR 0024,
