@@ -1697,6 +1697,17 @@
       "label": "Phase 2 exit review",
       "status": "accepted",
       "doc": "docs/kb/decisions/0024-phase-2-exit-review.md"
+    },
+    {
+      "id": "cap:payments-persistence",
+      "type": "capability",
+      "label": "Payments schema and server-side payment state machine (persistence only, no provider calls)",
+      "status": "done",
+      "paths": [
+        "migrations/202612271800_issue-281_payments.sql",
+        "src/payments.py",
+        "tests/test_payments.py"
+      ]
     }
   ],
   "edges": [
@@ -3794,6 +3805,36 @@
       "from": "decision:0024-phase-2-exit-review",
       "to": "decision:0023-phase-1-closure",
       "rel": "affects"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:payments-persistence",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "issue:281",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:281",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:payments-persistence",
+      "rel": "constrains"
     }
   ]
 }
