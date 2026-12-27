@@ -701,6 +701,126 @@ def test_create_payment_translates_insert_conflicts(db: LocalDatabase) -> None:
     assert _count(db, "payment_events") == 1
 
 
+def test_transition_preserves_existing_provider_ids(db: LocalDatabase) -> None:
+    bar_id, _, _ = _payment_deps(db)
+    _insert_order(db, "order-preserve", bar_id)
+    payment = asyncio.run(
+        create_payment(
+            db,
+            bar_id,
+            "order-preserve",
+            idempotency_key="key-preserve",
+            provider="stripe",
+            provider_payment_id="pp_keep",
+            provider_checkout_session_id="cs_keep",
+            now=NOW,
+        )
+    )
+    updated = asyncio.run(transition_payment(db, bar_id, payment["id"], "paid"))
+    assert updated["provider_payment_id"] == "pp_keep"
+    assert updated["provider_checkout_session_id"] == "cs_keep"
+
+
+def test_transition_maps_provider_id_conflicts_to_409(db: LocalDatabase) -> None:
+    bar_id, order_id, payment = _payment_deps(db)
+    _insert_order(db, "order-2", bar_id)
+    other = asyncio.run(
+        create_payment(db, bar_id, "order-2", idempotency_key="key-2", now=NOW)
+    )
+    asyncio.run(
+        transition_payment(
+            db,
+            bar_id,
+            payment["id"],
+            "paid",
+            provider_payment_id="pp_dup",
+            provider_checkout_session_id="cs_dup",
+        )
+    )
+    before_other = asyncio.run(fetch_payment(db, bar_id, other["id"]))
+    before_order = _order(db, "order-2")
+    before_events = asyncio.run(fetch_payment_events(db, bar_id, other["id"]))
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            transition_payment(db, bar_id, other["id"], "paid", provider_payment_id="pp_dup")
+        )
+    _assert_error(exc, 409, "Payment conflict")
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            transition_payment(
+                db,
+                bar_id,
+                other["id"],
+                "paid",
+                provider_checkout_session_id="cs_dup",
+            )
+        )
+    _assert_error(exc, 409, "Payment conflict")
+    assert asyncio.run(fetch_payment(db, bar_id, other["id"])) == before_other
+    assert _order(db, "order-2") == before_order
+    assert asyncio.run(fetch_payment_events(db, bar_id, other["id"])) == before_events
+
+
+def test_transition_payment_lost_race_leaves_winner_state_unchanged(
+    db: LocalDatabase,
+) -> None:
+    bar_id, order_id, payment = _payment_deps(db)
+
+    class _RaceAfterReadDB:
+        def __init__(self, inner: LocalDatabase) -> None:
+            self._inner = inner
+            self._raced = False
+
+        async def fetch_one(self, sql, params=()):
+            row = await self._inner.fetch_one(sql, params)
+            if (
+                not self._raced
+                and sql.startswith("SELECT id, bar_id, order_id, amount_cents, currency, status")
+            ):
+                self._raced = True
+                await self._inner.execute(
+                    "UPDATE payments SET status = 'paid', updated_at = ? "
+                    "WHERE id = ? AND bar_id = ?",
+                    ("2026-12-27T12:02:00Z", payment["id"], bar_id),
+                )
+                await self._inner.execute(
+                    "UPDATE orders SET payment_status = 'paid', updated_at = ? "
+                    "WHERE id = ? AND bar_id = ?",
+                    ("2026-12-27T12:02:00Z", order_id, bar_id),
+                )
+                await self._inner.execute(
+                    "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+                    "provider_event_id, created_at) VALUES ('winner-event', ?, ?, 'paid', "
+                    "'system', NULL, ?)",
+                    (bar_id, payment["id"], "2026-12-27T12:02:00Z"),
+                )
+            return row
+
+        async def fetch_all(self, sql, params=()):
+            return await self._inner.fetch_all(sql, params)
+
+        async def execute(self, sql, params=()):
+            return await self._inner.execute(sql, params)
+
+        async def execute_many(self, statements):
+            await self._inner.execute_many(statements)
+
+        async def batch(self, statements):
+            await self._inner.batch(statements)
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            transition_payment(_RaceAfterReadDB(db), bar_id, payment["id"], "paid")
+        )
+    _assert_error(exc, 409, "Invalid payment transition")
+    winner = asyncio.run(fetch_payment(db, bar_id, payment["id"]))
+    assert winner is not None and winner["status"] == "paid"
+    assert _order(db, order_id)["payment_status"] == "paid"
+    events = asyncio.run(fetch_payment_events(db, bar_id, payment["id"]))
+    assert [event["status"] for event in events] == ["unpaid", "paid"]
+    assert events[1]["id"] == "winner-event"
+
+
 def test_transition_payment_duplicate_provider_event_race_fallback(db: LocalDatabase) -> None:
     bar_id, order_id, payment = _payment_deps(db)
     _insert_order(db, "order-2", bar_id)
