@@ -1,0 +1,98 @@
+# Phase 3 payments — production readiness and exit review
+
+**Status:** Planned / blocked by #280–#287 (issue #288, serves G5 + G7).
+
+## Status
+
+Phase 3 guest payments are **not live**. All eight implementation dependencies (#280–#287)
+are still open, and real payments remain an MVP non-goal until the human owner explicitly
+approves Phase 3 and live mode. The production defaults stay:
+
+- `payments_enabled = 0`
+- `payment_status = 'not_required'`
+
+**No real money moves until a human approves live mode.** Agents never flip live mode or
+process real charges. This runbook is the single human-followable checklist for turning
+#288's done-when gates into evidence, rolling back via the kill switch, and recording the
+Phase 3 exit review.
+
+## Dependency gate
+
+Every dependency must be closed (merged and verified) before go-live gates can be signed:
+
+- #280 — Phase 3 payments design ADR (must be recorded under `docs/kb/decisions/` and marked
+  **Accepted**)
+- #281 — payments table + state machine
+- #282 — provider config seam + admin toggle
+- #283 — guest checkout API
+- #284 — guest pay/status UI
+- #285 — verified webhook
+- #286 — staff comp/void actions
+- #287 — payment e2e + flag-off regression
+
+## Go-live gates
+
+- [ ] **Dependency gate:** #280–#287 are closed and the Phase 3 design ADR is recorded under
+  `docs/kb/decisions/` and marked Accepted.
+- [ ] **Database + provider config:** payments migration applied to production D1 with
+  `make db-migrate-remote` and verified with read-only evidence. Provider secrets/bindings
+  are configured outside the repo (Cloudflare dashboard/secrets, **test mode first**) and
+  are never committed, printed, or pasted into issues.
+- [ ] **Webhook verification:** the webhook endpoint (#285) is verified against test-mode
+  events. Record sanitized evidence in an issue comment covering **signature** verification
+  and **replay/idempotency** outcome, with no secrets or PII.
+- [ ] **Kill-switch rehearsal:** with `payments_enabled = 0`, confirm the guest pay UI is
+  hidden and no provider calls occur, orders stay `not_required`, and both
+  `frontend/e2e/golden-path.spec.ts` and the #287 flag-off regression pass.
+- [ ] **Automated + security gates:** `make check`, the e2e suite including #287's payment
+  e2e and `frontend/e2e/accessibility.spec.ts`, and the security scans
+  (`.github/workflows/security.yml`: Bandit + npm audit) pass. Confirm no secrets/PII in
+  logs, issues, or artifacts.
+- [ ] **Human live-mode approval gate:** the human owner posts an explicit comment approving
+  live-mode rollout, naming the target release SHA and the test-mode evidence. Agents never
+  flip live mode or process real charges.
+- [ ] **Exit review:** record the Phase 3 **exit review** ADR in `docs/kb/decisions/` using
+  the next free number (currently after 0023; do not pre-allocate it now). The human updates
+  `docs/GOALS.md` and `docs/kb/graph.json` (`cap:stripe-payments` and G5 status/scope), run
+  `make graph-check` (must print `Graph check OK`), and close #288 with linked evidence/PRs.
+
+## Evidence comment template
+
+Paste this checklist into the #288 rollout comment and fill every field (never include
+secrets or PII):
+
+```markdown
+- Date (UTC):
+- Human approver:
+- Target release SHA:
+- Dependency PRs: #280, #281, #282, #283, #284, #285, #286, #287
+- Design ADR path (`docs/kb/decisions/…`, status Accepted):
+- Migration verification (read-only evidence from production D1):
+- Provider config in test mode (yes/no; no secret values):
+- Webhook test-mode event:
+  - signature verification result:
+  - replay/idempotency result:
+- Kill-switch rehearsal (`payments_enabled = 0`; pay UI hidden, no provider calls,
+  `payment_status = 'not_required'`, golden path + #287 flag-off regression):
+- `make check` summary:
+- E2E / accessibility (`frontend/e2e/accessibility.spec.ts`) results:
+- Security scan results (`.github/workflows/security.yml`):
+- Secrets/PII check (logs, issues, artifacts):
+- Live-mode approval statement (human comment + target SHA):
+- Exit-review ADR link:
+```
+
+## Rollback / kill switch
+
+Turning `payments_enabled = 0` with the #282 admin toggle is the kill switch: it hides the
+guest pay UI and stops provider calls while the free-today path and the golden path stay
+green. Never delete payment rows or edit applied migrations. If provider configuration is
+wrong or verification fails, fail closed to payments off (`payments_enabled = 0`), post the
+sanitized evidence in #288, and do not proceed to live-mode approval.
+
+## Out of scope / never
+
+This runbook is documentation and tracking only. Never include here: provider code, SDKs, or
+keys; real charges; migrations or backend/frontend changes; agent edits to `docs/GOALS.md`
+or goal nodes/edges in `docs/kb/graph.json`; or Phase 3 implementation work (#280–#287).
+Never commit secrets, print env values, or paste real provider payloads/PII into issues.
