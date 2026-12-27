@@ -273,7 +273,8 @@ async def transition_payment(
         if provider_payment_id is not None:
             conflict = await db.fetch_one(
                 "SELECT p2.id FROM payments p2 JOIN payments p1 ON p1.provider = p2.provider "
-                "WHERE p1.id = ? AND p1.bar_id = ? AND p2.provider_payment_id = ? AND p2.id != p1.id",
+                "WHERE p1.id = ? AND p1.bar_id = ? "
+                "AND p2.provider_payment_id = ? AND p2.id != p1.id",
                 (payment_id, bar_id, provider_payment_id),
             )
             if conflict is not None:
