@@ -1423,7 +1423,7 @@
     {
       "id": "cap:user-sim",
       "type": "capability",
-      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas)",
+      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas; runner ignores browser-aborted requests)",
       "status": "done",
       "doc": "docs/kb/workflow/user-sim.md",
       "paths": [
@@ -1448,6 +1448,13 @@
       "label": "LLM task-based user simulation agents (preview/demo)",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/173"
+    },
+    {
+      "id": "issue:311",
+      "type": "issue",
+      "label": "Ignore browser-aborted requests in the user-sim Playwright runner",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/311"
     },
     {
       "id": "cap:red-team",
@@ -3403,6 +3410,11 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:user-sim",
+      "to": "issue:311",
+      "rel": "tracked_by"
+    },
+    {
       "from": "goal:agent-workflow",
       "to": "cap:user-sim",
       "rel": "requires"
@@ -3419,6 +3431,11 @@
     },
     {
       "from": "issue:173",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:311",
       "to": "goal:agent-workflow",
       "rel": "serves"
     },
