@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
-import { formatMoney, formatPaymentStatus, type PaymentStatus } from '../money'
+import { formatMoney, paymentStatusLabel } from '../money'
 import { usePageTitle } from '../usePageTitle'
 import './AdminOrdersPage.css'
 
@@ -48,24 +48,8 @@ const PAGE_SIZE = 20
 
 const STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served', 'cancelled']
 
-const PAYMENT_STATUSES: readonly PaymentStatus[] = [
-  'not_required',
-  'unpaid',
-  'paid',
-  'comped',
-  'void',
-]
-
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1)
-}
-
-function isPaymentStatus(value: string): value is PaymentStatus {
-  return (PAYMENT_STATUSES as readonly string[]).includes(value)
-}
-
-function paymentStatusLabel(status: string): string {
-  return `Payment: ${isPaymentStatus(status) ? formatPaymentStatus(status) : status}`
 }
 
 function formatTime(timestamp: string): string {

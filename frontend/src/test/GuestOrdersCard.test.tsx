@@ -46,10 +46,14 @@ function makeOrder(id: string, guestName: string, events: EventSpec[] = []) {
   }
 }
 
-function installFetch(orders: unknown[]) {
+function installFetch(orders: unknown[], paymentsEnabled = false) {
+  const payload = {
+    ...menuPayload,
+    bar: { ...menuPayload.bar, payments_enabled: paymentsEnabled },
+  }
   const mockFetch = vi.fn((url: string) => {
     if (url === '/api/bars/demo-bar') {
-      return Promise.resolve({ ok: true, status: 200, json: async () => menuPayload })
+      return Promise.resolve({ ok: true, status: 200, json: async () => payload })
     }
     if (url.startsWith('/api/bars/demo-bar/orders?guest_token=')) {
       return Promise.resolve({
@@ -67,9 +71,9 @@ function installFetch(orders: unknown[]) {
   return mockFetch
 }
 
-async function renderOrders(orders: unknown[]) {
+async function renderOrders(orders: unknown[], paymentsEnabled = false) {
   localStorage.setItem('homebar_guest_token', 'secret-token')
-  installFetch(orders)
+  installFetch(orders, paymentsEnabled)
   const result = render(
     <MemoryRouter initialEntries={['/b/demo-bar/orders']}>
       <Routes>
@@ -126,6 +130,37 @@ describe('GuestOrdersPage order card', () => {
     expect(itemNotes).toHaveLength(1)
     expect(itemNotes[0].textContent).toBe('Note: extra orange')
     expect(container.querySelector('.order-note')?.textContent).toBe('Note: No ice please')
+  })
+
+  it('hides payment status when payments are disabled', async () => {
+    const order = makeOrder('order-1', 'Alex')
+    order.payment_status = 'unpaid'
+    const { container } = await renderOrders([order], false)
+
+    expect(container.querySelectorAll('.order-payment')).toHaveLength(0)
+    expect(container.textContent).not.toContain('Payment:')
+  })
+
+  it('shows labeled payment status on order cards when payments are enabled', async () => {
+    const statuses = ['unpaid', 'paid', 'comped', 'void', 'not_required', 'refunded']
+    const orders = statuses.map((paymentStatus, index) => {
+      const order = makeOrder(`order-${index}`, `Guest ${index}`)
+      order.payment_status = paymentStatus
+      return order
+    })
+    const { container } = await renderOrders(orders, true)
+
+    const labels = Array.from(container.querySelectorAll('.order-payment')).map(
+      (node) => node.textContent,
+    )
+    expect(labels).toEqual([
+      'Payment: Unpaid',
+      'Payment: Paid',
+      'Payment: Comp',
+      'Payment: Void',
+      'Payment: Not required',
+      'Payment: refunded',
+    ])
   })
 
   it('humanizes status history actor roles with labeled phrases', async () => {

@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import FeedbackForm from '../FeedbackForm'
 import { trackFunnelEvent } from '../funnelAnalytics'
 import { getGuestToken } from '../guestToken'
+import { paymentStatusLabel } from '../money'
 import { statusLabel } from '../orderStatus'
 import { usePageTitle } from '../usePageTitle'
 import './GuestOrdersPage.css'
@@ -11,6 +12,7 @@ import './GuestOrdersPage.css'
 type Bar = {
   name: string
   currency: string
+  payments_enabled: boolean
 }
 
 type OrderItem = {
@@ -50,7 +52,13 @@ type OrdersState =
   | { status: 'loading' }
   | { status: 'not-found' }
   | { status: 'error' }
-  | { status: 'ready'; barName: string; currency: string; orders: Order[] }
+  | {
+      status: 'ready'
+      barName: string
+      currency: string
+      paymentsEnabled: boolean
+      orders: Order[]
+    }
 
 const POLL_INTERVAL_MS = 3000
 const ACTIVE_STATUSES = new Set(['pending', 'accepted', 'preparing', 'ready'])
@@ -104,7 +112,17 @@ function describeOrder(order: Order): string {
   return `${prefix} (${items})`
 }
 
-function OrderCard({ order, currency, slug }: { order: Order; currency: string; slug: string }) {
+function OrderCard({
+  order,
+  currency,
+  slug,
+  paymentsEnabled,
+}: {
+  order: Order
+  currency: string
+  slug: string
+  paymentsEnabled: boolean
+}) {
   return (
     <li className="order-card">
       <div className="order-card-header">
@@ -130,6 +148,9 @@ function OrderCard({ order, currency, slug }: { order: Order; currency: string; 
       </ul>
       {order.note && <p className="order-note">Note: {order.note}</p>}
       <p className="order-total">Total {formatPrice(order.total_cents, currency)}</p>
+      {paymentsEnabled && (
+        <p className="order-payment">{paymentStatusLabel(order.payment_status)}</p>
+      )}
       <div className="order-card-actions">
         <Link
           to={`/b/${encodeURIComponent(slug)}?reorder=${encodeURIComponent(order.id)}`}
@@ -256,6 +277,7 @@ export default function GuestOrdersPage() {
           status: 'ready',
           barName: menu.bar.name,
           currency: menu.bar.currency,
+          paymentsEnabled: Boolean(menu.bar.payments_enabled),
           orders: data.orders,
         })
         if (hasActiveOrders(lastOrders)) schedulePoll()
@@ -345,7 +367,13 @@ export default function GuestOrdersPage() {
       ) : (
         <ul className="orders-list">
           {state.orders.map((order) => (
-            <OrderCard key={order.id} order={order} currency={state.currency} slug={slug} />
+            <OrderCard
+              key={order.id}
+              order={order}
+              currency={state.currency}
+              slug={slug}
+              paymentsEnabled={state.paymentsEnabled}
+            />
           ))}
         </ul>
       )}
