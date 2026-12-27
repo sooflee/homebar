@@ -525,4 +525,89 @@ describe('GuestMenu', () => {
     expect(disabledCart.disabled).toBe(true)
     expect(document.activeElement).not.toBe(disabledCart)
   })
+
+  it('shows the payment status on the confirmation card when payments are enabled', async () => {
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ...menuPayload,
+            bar: { ...menuPayload.bar, payments_enabled: true },
+          }),
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            id: 'order-1',
+            status: 'pending',
+            total_cents: 1200,
+            payment_status: 'unpaid',
+          }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const status = await screen.findByRole('status')
+    const payment = status.querySelector('.order-success-payment')
+    expect(payment?.textContent).toBe('Payment: Unpaid')
+  })
+
+  it('hides the payment status on the confirmation card when payments are disabled', async () => {
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => menuPayload,
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            id: 'order-1',
+            status: 'pending',
+            total_cents: 1200,
+            payment_status: 'unpaid',
+          }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const status = await screen.findByRole('status')
+    expect(status.querySelector('.order-success-payment')).toBeNull()
+    expect(status.textContent).not.toContain('Payment:')
+  })
 })

@@ -228,8 +228,23 @@
     {
       "id": "cap:payment-display",
       "type": "capability",
-      "label": "Payment-ready price and payment-status display",
-      "status": "done"
+      "label": "Payment-ready price and payment-status display (admin order history and guest menu/orders, guest display gated on payments_enabled)",
+      "status": "done",
+      "paths": [
+        "frontend/src/money.ts",
+        "frontend/src/pages/AdminOrdersPage.tsx",
+        "frontend/src/pages/GuestOrdersPage.tsx",
+        "frontend/src/pages/GuestOrdersPage.css",
+        "frontend/src/GuestMenu.tsx",
+        "frontend/src/GuestMenu.css",
+        "frontend/src/test/money.test.ts",
+        "frontend/src/test/AdminOrdersPage.test.tsx",
+        "frontend/src/test/GuestOrdersCard.test.tsx",
+        "frontend/src/test/GuestMenu.test.tsx",
+        "frontend/e2e/payment-display.spec.ts",
+        "frontend/e2e/guest-payment-status.spec.ts",
+        "docs/kb/product/overview.md"
+      ]
     },
     {
       "id": "cap:stripe-payments",
