@@ -298,7 +298,8 @@ def test_staff_roles_and_admin_can_comp_or_void(db: LocalDatabase) -> None:
         assert response.json()["payment_status"] == to_status
         event = asyncio.run(
             db.fetch_one(
-                "SELECT action, actor_role, to_status FROM payment_action_events WHERE order_id = ?",
+                "SELECT action, actor_role, to_status FROM payment_action_events "
+                "WHERE order_id = ?",
                 (order_id,),
             )
         )

@@ -3866,6 +3866,11 @@
       "from": "cap:payment-actions",
       "to": "issue:286",
       "rel": "tracked_by"
+    },
+    {
+      "from": "issue:286",
+      "to": "goal:payments-ready",
+      "rel": "serves"
     }
   ]
 }
