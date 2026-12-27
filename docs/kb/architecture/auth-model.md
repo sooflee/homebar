@@ -30,7 +30,8 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   count and compares with `hmac.compare_digest`. Unknown-email logins still run one PBKDF2
   computation against a fixed dummy salt before returning the same 401 detail.
 - Validation: signup requires a valid email (trimmed, lowercase, ≤254 chars), password 8–128
-  chars (not trimmed), bar name 1–80 chars after trim, and slug 2–40 lowercase URL-safe chars
+  chars (not trimmed), bar name 1–80 chars after trim, and slug trimmed via
+  `normalize_slug` (leading/trailing whitespace removed) then 2–40 lowercase URL-safe chars
   with single hyphens, not in `{api, staff, admin, b, login, signup}`; all strings must be
   UTF-8 encodable (lone surrogates are rejected). Duplicate email (case-insensitive) or slug
   returns 409, including when a concurrent signup wins the insert race. Bar + admin user are
@@ -51,7 +52,8 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - Auto-routed pages: `/signup` (`frontend/src/pages/SignupPage.tsx`) and `/login`
   (`frontend/src/pages/LoginPage.tsx`) share `frontend/src/HostAuthForm.tsx`; `/admin`
   (`frontend/src/pages/AdminPage.tsx`) is the minimal host entry point.
-- Forms use `noValidate` and submit snake_case JSON to `/api/auth/signup` or `/api/auth/login`;
+- Forms use `noValidate` and submit snake_case JSON to `/api/auth/signup` (signup trims the
+  slug before submitting) or `/api/auth/login`;
   on success they navigate to `/admin` (or, for login, to a validated `?next=` admin path; see
   below). Any non-OK response shows the server `detail` verbatim
   inline in `role="alert"` (422 validation, 409 conflicts, 401 bad credentials, 500 missing
@@ -95,8 +97,9 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - `PATCH` accepts any subset of `name`, `tagline`, `slug`, `currency` (unknown fields such as
   `id` or read-only `payments_enabled` are ignored; `{}` returns the current bar without a
   write; explicit `null` is 422). Validation runs before any write: `name` trimmed 1–80
-  chars; `tagline` trimmed ≤120 chars (empty allowed); `slug` untrimmed, reserved slugs →
-  422 `Slug is reserved`, otherwise `is_valid_slug` → 422 `Invalid slug`; `currency` trimmed
+  chars; `tagline` trimmed ≤120 chars (empty allowed); `slug` trimmed via `normalize_slug`
+  (leading/trailing whitespace removed), reserved slugs → 422 `Slug is reserved`, otherwise
+  `is_valid_slug` → 422 `Invalid slug`; `currency` trimmed
   and uppercased to 3 uppercase letters (`" eur "` → `"EUR"`). Strings must be UTF-8
   encodable.
 - Slug uniqueness excludes the caller's own bar: a slug owned by another bar returns 409
@@ -107,8 +110,8 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - UI (issue #37): auto-routed `frontend/src/pages/AdminSettingsPage.tsx` (`/admin/settings`,
   styles in `AdminSettingsPage.css`, linked from `/admin`) fetches `GET /api/admin/bar` on
   mount (401 → `/login?next=%2Fadmin%2Fsettings`, other errors show `role="alert"` + Retry),
-  submits all four fields
-  via `PATCH /api/admin/bar`, renders server `detail` errors inline in `role="alert"`
+  submits all four fields (trimming the slug so the saved value matches the previewed guest
+  link) via `PATCH /api/admin/bar`, renders server `detail` errors inline in `role="alert"`
   (including 409 slug conflicts) while preserving typed values, and updates the displayed
   guest link `/b/<slug>` after a saved slug change. Covered by
   `frontend/e2e/admin-settings.spec.ts`.

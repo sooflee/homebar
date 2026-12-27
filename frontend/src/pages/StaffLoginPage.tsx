@@ -51,9 +51,10 @@ export default function StaffLoginPage() {
 
   return (
     <main className="staff-login">
-      <p className="back-link">
+      <nav className="staff-login-links" aria-label="Staff sign-in links">
         <Link to="/">Back to Homebar</Link>
-      </p>
+        <Link to="/login">Host log in</Link>
+      </nav>
       <p className="kicker">Staff</p>
       <h1>Staff sign in</h1>
       <p className="helper">Enter the shift code from your host to start a shift.</p>

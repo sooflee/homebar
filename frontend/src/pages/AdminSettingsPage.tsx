@@ -100,7 +100,7 @@ export default function AdminSettingsPage() {
       const response = await fetch('/api/admin/bar', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, tagline, slug, currency }),
+        body: JSON.stringify({ name, tagline, slug: slug.trim(), currency }),
       })
       if (response.status === 401) {
         navigate(adminLoginPath(location.pathname), { replace: true })

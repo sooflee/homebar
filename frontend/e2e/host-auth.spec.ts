@@ -218,3 +218,31 @@ test('host logs in with inline 401 and logs out to the login page', async ({
   await page.goto('/admin')
   await expect(page).toHaveURL(/\/login$/)
 })
+
+test('signup trims leading and trailing slug whitespace', async ({ page }) => {
+  const id = uniqueId()
+  const email = `host-trim-${id}@example.com`
+  const barName = `Trim Bar ${id}`
+  const slug = `e2e-trim-${id}`
+
+  await page.goto('/signup')
+  await expect(page.getByRole('heading', { name: 'Create your bar' })).toBeVisible()
+  await fillSignup(page, {
+    email,
+    password: 'password123',
+    barName,
+    slug: `  ${slug}  `,
+  })
+  await page.getByRole('button', { name: 'Create bar' }).click()
+
+  await expect(page).toHaveURL(/\/admin$/)
+  await expect(page.getByRole('heading', { name: barName })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'View guest menu' })).toHaveAttribute(
+    'href',
+    `/b/${slug}`,
+  )
+  await screenshot(page, 'host-auth-signup-trimmed-slug.png')
+
+  await page.goto(`/b/${slug}`)
+  await expect(page.getByRole('heading', { name: barName })).toBeVisible()
+})

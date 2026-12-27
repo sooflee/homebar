@@ -238,6 +238,12 @@
   font-weight: 600;
 }
 
+.order-success-payment {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
 .order-success-items {
   margin: 0.5rem 0;
   padding: 0;

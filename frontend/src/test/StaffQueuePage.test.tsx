@@ -117,7 +117,13 @@ function createOrder(overrides: Record<string, unknown> = {}) {
 type Call = { url: string; method: string; body?: string }
 
 function installFetch(
-  handler: (url: string, method: string, body?: string) => ReturnType<typeof jsonResponse>,
+  handler: (
+    url: string,
+    method: string,
+    body?: string,
+  ) =>
+    | ReturnType<typeof jsonResponse>
+    | Promise<ReturnType<typeof jsonResponse>>,
 ) {
   const calls: Call[] = []
   const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -399,6 +405,140 @@ describe('StaffQueuePage auth and headings', () => {
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Could not load queue')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
     expect(calls.some((call) => call.url === '/api/staff/orders')).toBe(false)
+  })
+})
+
+describe('StaffQueuePage auth loading and timeout', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows an auth-neutral loading state with a recovery link while auth is pending', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return new Promise<never>(() => {})
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Checking sign-in…' }),
+    ).toBeTruthy()
+    expect(document.title).toBe('Checking sign-in — Homebar')
+    expect(screen.getByText('Loading queue…')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Order queue' })).toBeNull()
+    const link = screen.getByRole('link', { name: 'Staff sign in' })
+    expect(link.getAttribute('href')).toBe('/staff')
+    expect(link.classList.contains('queue-menu-link')).toBe(true)
+    expect(link.closest('.queue-header-actions')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Menu' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New walk-up order' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Feedback' })).toBeNull()
+  })
+
+  it('switches to the error/retry state when the auth check times out', async () => {
+    vi.useFakeTimers()
+    let releaseMe!: (value: ReturnType<typeof jsonResponse>) => void
+    const pendingMe = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+      releaseMe = resolve
+    })
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return pendingMe
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Checking sign-in…' }),
+    ).toBeTruthy()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Order queue' })).toBeTruthy()
+    expect(document.title).toBe('Order queue — Homebar')
+    expect(screen.getByRole('alert').textContent).toBe('Could not load queue')
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
+    expect(calls.some((call) => call.url === '/api/staff/orders')).toBe(false)
+
+    releaseMe(jsonResponse(mePayload))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByRole('heading', { level: 1, name: 'Order queue' })).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toBe('Could not load queue')
+    expect(calls.some((call) => call.url === '/api/staff/orders')).toBe(false)
+  })
+
+  it('retries after a timed-out auth check', async () => {
+    vi.useFakeTimers()
+    let meCalls = 0
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') {
+        meCalls += 1
+        if (meCalls === 1) return new Promise<never>(() => {})
+        return jsonResponse({ detail: 'Not authenticated' }, 401)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    const signedOutRender = renderPage()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Checking sign-in…' }),
+    ).toBeTruthy()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
+    ).toBeTruthy()
+    expect(document.title).toBe('Staff sign in required — Homebar')
+    expect(screen.getByRole('alert').textContent).toBe('Not signed in')
+    expect(screen.getByRole('link', { name: 'Staff sign in' }).getAttribute('href')).toBe(
+      '/staff',
+    )
+    expect(calls.filter((call) => call.url === '/api/staff/me')).toHaveLength(2)
+    signedOutRender.unmount()
+
+    let readyMeCalls = 0
+    const readyCalls = installFetch((url, method) => {
+      if (url === '/api/staff/me') {
+        readyMeCalls += 1
+        if (readyMeCalls === 1) return new Promise<never>(() => {})
+        return jsonResponse(mePayload)
+      }
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    }).calls
+
+    renderPage()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Checking sign-in…' }),
+    ).toBeTruthy()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Order queue' })).toBeTruthy()
+    expect(document.title).toBe('Order queue — Homebar')
+    expect(screen.getByText('No active orders')).toBeTruthy()
+    expect(readyCalls.filter((call) => call.url === '/api/staff/me')).toHaveLength(2)
+    expect(
+      readyCalls.filter(
+        (call) => call.url === '/api/staff/orders' && call.method === 'GET',
+      ),
+    ).toHaveLength(1)
   })
 })
 

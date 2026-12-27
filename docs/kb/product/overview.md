@@ -70,14 +70,18 @@ gate); no provider code, migrations, or secrets exist yet — see `docs/PRD.md` 
 (designed now, wired later)".
 
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
-cents + currency as `$12.50` (or `Free` for 0) and `formatPaymentStatus` maps the stored
-status codes to human labels (`Not required`, `Unpaid`, `Paid`, `Comp`, `Void`). Admin order
+cents + currency as `$12.50` (or `Free` for 0), `formatPaymentStatus` maps the stored
+status codes to human labels (`Not required`, `Unpaid`, `Paid`, `Comp`, `Void`), and
+`paymentStatusLabel` renders those labels behind a visible `Payment:` prefix (e.g.
+`Payment: Not required`), falling back to the raw status for unrecognized codes. Admin order
 history renders order/item totals with `formatMoney` and each row's payment status with
-`formatPaymentStatus` behind a visible `Payment:` label (e.g. `Payment: Not required`), falling
-back to the raw status for unrecognized codes. The guest menu renders prices with
-`formatMoney`; the guest cart/order and staff queue views should reuse these helpers as they
-grow. The only payment seam is the documented comment in that module — no provider code, pay
-button, or secrets belong in the frontend until `payments_enabled` is turned on in Phase 3.
+`paymentStatusLabel`. Guests see the same payment status on My orders cards and the order
+confirmation card only when the bar payload's `payments_enabled` is true; when payments are
+disabled the guest pages render no payment-status text, no pay controls, and make no payment
+or provider requests. The guest menu renders prices with `formatMoney`; the staff queue view
+should reuse these helpers as it grows. The only payment seam is the documented comment in
+that module — no provider code, pay button, or secrets belong in the frontend until
+`payments_enabled` is turned on in Phase 3.
 
 ## Non-goals (MVP)
 
