@@ -126,7 +126,10 @@ Notes:
 
 - `orders.currency` is a per-order snapshot so later edits to `bars.currency` can never
   change what an existing order owes. New orders copy `bars.currency` at creation; the
-  implementation migration backfills existing rows.
+  implementation migration backfills existing rows. Slice 1 must also update **every**
+  direct order-insert path — including `scripts/seed_demo.py` demo orders and test
+  fixtures — or provide a safe fallback/backfill so no order created after the migration can
+  remain `currency IS NULL`; tests cover seeded and legacy order snapshots.
 - `idx_payments_one_active` prevents two concurrent open Checkout Sessions for one order;
   `idx_payments_one_succeeded` guarantees at most one succeeded payment per order.
 - `payment_events.provider_event_id` is `UNIQUE` so Stripe retries are deduplicated;
@@ -153,11 +156,11 @@ When `payments_enabled = 1`:
   rules), because no money moved; `payment_status` stays `paid`.
 - Acceptance/payment gate keys on the **order's** `payment_status`, not the current bar
   flag: advancing an order to `accepted` is rejected with 409 only when
-  `payment_status = 'unpaid'`; `paid`, `comped`, and legacy `not_required` (orders created
-  before the bar enabled payments, plus zero-total orders) remain acceptable regardless of
-  whether `payments_enabled` is currently 0 or 1. Disabling payments therefore cannot make
-  unpaid orders free to accept, and enabling cannot strand pre-toggle orders. Staff can comp
-  or void an `unpaid` order.
+  `payment_status = 'unpaid'`; `paid` (including zero-total orders), `comped`, and legacy
+  `not_required` orders (created before the bar enabled payments) remain acceptable
+  regardless of whether `payments_enabled` is currently 0 or 1. Disabling payments
+  therefore cannot make unpaid orders free to accept, and enabling cannot strand pre-toggle
+  orders. Staff can comp or void an `unpaid` order.
 - A delayed payment method leaves the order `unpaid` while its payment is `processing`; the
   order becomes `paid` only when funds settle, never on `checkout.session.completed` alone.
 
@@ -205,11 +208,16 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   an existing session is `open` and unexpired return that same session.
 - **Stale active payment:** before inserting a new payment, if the order's active payment is
   `open` with `expires_at <= now`, atomically transition it to `expired` (`UPDATE payments
-  SET status = 'expired' WHERE id = ? AND status = 'open' AND expires_at <= ?`) and then
-  create the new payment. This unblocks `idx_payments_one_active` when a
-  `checkout.session.expired` webhook is delayed or missed; the later `expired` webhook is a
-  no-op, while a later settlement success for that expired payment is recorded as
-  `needs_review` (see State machines).
+  SET status = 'expired', updated_at = now WHERE id = ? AND status = 'open' AND expires_at
+  <= now`) and inspect the affected-row count. Only when that update matched 1 row may the
+  endpoint insert the new `creating` payment. If it matched 0 rows (a concurrent webhook or
+  staff action moved it to `processing`/`succeeded`/`cancelled` or the order became
+  paid/comped/void), re-read the order and active payment: return the appropriate
+  reuse/409 response (e.g. processing → 409, paid/comped/void/cancelled → 409, open
+  unexpired → reuse) and never insert a second payment or call the provider. This unblocks
+  `idx_payments_one_active` when a `checkout.session.expired` webhook is delayed or missed;
+  the later `expired` webhook is a no-op, while a later settlement success for that expired
+  payment is recorded as `needs_review` (see State machines).
 - **Creating recovery:** insert the `payments` row first as `creating` with idempotency key
   `checkout:{order_id}:{payment_id}`, then call the provider with that `Idempotency-Key`.
   Treat `creating` as a short lease (`updated_at` max age 60s). While the lease is fresh, a
@@ -274,21 +282,36 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
 - Return 2xx for valid-signature duplicate or unknown/unmatched events (no state change),
   400 for invalid/expired signatures or malformed payloads, 413 for oversized bodies, and
   503 when the webhook secret or provider is not configured.
-- On a state-changing event, conditional writes inside one DB batch (`UPDATE ... WHERE
-  status = expected` for payments/orders and `INSERT OR IGNORE` for the event) record a
-  `payment_events` row and update `payments.status` and `orders.payment_status` atomically;
-  zero affected rows means a concurrent transition won and the loser re-reads and records
-  `ignored`/`needs_review` rather than overwriting it. Duplicate `provider_event_id`
-  unique-constraint errors map to a 2xx no-op.
+- **Atomic webhook protocol (adapter contract):** current `Database.batch()` returns
+  `None`, so slice #285 adds an additive `batch_changes(statements) -> list[int]` method
+  (LocalDatabase uses `cursor.rowcount`; D1 uses per-statement result change metadata) with
+  tests for both adapters (existing callers ignore the return value). Webhook handling then
+  runs **one** `batch_changes` per event:
+  1. `INSERT OR IGNORE INTO payment_events (..., provider_event_id, outcome='ignored')` with
+     a fresh event id; an insert count of 0 means this `provider_event_id` was already
+     delivered and is a true 2xx no-op (no further statements mutate anything; guards below
+     also make duplicates no-ops even if Stripe retries concurrently).
+  2. Conditional `UPDATE payments ... WHERE id = ? AND status = expected` guarded by
+     `NOT EXISTS (SELECT 1 FROM payment_events WHERE provider_event_id = ? AND id != ?)`,
+     and conditional `UPDATE orders ... WHERE id = ? AND payment_status = 'unpaid'` guarded
+     by `EXISTS (SELECT 1 FROM payments WHERE id = ? AND status = to_status)`; only the
+     statement whose change count is 1 won.
+  3. A final conditional `UPDATE payment_events SET outcome = CASE WHEN <payment & order
+     reached expected statuses> THEN 'processed' WHEN <settlement success that could not
+     apply> THEN 'needs_review' ELSE 'ignored' END WHERE id = ?`.
+  Return 2xx after the batch; if `batch_changes` shows the event insert was 0 it was a
+  duplicate; if updates were 0 the loser's event row is persisted as
+  `ignored`/`needs_review` and never overwrites the winner. Duplicate
+  `provider_event_id` unique failures are a 2xx no-op; no 5xx/retry loop.
 
 ### Admin toggle / kill switch
 
 - `PATCH /api/admin/bar` accepts admin-only boolean `payments_enabled`.
 - Enabling returns 409 or 422 when the active payments provider is not configured for the
-  environment (production `PAYMENTS_PROVIDER=stripe` requires `STRIPE_SECRET_KEY` and
-  `STRIPE_WEBHOOK_SECRET`; `PAYMENTS_PROVIDER=mock` in local/test/e2e counts as configured),
-  when the bar currency is unsupported, or when the kill switch is active. `disabled` never
-  enables.
+  environment (production `PAYMENTS_PROVIDER=stripe` requires `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`, and a valid canonical-origin `PUBLIC_BASE_URL`;
+  `PAYMENTS_PROVIDER=mock` in local/test/e2e counts as configured), when the bar currency
+  is unsupported, or when the kill switch is active. `disabled` never enables.
 - Disabling stops new checkout sessions only; already-paid webhooks continue to be accepted
   and are never hidden.
 - `PAYMENTS_KILL_SWITCH=1` blocks new checkout-session creation and, while a bar requires
@@ -301,8 +324,10 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   `orders.currency`. Client input and Stripe metadata (e.g. `client_reference_id`,
   `metadata.order_id`, `metadata.payment_id`) are routing hints only and never set the
   charge amount.
-- Webhook `amount_total` and `currency` must match the `payments` row (`amount_cents`,
-  `currency`); no mismatch mutates the order or payment. For a **settlement-success** event
+- Webhook `amount_total` must equal the `payments.amount_cents` and `currency` must match
+  after **normalizing case** (uppercase/trim both the stored row's currency and Stripe's
+  lowercase webhook currency before comparing; tests include lowercase `usd`/`jpy`
+  fixtures). No mismatch mutates the order or payment. For a **settlement-success** event
   (`completed` with `payment_status = 'paid'` or `async_payment_succeeded`) the mismatch is
   recorded in `payment_events` with `outcome = 'needs_review'` (funds may have been captured
   and must not be hidden as `ignored`). For non-success/ignored events a mismatch is
@@ -464,7 +489,8 @@ building if its current slice is narrower than this ADR:
 1. **Schema + order currency snapshot** — **#281**: migration for `payments`,
    `payment_events`, `orders.currency` (+ `provider_expire_pending` if not already added),
    indexes, backfill, and state machine; `LocalDatabase.apply_migrations` tracking in
-   `schema_migrations` so the `ALTER TABLE` runs once locally.
+   `schema_migrations` so the `ALTER TABLE` runs once locally; update every order-insert
+   path (`scripts/seed_demo.py`, test fixtures) to populate the currency snapshot.
 2. **Provider interface + MockProvider + StripeProvider + config/kill switch + admin
    toggle** — **#282**: provider seam (including signature verification/idempotency/
    mismatch/replay helpers), config validation, `payments_enabled` toggle, and kill switch.
