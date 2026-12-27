@@ -19,10 +19,18 @@ deployment — bars are isolated by slug and staff sessions.
 ## Flow
 
 1. Host signs up, gets a bar slug, adds menu and creates shift codes.
-2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. Staff can also
+2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. If a drink becomes
+   unavailable while it is in a guest's cart, `POST /api/bars/{slug}/orders` returns `409`
+   with a named `detail` (`<Name> is not available`, or `<A> and <B> are not available` for
+   several items) plus `unavailable_drink_ids`; the guest menu removes those cart lines, shows
+   `<detail>. Removed from cart.`, refreshes the menu so the drink renders as `Sold out`, and
+   disables `Place order` when the cart is empty. Responses without `unavailable_drink_ids`
+   (such as legacy or generic errors) leave the cart unchanged. Staff can also
    create a walk-up order for a guest from `/staff/queue` using the inline "New walk-up order"
    form (optional guest name, available menu drinks and quantities, plus optional order and
-   per-drink notes such as table numbers or "no ice"). After a walk-up order is created, the
+   per-drink notes such as table numbers or "no ice"). The draft total shows a formatted zero
+   (`$0.00`) until an item is selected; `Free` appears only for an actual zero-priced
+   selection. After a walk-up order is created, the
    queue shows a `role="status"` confirmation (`Order added for <name>` or `Guest`), scrolls
    the new card into view once and focuses/highlights its heading, while keeping the
    oldest-first serving order. The confirmation and new-card highlight clear after a local
@@ -71,7 +79,8 @@ gate); no provider code, migrations, or secrets exist yet — see `docs/PRD.md` 
 (designed now, wired later)".
 
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
-cents + currency as `$12.50` (or `Free` for 0), `formatPaymentStatus` maps the stored
+cents + currency as `$12.50` (or `Free` for 0; `formatMoneyAmount` formats the exact amount
+including `$0.00`), `formatPaymentStatus` maps the stored
 status codes to human labels (`Not required`, `Unpaid`, `Paid`, `Comp`, `Void`), and
 `paymentStatusLabel` renders those labels behind a visible `Payment:` prefix (e.g.
 `Payment: Not required`), falling back to the raw status for unrecognized codes. Admin order

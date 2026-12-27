@@ -39,7 +39,9 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   **`src/routes_internal.py`** (`/api/internal`, bearer `ERROR_MONITOR_TOKEN`) serving
   `GET /api/internal/error-digest` for the Error monitor workflow (issue #54). Features add
   endpoints here, never in `main.py`. `routes_public.py` serves
-  `GET /api/bars/{slug}` (public menu, from issue #2), guest order routes, and
+  `GET /api/bars/{slug}` (public menu, from issue #2), guest order routes (a `409` for
+  unavailable drinks names every offending drink and returns `unavailable_drink_ids` in
+  first-seen order; staff `POST /api/staff/orders` shares the same helper and payload), and
   `POST /api/bars/client-errors` (bounded client error reports stored in `client_errors` and
   logged to `homebar.client_errors`, from issue #43; the four public write routes reject
   lone-surrogate JSON strings in keys or values with a static `422{"detail":
@@ -81,7 +83,10 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   `frontend/src/pages/<Name>Page.tsx` exports `path` + a default component
   (`import.meta.glob` in `src/routes.tsx`); own CSS per page/component.
   `pages/GuestMenuPage.tsx` (`/b/:slug`) renders the read-only guest menu
-  (`GuestMenu.tsx` + `GuestMenu.css`); its order confirmation card shows a human-readable
+  (`GuestMenu.tsx` + `GuestMenu.css`); on an unavailable-drink `409` with
+  `unavailable_drink_ids` it removes those cart lines, shows the named alert, best-effort
+  refetches the menu, and disables `Place order` when the cart is empty; its order
+  confirmation card shows a human-readable
   status and links to live status (`/b/:slug/orders`), sharing `orderStatus.ts` status labels
   with `pages/GuestOrdersPage.tsx`. Each order card on My orders has an `Order again` link to
   `/b/:slug?reorder=<order_id>`; GuestMenu reuses the guest-scoped

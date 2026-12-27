@@ -487,6 +487,7 @@ async function installGuard(page, readOnly) {
       pathname = new URL(request.url()).pathname
     } catch {}
     const failure = request.failure() ? request.failure().errorText : ''
+    if (failure === 'net::ERR_ABORTED') return
     networkErrors.push(`FAILED ${request.method()} ${pathname} ${failure}`.trim())
   })
   if (readOnly) {

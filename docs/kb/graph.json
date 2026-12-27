@@ -89,7 +89,7 @@
     {
       "id": "cap:guest-cart",
       "type": "capability",
-      "label": "Guest cart, reorder prefill, and order submission",
+      "label": "Guest cart, reorder prefill, unavailable-item recovery, and order submission",
       "status": "done",
       "paths": [
         "src/routes_public.py",
@@ -97,6 +97,7 @@
         "src/local_db.py",
         "frontend/src/GuestMenu.tsx",
         "frontend/src/GuestMenu.css",
+        "frontend/src/test/GuestMenu.test.tsx",
         "frontend/src/test/GuestReorder.test.tsx",
         "frontend/src/guestToken.ts",
         "frontend/src/orderStatus.ts",
@@ -251,8 +252,7 @@
       "type": "capability",
       "label": "Guest payments via Stripe / tap-to-pay",
       "status": "later_phase",
-      "phase": "Phase 3",
-      "doc": "docs/kb/decisions/0025-phase-3-payments-design.md"
+      "phase": "Phase 3"
     },
     {
       "id": "cap:spec-pipeline",
@@ -1424,7 +1424,7 @@
     {
       "id": "cap:user-sim",
       "type": "capability",
-      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas)",
+      "label": "Task-based user simulation agents (planner + Playwright tasks + read-only critic → deduped backlog ideas; runner ignores browser-aborted requests)",
       "status": "done",
       "doc": "docs/kb/workflow/user-sim.md",
       "paths": [
@@ -1449,6 +1449,13 @@
       "label": "LLM task-based user simulation agents (preview/demo)",
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/173"
+    },
+    {
+      "id": "issue:311",
+      "type": "issue",
+      "label": "Ignore browser-aborted requests in the user-sim Playwright runner",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/311"
     },
     {
       "id": "cap:red-team",
@@ -1690,6 +1697,17 @@
       "label": "Phase 2 exit review",
       "status": "accepted",
       "doc": "docs/kb/decisions/0024-phase-2-exit-review.md"
+    },
+    {
+      "id": "cap:payments-persistence",
+      "type": "capability",
+      "label": "Payments schema and server-side payment state machine (persistence only, no provider calls)",
+      "status": "done",
+      "paths": [
+        "migrations/202612271800_issue-281_payments.sql",
+        "src/payments.py",
+        "tests/test_payments.py"
+      ]
     },
     {
       "id": "decision:0025-phase-3-payments-design",
@@ -3411,6 +3429,11 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:user-sim",
+      "to": "issue:311",
+      "rel": "tracked_by"
+    },
+    {
       "from": "goal:agent-workflow",
       "to": "cap:user-sim",
       "rel": "requires"
@@ -3427,6 +3450,11 @@
     },
     {
       "from": "issue:173",
+      "to": "goal:agent-workflow",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:311",
       "to": "goal:agent-workflow",
       "rel": "serves"
     },
@@ -3777,13 +3805,43 @@
     },
     {
       "from": "decision:0024-phase-2-exit-review",
-      "to": "decision:0023-phase-1-closure",
+      "to": "goal:party-proof-reliability",
       "rel": "affects"
     },
     {
       "from": "decision:0024-phase-2-exit-review",
-      "to": "goal:party-proof-reliability",
+      "to": "decision:0023-phase-1-closure",
       "rel": "affects"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:payments-persistence",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "issue:281",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:281",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:payments-persistence",
+      "rel": "constrains"
     },
     {
       "from": "decision:0025-phase-3-payments-design",

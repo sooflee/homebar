@@ -1129,6 +1129,44 @@ describe('StaffQueuePage walk-up order form', () => {
     expect(calls).toContainEqual({ url: '/api/bars/demo-bar', method: 'GET', body: undefined })
   })
 
+  it('shows an exact zero total for an empty walk-up draft', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+
+    const total = document.querySelector('.walkup-total')
+    expect(total?.textContent).toBe('Total: $0.00')
+    const submit = screen.getByRole('button', { name: 'Submit order' }) as HTMLButtonElement
+    expect(submit.disabled).toBe(true)
+  })
+
+  it('reserves Free for a non-empty walk-up draft made of zero-priced drinks', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+
+    fireEvent.change(screen.getByLabelText('Quantity for Sparkling Water'), {
+      target: { value: '1' },
+    })
+    expect(document.querySelector('.walkup-total')?.textContent).toBe('Total: Free')
+    const submit = screen.getByRole('button', { name: 'Submit order' }) as HTMLButtonElement
+    expect(submit.disabled).toBe(false)
+  })
+
   it('submits the selected drinks and refreshes the queue', async () => {
     const created = createOrder()
     const { calls } = installFetch((url, method) => {

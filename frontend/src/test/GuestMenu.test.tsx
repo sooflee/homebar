@@ -95,6 +95,63 @@ describe('GuestMenu', () => {
     expect(cartButton.disabled).toBe(true)
   })
 
+  it('shows a polite empty state when the bar has no drinks', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...menuPayload,
+        categories: [{ id: 'cat-classics', name: 'Classics', sort_order: 0 }],
+        drinks: [],
+      }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByText('No drinks on the menu yet — check back soon.'),
+    ).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 2, name: 'Classics' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Cart' })).toBeNull()
+  })
+
+  it('still renders all-sold-out menus instead of the empty state', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...menuPayload,
+        drinks: menuPayload.drinks.map((drink) => ({ ...drink, is_available: false })),
+      }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
+    ).toBeTruthy()
+    expect(
+      screen.queryByText('No drinks on the menu yet — check back soon.'),
+    ).toBeNull()
+    expect(screen.getByText('Negroni')).toBeTruthy()
+    expect(screen.getAllByText('Sold out').length).toBeGreaterThan(0)
+    const cartButton = screen.getByRole('button', { name: 'Cart' }) as HTMLButtonElement
+    expect(cartButton.disabled).toBe(true)
+  })
+
   it('shows a formatted status, link to live status, and dismisses on Back to menu', async () => {
     const mockFetch = vi.fn().mockImplementation((url: string) => {
       if (url === '/api/bars/demo-bar') {
@@ -631,5 +688,160 @@ describe('GuestMenu', () => {
     expect(link.closest('p')?.textContent).toBe(
       "We couldn't find a bar at this link. Check the link for typos, or use Back to Homebar.",
     )
+  })
+
+  it('names unavailable drinks, removes those cart lines, and refreshes the menu on a 409', async () => {
+    let menuCalls = 0
+    const refreshedMenu = {
+      ...menuPayload,
+      drinks: menuPayload.drinks.map((drink) =>
+        drink.id === 'drink-negroni' ? { ...drink, is_available: false } : drink,
+      ),
+    }
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        menuCalls += 1
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => (menuCalls === 1 ? menuPayload : refreshedMenu),
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: false,
+          status: 409,
+          json: async () => ({
+            detail: 'Negroni is not available',
+            unavailable_drink_ids: ['drink-negroni'],
+          }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Margarita' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (2)' }))
+    fireEvent.change(screen.getByLabelText('Note for Margarita (optional)'), {
+      target: { value: 'salt rim' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Negroni is not available. Removed from cart.')
+    const dialog = screen.getByRole('dialog', { name: 'Your cart' })
+    expect(within(dialog).getByText('Margarita')).toBeTruthy()
+    expect(within(dialog).queryByLabelText('Note for Negroni (optional)')).toBeNull()
+    expect(
+      (within(dialog).getByLabelText('Note for Margarita (optional)') as HTMLInputElement)
+        .value,
+    ).toBe('salt rim')
+    expect(dialog.querySelector('.cart-total')?.textContent).toBe('$11.00')
+
+    await waitFor(() => {
+      expect(menuCalls).toBe(2)
+    })
+    const negroniRow = screen
+      .getAllByText('Negroni')
+      .map((node) => node.closest('li'))
+      .find((row) => row?.classList.contains('drink'))
+    expect(negroniRow?.textContent).toContain('Sold out')
+    expect(screen.queryByRole('button', { name: 'Add Negroni' })).toBeNull()
+  })
+
+  it('keeps the cart unchanged when a 409 has no unavailable ids', async () => {
+    let menuCalls = 0
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        menuCalls += 1
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => menuPayload,
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: false,
+          status: 409,
+          json: async () => ({ detail: 'Drink is not available' }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Margarita' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (2)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Drink is not available')
+    const dialog = screen.getByRole('dialog', { name: 'Your cart' })
+    expect(within(dialog).getByText('Negroni')).toBeTruthy()
+    expect(within(dialog).getByText('Margarita')).toBeTruthy()
+    expect(menuCalls).toBe(1)
+    expect(
+      (screen.getByRole('button', { name: 'Place order' }) as HTMLButtonElement).disabled,
+    ).toBe(false)
+  })
+
+  it('disables Place order when a conflict removes every cart line', async () => {
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => menuPayload,
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: false,
+          status: 409,
+          json: async () => ({
+            detail: 'Negroni is not available',
+            unavailable_drink_ids: ['drink-negroni'],
+          }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Negroni is not available. Removed from cart.',
+    )
+    expect(screen.getByRole('dialog', { name: 'Your cart' })).toBeTruthy()
+    expect(
+      (screen.getByRole('button', { name: 'Place order' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
   })
 })
