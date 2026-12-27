@@ -31,6 +31,17 @@ describe('StaffLoginPage navigation', () => {
     const link = screen.getByRole('link', { name: 'Back to Homebar' })
     expect(link.getAttribute('href')).toBe('/')
   })
+
+  it('links to host log in', () => {
+    render(
+      <MemoryRouter>
+        <StaffLoginPage />
+      </MemoryRouter>,
+    )
+
+    const link = screen.getByRole('link', { name: 'Host log in' })
+    expect(link.getAttribute('href')).toBe('/login')
+  })
 })
 
 describe('StaffLoginPage error handling', () => {
