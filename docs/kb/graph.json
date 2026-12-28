@@ -1823,7 +1823,7 @@
       "type": "issue",
       "label": "Admin price-reentry endpoint and currency-exponent guards (ADR 0025 slice 7)",
       "status": "open",
-      "url": "https://github.com/sooflee/homebar/issues/338"
+      "url": "https://github.com/sooflee/opentap/issues/338"
     },
     {
       "id": "cap:price-reentry",
