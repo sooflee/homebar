@@ -111,10 +111,12 @@ The staff walk-up checkout-session endpoint and shared checkout helper shipped i
 The Stripe provider adapter and reconcile/expire maintenance helpers landed in #331
 (`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the admin
 price-reentry endpoint and currency-exponent guards are implemented in #338; the admin
-payment-review API is implemented in #335. The guest checkout endpoint (#283), public
-webhook route/state writes (#334), staff comp/void provider-session expiry/extensions
-(#337), admin payment-review/settings UI (#339), and mixed-version NULL-backfill
-maintenance remain later slices.
+payment-review API is implemented in #335; staff comp/void extensions (void order
+cancellation, session-expiry arming, legacy cancelled recovery, and settlement-race
+review mirroring) are implemented in #337 (`src/payments.py`, `src/routes_staff.py`).
+The guest checkout endpoint (#283), public webhook route/state writes (#334), staff/admin
+comp/void UI controls, admin payment-reentry/settings UI (#339), and mixed-version
+NULL-backfill maintenance remain later slices.
 
 ## Conventions
 
@@ -163,16 +165,28 @@ maintenance remain later slices.
   `(bar_id, idempotency_key)` is idempotent, duplicate `provider_event_id` per bar is rejected,
   and `create_payment` calls with `payments_enabled = 0` fail 409 without touching orders. No
   provider calls, secrets, or guest PII.
-- **Payment actions (issue #286):** staff/admin `POST /api/staff/orders/{id}/payment`
+- **Payment actions (issues #286/#337):** staff/admin `POST /api/staff/orders/{id}/payment`
   (`{action: "comp"|"void", reason?}`) accepts only `unpaid → comped` and `unpaid → void`
   via `src/payments.py`'s `record_order_payment_action`; every other transition returns 409
   without writes. One atomic batch claims a unique `payment_action_events` row (guarded by
-  the order being `unpaid` and having no prior action), updates the order using that exact
-  claim id, cancels active `payment_sessions`, and — when a #281 `payments` row exists —
-  mirrors the status and appends the matching `payment_events` row. `void` also cancels the
-  order from `pending|accepted|preparing` and appends one `order_events` `cancelled` row
-  (accepting already-`cancelled` orders as the legacy recovery path without duplicating the
-  event). No payment provider is called and `paid → void`/refunds are out of scope.
+  the order being `unpaid`, having no prior action, and no conflicting #281 `payments` row
+  or target `payment_events` row), updates the order using that exact claim id, cancels
+  active `payment_sessions`, and — when a #281 `payments` row exists — mirrors the status
+  and appends the matching `payment_events` row. Active `payment_sessions`
+  (`creating|open|processing`) become `cancelled`; only an `open` session with a non-empty
+  `provider_session_id` arms `provider_expire_pending = 1` with `expire_attempts = 0`,
+  `expire_next_attempt_at = now`, and cleared failure fields (a `creating` row whose
+  in-flight provider response arrives later has the session id attached and expiry armed;
+  `succeeded` rows are never mutated). `void` also cancels the order from
+  `pending|accepted|preparing` and appends one `order_events` `cancelled` row (accepting
+  already-`cancelled` orders as the legacy recovery path without duplicating the event).
+  When the claim insert matches 0 rows and the lost race was a settlement on a non-zero
+  total order (order/ledger `paid` or a `succeeded` session, no prior action event), the
+  helper mirrors a `payment_review_events` row (`source='comp_void'`, `reason='settlement_race'`,
+  order/succeeded-session ids) via idempotent `ON CONFLICT DO NOTHING` dedupe and returns
+  409; it never overwrites a terminal `paid` order or cancels a `succeeded` session.
+  Duplicate-action and status-advance races return 409 without a review row or writes. No
+  payment provider is called by comp/void and `paid → void`/refunds are out of scope.
 - **Staff walk-up checkout sessions (issue #333, ADR 0025 slice 4):**
   `POST /api/staff/orders/{order_id}/checkout-session` in `src/routes_staff.py` accepts an
   active bartender/server or admin session, is bar-scoped (cross-bar/unknown 404), requires
