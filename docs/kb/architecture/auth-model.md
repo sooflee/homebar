@@ -305,7 +305,7 @@ the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
 ## Authorization rules
 
 - Admin-only: bar settings (`GET/PATCH /api/admin/bar`), shift codes, order history,
-  payment reviews (`GET/PATCH /api/admin/payment-reviews`).
+  payment reviews (`GET /api/admin/payment-reviews`, `PATCH /api/admin/payment-reviews/{review_id}`).
 - Any staff session or admin: staff queue, status transitions, menu CRUD, availability.
 - No session: public menu `GET /api/bars/{slug}`, create order, guest order reads (with token).
 - Every bar-scoped query filters by the session's `bar_id`; cross-bar access looks like 404.

@@ -15,7 +15,7 @@ out; bars/restaurants are isolated by slug and staff sessions.
 |---|---|---|
 | Guest | none (`guest_token` in localStorage) | view menu, place orders, track own orders |
 | Server / Bartender | shift code → staff session cookie | order queue + status transitions, place orders for guests, manage categories/drinks/availability |
-| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, order history, and Phase 3 payment settings/review UI |
+| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, order history, and admin payment-review API access (Phase 3 settings/re-entry/review UI is still pending in #339) |
 
 ## Flow
 
@@ -78,7 +78,8 @@ The Phase 3 design is **accepted** in
 `payment_sessions`/`payment_webhook_events`/`payment_review_events`/`price_reentry_events`
 schema on the shipped #281 `payments`/`payment_events` ledger, webhooks, comp/void,
 stub-provider tests, human rollout gate). Shipped slices include #281/#282 (ledger + stub
-seam/toggle), #330 (schema migration), #331 (Stripe adapter, kill switch,
+seam/toggle), #284 (guest pay/status UI), #286 (staff comp/void actions), #287 (payment
+e2e + flag-off regression), #330 (schema migration), #331 (Stripe adapter, kill switch,
 reconcile/expire helpers), #332 (order snapshots, acceptance gating, legacy fixups), #333
 (staff checkout-session endpoint + shared `src/checkout.py` helper), #335 (admin
 payment-review API), #336 (frontend money-mode migration), and #338 (admin price-reentry
@@ -98,8 +99,8 @@ row to `payment_action_events` per successful transition (actor role, action, fr
 bounded reason, timestamp). When a #281 `payments` ledger row exists for the order, the same
 atomic batch updates its status and appends the matching `payment_events` row. `paid`
 transitions, refunds, and `paid → void` remain out of scope; comp/void makes no provider
-call itself (active sessions are cancelled/marked for the reconcile/expire Cron), and the
-staff/admin comp/void UI is a follow-up.
+call itself (active `payment_sessions` rows are marked `cancelled` locally; provider session
+expiry and extensions are tracked in #337), and the staff/admin comp/void UI is a follow-up.
 
 Shared frontend display helpers live in `frontend/src/money.ts`: one `MoneyMode`
 (`legacy_100` default | `minor_units`) and `{ mode }` option drive `formatMoney`,

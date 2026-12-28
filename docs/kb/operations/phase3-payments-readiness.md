@@ -64,7 +64,7 @@ ADR 0025 follow-up slices:
 
 ## Go-live gates
 
-- [ ] **Dependency gate:** #280–#287 and the ADR 0025 follow-ups (#283/#330–#339) are closed
+- [ ] **Dependency gate:** #280–#287 and the ADR 0025 follow-ups (#330–#339) are closed
   and the Phase 3 design ADR is recorded under `docs/kb/decisions/` and marked Accepted.
 - [ ] **Database + provider config:** payments migration applied to production D1 with
   `make db-migrate-remote` and verified with read-only evidence. Provider secrets/bindings
@@ -100,7 +100,7 @@ secrets or PII):
 - Date (UTC):
 - Human approver:
 - Target release SHA:
-- Dependency PRs: #280, #281, #282, #283, #284, #285, #286, #287
+- Dependency PRs: #280, #281, #282, #283, #284, #285, #286, #287, #330, #331, #332, #333, #334, #335, #336, #337, #338, #339
 - Design ADR path (`docs/kb/decisions/…`, status Accepted):
 - Migration verification (read-only evidence from production D1):
 - Provider config in test mode (yes/no; no secret values):
@@ -135,5 +135,5 @@ sanitized evidence in #288, and do not proceed to live-mode approval.
 
 This runbook is documentation and tracking only. Never include here: provider code, SDKs, or
 keys; real charges; migrations or backend/frontend changes; agent edits to `docs/GOALS.md`
-or goal nodes/edges in `docs/kb/graph.json`; or Phase 3 implementation work (#280–#287).
+or goal nodes/edges in `docs/kb/graph.json`; or Phase 3 implementation work (#280–#287, #330–#339).
 Never commit secrets, print env values, or paste real provider payloads/PII into issues.

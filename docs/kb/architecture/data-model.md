@@ -66,7 +66,7 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
   NOT NULL` for provider-event mirrors and `(bar_id, source, reason,
   COALESCE(order_id,''), COALESCE(payment_session_id,'')) WHERE provider_event_id IS NULL`
   for internal rows, plus the bar/status/created index. Queried/resolved via bar-scoped admin
-  `GET/PATCH /api/admin/payment-reviews` (implemented in issue #335, `src/routes_admin.py`,
+  `GET /api/admin/payment-reviews` + `PATCH /api/admin/payment-reviews/{review_id}` (implemented in issue #335, `src/routes_admin.py`,
   helpers in `src/payments.py`); `record_payment_review_event` mirrors outcomes with
   `INSERT ... ON CONFLICT DO NOTHING` so replay after resolution/ignore never reopens a row,
   and `detail` is bounded to 500 chars in writes/responses. Surfaced in the admin UI/ops

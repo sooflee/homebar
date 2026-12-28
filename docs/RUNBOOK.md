@@ -353,7 +353,7 @@ gitignored. They are safe to delete and recreate via `make worker-dev` or
 1. Open an issue, then add the `groom` label (or dispatch **Groom spec** with `issue_number`).
    The workflow posts a spec comment and sets `spec:ready-for-review`.
 2. A human reviews and adds `spec:approved`.
-3. The **Scheduler** enforces WIP limit 5 (3 auto-grooms), file locks, hot paths, and
+3. The **Scheduler** enforces WIP limit 8 (3 auto-grooms), file locks, hot paths, and
    priorities from `docs/kb/concurrency.json`, then dispatches the build.
 4. The build runs `make check`, the repro gate, and Playwright user validation, then a fresh
    reviewer loop and the goal-alignment check.
