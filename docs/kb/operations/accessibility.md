@@ -33,9 +33,10 @@ waiting for the page heading / key content. One test per surface:
 
 Failures name the surface, each rule id/impact/help, and the failing node targets so CI
 output is actionable. Every surface also saves a screenshot through
-`screenshot(page, "<name>.png")` (published when `SHOT_DIR` is set). All states are
-read-only, reusing the seeded demo fixtures from `scripts/seed_demo.py`, so the spec is
-safe under `fullyParallel`.
+`screenshot(page, "<name>.png")` (published when `SHOT_DIR` is set). Tests reuse the seeded
+demo fixtures from `scripts/seed_demo.py` and stay safe under `fullyParallel`: read-only
+surfaces make no mutations, and guest ordering checks that submit an order use a unique guest
+name and cancel it through the staff API in `finally`.
 
 ## Dialog keyboard and focus contract
 
@@ -154,6 +155,24 @@ carries the role and label, and the inner `<QRCodeSVG>` is marked `aria-hidden="
 the unnamed inner `<svg>` while keeping `getByRole('img', { name: 'QR code for ...' })`
 working.
 
+## Table QR ordering surfaces (pending #348-#353)
+
+Table QR coverage in `frontend/e2e/table-ordering.spec.ts` and
+`frontend/e2e/accessibility.spec.ts` is staged for the parallel feature slices
+(#348/#350/#352/#353) and skips itself while the public table endpoint or staff/admin table
+metadata is absent. Once those land it covers:
+
+- Active QR token (`/t/demo-table-1-token`) opening the restaurant menu with the table
+  label, placing an order carrying `table_qr_token` (server derives `table_id`), showing the
+  table on the guest confirmation, and surfacing `Table 1` on the staff queue card and admin
+  tables page.
+- Invalid or inactive tokens (`/t/not-a-real-token`, `/t/demo-table-3-token`) rendering the
+  `Table unavailable` recovery state with a `Back to Opentap` link.
+- The legacy `/b/demo-bar` guest flow remaining usable with `payments_enabled = 0` (no table
+  badge, no payment-status text, no pay controls).
+- Accessibility checks that submit an order use a unique guest name and cancel it through
+  the staff API in `finally`, so no pending demo-bar order leaks into shared parallel state.
+
 ## Repeated row-action accessible names (WCAG 2.5.3 / 4.1.2)
 
 When a list repeats the same action label on every row, give each button a target-specific
@@ -265,6 +284,7 @@ cd frontend && npx playwright test e2e/accessibility.spec.ts   # the gate
 cd frontend && npx playwright test e2e/dialog-a11y.spec.ts      # dialog keyboard/focus contract
 cd frontend && npx playwright test e2e/touch-targets.spec.ts   # 44x44 touch targets
 cd frontend && npx playwright test e2e/admin-qr.spec.ts         # QR role/label regression
+cd frontend && npx playwright test e2e/table-ordering.spec.ts   # table QR ordering flow (pending #348-#353)
 ```
 
 ## CI wiring

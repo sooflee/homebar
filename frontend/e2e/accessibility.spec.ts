@@ -1,7 +1,33 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test'
 
 import { screenshot } from './helpers'
+
+const TABLE_E2E_PENDING = 'Table QR feature slices (#348-#353) are not present yet'
+
+async function cancelGuestOrder(request: APIRequestContext, guestName: string): Promise<void> {
+  try {
+    await request.post('/api/staff/session', { data: { code: 'DEMO-2345-6789' } })
+    const response = await request.get('/api/staff/orders?status=all&limit=200')
+    if (!response.ok()) return
+    const { orders } = (await response.json()) as {
+      orders: Array<{ id: string; guest_name: string; status: string }>
+    }
+    for (const order of orders) {
+      if (order.guest_name === guestName && order.status === 'pending') {
+        await request.patch(`/api/staff/orders/${order.id}`, { data: { status: 'cancelled' } })
+      }
+    }
+  } catch {
+    // Best-effort cleanup so repeated e2e runs do not grow the shared queue.
+  }
+}
 
 async function expectNoSeriousAxeViolations(page: Page, surface: string): Promise<void> {
   const results = await new AxeBuilder({ page }).analyze()
@@ -57,6 +83,36 @@ test('guest menu and cart dialog have no critical/serious axe violations', async
   await screenshot(page, 'a11y-guest-cart.png')
 })
 
+test('guest table menu and confirmation have no critical/serious axe violations', async ({
+  page,
+}) => {
+  test.skip(
+    !(await page.request.get('/api/bars/tables/demo-table-1-token')).ok(),
+    TABLE_E2E_PENDING,
+  )
+  const guestName = `A11y Table Guest ${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  try {
+    await page.goto('/t/demo-table-1-token')
+    await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+    await expect(page.getByText('Table 1', { exact: true })).toBeVisible()
+    await expectNoSeriousAxeViolations(page, 'guest table menu')
+    await screenshot(page, 'a11y-table-menu.png')
+
+    await page.getByRole('button', { name: 'Add Negroni' }).click()
+    await page.getByRole('button', { name: 'Cart (1)' }).click()
+    await expect(page.getByRole('dialog', { name: 'Your cart' })).toBeVisible()
+    await page.getByLabel('Name (optional)').fill(guestName)
+    await page.getByRole('button', { name: 'Place order' }).click()
+    const confirmation = page.getByRole('status', { name: 'Order confirmation' })
+    await expect(confirmation).toBeVisible()
+    await expect(confirmation.getByText('Table 1', { exact: true })).toBeVisible()
+    await expectNoSeriousAxeViolations(page, 'guest table order confirmation')
+    await screenshot(page, 'a11y-table-confirmation.png')
+  } finally {
+    await cancelGuestOrder(page.request, guestName)
+  }
+})
+
 test('my orders page has no critical/serious axe violations', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('homebar_guest_token', 'demo-guest-token')
@@ -82,6 +138,26 @@ test('staff queue page has no critical/serious axe violations', async ({ context
   await expect(page.getByRole('button', { name: 'New walk-up order' })).toBeVisible()
   await expectNoSeriousAxeViolations(page, 'staff queue page')
   await screenshot(page, 'a11y-staff-queue.png')
+})
+
+test('staff queue with table orders has no critical/serious axe violations', async ({
+  context,
+  page,
+}) => {
+  await signInAsDemoStaff(context)
+  const response = await context.request.get('/api/staff/orders')
+  const orders = response.ok()
+    ? ((await response.json()) as { orders?: Array<{ table_label?: string }> }).orders ?? []
+    : []
+  test.skip(
+    !orders.some((order) => order.table_label === 'Table 1'),
+    TABLE_E2E_PENDING,
+  )
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  await expect(page.getByText('Table 1', { exact: true }).first()).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'staff table queue')
+  await screenshot(page, 'a11y-staff-table-queue.png')
 })
 
 test('staff menu manager page has no critical/serious axe violations', async ({
@@ -171,6 +247,26 @@ test('bar settings page has no critical/serious axe violations', async ({ contex
   await expect(page.getByLabel('Name')).toBeVisible()
   await expectNoSeriousAxeViolations(page, 'bar settings page')
   await screenshot(page, 'a11y-admin-settings.png')
+})
+
+test('admin tables page has no critical/serious axe violations', async ({
+  context,
+  page,
+}) => {
+  await signInAsDemoAdmin(context)
+  const tablesResponse = await context.request.get('/api/admin/tables')
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  const adminNav = page.getByRole('navigation', { name: 'Admin sections' })
+  const hasTablesLink = (await adminNav.getByRole('link', { name: 'Tables' }).count()) > 0
+  test.skip(!tablesResponse.ok() || !hasTablesLink, TABLE_E2E_PENDING)
+  await page.goto('/admin/tables')
+  await expect(page.getByRole('heading', { name: 'Tables' })).toBeVisible()
+  const list = page.getByRole('region', { name: 'Tables list' })
+  await expect(list.getByText('Table 1', { exact: true })).toBeVisible()
+  await expect(list.getByText('Inactive', { exact: true })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'admin tables page')
+  await screenshot(page, 'a11y-admin-tables.png')
 })
 
 test('order history page has no critical/serious axe violations', async ({ context, page }) => {

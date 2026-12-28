@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import re
 from pathlib import Path
 
 from auth import hash_password, hash_shift_code
@@ -33,6 +34,24 @@ DEMO_ADMIN_PASSWORD = "demo-password"
 DEMO_SHIFT_CODE = "DEMO-2345-6789"
 DEMO_REVOKED_CODE = "REVOKED-2345"
 DEMO_GUEST_TOKEN = "demo-guest-token"
+
+# (id, label, qr_token, is_active) — deterministic restaurant tables for table QR e2e/a11y.
+DEMO_TABLES = [
+    ("table-demo-1", "Table 1", "demo-table-1-token", 1),
+    ("table-demo-2", "Table 2", "demo-table-2-token", 1),
+    ("table-demo-3", "Table 3", "demo-table-3-token", 0),
+]
+DEMO_TABLE_FOR_ORDER = {"order-preparing": "table-demo-1"}
+TABLES_MIGRATION_RE = re.compile(r"create\s+table\s+(?:if\s+not\s+exists\s+)?tables\b", re.I)
+
+
+def has_tables_schema(migrations_dir: Path | None = None) -> bool:
+    """Whether the companion tables migration (#348) is present in this checkout."""
+    return any(
+        TABLES_MIGRATION_RE.search(path.read_text(encoding="utf-8"))
+        for path in Path(migrations_dir or MIGRATIONS_DIR).glob("*.sql")
+    )
+
 
 HISTORY_SLUG = "history-bar"
 HISTORY_BAR_ID = "history-bar"
@@ -186,6 +205,15 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
             ),
         ),
     ]
+    if has_tables_schema():
+        for table_id, label, qr_token, is_active in DEMO_TABLES:
+            statements.append(
+                (
+                    "INSERT INTO tables (id, bar_id, label, qr_token, is_active, "
+                    "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (table_id, DEMO_BAR_ID, label, qr_token, is_active, NOW, NOW),
+                )
+            )
     for category_id, name, sort_order in CATEGORIES:
         statements.append(
             (
@@ -256,6 +284,14 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
                 (item_id, order_id, drink_id, drink_name, unit_price_cents, quantity, note),
             )
         )
+    if has_tables_schema():
+        for order_id, table_id in DEMO_TABLE_FOR_ORDER.items():
+            statements.append(
+                (
+                    "UPDATE orders SET table_id = ? WHERE id = ? AND bar_id = ?",
+                    (table_id, order_id, DEMO_BAR_ID),
+                )
+            )
     for event_id, order_id, status, actor_role, created_at in ORDER_EVENTS:
         statements.append(
             (
