@@ -32,9 +32,11 @@ triage. Zero ideas is a perfectly good answer — busywork is not.
 
 - It closes a **real gap in the current phase's core user flows**: G1 guest menu → cart →
   order → status; G2 staff queue / menu updates; G3 host signup/login/codes/history;
-  G4 multi-bar isolation; or a **Phase 2 / G8** reliability capability (analytics/funnel,
-  error monitoring, feedback loop, accessibility, performance budgets). Workflow/quality
-  ideas (G6/G7) are only valuable when they clearly unblock or de-risk those flows.
+  G4 multi-bar isolation; G9 restaurant table QR ordering (tables, `/t/{qr_token}`
+  ordering, staff table view, admin QR UI); or guest payments/Phase 3 table compatibility
+  (G5), plus G8 reliability capabilities (analytics/funnel, error monitoring, feedback
+  loop, accessibility, performance budgets). Workflow/quality ideas (G6/G7) are only
+  valuable when they clearly unblock or de-risk those flows.
 - **Evidence must be concrete** — a file path, a missing step compared with `docs/PRD.md`, an
   e2e gap in `frontend/e2e/`, a TODO/shortcut, an inbox note, a capability-gap/out-of-scope
   signal from the appended report, a failed-run signal, or a bug you can point to in the

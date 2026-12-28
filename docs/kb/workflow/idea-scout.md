@@ -42,7 +42,8 @@ never opens PRs, and never approves anything — it feeds the top of the funnel.
 ## The bar (anti-busywork)
 
 - Must serve a goal id from `GOALS.md` and focus on the current phase's core flows
-  (guest ordering, staff ops, host control, bar isolation).
+  (guest ordering, staff ops, host control, bar isolation, restaurant table QR ordering
+  and guest payments).
 - Must cite **concrete evidence** (file path/line, missing PRD step, e2e gap, TODO, inbox
   note, bug in code). Vague wishes and "improve UX" are dropped by the script.
 - Small (one PR, < ~300 lines), user-visible or unblocking.
