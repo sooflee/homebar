@@ -8,10 +8,15 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from db import Params
+
+
+def _sql_literal(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
 
 
 class LocalDatabase:
@@ -25,10 +30,41 @@ class LocalDatabase:
             self.apply_migrations(migrations_dir)
 
     def apply_migrations(self, migrations_dir: str | Path) -> None:
-        """Run every ``*.sql`` file in order. Migrations are idempotent by convention."""
-        for path in sorted(Path(migrations_dir).glob("*.sql")):
-            self._conn.executescript(path.read_text(encoding="utf-8"))
+        """Apply unapplied ``*.sql`` files in order, tracking them locally.
+
+        Applied filenames live in the local-SQLite-only ``schema_migrations`` table (D1
+        tracks migrations via Wrangler). Each file and its tracker row are applied in one
+        explicit transaction so a failed file leaves neither partial DDL nor a row.
+        """
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations "
+            "(name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
         self._conn.commit()
+        applied = {
+            row["name"]
+            for row in self._conn.execute("SELECT name FROM schema_migrations").fetchall()
+        }
+        for path in sorted(Path(migrations_dir).glob("*.sql")):
+            if path.name in applied:
+                continue
+            applied_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            script = (
+                "BEGIN;\n"
+                + path.read_text(encoding="utf-8")
+                + "\nINSERT INTO schema_migrations (name, applied_at) VALUES ("
+                + _sql_literal(path.name)
+                + ", "
+                + _sql_literal(applied_at)
+                + ");\nCOMMIT;\n"
+            )
+            try:
+                self._conn.executescript(script)
+            except Exception:
+                if self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
+            applied.add(path.name)
 
     async def fetch_all(self, sql: str, params: Params = ()) -> list[dict[str, Any]]:
         cur = self._conn.execute(sql, tuple(params))
