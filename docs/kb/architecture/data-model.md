@@ -40,7 +40,7 @@ does **not** yet migrate:
   `provider_event_id` (unique for webhook dedupe), `event_type`, `payment_status`
   (Stripe Checkout Session payment_status for normalized transition replay), `amount_cents`,
   `currency`, `base_outcome` (`processed|ignored|needs_review` deterministic pre-batch
-  classification used for crash replay), `transition_applied` (0/1 per-event proof marker set
+  classification used for crash replay), `review_reason` (`metadata_mismatch|amount_currency_mismatch|settlement_race|late_settlement|expire_failure|provider_ambiguity|ledger_conflict` persisted for deterministic mirroring), `transition_applied` (0/1 per-event proof marker set
   atomically with the guarded transition), `outcome`
   (`received|processed|ignored|needs_review`; `received` is the retry-safe pending state
   finalized after the atomic batch), `created_at`.
@@ -58,11 +58,12 @@ does **not** yet migrate:
   is not rerunnable locally, slice 1 also makes `LocalDatabase.apply_migrations` record
   applied filenames in `schema_migrations` and skip them on re-open, while D1 already tracks
   applied migrations).
-- `bars.price_exponent_mode` (`legacy_100` default | `minor_units`) and
-  `orders.price_exponent_mode` — persisted money display/parser mode so display semantics do
-  not change when `payments_enabled` toggles; switching to `minor_units` requires the
-  explicit admin price re-entry confirmation and each order snapshots the mode it was
-  created under.
+- `bars.price_exponent_mode` (`legacy_100` default | `minor_units`), `bars.price_reentry_at`,
+  and `orders.price_exponent_mode` — persisted money display/parser mode so display semantics
+  do not change when `payments_enabled` toggles; switching to `minor_units` requires the
+  admin-only full-menu `POST /api/admin/bar/price-reentry` manifest (422 if incomplete/
+  foreign/duplicate, atomic update + audit) and each order snapshots the mode it was created
+  under.
 - Indexes: `idx_payment_sessions_order (order_id, created_at)`,
   `idx_payment_sessions_bar_status (bar_id, status)`, partial unique
   `idx_payment_sessions_one_active` (`WHERE status IN ('creating','open','processing')`),
