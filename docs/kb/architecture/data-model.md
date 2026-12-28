@@ -39,9 +39,17 @@ does **not** yet migrate:
   are acknowledged 2xx without persisting), `payment_session_id`, `order_id`,
   `provider_event_id` (unique for webhook dedupe), `event_type`, `payment_status`
   (Stripe Checkout Session payment_status for normalized transition replay), `amount_cents`,
-  `currency`, `transition_applied` (0/1 per-event proof marker set atomically with the guarded
-  transition), `outcome` (`received|processed|ignored|needs_review`; `received` is the
-  retry-safe pending state finalized after the atomic batch), `created_at`.
+  `currency`, `base_outcome` (`processed|ignored|needs_review` deterministic pre-batch
+  classification used for crash replay), `transition_applied` (0/1 per-event proof marker set
+  atomically with the guarded transition), `outcome`
+  (`received|processed|ignored|needs_review`; `received` is the retry-safe pending state
+  finalized after the atomic batch), `created_at`.
+- `payment_review_events` — canonical owner work queue for needs-review outcomes: `id`,
+  `bar_id` (CASCADE), `order_id`/`payment_session_id` (SET NULL), `source`
+  (`webhook|reconcile|comp_void|expire`), `reason`, `provider_event_id`, bounded `detail`,
+  `resolution_status` (`open|resolved|ignored`), timestamps; partial unique open-row dedupe
+  index and bar/status/created index. Queried/resolved via bar-scoped admin
+  `GET/PATCH /api/admin/payment-reviews` and surfaced in admin UI/ops digest.
 - Existing `payments` (`unpaid|paid|comped|void`) and `payment_events` (status transition
   log) are updated in the same atomic webhook/comp-void batch when a `payments` row exists;
   staff action metadata uses #286's distinct `payment_action_events` table.
