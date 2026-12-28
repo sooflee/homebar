@@ -398,3 +398,39 @@ def test_list_orders_empty_bar_returns_empty_list(
     response = client.get("/api/admin/orders", headers=_auth(token))
     assert response.status_code == 200
     assert response.json() == {"orders": [], "total": 0, "limit": 20, "offset": 0}
+
+
+def test_list_orders_same_second_ties_use_reverse_insertion_order(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_id, token = _signup(client)
+    timestamp = "2026-12-21T15:04:05Z"
+    _insert_order(db, "order-z", bar_id, created_at=timestamp)
+    _insert_item(db, "item-z1", "order-z", drink_name="Negroni")
+    _insert_item(db, "item-z2", "order-z", drink_name="Margarita")
+    _insert_order(db, "order-a", bar_id, created_at=timestamp)
+    _insert_item(db, "item-a1", "order-a", drink_name="Old Fashioned")
+
+    response = client.get("/api/admin/orders", headers=_auth(token))
+    assert response.status_code == 200
+    body = response.json()
+    assert [o["id"] for o in body["orders"]] == ["order-a", "order-z"]
+    assert "order_seq" not in body["orders"][0]
+    assert set(body["orders"][0]) == {
+        "id",
+        "guest_name",
+        "status",
+        "payment_status",
+        "total_cents",
+        "note",
+        "created_at",
+        "updated_at",
+        "items",
+    }
+    assert [item["id"] for item in body["orders"][0]["items"]] == ["item-a1"]
+    assert [item["id"] for item in body["orders"][1]["items"]] == ["item-z1", "item-z2"]
+
+    first = client.get("/api/admin/orders?limit=1&offset=0", headers=_auth(token))
+    second = client.get("/api/admin/orders?limit=1&offset=1", headers=_auth(token))
+    assert [o["id"] for o in first.json()["orders"]] == ["order-a"]
+    assert [o["id"] for o in second.json()["orders"]] == ["order-z"]
