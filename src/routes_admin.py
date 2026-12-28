@@ -31,7 +31,7 @@ from auth import (
     utc_now,
 )
 from deps import DbSession
-from payments import payments_configured
+from payments import fetch_order_payment_states, payments_configured
 from routes_public import reject_non_utf8_json
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -346,10 +346,14 @@ async def list_admin_orders(
     # Fetch the page and its items in a single statement so the page cannot drift
     # between queries, and the bound-parameter count stays well under D1's 100 cap.
     rows = await db.fetch_all(
-        "SELECT p.id, p.guest_name, p.status, p.payment_status, p.total_cents, p.note, "
+        "SELECT p.id, p.guest_name, p.status, p.payment_status, p.total_cents, "
+        "p.currency, p.price_exponent_mode, p.note, "
         "p.created_at, p.updated_at, oi.id AS item_id, oi.drink_id, oi.drink_name, "
         "oi.unit_price_cents, oi.quantity, oi.note AS item_note "
         f"FROM (SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, "
+        "COALESCE(o.currency, (SELECT b.currency FROM bars b WHERE b.id = o.bar_id)) "
+        "AS currency, "
+        "COALESCE(o.price_exponent_mode, 'legacy_100') AS price_exponent_mode, "
         f"o.note, o.created_at, o.updated_at, o.rowid AS order_seq "
         f"FROM orders o WHERE {where_sql} "
         "ORDER BY o.created_at DESC, o.rowid DESC LIMIT ? OFFSET ?) p "
@@ -369,6 +373,11 @@ async def list_admin_orders(
                 "status": row["status"],
                 "payment_status": row["payment_status"],
                 "total_cents": row["total_cents"],
+                "currency": row["currency"],
+                "price_exponent_mode": row["price_exponent_mode"] or "legacy_100",
+                "payment_state": None,
+                "checkout_url": None,
+                "expires_at": None,
                 "note": row["note"],
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
@@ -386,6 +395,14 @@ async def list_admin_orders(
                     "note": row["item_note"],
                 }
             )
+
+    payment_states = await fetch_order_payment_states(
+        db, user["bar_id"], list(orders_by_id)
+    )
+    for order_id, state in payment_states.items():
+        order = orders_by_id.get(order_id)
+        if order is not None:
+            order.update(state)
 
     return JSONResponse(
         {

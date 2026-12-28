@@ -98,8 +98,8 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
 ### Remaining Phase 3 slices (not wired yet)
 
 Checkout-session endpoints, webhook route/state writes, payment-review API/UI, the Stripe
-provider, legacy zero-total unpaid fixup, mixed-version NULL-backfill maintenance, and the
-price-reentry endpoint remain later slices; they are out of scope for #330.
+provider, mixed-version NULL-backfill maintenance, and the price-reentry endpoint remain
+later slices; they are out of scope for #330.
 
 ## Conventions
 
@@ -109,7 +109,14 @@ price-reentry endpoint remain later slices; they are out of scope for #330.
 - **Booleans:** stored as SQLite integers `0/1`; API converts to JSON booleans.
 - **Bar isolation:** every bar-scoped query filters by `bar_id` from the session/URL.
 - **Order snapshots:** `order_items` copies `drink_name` and `unit_price_cents` at order time;
-  later menu edits/prices never change past orders. Totals computed server-side.
+  later menu edits/prices never change past orders. Totals computed server-side. Every order
+  creation path (guest, staff walk-up, seeded) snapshots `orders.currency` from `bars.currency`
+  and `orders.price_exponent_mode` from `bars.price_exponent_mode` at insert time (issue #332).
+- **Order response fields (issue #332):** guest/staff/admin order JSON includes read-only
+  `currency` (fallback `COALESCE(orders.currency, bars.currency)`),
+  `price_exponent_mode` (fallback `legacy_100`, never the mutable bar mode), `payment_state`
+  (current `payment_sessions.status` or `null`), and `checkout_url`/`expires_at` only while the
+  current session is `open` and unexpired; all responses stay bar-scoped.
 - **Order ordering (issue #306):** order timestamps are one-second precision, so every
   order-list query breaks same-second ties with SQLite/D1 implicit `rowid` (insertion order),
   not random UUIDs. Guest and admin history lists are newest-first with `rowid DESC`; the staff
@@ -117,27 +124,40 @@ price-reentry endpoint remain later slices; they are out of scope for #330.
   with `rowid DESC`. `order_items` and `order_events` also order by `rowid ASC`.
 - **Order status machine:** `pending → accepted → preparing → ready → served`; cancel allowed
   from `pending|accepted|preparing`; `served`/`cancelled` terminal; invalid transition → 409.
-- **Payment status:** `not_required` while `payments_enabled=0`; `unpaid`, `paid`, `comped`,
-  `void` for the future payment flow.
+  Accepting requires the order's `payment_status` not be `unpaid` (regardless of the current
+  bar flag; `paid`, `comped`, and legacy `not_required` are acceptable). PATCH cancel rejects
+  `unpaid` orders with 409 pointing to `POST /api/staff/orders/{id}/payment` (`{action: "void"}`)
+  and rejects positive-total `paid` orders (409); zero-total `paid` orders remain cancellable.
+- **Payment status:** `not_required` while `payments_enabled=0`; when enabled, positive-total
+  orders start `unpaid` and zero-total orders are created `paid` with no payment ledger row or
+  provider call. `paid`, `comped`, `void` round out the states; `void` cancels the order and
+  records `order_events` when not already cancelled.
+- **Legacy fixes (issue #332):** existing zero-total `unpaid` rows are normalized to `paid`
+  (migration `202612281300_issue-332_legacy_zero_total_fixup.sql` plus lazy normalization on
+  PATCH), mirroring any #281 `payments` row and appending at most one `paid` `payment_events`
+  row; legacy already-`cancelled` `unpaid` rows resolve through the payment endpoint's `void`
+  action without changing status or duplicating `order_events`. `create_payment`/checkout
+  rejects `cancelled`/`served` orders.
 - **Payment persistence & state machine (issue #281):** `src/payments.py` creates the
   order's `payments` row (snapshotting the order `total_cents` and bar `currency`) plus its
   initial `unpaid` `payment_events` row atomically. Allowed transitions are
   `unpaid → paid|comped|void`; `paid`, `comped`, and `void` are terminal; anything else is
   409. Each transition atomically updates `payments`, mirrors `orders.payment_status` via
   `PAYMENT_TO_ORDER_STATUS`, and appends one `payment_events` row — `orders.status` and
-  `order_events` never change. Lookups are bar-scoped, `(bar_id, idempotency_key)` is
-  idempotent, duplicate `provider_event_id` per bar is rejected, and `create_payment` calls
-  with `payments_enabled = 0` fail 409 without touching orders. No provider calls, secrets, guest
-  PII, or backfill; the migration is additive and existing orders/`not_required` behavior is
-  unchanged.
+  `order_events` never change for `transition_payment` itself. Lookups are bar-scoped,
+  `(bar_id, idempotency_key)` is idempotent, duplicate `provider_event_id` per bar is rejected,
+  and `create_payment` calls with `payments_enabled = 0` fail 409 without touching orders. No
+  provider calls, secrets, or guest PII.
 - **Payment actions (issue #286):** staff/admin `POST /api/staff/orders/{id}/payment`
   (`{action: "comp"|"void", reason?}`) accepts only `unpaid → comped` and `unpaid → void`
   via `src/payments.py`'s `record_order_payment_action`; every other transition returns 409
   without writes. One atomic batch claims a unique `payment_action_events` row (guarded by
   the order being `unpaid` and having no prior action), updates the order using that exact
-  claim id, and — when a #281 `payments` row exists — mirrors the status and appends the
-  matching `payment_events` row (no `order_events` write). No payment provider is called and
-  `paid → void`/refunds are out of scope.
+  claim id, cancels active `payment_sessions`, and — when a #281 `payments` row exists —
+  mirrors the status and appends the matching `payment_events` row. `void` also cancels the
+  order from `pending|accepted|preparing` and appends one `order_events` `cancelled` row
+  (accepting already-`cancelled` orders as the legacy recovery path without duplicating the
+  event). No payment provider is called and `paid → void`/refunds are out of scope.
 - **Payment provider config seam (issue #282):** no schema change; `bars.payments_enabled`
   (existing `0/1` check constraint) becomes writable only through `PATCH /api/admin/bar`.
   Provider configuration is env/binding-only (`PAYMENT_PROVIDER`,

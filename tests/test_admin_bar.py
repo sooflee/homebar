@@ -517,3 +517,70 @@ def test_disabled_payments_never_call_provider_checkout(
     assert exc.value.status_code == 409
     assert exc.value.detail == "Payments are disabled"
     assert calls == []
+
+
+def test_admin_orders_expose_order_snapshots_and_payment_state(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    signup, token = _signup(client)
+    bar_id = signup["bar"]["id"]
+    now = "2026-12-21T00:00:00Z"
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, status, payment_status, "
+            "total_cents, currency, price_exponent_mode, created_at, updated_at) "
+            "VALUES ('order-usd', ?, 'guest-1', 'pending', 'unpaid', 1200, 'USD', "
+            "'legacy_100', ?, ?)",
+            (bar_id, now, now),
+        )
+    )
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, status, payment_status, "
+            "total_cents, currency, price_exponent_mode, created_at, updated_at) "
+            "VALUES ('order-new', ?, 'guest-1', 'pending', 'unpaid', 900, 'EUR', "
+            "'minor_units', ?, ?)",
+            (bar_id, now, now),
+        )
+    )
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, status, payment_status, "
+            "total_cents, created_at, updated_at) "
+            "VALUES ('order-null', ?, 'guest-1', 'pending', 'not_required', 500, ?, ?)",
+            (bar_id, now, now),
+        )
+    )
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'GBP', price_exponent_mode = 'minor_units' "
+            "WHERE id = ?",
+            (bar_id,),
+        )
+    )
+    asyncio.run(
+        db.execute(
+            "INSERT INTO payment_sessions (id, bar_id, order_id, provider, amount_cents, "
+            "currency, status, create_claim_token, checkout_url, expires_at, created_at, "
+            "updated_at) VALUES ('ps-admin', ?, 'order-usd', 'stub', 1200, 'USD', 'open', "
+            "'claim-admin', 'https://checkout.example/admin', '2099-01-01T00:00:00Z', ?, ?)",
+            (bar_id, now, now),
+        )
+    )
+
+    response = client.get("/api/admin/orders", headers=_headers(token))
+    assert response.status_code == 200
+    orders = {order["id"]: order for order in response.json()["orders"]}
+
+    assert orders["order-usd"]["currency"] == "USD"
+    assert orders["order-usd"]["price_exponent_mode"] == "legacy_100"
+    assert orders["order-usd"]["payment_state"] == "open"
+    assert orders["order-usd"]["checkout_url"] == "https://checkout.example/admin"
+    assert orders["order-usd"]["expires_at"] == "2099-01-01T00:00:00Z"
+    assert orders["order-new"]["currency"] == "EUR"
+    assert orders["order-new"]["price_exponent_mode"] == "minor_units"
+    assert orders["order-new"]["payment_state"] is None
+    assert orders["order-new"]["checkout_url"] is None
+    assert orders["order-null"]["currency"] == "GBP"
+    assert orders["order-null"]["price_exponent_mode"] == "legacy_100"
+    assert "guest_token" not in response.text

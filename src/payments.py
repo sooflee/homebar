@@ -278,6 +278,118 @@ async def fetch_payment_events(
     )
 
 
+async def fetch_order_payment_states(
+    db: Database,
+    bar_id: str,
+    order_ids: list[str],
+    *,
+    now: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Return each order's current payment-session state and active checkout link.
+
+    The current session prefers an active attempt (``creating|open|processing``), then a
+    succeeded one, then the latest terminal attempt. ``checkout_url``/``expires_at`` are
+    exposed only while that session is ``open`` and unexpired. Bar-scoped.
+    """
+    if not order_ids:
+        return {}
+    timestamp = now or utc_now()
+    states: dict[str, dict[str, Any]] = {}
+    for start in range(0, len(order_ids), 90):
+        chunk = order_ids[start : start + 90]
+        placeholders = ", ".join("?" for _ in chunk)
+        rows = await db.fetch_all(
+            "SELECT order_id, status, checkout_url, expires_at FROM payment_sessions "
+            f"WHERE bar_id = ? AND order_id IN ({placeholders}) "
+            "ORDER BY order_id ASC, "
+            "CASE WHEN status IN ('creating', 'open', 'processing') THEN 0 "
+            "WHEN status = 'succeeded' THEN 1 ELSE 2 END, "
+            "created_at DESC, rowid DESC",
+            (bar_id, *chunk),
+        )
+        for row in rows:
+            order_id = row["order_id"]
+            if order_id in states:
+                continue
+            expires_at = row["expires_at"]
+            active = (
+                row["status"] == "open"
+                and bool(row["checkout_url"])
+                and (expires_at is None or expires_at > timestamp)
+            )
+            states[order_id] = {
+                "payment_state": row["status"],
+                "checkout_url": row["checkout_url"] if active else None,
+                "expires_at": expires_at if active else None,
+            }
+    return states
+
+
+async def normalize_legacy_zero_total_order(
+    db: Database,
+    bar_id: str,
+    order_id: str,
+    *,
+    now: str | None = None,
+) -> bool:
+    """Settle a legacy zero-total ``unpaid`` order to ``paid`` (no provider call).
+
+    Mirrors any existing #281 ``payments`` row and appends one ``paid`` ``payment_events``
+    row, idempotently. Returns whether the order was eligible for normalization.
+    """
+    order = await db.fetch_one(
+        "SELECT id, total_cents, payment_status FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, bar_id),
+    )
+    if order is None or order["payment_status"] != "unpaid" or order["total_cents"] != 0:
+        return False
+    timestamp = now or utc_now()
+    payment = await db.fetch_one(
+        "SELECT id FROM payments WHERE order_id = ? AND bar_id = ?", (order_id, bar_id)
+    )
+    statements: list[tuple[str, tuple[Any, ...]]] = [
+        (
+            "UPDATE orders SET payment_status = 'paid', updated_at = ? "
+            "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid' AND total_cents = 0",
+            (timestamp, order_id, bar_id),
+        )
+    ]
+    if payment is not None:
+        event_id = uuid4().hex
+        statements.extend(
+            [
+                (
+                    "UPDATE payments SET status = 'paid', updated_at = ? "
+                    "WHERE id = ? AND bar_id = ? AND order_id = ? AND status = 'unpaid' "
+                    "AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
+                    "AND payment_status = 'paid' AND total_cents = 0)",
+                    (timestamp, payment["id"], bar_id, order_id, order_id, bar_id),
+                ),
+                (
+                    "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+                    "provider_event_id, created_at) "
+                    "SELECT ?, p.bar_id, p.id, 'paid', 'system', NULL, ? FROM payments p "
+                    "WHERE p.id = ? AND p.bar_id = ? AND p.order_id = ? AND p.status = 'paid' "
+                    "AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
+                    "AND payment_status = 'paid' AND total_cents = 0) "
+                    "AND NOT EXISTS (SELECT 1 FROM payment_events pe WHERE pe.payment_id = p.id "
+                    "AND pe.status = 'paid')",
+                    (
+                        event_id,
+                        timestamp,
+                        payment["id"],
+                        bar_id,
+                        order_id,
+                        order_id,
+                        bar_id,
+                    ),
+                ),
+            ]
+        )
+    await db.batch(statements)
+    return True
+
+
 async def create_payment(
     db: Database,
     bar_id: str,
@@ -298,11 +410,17 @@ async def create_payment(
         raise HTTPException(status_code=409, detail="Payments are disabled")
 
     order = await db.fetch_one(
-        "SELECT id, bar_id, total_cents, payment_status FROM orders WHERE id = ? AND bar_id = ?",
+        "SELECT id, bar_id, total_cents, payment_status, status FROM orders "
+        "WHERE id = ? AND bar_id = ?",
         (order_id, bar_id),
     )
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    if order["status"] in ("cancelled", "served"):
+        raise HTTPException(status_code=409, detail="Order is not payable")
+    if order["total_cents"] == 0 and order["payment_status"] == "unpaid":
+        await normalize_legacy_zero_total_order(db, bar_id, order_id, now=now)
+        raise HTTPException(status_code=409, detail="Order is not unpaid")
 
     if not isinstance(idempotency_key, str) or not idempotency_key.strip():
         raise HTTPException(status_code=422, detail="Idempotency key is required")
@@ -337,7 +455,8 @@ async def create_payment(
                     "idempotency_key, created_at, updated_at) "
                     "SELECT ?, ?, ?, ?, ?, 'unpaid', ?, ?, ?, ?, ?, ? "
                     "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
-                    "AND payment_status = 'unpaid') "
+                    "AND payment_status = 'unpaid' "
+                    "AND status NOT IN ('cancelled', 'served')) "
                     "AND NOT EXISTS (SELECT 1 FROM payment_action_events "
                     "WHERE order_id = ? AND bar_id = ?)",
                     (
@@ -422,51 +541,101 @@ async def record_order_payment_action(
     timestamp = now or utc_now()
     event_id = uuid4().hex
     payment_event_id = uuid4().hex
-    await db.batch(
+    status_guard = (
+        " AND status IN ('pending', 'accepted', 'preparing', 'cancelled')"
+        if action == "void"
+        else ""
+    )
+    statements: list[tuple[str, tuple[Any, ...]]] = [
+        (
+            "INSERT INTO payment_action_events (id, bar_id, order_id, action, "
+            "from_status, to_status, actor_role, reason, created_at) "
+            "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? "
+            "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
+            f"AND payment_status = ?{status_guard}) "
+            "AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?) "
+            "AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND bar_id = ? "
+            "AND status != ?)",
+            (
+                event_id,
+                bar_id,
+                order_id,
+                action,
+                source,
+                target,
+                actor_role,
+                reason,
+                timestamp,
+                order_id,
+                bar_id,
+                source,
+                order_id,
+                order_id,
+                bar_id,
+                source,
+            ),
+        ),
+        (
+            "UPDATE orders SET payment_status = ?, updated_at = ? "
+            "WHERE id = ? AND bar_id = ? AND payment_status = ? "
+            "AND EXISTS (SELECT 1 FROM payment_action_events WHERE id = ? "
+            "AND bar_id = ? AND order_id = ?)",
+            (
+                target,
+                timestamp,
+                order_id,
+                bar_id,
+                source,
+                event_id,
+                bar_id,
+                order_id,
+            ),
+        ),
+    ]
+    if action == "void":
+        statements.extend(
+            [
+                (
+                    "UPDATE orders SET status = 'cancelled', updated_at = ? "
+                    "WHERE id = ? AND bar_id = ? "
+                    "AND status IN ('pending', 'accepted', 'preparing') "
+                    "AND EXISTS (SELECT 1 FROM payment_action_events WHERE id = ? "
+                    "AND bar_id = ? AND order_id = ?)",
+                    (timestamp, order_id, bar_id, event_id, bar_id, order_id),
+                ),
+                (
+                    "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
+                    "SELECT ?, ?, 'cancelled', ?, ? "
+                    "WHERE EXISTS (SELECT 1 FROM payment_action_events WHERE id = ? "
+                    "AND bar_id = ? AND order_id = ?) "
+                    "AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
+                    "AND status = 'cancelled') "
+                    "AND NOT EXISTS (SELECT 1 FROM order_events WHERE order_id = ? "
+                    "AND status = 'cancelled')",
+                    (
+                        uuid4().hex,
+                        order_id,
+                        actor_role,
+                        timestamp,
+                        event_id,
+                        bar_id,
+                        order_id,
+                        order_id,
+                        bar_id,
+                        order_id,
+                    ),
+                ),
+            ]
+        )
+    statements.extend(
         [
             (
-                "INSERT INTO payment_action_events (id, bar_id, order_id, action, "
-                "from_status, to_status, actor_role, reason, created_at) "
-                "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? "
-                "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
-                "AND payment_status = ?) "
-                "AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?) "
-                "AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND bar_id = ? "
-                "AND status != ?)",
-                (
-                    event_id,
-                    bar_id,
-                    order_id,
-                    action,
-                    source,
-                    target,
-                    actor_role,
-                    reason,
-                    timestamp,
-                    order_id,
-                    bar_id,
-                    source,
-                    order_id,
-                    order_id,
-                    bar_id,
-                    source,
-                ),
-            ),
-            (
-                "UPDATE orders SET payment_status = ?, updated_at = ? "
-                "WHERE id = ? AND bar_id = ? AND payment_status = ? "
+                "UPDATE payment_sessions SET status = 'cancelled', updated_at = ? "
+                "WHERE order_id = ? AND bar_id = ? "
+                "AND status IN ('creating', 'open', 'processing') "
                 "AND EXISTS (SELECT 1 FROM payment_action_events WHERE id = ? "
                 "AND bar_id = ? AND order_id = ?)",
-                (
-                    target,
-                    timestamp,
-                    order_id,
-                    bar_id,
-                    source,
-                    event_id,
-                    bar_id,
-                    order_id,
-                ),
+                (timestamp, order_id, bar_id, event_id, bar_id, order_id),
             ),
             (
                 "UPDATE payments SET status = ?, updated_at = ? "
@@ -509,6 +678,7 @@ async def record_order_payment_action(
             ),
         ]
     )
+    await db.batch(statements)
     event = await db.fetch_one(
         "SELECT id, bar_id, order_id, action, from_status, to_status, actor_role, reason, "
         "created_at FROM payment_action_events WHERE id = ? AND bar_id = ?",

@@ -21,6 +21,11 @@ ORDER_KEYS = {
     "status",
     "payment_status",
     "total_cents",
+    "currency",
+    "price_exponent_mode",
+    "payment_state",
+    "checkout_url",
+    "expires_at",
     "note",
     "created_at",
     "updated_at",
@@ -786,7 +791,12 @@ def test_patch_order_does_not_overwrite_concurrent_status_change(
 
         async def fetch_one(self, sql: str, params=()):
             row = await self._inner.fetch_one(sql, params)
-            if sql.startswith("SELECT id, bar_id, status FROM orders") and not self._raced:
+            if (
+                sql.startswith(
+                    "SELECT id, bar_id, status, payment_status, total_cents FROM orders"
+                )
+                and not self._raced
+            ):
                 self._raced = True
                 await self._inner.execute(
                     "UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ?",
@@ -904,3 +914,293 @@ def test_filtered_queue_same_second_ties_use_reverse_insertion_order(
     limited = client.get("/api/staff/orders", params={"status": "pending", "limit": 1})
     assert limited.status_code == 200
     assert [o["id"] for o in limited.json()["orders"]] == ["order-a"]
+
+
+def test_staff_walkup_order_snapshots_and_zero_total_paid(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'EUR', price_exponent_mode = 'minor_units' "
+            "WHERE id = 'bar-1'"
+        )
+    )
+    _insert_drink(db, "drink-negroni", "bar-1", "Negroni", price_cents=1200)
+    _insert_drink(db, "drink-free", "bar-1", "Water", price_cents=0)
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-SNAP", "server")
+    staff = _staff_client(db, "BAR1-CODE-SNAP")
+
+    paid = staff.post(
+        "/api/staff/orders",
+        json={"items": [{"drink_id": "drink-negroni", "quantity": 1}]},
+    )
+    assert paid.status_code == 201
+    body = paid.json()
+    assert body["payment_status"] == "unpaid"
+    assert body["currency"] == "EUR"
+    assert body["price_exponent_mode"] == "minor_units"
+    assert body["payment_state"] is None
+    assert body["checkout_url"] is None
+    stored = asyncio.run(
+        db.fetch_one("SELECT currency, price_exponent_mode FROM orders WHERE id = ?", (body["id"],))
+    )
+    assert stored == {"currency": "EUR", "price_exponent_mode": "minor_units"}
+
+    free = staff.post(
+        "/api/staff/orders",
+        json={"items": [{"drink_id": "drink-free", "quantity": 1}]},
+    )
+    assert free.status_code == 201
+    assert free.json()["payment_status"] == "paid"
+    assert free.json()["total_cents"] == 0
+    assert _count(db, "payments") == 0
+    assert _count(db, "payment_sessions") == 0
+
+
+def test_acceptance_gate_rejects_unpaid_but_accepts_paid_comped_and_legacy(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-GATE")
+    staff = _staff_client(db, "BAR1-CODE-GATE")
+    _insert_order(db, "order-unpaid", "bar-1", payment_status="unpaid", total_cents=1200)
+    _insert_order(db, "order-paid", "bar-1", payment_status="paid", total_cents=1200)
+    _insert_order(db, "order-comped", "bar-1", payment_status="comped", total_cents=1200)
+    _insert_order(db, "order-legacy", "bar-1", payment_status="not_required", total_cents=1200)
+    _insert_order(db, "order-zero", "bar-1", payment_status="paid", total_cents=0)
+
+    rejected = staff.patch("/api/staff/orders/order-unpaid", json={"status": "accepted"})
+    assert rejected.status_code == 409
+    assert rejected.json() == {"detail": "Order must be paid before acceptance"}
+    assert asyncio.run(
+        db.fetch_one("SELECT status FROM orders WHERE id = 'order-unpaid'")
+    ) == {"status": "pending"}
+
+    for order_id in ("order-paid", "order-comped", "order-legacy", "order-zero"):
+        accepted = staff.patch(
+            f"/api/staff/orders/{order_id}", json={"status": "accepted"}
+        )
+        assert accepted.status_code == 200, order_id
+        assert accepted.json()["status"] == "accepted"
+
+    # The gate keys on the order's payment_status, not the current bar flag.
+    asyncio.run(db.execute("UPDATE bars SET payments_enabled = 0 WHERE id = 'bar-1'"))
+    _insert_order(db, "order-legacy-unpaid", "bar-1", payment_status="unpaid", total_cents=900)
+    assert (
+        staff.patch(
+            "/api/staff/orders/order-legacy-unpaid", json={"status": "accepted"}
+        ).status_code
+        == 409
+    )
+
+
+def test_patch_cancel_guards_and_zero_total_paid_exemption(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-CANCEL")
+    staff = _staff_client(db, "BAR1-CODE-CANCEL")
+    _insert_order(db, "order-unpaid", "bar-1", payment_status="unpaid", total_cents=1200)
+    _insert_order(db, "order-paid", "bar-1", payment_status="paid", total_cents=1200)
+    _insert_order(db, "order-free", "bar-1", payment_status="paid", total_cents=0)
+    _insert_order(db, "order-comped", "bar-1", payment_status="comped", total_cents=1200)
+    _insert_order(db, "order-legacy", "bar-1", payment_status="not_required", total_cents=1200)
+
+    unpaid = staff.patch("/api/staff/orders/order-unpaid", json={"status": "cancelled"})
+    assert unpaid.status_code == 409
+    assert "/api/staff/orders/order-unpaid/payment" in unpaid.json()["detail"]
+    assert "void" in unpaid.json()["detail"]
+    assert asyncio.run(
+        db.fetch_one("SELECT status, payment_status FROM orders WHERE id = 'order-unpaid'")
+    ) == {"status": "pending", "payment_status": "unpaid"}
+
+    paid = staff.patch("/api/staff/orders/order-paid", json={"status": "cancelled"})
+    assert paid.status_code == 409
+    assert paid.json() == {"detail": "Paid orders cannot be cancelled"}
+
+    for order_id, status in (
+        ("order-free", "paid"),
+        ("order-comped", "comped"),
+        ("order-legacy", "not_required"),
+    ):
+        response = staff.patch(
+            f"/api/staff/orders/{order_id}", json={"status": "cancelled"}
+        )
+        assert response.status_code == 200, order_id
+        assert response.json()["status"] == "cancelled"
+        assert response.json()["payment_status"] == status
+
+
+def test_legacy_zero_total_unpaid_normalizes_with_and_without_ledger(
+    db: LocalDatabase,
+) -> None:
+    from payments import normalize_legacy_zero_total_order
+
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-ZERO")
+    staff = _staff_client(db, "BAR1-CODE-ZERO")
+    _insert_order(db, "order-no-ledger", "bar-1", payment_status="unpaid", total_cents=0)
+    _insert_order(db, "order-ledger", "bar-1", payment_status="unpaid", total_cents=0)
+    _insert_order(db, "order-ledger-cancel", "bar-1", payment_status="unpaid", total_cents=0)
+    now = "2026-12-21T00:00:00Z"
+    for order_id, payment_id in (
+        ("order-ledger", "pay-ledger"),
+        ("order-ledger-cancel", "pay-ledger-cancel"),
+    ):
+        asyncio.run(
+            db.execute(
+                "INSERT INTO payments (id, bar_id, order_id, amount_cents, currency, status, "
+                "idempotency_key, created_at, updated_at) VALUES (?, 'bar-1', ?, 0, 'USD', "
+                "'unpaid', ?, ?, ?)",
+                (payment_id, order_id, f"key-{order_id}", now, now),
+            )
+        )
+        asyncio.run(
+            db.execute(
+                "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+                "created_at) VALUES (?, 'bar-1', ?, 'unpaid', 'system', ?)",
+                (f"pe-{order_id}", payment_id, now),
+            )
+        )
+
+    accepted = staff.patch(
+        "/api/staff/orders/order-ledger", json={"status": "accepted"}
+    )
+    assert accepted.status_code == 200
+    assert accepted.json()["payment_status"] == "paid"
+    assert asyncio.run(
+        db.fetch_one("SELECT status FROM payments WHERE id = 'pay-ledger'")
+    ) == {"status": "paid"}
+    statuses = [
+        row["status"]
+        for row in asyncio.run(
+            db.fetch_all(
+                "SELECT status FROM payment_events WHERE payment_id = 'pay-ledger' "
+                "ORDER BY rowid"
+            )
+        )
+    ]
+    assert statuses == ["unpaid", "paid"]
+    assert asyncio.run(
+        normalize_legacy_zero_total_order(db, "bar-1", "order-ledger")
+    ) is False
+    assert asyncio.run(
+        db.fetch_one(
+            "SELECT COUNT(*) AS n FROM payment_events WHERE payment_id = 'pay-ledger'"
+        )
+    ) == {"n": 2}
+
+    cancelled = staff.patch(
+        "/api/staff/orders/order-ledger-cancel", json={"status": "cancelled"}
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["payment_status"] == "paid"
+    assert asyncio.run(
+        db.fetch_one("SELECT status FROM payments WHERE id = 'pay-ledger-cancel'")
+    ) == {"status": "paid"}
+
+    no_ledger = staff.patch(
+        "/api/staff/orders/order-no-ledger", json={"status": "cancelled"}
+    )
+    assert no_ledger.status_code == 200
+    assert no_ledger.json()["payment_status"] == "paid"
+    assert _count(db, "payments") == 2
+
+
+def test_legacy_cancelled_unpaid_order_void_recovery(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-RECOVER")
+    staff = _staff_client(db, "BAR1-CODE-RECOVER")
+    _insert_order(
+        db,
+        "order-legacy-cancelled",
+        "bar-1",
+        status="cancelled",
+        payment_status="unpaid",
+        total_cents=900,
+    )
+    _insert_event(db, "ev-pending", "order-legacy-cancelled", "pending")
+    _insert_event(db, "ev-cancelled", "order-legacy-cancelled", "cancelled", "staff")
+    now = "2026-12-21T00:00:00Z"
+    asyncio.run(
+        db.execute(
+            "INSERT INTO payments (id, bar_id, order_id, amount_cents, currency, status, "
+            "idempotency_key, created_at, updated_at) VALUES ('pay-recover', 'bar-1', "
+            "'order-legacy-cancelled', 900, 'USD', 'unpaid', 'key-recover', ?, ?)",
+            (now, now),
+        )
+    )
+    asyncio.run(
+        db.execute(
+            "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+            "created_at) VALUES ('pe-recover', 'bar-1', 'pay-recover', 'unpaid', 'system', ?)",
+            (now,),
+        )
+    )
+
+    response = staff.post(
+        "/api/staff/orders/order-legacy-cancelled/payment", json={"action": "void"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "cancelled"
+    assert body["payment_status"] == "void"
+    events = asyncio.run(
+        db.fetch_all(
+            "SELECT status FROM order_events WHERE order_id = 'order-legacy-cancelled' "
+            "ORDER BY rowid"
+        )
+    )
+    assert [event["status"] for event in events] == ["pending", "cancelled"]
+    assert asyncio.run(
+        db.fetch_one("SELECT status FROM payments WHERE id = 'pay-recover'")
+    ) == {"status": "void"}
+    payment_statuses = [
+        row["status"]
+        for row in asyncio.run(
+            db.fetch_all(
+                "SELECT status FROM payment_events WHERE payment_id = 'pay-recover' "
+                "ORDER BY rowid"
+            )
+        )
+    ]
+    assert payment_statuses == ["unpaid", "void"]
+    assert _count(db, "payment_action_events") == 1
+
+
+def test_staff_order_responses_include_payment_state_and_active_checkout(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_bar(db, "bar-2", "other-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-PAYSTATE")
+    _insert_order(db, "order-1", "bar-1", total_cents=1200)
+    now = "2026-12-21T00:00:00Z"
+    asyncio.run(
+        db.execute(
+            "INSERT INTO payment_sessions (id, bar_id, order_id, provider, amount_cents, "
+            "currency, status, create_claim_token, checkout_url, expires_at, created_at, "
+            "updated_at) VALUES ('ps-1', 'bar-1', 'order-1', 'stub', 1200, 'USD', 'open', "
+            "'claim-1', 'https://checkout.example/staff', '2099-01-01T00:00:00Z', ?, ?)",
+            (now, now),
+        )
+    )
+    staff = _staff_client(db, "BAR1-CODE-PAYSTATE")
+    listed = staff.get("/api/staff/orders").json()["orders"]
+    assert listed[0]["payment_state"] == "open"
+    assert listed[0]["checkout_url"] == "https://checkout.example/staff"
+    assert listed[0]["expires_at"] == "2099-01-01T00:00:00Z"
+    assert listed[0]["currency"] == "USD"
+    assert listed[0]["price_exponent_mode"] == "legacy_100"
+
+    patched = staff.patch("/api/staff/orders/order-1", json={"status": "accepted"})
+    assert patched.status_code == 200
+    assert patched.json()["payment_state"] == "open"
+    assert patched.json()["checkout_url"] == "https://checkout.example/staff"
+
+    asyncio.run(
+        db.execute(
+            "UPDATE payment_sessions SET expires_at = '2000-01-01T00:00:00Z' WHERE id = 'ps-1'"
+        )
+    )
+    expired = staff.get("/api/staff/orders").json()["orders"][0]
+    assert expired["payment_state"] == "open"
+    assert expired["checkout_url"] is None
+    assert expired["expires_at"] is None

@@ -589,3 +589,80 @@ def test_seed_demo_orders_have_currency_and_price_mode_snapshots() -> None:
     } <= ids
     assert all(row["currency"] == row["bar_currency"] == "USD" for row in rows)
     assert all(row["price_exponent_mode"] == "legacy_100" for row in rows)
+
+
+def test_legacy_zero_total_fixup_migration_normalizes_orders_and_ledger(
+    tmp_path: Path,
+) -> None:
+    fixup = "202612281300_issue-332_legacy_zero_total_fixup.sql"
+    pre = tmp_path / "pre-fixup"
+    pre.mkdir()
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        if path.name != fixup:
+            (pre / path.name).write_bytes(path.read_bytes())
+    db_path = str(tmp_path / "legacy.db")
+    db = LocalDatabase(db_path, pre)
+    try:
+        asyncio.run(
+            db.execute(
+                "INSERT INTO bars (id, slug, name, currency, created_at, updated_at) "
+                "VALUES ('bar-1', 'my-bar', 'My Bar', 'USD', ?, ?)",
+                (NOW, NOW),
+            )
+        )
+        for order_id, total in (
+            ("order-free", 0),
+            ("order-free-ledger", 0),
+            ("order-positive", 900),
+        ):
+            asyncio.run(
+                db.execute(
+                    "INSERT INTO orders (id, bar_id, guest_token, payment_status, "
+                    "total_cents, created_at, updated_at) "
+                    "VALUES (?, 'bar-1', 'guest-1', 'unpaid', ?, ?, ?)",
+                    (order_id, total, NOW, NOW),
+                )
+            )
+        asyncio.run(
+            db.execute(
+                "INSERT INTO payments (id, bar_id, order_id, amount_cents, currency, status, "
+                "idempotency_key, created_at, updated_at) VALUES ('pay-1', 'bar-1', "
+                "'order-free-ledger', 0, 'USD', 'unpaid', 'key-1', ?, ?)",
+                (NOW, NOW),
+            )
+        )
+        asyncio.run(
+            db.execute(
+                "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+                "created_at) VALUES ('pe-1', 'bar-1', 'pay-1', 'unpaid', 'system', ?)",
+                (NOW,),
+            )
+        )
+    finally:
+        db.close()
+
+    migrated = LocalDatabase(db_path, MIGRATIONS_DIR)
+    try:
+        orders = asyncio.run(
+            migrated.fetch_all(
+                "SELECT id, payment_status FROM orders ORDER BY id"
+            )
+        )
+        assert orders == [
+            {"id": "order-free", "payment_status": "paid"},
+            {"id": "order-free-ledger", "payment_status": "paid"},
+            {"id": "order-positive", "payment_status": "unpaid"},
+        ]
+        payment = asyncio.run(
+            migrated.fetch_one("SELECT status FROM payments WHERE id = 'pay-1'")
+        )
+        assert payment == {"status": "paid"}
+        events = asyncio.run(
+            migrated.fetch_all(
+                "SELECT status FROM payment_events WHERE payment_id = 'pay-1' "
+                "ORDER BY rowid"
+            )
+        )
+        assert [event["status"] for event in events] == ["unpaid", "paid"]
+    finally:
+        migrated.close()
