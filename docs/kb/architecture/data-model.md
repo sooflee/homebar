@@ -15,7 +15,7 @@ corresponding specs ship)
 | `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
 | `drinks` | Menu items | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, timestamps |
 | `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, `table_id` (optional, SET NULL; issue #350), timestamps |
-| `tables` | Dining tables with per-table QR tokens (issue #350) | `id`, `bar_id` (CASCADE), `label`, `qr_token` (unique), `is_active` (0/1), timestamps |
+| `tables` | Dining tables with per-table QR tokens (issues #348/#350) | `id`, `bar_id` (CASCADE), `label` (unique per bar), `qr_token` (unique), `is_active` (0/1), timestamps |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
 | `payment_action_events` | Payment comp/void audit trail (issue #286; never stores guest tokens or names) | `id`, `bar_id` (CASCADE), `order_id` (CASCADE), `action` (`comp`\|`void`), `from_status`, `to_status`, `actor_role` (`bartender`\|`server`\|`admin`), `reason` (trimmed, 0–200 chars), `created_at` |
@@ -230,11 +230,19 @@ maintenance remain later slices.
   multi-statement writes: D1's `batch()` / `LocalDatabase.execute_many` (one transaction;
   any failure rolls the whole batch back).
 
-## Table QR ordering (issue #350)
+## Table QR ordering (issues #348/#350)
 
 `migrations/202612281400_issue-350_tables.sql` adds `tables` (`id`, `bar_id`, `label`,
 `qr_token` unique, `is_active`, timestamps) and a nullable `orders.table_id` (`SET NULL`) with
-`idx_orders_table`. Public routes resolve a table's `qr_token` server-side under the
+`idx_orders_table`; `migrations/202612281500_issue-348_table_label_unique.sql` adds the
+per-bar unique identity index `idx_tables_bar_label_unique (bar_id, label)`.
+Admin table management is bar-scoped and admin-session-only in `src/routes_admin.py`:
+`GET /api/admin/tables` lists tables, `POST /api/admin/tables` creates one with a
+server-generated opaque `qr_token` (validated non-empty 1-80 char label, unique per bar,
+409 on duplicate label), `PATCH /api/admin/tables/{id}` renames/reactivates/deactivates
+(`is_active` boolean), and `DELETE /api/admin/tables/{id}` soft-deactivates (idempotent 204);
+unknown or cross-bar IDs return 404, invalid fields 422. `GET /api/admin/bar` includes the
+bar's `table_count`. Public routes resolve a table's `qr_token` server-side under the
 underscored `/_tables` namespace (bar slugs cannot contain `_`, so a bar slug named `tables`
 is never shadowed): `GET /api/bars/_tables/{qr_token}` returns the bar menu plus
 `table: {id, label}` (404 unknown, 410 inactive); `POST /api/bars/_tables/{qr_token}/orders`
