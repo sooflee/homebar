@@ -33,6 +33,12 @@ DEMO_ADMIN_PASSWORD = "demo-password"
 DEMO_SHIFT_CODE = "DEMO-2345-6789"
 DEMO_REVOKED_CODE = "REVOKED-2345"
 DEMO_GUEST_TOKEN = "demo-guest-token"
+DEMO_TABLE_ID = "table-demo-4"
+DEMO_TABLE_LABEL = "4"
+DEMO_TABLE_TOKEN = "demo-table-token"
+DEMO_INACTIVE_TABLE_ID = "table-demo-12"
+DEMO_INACTIVE_TABLE_LABEL = "12"
+DEMO_INACTIVE_TABLE_TOKEN = "demo-table-inactive-token"
 
 HISTORY_SLUG = "history-bar"
 HISTORY_BAR_ID = "history-bar"
@@ -143,6 +149,12 @@ ORDER_EVENTS = [
     ("event-mixed-served", "order-mixed", "served", "staff", "2026-12-20T23:05:00Z"),
 ]
 
+# (id, label, qr_token, is_active)
+TABLES = [
+    (DEMO_TABLE_ID, DEMO_TABLE_LABEL, DEMO_TABLE_TOKEN, 1),
+    (DEMO_INACTIVE_TABLE_ID, DEMO_INACTIVE_TABLE_LABEL, DEMO_INACTIVE_TABLE_TOKEN, 0),
+]
+
 CATEGORIES = [
     ("cat-classics", "Classics", 0),
     ("cat-beer-wine", "Beer & Wine", 1),
@@ -186,6 +198,14 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
             ),
         ),
     ]
+    for table_id, label, qr_token, is_active in TABLES:
+        statements.append(
+            (
+                "INSERT INTO tables (id, bar_id, label, qr_token, is_active, created_at, "
+                "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (table_id, DEMO_BAR_ID, label, qr_token, is_active, NOW, NOW),
+            )
+        )
     for category_id, name, sort_order in CATEGORIES:
         statements.append(
             (

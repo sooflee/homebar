@@ -422,3 +422,23 @@ describe('AdminOrdersPage money snapshots', () => {
     expect(row?.querySelector('.item-total')?.textContent).toBe('¥5')
   })
 })
+
+describe('AdminOrdersPage table display', () => {
+  it('shows the table label when an order came from a table QR', async () => {
+    installFetch(() =>
+      ordersResponse([createOrder({ table_id: 'table-4', table_label: '4' })], 1),
+    )
+    renderPage()
+
+    await screen.findByText('Recent Guest')
+    expect(screen.getByText('Table 4')).toBeTruthy()
+  })
+
+  it('omits the table label for legacy orders', async () => {
+    installFetch(() => ordersResponse([createOrder({ table_id: null, table_label: null })], 1))
+    renderPage()
+
+    await screen.findByText('Recent Guest')
+    expect(screen.queryByText(/^Table /)).toBeNull()
+  })
+})

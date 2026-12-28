@@ -238,6 +238,12 @@
   border-top: 1px solid #e6dccb;
 }
 
+.order-table {
+  margin: 0.5rem 0 0;
+  font-weight: 700;
+  color: var(--accent);
+}
+
 .order-items {
   display: flex;
   flex-direction: column;

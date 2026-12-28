@@ -4575,6 +4575,36 @@
       "from": "issue:356",
       "to": "issue:355",
       "rel": "depends_on"
+    },
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:table-qr-ordering",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "issue:350",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:350",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:350",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:350",
+      "to": "goal:payments-ready",
+      "rel": "serves"
     }
   ]
 }

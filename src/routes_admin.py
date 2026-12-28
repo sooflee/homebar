@@ -702,12 +702,15 @@ async def list_admin_orders(
     rows = await db.fetch_all(
         "SELECT p.id, p.guest_name, p.status, p.payment_status, p.total_cents, "
         "p.currency, p.price_exponent_mode, p.note, "
+        "p.table_id, p.table_label, "
         "p.created_at, p.updated_at, oi.id AS item_id, oi.drink_id, oi.drink_name, "
         "oi.unit_price_cents, oi.quantity, oi.note AS item_note "
         f"FROM (SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, "
         "COALESCE(o.currency, (SELECT b.currency FROM bars b WHERE b.id = o.bar_id)) "
         "AS currency, "
         "COALESCE(o.price_exponent_mode, 'legacy_100') AS price_exponent_mode, "
+        "o.table_id, "
+        "(SELECT t.label FROM tables t WHERE t.id = o.table_id) AS table_label, "
         f"o.note, o.created_at, o.updated_at, o.rowid AS order_seq "
         f"FROM orders o WHERE {where_sql} "
         "ORDER BY o.created_at DESC, o.rowid DESC LIMIT ? OFFSET ?) p "
@@ -729,6 +732,8 @@ async def list_admin_orders(
                 "total_cents": row["total_cents"],
                 "currency": row["currency"],
                 "price_exponent_mode": row["price_exponent_mode"] or "legacy_100",
+                "table_id": row["table_id"],
+                "table_label": row["table_label"],
                 "payment_state": None,
                 "checkout_url": None,
                 "expires_at": None,

@@ -40,11 +40,13 @@ type Menu = {
   bar: Bar
   categories: Category[]
   drinks: Drink[]
+  table?: { id: string; label: string } | null
 }
 
 type MenuState =
   | { status: 'loading' }
   | { status: 'not-found' }
+  | { status: 'table-unavailable' }
   | { status: 'error' }
   | { status: 'ready'; menu: Menu }
 
@@ -63,6 +65,8 @@ type PlacedOrder = {
   price_exponent_mode: MoneyMode
   guest_name: string
   note: string
+  table_id?: string | null
+  table_label?: string | null
   items: PlacedOrderItem[]
 }
 
@@ -153,6 +157,8 @@ function parsePlacedOrder(data: unknown): PlacedOrder {
     price_exponent_mode: normalizeMoneyMode(order.price_exponent_mode),
     guest_name: typeof order.guest_name === 'string' ? order.guest_name : '',
     note: typeof order.note === 'string' ? order.note : '',
+    table_id: typeof order.table_id === 'string' ? order.table_id : null,
+    table_label: typeof order.table_label === 'string' ? order.table_label : null,
     items,
   }
 }
@@ -206,7 +212,11 @@ function groupDrinks(menu: Menu): Section[] {
   return sections
 }
 
-function GuestMenu({ slug }: { slug: string }) {
+function GuestMenu({ slug, tableToken }: { slug?: string; tableToken?: string }) {
+  const tableMode = Boolean(tableToken)
+  const menuUrl = tableMode
+    ? `/api/bars/_tables/${encodeURIComponent(tableToken ?? '')}`
+    : `/api/bars/${encodeURIComponent(slug ?? '')}`
   const [state, setState] = useState<MenuState>({ status: 'loading' })
   const [loadAttempt, setLoadAttempt] = useState(0)
   usePageTitle(
@@ -214,9 +224,11 @@ function GuestMenu({ slug }: { slug: string }) {
       ? 'Loading menu'
       : state.status === 'not-found'
         ? 'Bar not found'
-        : state.status === 'error'
-          ? 'Could not load menu'
-          : `${state.menu.bar.name} menu`,
+        : state.status === 'table-unavailable'
+          ? 'Table unavailable'
+          : state.status === 'error'
+            ? 'Could not load menu'
+            : `${state.menu.bar.name} menu`,
   )
   const [cart, setCart] = useState<Record<string, CartLine>>({})
   const [cartOpen, setCartOpen] = useState(false)
@@ -244,11 +256,12 @@ function GuestMenu({ slug }: { slug: string }) {
 
   useEffect(() => {
     if (state.status !== 'ready' || !reorderId) return
-    const key = `${slug}:${reorderId}`
+    const key = `${tableToken ?? slug ?? ''}:${reorderId}`
     if (reorderHandled.current === key) return
     reorderHandled.current = key
 
     const menu = state.menu
+    const menuSlug = menu.bar.slug || slug || ''
     const requestedReorderId = reorderId
     function clearReorderParam() {
       setSearchParams(
@@ -270,9 +283,10 @@ function GuestMenu({ slug }: { slug: string }) {
     async function loadReorder() {
       try {
         const token = getGuestToken()
-        const res = await fetch(
-          `/api/bars/${encodeURIComponent(slug)}/orders/${encodeURIComponent(requestedReorderId)}?guest_token=${encodeURIComponent(token)}`,
-        )
+        const orderUrl = tableToken
+          ? `/api/bars/_tables/${encodeURIComponent(tableToken)}/orders/${encodeURIComponent(requestedReorderId)}?guest_token=${encodeURIComponent(token)}`
+          : `/api/bars/${encodeURIComponent(menuSlug)}/orders/${encodeURIComponent(requestedReorderId)}?guest_token=${encodeURIComponent(token)}`
+        const res = await fetch(orderUrl)
         if (!res.ok) {
           failReorder()
           return
@@ -297,7 +311,7 @@ function GuestMenu({ slug }: { slug: string }) {
           setCart(prefill)
           setError('')
           setCartOpen(true)
-          trackFunnelEvent('cart_opened', slug)
+          trackFunnelEvent('cart_opened', menuSlug)
         }
         clearReorderParam()
       } catch {
@@ -306,16 +320,21 @@ function GuestMenu({ slug }: { slug: string }) {
     }
 
     void loadReorder()
-  }, [state, reorderId, slug, setSearchParams])
+  }, [state, reorderId, slug, tableToken, setSearchParams])
 
   useEffect(() => {
     let cancelled = false
 
     async function load() {
       try {
-        const res = await fetch(`/api/bars/${encodeURIComponent(slug)}`)
+        const res = await fetch(menuUrl)
         if (cancelled) return
-        if (res.status === 404) {
+        if (tableMode) {
+          if (res.status === 404 || res.status === 410) {
+            setState({ status: 'table-unavailable' })
+            return
+          }
+        } else if (res.status === 404) {
           setState({ status: 'not-found' })
           return
         }
@@ -324,10 +343,15 @@ function GuestMenu({ slug }: { slug: string }) {
           return
         }
         const menu = (await res.json()) as Menu
+        if (tableMode && (!menu.table || typeof menu.table.label !== 'string')) {
+          setState({ status: 'table-unavailable' })
+          return
+        }
         if (!cancelled) {
-          if (trackedMenuSlug.current !== slug) {
-            trackedMenuSlug.current = slug
-            trackFunnelEvent('menu_viewed', slug)
+          const menuSlug = menu.bar?.slug || slug || ''
+          if (trackedMenuSlug.current !== menuSlug) {
+            trackedMenuSlug.current = menuSlug
+            trackFunnelEvent('menu_viewed', menuSlug)
           }
           setState({ status: 'ready', menu })
         }
@@ -342,12 +366,23 @@ function GuestMenu({ slug }: { slug: string }) {
     return () => {
       cancelled = true
     }
-  }, [slug, loadAttempt])
+  }, [menuUrl, tableMode, slug, loadAttempt])
 
   if (state.status === 'loading') {
     return (
       <main className="menu">
         <p className="menu-status">Loading menu…</p>
+      </main>
+    )
+  }
+  if (state.status === 'table-unavailable') {
+    return (
+      <main className="menu-error">
+        <h1>Table unavailable</h1>
+        <p>
+          This table link is invalid or no longer active. Scan the QR code on your table
+          again, or use <Link to="/">Back to Opentap</Link>.
+        </p>
       </main>
     )
   }
@@ -384,6 +419,13 @@ function GuestMenu({ slug }: { slug: string }) {
   }
 
   const { menu } = state
+  const menuSlug = menu.bar.slug || slug || ''
+  const ordersPath = tableMode
+    ? `/t/${encodeURIComponent(tableToken ?? '')}/orders`
+    : `/b/${encodeURIComponent(menuSlug)}/orders`
+  const orderEndpoint = tableMode
+    ? `/api/bars/_tables/${encodeURIComponent(tableToken ?? '')}/orders`
+    : `/api/bars/${encodeURIComponent(menuSlug)}/orders`
   const moneyMode = normalizeMoneyMode(menu.bar.price_exponent_mode)
   const sections = groupDrinks(menu)
   const drinksById = new Map(menu.drinks.map((drink) => [drink.id, drink]))
@@ -479,7 +521,7 @@ function GuestMenu({ slug }: { slug: string }) {
   function openCart() {
     setError('')
     setCartOpen(true)
-    trackFunnelEvent('cart_opened', slug)
+    trackFunnelEvent('cart_opened', menuSlug)
   }
 
   function closeCart() {
@@ -493,7 +535,7 @@ function GuestMenu({ slug }: { slug: string }) {
     setSubmitting(true)
     setError('')
     try {
-      const res = await fetch(`/api/bars/${encodeURIComponent(slug)}/orders`, {
+      const res = await fetch(orderEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -509,7 +551,7 @@ function GuestMenu({ slug }: { slug: string }) {
       })
       if (res.status === 201) {
         const order = parsePlacedOrder(await res.json())
-        trackFunnelEvent('order_placed', slug)
+        trackFunnelEvent('order_placed', menuSlug)
         setCart({})
         setCartAnnouncement('')
         setGuestName('')
@@ -545,7 +587,7 @@ function GuestMenu({ slug }: { slug: string }) {
         })
         setError(`${detail}. Removed from cart.`)
         try {
-          const menuRes = await fetch(`/api/bars/${encodeURIComponent(slug)}`)
+          const menuRes = await fetch(menuUrl)
           if (menuRes.ok) {
             const refreshedMenu = (await menuRes.json()) as Menu
             if (mountedRef.current) {
@@ -578,15 +620,13 @@ function GuestMenu({ slug }: { slug: string }) {
       </p>
       <header className="menu-header">
         <h1>{menu.bar.name}</h1>
+        {menu.table && <p className="menu-table">Table {menu.table.label}</p>}
         {menu.bar.tagline && <p className="menu-tagline">{menu.bar.tagline}</p>}
         <div className="feedback-header-group">
-          <Link
-            to={`/b/${encodeURIComponent(slug)}/orders`}
-            className="menu-orders-link"
-          >
+          <Link to={ordersPath} className="menu-orders-link">
             My orders
           </Link>
-          <FeedbackForm endpoint={`/api/bars/${encodeURIComponent(slug)}/feedback`} />
+          <FeedbackForm endpoint={`/api/bars/${encodeURIComponent(menuSlug)}/feedback`} />
         </div>
       </header>
 
@@ -599,6 +639,9 @@ function GuestMenu({ slug }: { slug: string }) {
       {placedOrder && (
         <section className="order-success" role="status" aria-label="Order confirmation">
           <h2>Order placed</h2>
+          {placedOrder.table_label && (
+            <p className="order-success-table">Table {placedOrder.table_label}</p>
+          )}
           <p>Status: {statusLabel(placedOrder.status)}</p>
           <p>
             Total:{' '}
@@ -632,10 +675,7 @@ function GuestMenu({ slug }: { slug: string }) {
           )}
           {placedOrder.note && <p className="order-success-note">Note: {placedOrder.note}</p>}
           <div className="order-success-actions">
-            <Link
-              to={`/b/${encodeURIComponent(slug)}/orders`}
-              className="order-success-primary"
-            >
+            <Link to={ordersPath} className="order-success-primary">
               Track order
             </Link>
             <button

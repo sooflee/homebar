@@ -80,6 +80,13 @@
   color: var(--ink-soft);
 }
 
+.menu-table {
+  margin: 0.4rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
 .menu-orders-link {
   display: inline-flex;
   align-items: center;
@@ -252,6 +259,10 @@
 
 .order-success p {
   margin: 0.2rem 0;
+}
+
+.order-success-table {
+  font-weight: 700;
 }
 
 .order-success-guest {

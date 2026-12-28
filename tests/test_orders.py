@@ -97,6 +97,8 @@ def test_create_order_happy_path_snapshots_items_computes_total_and_writes_event
         "total_cents",
         "currency",
         "price_exponent_mode",
+        "table_id",
+        "table_label",
         "payment_state",
         "checkout_url",
         "expires_at",

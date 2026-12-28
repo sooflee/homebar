@@ -84,6 +84,14 @@
   color: var(--ink-soft);
 }
 
+.orders-table,
+.order-table {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
 .orders-back-link {
   flex: none;
   display: inline-flex;

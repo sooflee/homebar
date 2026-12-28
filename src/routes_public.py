@@ -29,7 +29,13 @@ from error_store import (
     prune_bar_scoped_table,
     prune_error_table,
 )
-from menu import fetch_bar_by_slug, fetch_public_menu
+from menu import (
+    fetch_bar_by_id,
+    fetch_bar_by_slug,
+    fetch_public_menu,
+    fetch_public_menu_for_bar,
+    fetch_table_by_qr_token,
+)
 from payments import fetch_order_payment_states
 from release import normalize_release, release_id
 
@@ -313,6 +319,114 @@ async def record_funnel_event(
     return JSONResponse({"id": event_id}, status_code=202)
 
 
+QR_TOKEN_MAX_LEN = 100
+
+
+def _normalize_qr_token(value: str) -> str | None:
+    token = value.strip()
+    if not token or len(token) > QR_TOKEN_MAX_LEN:
+        return None
+    return token
+
+
+async def _resolve_table(
+    db: DbSession, qr_token: str
+) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    token = _normalize_qr_token(qr_token)
+    table = await fetch_table_by_qr_token(db, token) if token is not None else None
+    if table is None:
+        return None, JSONResponse({"detail": "Table not found"}, status_code=404)
+    if not table["is_active"]:
+        return None, JSONResponse({"detail": "Table is unavailable"}, status_code=410)
+    return table, None
+
+
+# Table routes live under `/_tables` because bar slugs cannot contain `_`, so a bar whose
+# slug is `tables` still reaches `/{slug}/orders` instead of being shadowed here.
+@router.get("/_tables/{qr_token}")
+async def public_table_menu(qr_token: str, db: DbSession) -> JSONResponse:
+    table, error = await _resolve_table(db, qr_token)
+    if error is not None:
+        return error
+    assert table is not None
+    bar = await fetch_bar_by_id(db, table["bar_id"])
+    if bar is None:
+        return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    menu = await fetch_public_menu_for_bar(db, bar)
+    menu["table"] = {"id": table["id"], "label": table["label"]}
+    return JSONResponse(menu)
+
+
+@router.post(
+    "/_tables/{qr_token}/orders",
+    status_code=201,
+    dependencies=[Depends(reject_non_utf8_json)],
+)
+async def create_table_order(
+    qr_token: str, payload: OrderCreate, request: Request, db: DbSession
+) -> JSONResponse:
+    table, error = await _resolve_table(db, qr_token)
+    if error is not None:
+        return error
+    assert table is not None
+    bar = await fetch_bar_by_id(db, table["bar_id"])
+    if bar is None:
+        return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    if not await allow_guest_order(db, bar["id"], client_ip(request), payload.guest_token):
+        return JSONResponse(
+            {"detail": "Too many requests"},
+            status_code=429,
+            headers={"Retry-After": "60"},
+        )
+    return await create_guest_order(db, bar["slug"], payload, bar=bar, table=table)
+
+
+@router.get("/_tables/{qr_token}/orders")
+async def list_table_guest_orders(
+    qr_token: str, guest_token: str, db: DbSession
+) -> JSONResponse:
+    invalid = _invalid_guest_token(guest_token)
+    if invalid is not None:
+        return invalid
+    table, error = await _resolve_table(db, qr_token)
+    if error is not None:
+        return error
+    assert table is not None
+    orders = await fetch_guest_orders(
+        db, table["bar_id"], guest_token.strip(), table_id=table["id"]
+    )
+    return JSONResponse(
+        {
+            "orders": [
+                await order_json(db, order, table["bar_id"]) for order in orders
+            ]
+        }
+    )
+
+
+@router.get("/_tables/{qr_token}/orders/{order_id}")
+async def get_table_guest_order(
+    qr_token: str, order_id: str, guest_token: str, db: DbSession
+) -> JSONResponse:
+    invalid = _invalid_guest_token(guest_token)
+    if invalid is not None:
+        return invalid
+    table, error = await _resolve_table(db, qr_token)
+    if error is not None:
+        return error
+    assert table is not None
+    order = await fetch_guest_order(
+        db,
+        table["bar_id"],
+        order_id,
+        guest_token.strip(),
+        table_id=table["id"],
+    )
+    if order is None:
+        return JSONResponse({"detail": "Order not found"}, status_code=404)
+    return JSONResponse(await order_json(db, order, table["bar_id"]))
+
+
 @router.get("/{slug}")
 async def public_menu(slug: str, db: DbSession) -> JSONResponse:
     menu = await fetch_public_menu(db, slug)
@@ -405,11 +519,18 @@ async def create_guest_order(
     *,
     actor_role: str = "guest",
     bar: dict[str, Any] | None = None,
+    table: dict[str, Any] | None = None,
 ) -> JSONResponse:
     if bar is None:
         bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    table_id = (
+        table["id"]
+        if table is not None and table["bar_id"] == bar["id"]
+        else None
+    )
+    table_label = table["label"] if table_id is not None else None
 
     resolved: list[tuple[OrderItemIn, dict[str, Any]]] = []
     unavailable: list[dict[str, Any]] = []
@@ -446,9 +567,10 @@ async def create_guest_order(
     statements: list[tuple[str, tuple[Any, ...]]] = [
         (
             "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
-            "total_cents, note, currency, price_exponent_mode, created_at, updated_at) "
+            "total_cents, note, currency, price_exponent_mode, table_id, created_at, "
+            "updated_at) "
             "SELECT ?, ?, ?, ?, 'pending', ?, ?, ?, b.currency, "
-            "COALESCE(b.price_exponent_mode, 'legacy_100'), ?, ? "
+            "COALESCE(b.price_exponent_mode, 'legacy_100'), ?, ?, ? "
             "FROM bars b WHERE b.id = ?",
             (
                 order_id,
@@ -458,6 +580,7 @@ async def create_guest_order(
                 payment_status,
                 total_cents,
                 payload.note,
+                table_id,
                 now,
                 now,
                 bar["id"],
@@ -518,6 +641,8 @@ async def create_guest_order(
             "total_cents": total_cents,
             "currency": currency,
             "price_exponent_mode": price_exponent_mode,
+            "table_id": table_id,
+            "table_label": table_label,
             "payment_state": None,
             "checkout_url": None,
             "expires_at": None,
@@ -553,33 +678,55 @@ def _invalid_guest_token(guest_token: str) -> JSONResponse | None:
     return None
 
 
+GUEST_ORDER_COLUMNS = (
+    "o.id, o.guest_name, o.status, o.payment_status, o.total_cents, o.note, "
+    "COALESCE(o.currency, (SELECT b.currency FROM bars b WHERE b.id = o.bar_id)) "
+    "AS currency, "
+    "COALESCE(o.price_exponent_mode, 'legacy_100') AS price_exponent_mode, "
+    "o.table_id, t.label AS table_label, "
+    "o.created_at, o.updated_at "
+)
+
+
 async def fetch_guest_order(
-    db: DbSession, bar_id: str, order_id: str, guest_token: str
+    db: DbSession,
+    bar_id: str,
+    order_id: str,
+    guest_token: str,
+    *,
+    table_id: str | None = None,
 ) -> dict[str, Any] | None:
-    return await db.fetch_one(
-        "SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, o.note, "
-        "COALESCE(o.currency, (SELECT b.currency FROM bars b WHERE b.id = o.bar_id)) "
-        "AS currency, "
-        "COALESCE(o.price_exponent_mode, 'legacy_100') AS price_exponent_mode, "
-        "o.created_at, o.updated_at FROM orders o "
-        "WHERE o.id = ? AND o.bar_id = ? AND o.guest_token = ?",
-        (order_id, bar_id, guest_token),
+    sql = (
+        f"SELECT {GUEST_ORDER_COLUMNS} FROM orders o "
+        "LEFT JOIN tables t ON t.id = o.table_id "
+        "WHERE o.id = ? AND o.bar_id = ? AND o.guest_token = ?"
     )
+    params: list[Any] = [order_id, bar_id, guest_token]
+    if table_id is not None:
+        sql += " AND o.table_id = ?"
+        params.append(table_id)
+    return await db.fetch_one(sql, tuple(params))
 
 
 async def fetch_guest_orders(
-    db: DbSession, bar_id: str, guest_token: str
+    db: DbSession,
+    bar_id: str,
+    guest_token: str,
+    *,
+    table_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    return await db.fetch_all(
-        "SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, o.note, "
-        "COALESCE(o.currency, (SELECT b.currency FROM bars b WHERE b.id = o.bar_id)) "
-        "AS currency, "
-        "COALESCE(o.price_exponent_mode, 'legacy_100') AS price_exponent_mode, "
-        "o.created_at, o.updated_at FROM orders o "
-        "WHERE o.bar_id = ? AND o.guest_token = ? "
-        "ORDER BY o.created_at DESC, o.rowid DESC LIMIT ?",
-        (bar_id, guest_token, RECENT_ORDERS_LIMIT),
+    sql = (
+        f"SELECT {GUEST_ORDER_COLUMNS} FROM orders o "
+        "LEFT JOIN tables t ON t.id = o.table_id "
+        "WHERE o.bar_id = ? AND o.guest_token = ?"
     )
+    params: list[Any] = [bar_id, guest_token]
+    if table_id is not None:
+        sql += " AND o.table_id = ?"
+        params.append(table_id)
+    sql += " ORDER BY o.created_at DESC, o.rowid DESC LIMIT ?"
+    params.append(RECENT_ORDERS_LIMIT)
+    return await db.fetch_all(sql, tuple(params))
 
 
 async def order_json(
@@ -609,6 +756,8 @@ async def order_json(
         "total_cents": order["total_cents"],
         "currency": order["currency"],
         "price_exponent_mode": order["price_exponent_mode"] or "legacy_100",
+        "table_id": order.get("table_id"),
+        "table_label": order.get("table_label"),
         "payment_state": payment_state["payment_state"],
         "checkout_url": payment_state["checkout_url"],
         "expires_at": payment_state["expires_at"],

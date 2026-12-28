@@ -23,6 +23,8 @@ ORDER_KEYS = {
     "total_cents",
     "currency",
     "price_exponent_mode",
+    "table_id",
+    "table_label",
     "payment_state",
     "checkout_url",
     "expires_at",
@@ -1204,6 +1206,44 @@ def test_staff_order_responses_include_payment_state_and_active_checkout(
     assert expired["payment_state"] == "open"
     assert expired["checkout_url"] is None
     assert expired["expires_at"] is None
+
+
+def test_staff_orders_include_table_metadata_for_table_orders(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-negroni", "bar-1", "Negroni")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-TABLE")
+    asyncio.run(
+        db.execute(
+            "INSERT INTO tables (id, bar_id, label, qr_token, is_active, created_at, "
+            "updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+            ("table-1", "bar-1", "4", "qr-table", NOW, NOW),
+        )
+    )
+    staff = _staff_client(db, "BAR1-CODE-TABLE")
+
+    created = staff.post(
+        "/api/bars/_tables/qr-table/orders",
+        json={
+            "guest_token": "guest-1",
+            "items": [{"drink_id": "drink-negroni", "quantity": 1}],
+        },
+    )
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    listed = staff.get("/api/staff/orders")
+    assert listed.status_code == 200
+    orders = listed.json()["orders"]
+    assert [order["id"] for order in orders] == [order_id]
+    assert orders[0]["table_id"] == "table-1"
+    assert orders[0]["table_label"] == "4"
+
+    patched = staff.patch(f"/api/staff/orders/{order_id}", json={"status": "accepted"})
+    assert patched.status_code == 200
+    assert patched.json()["table_id"] == "table-1"
+    assert patched.json()["table_label"] == "4"
 
 
 def test_staff_session_and_me_expose_persisted_price_exponent_mode(
