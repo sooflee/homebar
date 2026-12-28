@@ -95,6 +95,11 @@ def test_create_order_happy_path_snapshots_items_computes_total_and_writes_event
         "status",
         "payment_status",
         "total_cents",
+        "currency",
+        "price_exponent_mode",
+        "payment_state",
+        "checkout_url",
+        "expires_at",
         "note",
         "created_at",
         "updated_at",
@@ -513,3 +518,141 @@ def test_create_order_rejects_non_utf8_encodable_strings(
     assert response.json() == {"detail": "Invalid UTF-8 string"}
     assert _order_counts(db) == (0, 0, 0)
     assert _count(db, "server_errors") == 0
+
+
+def test_zero_total_order_is_paid_when_payments_enabled_and_not_required_otherwise(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_drink(db, "drink-free", "bar-1", "Sparkling Water", price_cents=0)
+
+    response = client.post(
+        "/api/bars/my-bar/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-free", "quantity": 1}]},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["payment_status"] == "paid"
+    assert body["total_cents"] == 0
+    assert body["currency"] == "USD"
+    assert body["price_exponent_mode"] == "legacy_100"
+    assert body["payment_state"] is None
+    assert body["checkout_url"] is None
+    assert body["expires_at"] is None
+    for table in ("payments", "payment_events", "payment_sessions"):
+        assert _count(db, table) == 0
+    stored = asyncio.run(
+        db.fetch_one("SELECT payment_status FROM orders WHERE id = ?", (body["id"],))
+    )
+    assert stored == {"payment_status": "paid"}
+
+    _insert_bar(db, "bar-2", "other-bar", payments_enabled=0)
+    _insert_drink(db, "drink-free-2", "bar-2", "Sparkling Water", price_cents=0)
+    disabled = client.post(
+        "/api/bars/other-bar/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-free-2", "quantity": 1}]},
+    )
+    assert disabled.status_code == 201
+    assert disabled.json()["payment_status"] == "not_required"
+
+
+def test_order_snapshots_and_payment_session_fields_on_guest_endpoints(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
+    first = client.post(
+        "/api/bars/my-bar/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 1}]},
+    )
+    assert first.status_code == 201
+    first_id = first.json()["id"]
+    assert first.json()["currency"] == "USD"
+    assert first.json()["price_exponent_mode"] == "legacy_100"
+
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'EUR', price_exponent_mode = 'minor_units' "
+            "WHERE id = 'bar-1'"
+        )
+    )
+    second = client.post(
+        "/api/bars/my-bar/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 1}]},
+    )
+    assert second.json()["currency"] == "EUR"
+    assert second.json()["price_exponent_mode"] == "minor_units"
+
+    # Snapshots stay pinned to the order even after the bar changes modes again.
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'JPY', price_exponent_mode = 'minor_units' "
+            "WHERE id = 'bar-1'"
+        )
+    )
+    old = client.get(
+        f"/api/bars/my-bar/orders/{first_id}", params={"guest_token": "guest-1"}
+    ).json()
+    assert old["currency"] == "USD"
+    assert old["price_exponent_mode"] == "legacy_100"
+    assert old["payment_state"] is None
+    assert old["checkout_url"] is None
+    assert old["expires_at"] is None
+
+    # Legacy NULL snapshots fall back to bar currency and legacy_100 (never bar mode).
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, status, payment_status, "
+            "total_cents, created_at, updated_at) VALUES ('order-legacy', 'bar-1', "
+            "'guest-1', 'pending', 'not_required', 900, ?, ?)",
+            (NOW, NOW),
+        )
+    )
+    legacy = client.get(
+        "/api/bars/my-bar/orders/order-legacy", params={"guest_token": "guest-1"}
+    ).json()
+    assert legacy["currency"] == "JPY"
+    assert legacy["price_exponent_mode"] == "legacy_100"
+
+    # Open + unexpired session exposes checkout_url/expires_at to the owning guest.
+    asyncio.run(
+        db.execute(
+            "INSERT INTO payment_sessions (id, bar_id, order_id, provider, amount_cents, "
+            "currency, status, create_claim_token, checkout_url, expires_at, created_at, "
+            "updated_at) VALUES ('ps-1', 'bar-1', ?, 'stub', 1200, 'USD', 'open', "
+            "'claim-1', 'https://checkout.example/abc', '2099-01-01T00:00:00Z', ?, ?)",
+            (first_id, NOW, NOW),
+        )
+    )
+    open_order = client.get(
+        f"/api/bars/my-bar/orders/{first_id}", params={"guest_token": "guest-1"}
+    ).json()
+    assert open_order["payment_state"] == "open"
+    assert open_order["checkout_url"] == "https://checkout.example/abc"
+    assert open_order["expires_at"] == "2099-01-01T00:00:00Z"
+    listed = client.get(
+        "/api/bars/my-bar/orders", params={"guest_token": "guest-1"}
+    ).json()["orders"]
+    assert next(order for order in listed if order["id"] == first_id)["payment_state"] == "open"
+    other_guest = client.get(
+        "/api/bars/my-bar/orders", params={"guest_token": "someone-else"}
+    )
+    assert other_guest.status_code == 200
+    assert other_guest.json() == {"orders": []}
+    assert client.get(
+        f"/api/bars/my-bar/orders/{first_id}", params={"guest_token": "someone-else"}
+    ).status_code == 404
+
+    # Expired open sessions keep payment_state but must not leak checkout_url/expires_at.
+    asyncio.run(
+        db.execute(
+            "UPDATE payment_sessions SET expires_at = '2000-01-01T00:00:00Z' WHERE id = 'ps-1'"
+        )
+    )
+    expired = client.get(
+        f"/api/bars/my-bar/orders/{first_id}", params={"guest_token": "guest-1"}
+    ).json()
+    assert expired["payment_state"] == "open"
+    assert expired["checkout_url"] is None
+    assert expired["expires_at"] is None

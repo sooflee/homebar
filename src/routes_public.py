@@ -30,6 +30,7 @@ from error_store import (
     prune_error_table,
 )
 from menu import fetch_bar_by_slug, fetch_public_menu
+from payments import fetch_order_payment_states
 from release import normalize_release, release_id
 
 router = APIRouter(prefix="/api/bars", tags=["public"])
@@ -436,14 +437,19 @@ async def create_guest_order(
 
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     order_id = uuid4().hex
-    payment_status = "unpaid" if bar["payments_enabled"] else "not_required"
     total_cents = sum(drink["price_cents"] * item.quantity for item, drink in resolved)
+    if bar["payments_enabled"]:
+        payment_status = "paid" if total_cents == 0 else "unpaid"
+    else:
+        payment_status = "not_required"
 
     statements: list[tuple[str, tuple[Any, ...]]] = [
         (
             "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
-            "total_cents, note, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)",
+            "total_cents, note, currency, price_exponent_mode, created_at, updated_at) "
+            "SELECT ?, ?, ?, ?, 'pending', ?, ?, ?, b.currency, "
+            "COALESCE(b.price_exponent_mode, 'legacy_100'), ?, ? "
+            "FROM bars b WHERE b.id = ?",
             (
                 order_id,
                 bar["id"],
@@ -454,6 +460,7 @@ async def create_guest_order(
                 payload.note,
                 now,
                 now,
+                bar["id"],
             ),
         )
     ]
@@ -494,6 +501,14 @@ async def create_guest_order(
     )
     await db.batch(statements)
 
+    snapshot = await db.fetch_one(
+        "SELECT currency, price_exponent_mode FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, bar["id"]),
+    )
+    currency = (snapshot or {}).get("currency") or bar.get("currency") or "USD"
+    price_exponent_mode = (
+        (snapshot or {}).get("price_exponent_mode") or "legacy_100"
+    )
     return JSONResponse(
         {
             "id": order_id,
@@ -501,6 +516,11 @@ async def create_guest_order(
             "status": "pending",
             "payment_status": payment_status,
             "total_cents": total_cents,
+            "currency": currency,
+            "price_exponent_mode": price_exponent_mode,
+            "payment_state": None,
+            "checkout_url": None,
+            "expires_at": None,
             "note": payload.note,
             "created_at": now,
             "updated_at": now,
@@ -537,8 +557,12 @@ async def fetch_guest_order(
     db: DbSession, bar_id: str, order_id: str, guest_token: str
 ) -> dict[str, Any] | None:
     return await db.fetch_one(
-        "SELECT id, guest_name, status, payment_status, total_cents, note, created_at, "
-        "updated_at FROM orders WHERE id = ? AND bar_id = ? AND guest_token = ?",
+        "SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, o.note, "
+        "COALESCE(o.currency, (SELECT b.currency FROM bars b WHERE b.id = o.bar_id)) "
+        "AS currency, "
+        "COALESCE(o.price_exponent_mode, 'legacy_100') AS price_exponent_mode, "
+        "o.created_at, o.updated_at FROM orders o "
+        "WHERE o.id = ? AND o.bar_id = ? AND o.guest_token = ?",
         (order_id, bar_id, guest_token),
     )
 
@@ -547,14 +571,20 @@ async def fetch_guest_orders(
     db: DbSession, bar_id: str, guest_token: str
 ) -> list[dict[str, Any]]:
     return await db.fetch_all(
-        "SELECT id, guest_name, status, payment_status, total_cents, note, created_at, "
-        "updated_at FROM orders WHERE bar_id = ? AND guest_token = ? "
-        "ORDER BY created_at DESC, rowid DESC LIMIT ?",
+        "SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, o.note, "
+        "COALESCE(o.currency, (SELECT b.currency FROM bars b WHERE b.id = o.bar_id)) "
+        "AS currency, "
+        "COALESCE(o.price_exponent_mode, 'legacy_100') AS price_exponent_mode, "
+        "o.created_at, o.updated_at FROM orders o "
+        "WHERE o.bar_id = ? AND o.guest_token = ? "
+        "ORDER BY o.created_at DESC, o.rowid DESC LIMIT ?",
         (bar_id, guest_token, RECENT_ORDERS_LIMIT),
     )
 
 
-async def order_json(db: DbSession, order: dict[str, Any]) -> dict[str, Any]:
+async def order_json(
+    db: DbSession, order: dict[str, Any], bar_id: str
+) -> dict[str, Any]:
     items = await db.fetch_all(
         "SELECT id, drink_id, drink_name, unit_price_cents, quantity, note "
         "FROM order_items WHERE order_id = ? ORDER BY rowid ASC",
@@ -565,12 +595,23 @@ async def order_json(db: DbSession, order: dict[str, Any]) -> dict[str, Any]:
         "WHERE order_id = ? ORDER BY created_at ASC, rowid ASC",
         (order["id"],),
     )
+    payment_state = (
+        await fetch_order_payment_states(db, bar_id, [order["id"]])
+    ).get(
+        order["id"],
+        {"payment_state": None, "checkout_url": None, "expires_at": None},
+    )
     return {
         "id": order["id"],
         "guest_name": order["guest_name"],
         "status": order["status"],
         "payment_status": order["payment_status"],
         "total_cents": order["total_cents"],
+        "currency": order["currency"],
+        "price_exponent_mode": order["price_exponent_mode"] or "legacy_100",
+        "payment_state": payment_state["payment_state"],
+        "checkout_url": payment_state["checkout_url"],
+        "expires_at": payment_state["expires_at"],
         "note": order["note"],
         "created_at": order["created_at"],
         "updated_at": order["updated_at"],
@@ -610,7 +651,7 @@ async def get_guest_order(
     order = await fetch_guest_order(db, bar["id"], order_id, guest_token.strip())
     if order is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
-    return JSONResponse(await order_json(db, order))
+    return JSONResponse(await order_json(db, order, bar["id"]))
 
 
 @router.get("/{slug}/orders")
@@ -622,4 +663,6 @@ async def list_guest_orders(slug: str, guest_token: str, db: DbSession) -> JSONR
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
     orders = await fetch_guest_orders(db, bar["id"], guest_token.strip())
-    return JSONResponse({"orders": [await order_json(db, order) for order in orders]})
+    return JSONResponse(
+        {"orders": [await order_json(db, order, bar["id"]) for order in orders]}
+    )

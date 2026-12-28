@@ -1,19 +1,20 @@
 # Data model
 
 **Status:** Current (schema in `migrations/0001_initial.sql` plus append-only migrations such
-as `202612211600_issue-43_client_errors.sql` and `202612271800_issue-281_payments.sql`; some
-tables only used once the corresponding specs ship)
+as `202612211600_issue-43_client_errors.sql`, `202612271800_issue-281_payments.sql`, and
+`202612281200_issue-330_phase3_payment_schema.sql`; some tables only used once the
+corresponding specs ship)
 
 ## Tables
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `bars` | One row per home bar | `id`, `slug` (unique), `name`, `tagline`, `currency`, `payments_enabled` (0/1), timestamps |
+| `bars` | One row per home bar | `id`, `slug` (unique), `name`, `tagline`, `currency`, `payments_enabled` (0/1), `price_exponent_mode` (`legacy_100`\|`minor_units`), `price_reentry_at`, `price_reentry_pending` (0/1), `menu_version` (trigger-enforced), timestamps |
 | `users` | Admin accounts | `id`, `bar_id`, `email` (unique, NOCASE), `password_hash`, `role='admin'`, `created_at` |
 | `shift_codes` | Staff shift credentials | `id`, `bar_id`, `code_hash` (unique), `label`, `role` (`bartender`\|`server`), `created_by`, `expires_at`, `revoked_at` |
 | `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
 | `drinks` | Menu items | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, timestamps |
-| `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, timestamps |
+| `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, timestamps |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
 | `payment_action_events` | Payment comp/void audit trail (issue #286; never stores guest tokens or names) | `id`, `bar_id` (CASCADE), `order_id` (CASCADE), `action` (`comp`\|`void`), `from_status`, `to_status`, `actor_role` (`bartender`\|`server`\|`admin`), `reason` (trimmed, 0–200 chars), `created_at` |
@@ -23,21 +24,27 @@ tables only used once the corresponding specs ship)
 | `funnel_events` | Cookie-free aggregate guest funnel counters (issue #52; no guest token, IP, user agent, or per-person id) | `id`, `bar_id` (SET NULL), `event` (`menu_viewed`\|`cart_opened`\|`order_placed`\|`orders_viewed`), `created_at` |
 | `payments` | One payment record per order (issue #281; no guest PII/secrets) | `id`, `bar_id` (CASCADE), `order_id` (unique, CASCADE), `amount_cents` (>= 0), `currency` (3 chars), `status` (`unpaid`\|`paid`\|`comped`\|`void`), `provider`, `provider_payment_id`, `provider_checkout_session_id`, `idempotency_key` (unique per bar), timestamps |
 | `payment_events` | Payment state audit trail (issue #281) | `id`, `bar_id` (CASCADE), `payment_id` (CASCADE), `status`, `actor_role` (default `system`), `provider_event_id` (unique per bar), `created_at`; unique `(payment_id, status)` |
+| `payment_sessions` | Provider Checkout session lifecycle per attempt (issue #330) | `id`, `bar_id` (CASCADE), `order_id` (CASCADE), `provider` (`stripe`\|`stub`), `provider_session_id` (unique), `provider_payment_intent_id`, `amount_cents`, `currency`, `status`, expire-retry fields, `create_claim_token`, `idempotency_key`, `checkout_url`, `expires_at`, `paid_at`, timestamps |
+| `payment_webhook_events` | Verified provider webhook dedupe/outcome audit (issue #330) | `id`, `bar_id` (CASCADE), `payment_session_id`, `order_id`, `provider_event_id` (unique), `event_type`, `payment_status`, `amount_cents`, `currency`, `base_outcome`, `review_reason`, `transition_applied`, `outcome`, `created_at` |
+| `payment_review_events` | Admin work queue for needs-review payment outcomes (issue #330) | `id`, `bar_id` (CASCADE), `order_id`/`payment_session_id` (SET NULL), `source`, `reason`, `provider_event_id`, `detail`, `resolution_status`, `created_at`, `resolved_at` |
+| `price_reentry_events` | Atomic audit of admin full-menu price re-entry (issue #330) | `id`, `bar_id` (CASCADE), `actor_admin_id`, `from_currency`, `to_currency`, `base_menu_version`, `new_menu_version`, `price_count`, `price_digest`, `created_at` |
+| `schema_migrations` | Local-SQLite-only migration tracker (issue #330; not created by D1 migrations) | `name` (PK), `applied_at` |
 
-## Planned Phase 3 payment schema (ADR 0025 — accepted, not migrated)
+## Phase 3 payment schema (ADR 0025 — migrated in issue #330)
 
-The Phase 3 design in
-[ADR 0025](../decisions/0025-phase-3-payments-design.md) (accepted 2026-12-28) specifies,
-on top of the shipped #281 `payments`/`payment_events` tables (which stay authoritative and
-are not recreated), the following schema, which is **not yet migrated**:
+Issue #330 implements the Phase 3 schema in
+`migrations/202612281200_issue-330_phase3_payment_schema.sql` on top of the shipped #281
+`payments`/`payment_events` tables (which stay authoritative and are not recreated). The
+migration adds the four tables below with their CHECK constraints and partial unique
+indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version triggers:
 
 - `payment_sessions` — `id`, `bar_id`, `order_id`, `provider` (`stripe|stub`),
   `provider_session_id` (unique), `provider_payment_intent_id`, `amount_cents`,
   `currency`, `status` (`creating|open|processing|succeeded|failed|expired|cancelled`),
   `provider_expire_pending` (0/1 retry flag for comp/void session expiry),
   `expire_attempts`, `expire_next_attempt_at`, `expire_first_failed_at`,
-  `expire_last_error_code` (bounded backoff state), `idempotency_key` (unique),
-  `checkout_url`, `expires_at`, `paid_at`, timestamps.
+  `expire_last_error_code` (bounded backoff state), `create_claim_token`,
+  `idempotency_key` (unique), `checkout_url`, `expires_at`, `paid_at`, timestamps.
 - `payment_webhook_events` — `id`, `bar_id` (`NOT NULL`; unmatched/foreign webhook events
   are acknowledged 2xx without persisting), `payment_session_id`, `order_id`,
   `provider_event_id` (unique for webhook dedupe), `event_type`, `payment_status`
@@ -64,14 +71,16 @@ are not recreated), the following schema, which is **not yet migrated**:
   log) are updated in the same atomic webhook/comp-void batch when a `payments` row exists;
   staff action metadata uses #286's distinct `payment_action_events` table.
 - `orders.currency` — per-order currency snapshot from `bars.currency` at order creation
-  (existing rows backfilled by the implementation migration; since `ALTER TABLE ADD COLUMN`
-  is not rerunnable locally, slice 1 also makes `LocalDatabase.apply_migrations` record
-  applied filenames in `schema_migrations` and skip them on re-open, while D1 already tracks
-  applied migrations).
+  (existing rows backfilled by the #330 migration; new guest/staff orders snapshot the bar
+  at creation and seeded demo/history orders populate it). `LocalDatabase.apply_migrations`
+  records each applied filename + UTC timestamp in `schema_migrations` and skips recorded
+  files on reopen so the one-time `ALTER TABLE`s run once locally; D1 already tracks
+  applied migrations with Wrangler.
 - `bars.price_exponent_mode` (`legacy_100` default | `minor_units`), `bars.price_reentry_at`,
   `bars.price_reentry_pending` (cross-exponent reentry required flag), `bars.menu_version`
-  (trigger-enforced bump on every drinks/categories mutation, including raw/old-Worker SQL),
-  and `orders.price_exponent_mode` — persisted
+  (trigger-enforced bump on every drinks/categories INSERT/UPDATE/DELETE, including
+  raw/old-Worker SQL — triggers `trg_drinks_menu_version_ai/au/ad` and
+  `trg_categories_menu_version_ai/au/ad`), and `orders.price_exponent_mode` — persisted
   money display/parser mode so display semantics do not change when `payments_enabled`
   toggles; switching to `minor_units` requires the admin-only full-menu
   `POST /api/admin/bar/price-reentry` manifest with `base_menu_version` (409/422 if stale/
@@ -82,7 +91,15 @@ are not recreated), the following schema, which is **not yet migrated**:
   `idx_payment_sessions_one_active` (`WHERE status IN ('creating','open','processing')`),
   partial unique `idx_payment_sessions_one_succeeded` (`WHERE status = 'succeeded'`),
   `idx_payment_webhook_events_order (order_id, created_at)`, and
-  `idx_payment_webhook_events_bar (bar_id, created_at)`.
+  `idx_payment_webhook_events_bar (bar_id, created_at)`, plus
+  `idx_payment_review_events_provider_dedupe`, `idx_payment_review_events_internal_dedupe`,
+  `idx_payment_review_events_open`, and `idx_price_reentry_events_bar`.
+
+### Remaining Phase 3 slices (not wired yet)
+
+Checkout-session endpoints, webhook route/state writes, payment-review API/UI, the Stripe
+provider, mixed-version NULL-backfill maintenance, and the price-reentry endpoint remain
+later slices; they are out of scope for #330.
 
 ## Conventions
 
@@ -92,7 +109,14 @@ are not recreated), the following schema, which is **not yet migrated**:
 - **Booleans:** stored as SQLite integers `0/1`; API converts to JSON booleans.
 - **Bar isolation:** every bar-scoped query filters by `bar_id` from the session/URL.
 - **Order snapshots:** `order_items` copies `drink_name` and `unit_price_cents` at order time;
-  later menu edits/prices never change past orders. Totals computed server-side.
+  later menu edits/prices never change past orders. Totals computed server-side. Every order
+  creation path (guest, staff walk-up, seeded) snapshots `orders.currency` from `bars.currency`
+  and `orders.price_exponent_mode` from `bars.price_exponent_mode` at insert time (issue #332).
+- **Order response fields (issue #332):** guest/staff/admin order JSON includes read-only
+  `currency` (fallback `COALESCE(orders.currency, bars.currency)`),
+  `price_exponent_mode` (fallback `legacy_100`, never the mutable bar mode), `payment_state`
+  (current `payment_sessions.status` or `null`), and `checkout_url`/`expires_at` only while the
+  current session is `open` and unexpired; all responses stay bar-scoped.
 - **Order ordering (issue #306):** order timestamps are one-second precision, so every
   order-list query breaks same-second ties with SQLite/D1 implicit `rowid` (insertion order),
   not random UUIDs. Guest and admin history lists are newest-first with `rowid DESC`; the staff
@@ -100,27 +124,40 @@ are not recreated), the following schema, which is **not yet migrated**:
   with `rowid DESC`. `order_items` and `order_events` also order by `rowid ASC`.
 - **Order status machine:** `pending → accepted → preparing → ready → served`; cancel allowed
   from `pending|accepted|preparing`; `served`/`cancelled` terminal; invalid transition → 409.
-- **Payment status:** `not_required` while `payments_enabled=0`; `unpaid`, `paid`, `comped`,
-  `void` for the future payment flow.
+  Accepting requires the order's `payment_status` not be `unpaid` (regardless of the current
+  bar flag; `paid`, `comped`, and legacy `not_required` are acceptable). PATCH cancel rejects
+  `unpaid` orders with 409 pointing to `POST /api/staff/orders/{id}/payment` (`{action: "void"}`)
+  and rejects positive-total `paid` orders (409); zero-total `paid` orders remain cancellable.
+- **Payment status:** `not_required` while `payments_enabled=0`; when enabled, positive-total
+  orders start `unpaid` and zero-total orders are created `paid` with no payment ledger row or
+  provider call. `paid`, `comped`, `void` round out the states; `void` cancels the order and
+  records `order_events` when not already cancelled.
+- **Legacy fixes (issue #332):** existing zero-total `unpaid` rows are normalized to `paid`
+  (migration `202612281300_issue-332_legacy_zero_total_fixup.sql` plus lazy normalization on
+  PATCH), mirroring any #281 `payments` row and appending at most one `paid` `payment_events`
+  row; legacy already-`cancelled` `unpaid` rows resolve through the payment endpoint's `void`
+  action without changing status or duplicating `order_events`. `create_payment`/checkout
+  rejects `cancelled`/`served` orders.
 - **Payment persistence & state machine (issue #281):** `src/payments.py` creates the
   order's `payments` row (snapshotting the order `total_cents` and bar `currency`) plus its
   initial `unpaid` `payment_events` row atomically. Allowed transitions are
   `unpaid → paid|comped|void`; `paid`, `comped`, and `void` are terminal; anything else is
   409. Each transition atomically updates `payments`, mirrors `orders.payment_status` via
   `PAYMENT_TO_ORDER_STATUS`, and appends one `payment_events` row — `orders.status` and
-  `order_events` never change. Lookups are bar-scoped, `(bar_id, idempotency_key)` is
-  idempotent, duplicate `provider_event_id` per bar is rejected, and `create_payment` calls
-  with `payments_enabled = 0` fail 409 without touching orders. No provider calls, secrets, guest
-  PII, or backfill; the migration is additive and existing orders/`not_required` behavior is
-  unchanged.
+  `order_events` never change for `transition_payment` itself. Lookups are bar-scoped,
+  `(bar_id, idempotency_key)` is idempotent, duplicate `provider_event_id` per bar is rejected,
+  and `create_payment` calls with `payments_enabled = 0` fail 409 without touching orders. No
+  provider calls, secrets, or guest PII.
 - **Payment actions (issue #286):** staff/admin `POST /api/staff/orders/{id}/payment`
   (`{action: "comp"|"void", reason?}`) accepts only `unpaid → comped` and `unpaid → void`
   via `src/payments.py`'s `record_order_payment_action`; every other transition returns 409
   without writes. One atomic batch claims a unique `payment_action_events` row (guarded by
   the order being `unpaid` and having no prior action), updates the order using that exact
-  claim id, and — when a #281 `payments` row exists — mirrors the status and appends the
-  matching `payment_events` row (no `order_events` write). No payment provider is called and
-  `paid → void`/refunds are out of scope.
+  claim id, cancels active `payment_sessions`, and — when a #281 `payments` row exists —
+  mirrors the status and appends the matching `payment_events` row. `void` also cancels the
+  order from `pending|accepted|preparing` and appends one `order_events` `cancelled` row
+  (accepting already-`cancelled` orders as the legacy recovery path without duplicating the
+  event). No payment provider is called and `paid → void`/refunds are out of scope.
 - **Payment provider config seam (issue #282):** no schema change; `bars.payments_enabled`
   (existing `0/1` check constraint) becomes writable only through `PATCH /api/admin/bar`.
   Provider configuration is env/binding-only (`PAYMENT_PROVIDER`,
@@ -132,9 +169,14 @@ are not recreated), the following schema, which is **not yet migrated**:
   insert (30-day age cutoff + newest 1000 rows per table); `GET /api/internal/error-digest`
   groups `client_errors`/`server_errors` by fingerprint for the Error monitor workflow.
 - **Migrations:** append-only, idempotent (`CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT
-  EXISTS`). `0001_initial.sql` is the applied baseline; new files are named
+  EXISTS`; non-idempotent `ALTER TABLE` steps rely on the tracker running each file once).
+  `0001_initial.sql` is the applied baseline; new files are named
   `migrations/<UTC YYYYMMDDHHMM>_issue-<N>_<slug>.sql` so parallel PRs never collide. Never
-  edit an applied migration. Apply remote: `make db-migrate-remote` (wrangler D1 migrations).
+  edit an applied migration. `LocalDatabase.apply_migrations` records each applied filename +
+  UTC `applied_at` in the local-only `schema_migrations` table, skips recorded files on
+  reopen, and applies each unrecorded file atomically (rollback on failure without recording);
+  D1 tracks applied migrations with Wrangler. Apply remote: `make db-migrate-remote`
+  (wrangler D1 migrations).
 - **Access layer:** no ORM. `Database` protocol: `fetch_all`, `fetch_one`, `execute`,
   `execute_many`, `batch`; `?` placeholders; dict rows. `batch(statements)` runs atomic
   multi-statement writes: D1's `batch()` / `LocalDatabase.execute_many` (one transaction;

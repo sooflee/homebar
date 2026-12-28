@@ -1703,6 +1703,20 @@
       "url": "https://github.com/sooflee/homebar/issues/306"
     },
     {
+      "id": "issue:330",
+      "type": "issue",
+      "label": "Phase 3 payment schema migration, migration tracking, and DB triggers (ADR 0025 slice 1)",
+      "status": "done",
+      "url": "https://github.com/sooflee/homebar/issues/330"
+    },
+    {
+      "id": "issue:332",
+      "type": "issue",
+      "label": "Order snapshots, acceptance gating, and legacy zero-total/cancelled fixups (ADR 0025 slice 3)",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/332"
+    },
+    {
       "id": "decision:0024-phase-2-exit-review",
       "type": "decision",
       "label": "Phase 2 exit review",
@@ -1742,6 +1756,17 @@
         "src/payments.py",
         "src/routes_staff.py",
         "tests/test_payment_actions.py"
+      ]
+    },
+    {
+      "id": "cap:phase3-payment-schema",
+      "type": "capability",
+      "label": "Phase 3 payment schema migration, tracked local migrations, and menu-version triggers",
+      "status": "done",
+      "paths": [
+        "migrations/202612281200_issue-330_phase3_payment_schema.sql",
+        "src/local_db.py",
+        "tests/test_payment_schema.py"
       ]
     },
     {
@@ -3969,6 +3994,16 @@
       "rel": "documents"
     },
     {
+      "from": "cap:stripe-payments",
+      "to": "cap:phase3-payment-schema",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:330",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
       "from": "decision:0025-phase-3-payments-design",
       "to": "comp:backend",
       "rel": "affects"
@@ -3977,6 +4012,36 @@
       "from": "decision:0025-phase-3-payments-design",
       "to": "comp:database",
       "rel": "affects"
+    },
+    {
+      "from": "issue:332",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:332",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:332",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:332",
+      "to": "issue:281",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:332",
+      "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "issue:332",
+      "rel": "tracked_by"
     }
   ]
 }
