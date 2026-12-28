@@ -2,22 +2,27 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import logging
 import re
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from local_db import LocalDatabase
 from payments import (
     ALLOWED_PAYMENT_TRANSITIONS,
     PAYMENT_STATUSES,
     PAYMENT_TO_ORDER_STATUS,
+    StubPaymentProvider,
     create_payment,
     fetch_payment,
     fetch_payment_events,
     fetch_payment_for_order,
+    payments_configured,
+    resolve_payment_provider,
     transition_payment,
 )
 
@@ -759,6 +764,135 @@ def test_transition_maps_provider_id_conflicts_to_409(db: LocalDatabase) -> None
     assert asyncio.run(fetch_payment(db, bar_id, other["id"])) == before_other
     assert _order(db, "order-2") == before_order
     assert asyncio.run(fetch_payment_events(db, bar_id, other["id"])) == before_events
+
+
+def _fake_request(env: object | None = None) -> Request:
+    scope: dict[str, object] = {"type": "http"}
+    if env is not None:
+        scope["env"] = env
+    return Request(scope)  # type: ignore[arg-type]
+
+
+@pytest.fixture
+def clean_payment_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    for name in ("PAYMENT_PROVIDER", "PAYMENT_PROVIDER_SECRET", "HOMEBAR_LOCAL_DB"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_payment_seam_reads_worker_binding_and_requires_secret(
+    clean_payment_env: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch = clean_payment_env
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stub")
+    monkeypatch.setenv("PAYMENT_PROVIDER_SECRET", "process-secret")
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", "/tmp/local.db")
+
+    binding = SimpleNamespace(
+        PAYMENT_PROVIDER="  StUb  ",
+        PAYMENT_PROVIDER_SECRET="binding-secret",
+        HOMEBAR_LOCAL_DB="/tmp/binding-local.db",
+    )
+    request = _fake_request(binding)
+    provider = resolve_payment_provider(request)
+    assert isinstance(provider, StubPaymentProvider)
+    assert provider.name == "stub"
+    assert provider.secret == "binding-secret"
+    assert provider.is_configured() is True
+    assert payments_configured(request) is True
+
+    # Missing binding values fall back to the process environment.
+    process_env = resolve_payment_provider(_fake_request())
+    assert isinstance(process_env, StubPaymentProvider)
+    assert process_env.secret == "process-secret"
+
+    # Empty binding values also fall back to the process environment.
+    partial_binding = _fake_request(
+        SimpleNamespace(PAYMENT_PROVIDER="stub", PAYMENT_PROVIDER_SECRET="")
+    )
+    fallback = resolve_payment_provider(partial_binding)
+    assert isinstance(fallback, StubPaymentProvider)
+    assert fallback.secret == "process-secret"
+
+    # An unknown provider binding overrides the valid process env and fails closed.
+    assert resolve_payment_provider(
+        _fake_request(SimpleNamespace(PAYMENT_PROVIDER="unknown"))
+    ) is None
+
+    # No secret anywhere: no provider and readiness false.
+    monkeypatch.delenv("PAYMENT_PROVIDER_SECRET")
+    assert resolve_payment_provider(
+        _fake_request(SimpleNamespace(PAYMENT_PROVIDER="stub"))
+    ) is None
+    assert payments_configured(
+        _fake_request(SimpleNamespace(PAYMENT_PROVIDER="stub"))
+    ) is False
+
+    # Whitespace-only secrets are treated as unset.
+    monkeypatch.setenv("PAYMENT_PROVIDER_SECRET", "   ")
+    assert payments_configured(
+        _fake_request(SimpleNamespace(PAYMENT_PROVIDER="stub"))
+    ) is False
+
+
+def test_payment_seam_fails_closed_for_missing_unknown_or_non_local_provider(
+    clean_payment_env: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch = clean_payment_env
+    binding = SimpleNamespace(PAYMENT_PROVIDER="stub", PAYMENT_PROVIDER_SECRET="secret")
+    # Without HOMEBAR_LOCAL_DB (production/default), the stub is never resolved.
+    assert resolve_payment_provider(_fake_request(binding)) is None
+    assert payments_configured(_fake_request(binding)) is False
+
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", ":memory:")
+
+    for binding in (
+        SimpleNamespace(PAYMENT_PROVIDER_SECRET="secret"),  # missing name
+        SimpleNamespace(PAYMENT_PROVIDER="", PAYMENT_PROVIDER_SECRET="secret"),
+        SimpleNamespace(PAYMENT_PROVIDER="   ", PAYMENT_PROVIDER_SECRET="secret"),
+        SimpleNamespace(PAYMENT_PROVIDER="stripe", PAYMENT_PROVIDER_SECRET="secret"),
+        SimpleNamespace(PAYMENT_PROVIDER="stub2", PAYMENT_PROVIDER_SECRET="secret"),
+        SimpleNamespace(PAYMENT_PROVIDER="stub"),
+        SimpleNamespace(PAYMENT_PROVIDER="stub", PAYMENT_PROVIDER_SECRET=""),
+    ):
+        request = _fake_request(binding)
+        assert resolve_payment_provider(request) is None
+        assert payments_configured(request) is False
+
+    assert resolve_payment_provider(_fake_request()) is None
+    assert payments_configured(_fake_request()) is False
+
+    configured = _fake_request(
+        SimpleNamespace(PAYMENT_PROVIDER=" STUB ", PAYMENT_PROVIDER_SECRET="secret")
+    )
+    provider = resolve_payment_provider(configured)
+    assert isinstance(provider, StubPaymentProvider)
+    assert payments_configured(configured) is True
+
+
+def test_stub_provider_repr_is_secret_free_and_checkout_has_no_side_effects(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    secret = "sk_test_do_not_leak_12345"
+    provider = StubPaymentProvider(secret=secret)
+    assert provider.name == "stub"
+    assert provider.is_configured() is True
+    assert StubPaymentProvider().is_configured() is False
+    assert StubPaymentProvider(secret="").is_configured() is False
+
+    rendered = repr(provider)
+    assert secret not in rendered
+    assert "secret" not in rendered
+    assert "name='stub'" in rendered
+
+    with caplog.at_level(logging.DEBUG):
+        first = provider.create_checkout(order_id="order-1", total_cents=2400, currency="USD")
+        second = provider.create_checkout(order_id="order-1", total_cents=2400, currency="USD")
+    assert first == second
+    assert first.startswith("stub://checkout/")
+    assert "order-1" in first and "2400" in first and "USD" in first
+    assert secret not in first
+    assert not caplog.records
 
 
 def test_transition_payment_lost_race_leaves_winner_state_unchanged(
