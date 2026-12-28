@@ -19,7 +19,7 @@ SCRIPT = ROOT / ".github" / "scripts" / "recover_stale.py"
 REPO = "sooflee/opentap"
 HEAD_SHA = "abcdef1234567890abcdef1234567890abcdef12"
 MARKER = "<!-- homebar-agent:recovered -->"
-REQUIRED_CHECKS = ("api", "web", "e2e", "review", "alignment")
+REQUIRED_CHECKS = ("api", "web", "e2e", "e2e-webkit", "review", "alignment")
 
 FAKE_GH = '''#!__PYTHON__
 import json

@@ -58,5 +58,5 @@ jobs:
           MERGE_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
           PR_NUMBER: ${{ inputs.pr_number }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref }}
-          REQUIRED_CHECKS: "api web e2e review alignment"
+          REQUIRED_CHECKS: "api web e2e e2e-webkit review alignment"
         run: bash .github/scripts/merge-gate.sh
