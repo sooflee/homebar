@@ -1052,3 +1052,129 @@ describe('GuestMenu', () => {
     expect(live.textContent).toBe('')
   })
 })
+
+describe('GuestMenu money modes', () => {
+  const yenMenuPayload = {
+    bar: {
+      slug: 'yen-bar',
+      name: 'Yen Bar',
+      tagline: '',
+      currency: 'JPY',
+      payments_enabled: false,
+      price_exponent_mode: 'minor_units',
+    },
+    categories: [{ id: 'cat-1', name: 'Drinks', sort_order: 0 }],
+    drinks: [
+      {
+        id: 'drink-sake',
+        category_id: 'cat-1',
+        name: 'Sake',
+        description: '',
+        price_cents: 500,
+        image_url: null,
+        is_available: true,
+        sort_order: 0,
+      },
+      {
+        id: 'drink-water',
+        category_id: 'cat-1',
+        name: 'Water',
+        description: '',
+        price_cents: 0,
+        image_url: null,
+        is_available: true,
+        sort_order: 1,
+      },
+    ],
+  }
+
+  function installMenuFetch(menu: unknown, order: unknown) {
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/yen-bar' || url === '/api/bars/demo-bar') {
+        return Promise.resolve({ ok: true, status: 200, json: async () => menu })
+      }
+      if (url === '/api/bars/yen-bar/orders' || url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({ ok: true, status: 201, json: async () => order })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+  }
+
+  it('renders JPY minor_units menu, cart, and confirmation', async () => {
+    installMenuFetch(yenMenuPayload, {
+      id: 'order-1',
+      status: 'pending',
+      total_cents: 500,
+      currency: 'JPY',
+      price_exponent_mode: 'minor_units',
+    })
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="yen-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'Yen Bar' })
+    expect(screen.getByText('Sake').closest('li')?.textContent).toContain('¥500')
+    expect(screen.getByText('Water').closest('li')?.textContent).toContain('Free')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Sake' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    expect(screen.getByRole('dialog', { name: 'Your cart' }).textContent).toContain('¥500')
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const confirmation = await screen.findByRole('status', { name: 'Order confirmation' })
+    expect(confirmation.textContent).toContain('Total: ¥500')
+    expect(screen.queryByRole('button', { name: /pay/i })).toBeNull()
+  })
+
+  it('uses the order-create response snapshots for confirmation instead of bar values', async () => {
+    installMenuFetch(yenMenuPayload, {
+      id: 'order-1',
+      status: 'pending',
+      total_cents: 500,
+      currency: 'USD',
+      price_exponent_mode: 'legacy_100',
+    })
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="yen-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'Yen Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Sake' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const confirmation = await screen.findByRole('status', { name: 'Order confirmation' })
+    expect(confirmation.textContent).toContain('Total: $5.00')
+  })
+
+  it('treats a NULL or missing order snapshot mode as legacy_100, not the bar mode', async () => {
+    installMenuFetch(yenMenuPayload, {
+      id: 'order-1',
+      status: 'pending',
+      total_cents: 500,
+      currency: 'JPY',
+      price_exponent_mode: null,
+    })
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="yen-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'Yen Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Sake' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const confirmation = await screen.findByRole('status', { name: 'Order confirmation' })
+    expect(confirmation.textContent).toContain('Total: ¥5')
+  })
+})

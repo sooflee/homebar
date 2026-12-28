@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import MenuManager from '../MenuManager'
 
 type MePayload = {
-  bar: { name: string; currency: string }
+  bar: { name: string; currency: string; price_exponent_mode?: string | null }
   role?: string
 }
 
@@ -76,6 +76,9 @@ function installFetch(
         },
         201,
       )
+    }
+    if (url.startsWith('/api/staff/menu/drinks/') && method === 'PATCH') {
+      return jsonResponse({ drink: { id: url.split('/').pop() } })
     }
     if (url === '/api/staff/menu/drinks') {
       return jsonResponse({ drinks: options.drinks ?? [] })
@@ -483,5 +486,111 @@ describe('MenuManager drinks grouping', () => {
       'Mystery Punch',
       'Ghost Drink',
     ])
+  })
+})
+
+describe('MenuManager money modes', () => {
+  const yenDrinks: DrinkFixture[] = [
+    {
+      id: 'd-sake',
+      category_id: null,
+      name: 'Sake',
+      description: '',
+      price_cents: 500,
+      image_url: null,
+      is_available: true,
+      sort_order: 0,
+    },
+  ]
+
+  it('displays, hydrates, and saves JPY minor_units prices without multiplying by 100', async () => {
+    const { calls } = installFetch(
+      {
+        bar: { name: 'Yen Bar', currency: 'JPY', price_exponent_mode: 'minor_units' },
+        role: 'bartender',
+      },
+      { drinks: yenDrinks },
+    )
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Drinks' })
+    const sake = screen.getByText('Sake').closest('li')
+    expect(sake?.textContent).toContain('¥500')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit drink Sake' }))
+    const priceInput = screen.getByLabelText('Price') as HTMLInputElement
+    expect(priceInput.value).toBe('500')
+    expect(priceInput.step).toBe('1')
+    fireEvent.change(priceInput, { target: { value: '650' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save drink' }))
+
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        url: '/api/staff/menu/drinks/d-sake',
+        method: 'PATCH',
+        body: expect.objectContaining({ price_cents: 650 }),
+      })
+    })
+
+    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Tea' } })
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '500' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        url: '/api/staff/menu/drinks',
+        method: 'POST',
+        body: expect.objectContaining({ name: 'Tea', price_cents: 500 }),
+      })
+    })
+  })
+
+  it('creates KRW minor_units prices without multiplying by 100', async () => {
+    const { calls } = installFetch({
+      bar: { name: 'Won Bar', currency: 'KRW', price_exponent_mode: 'minor_units' },
+      role: 'bartender',
+    })
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Drinks' })
+    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Soju' } })
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '500' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        url: '/api/staff/menu/drinks',
+        method: 'POST',
+        body: expect.objectContaining({ name: 'Soju', price_cents: 500 }),
+      })
+    })
+  })
+
+  it('keeps legacy_100 hydration and parsing for a zero-decimal bar with NULL mode', async () => {
+    const { calls } = installFetch(
+      {
+        bar: { name: 'Legacy Yen', currency: 'JPY', price_exponent_mode: null },
+        role: 'bartender',
+      },
+      { drinks: yenDrinks },
+    )
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Drinks' })
+    expect(screen.getByText('Sake').closest('li')?.textContent).toContain('¥5')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit drink Sake' }))
+    const priceInput = screen.getByLabelText('Price') as HTMLInputElement
+    expect(priceInput.value).toBe('5')
+    expect(priceInput.step).toBe('0.01')
+    fireEvent.change(priceInput, { target: { value: '7' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save drink' }))
+
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        url: '/api/staff/menu/drinks/d-sake',
+        method: 'PATCH',
+        body: expect.objectContaining({ price_cents: 700 }),
+      })
+    })
   })
 })

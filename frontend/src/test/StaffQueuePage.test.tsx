@@ -1859,3 +1859,91 @@ describe('StaffQueuePage walk-up order form', () => {
     expect(menuCalls).toBe(2)
   })
 })
+
+describe('StaffQueuePage money modes', () => {
+  const yenMe = {
+    ...mePayload,
+    bar: {
+      ...mePayload.bar,
+      currency: 'JPY',
+      price_exponent_mode: 'minor_units',
+    },
+  }
+  const yenMenu = {
+    ...menuPayload,
+    bar: {
+      ...menuPayload.bar,
+      currency: 'JPY',
+      price_exponent_mode: 'minor_units',
+    },
+    drinks: [
+      {
+        id: 'drink-sake',
+        category_id: 'cat-classics',
+        name: 'Sake',
+        description: '',
+        price_cents: 500,
+        image_url: null,
+        is_available: true,
+        sort_order: 0,
+      },
+    ],
+  }
+
+  it('renders queue totals with each order snapshot instead of the current bar mode', async () => {
+    const yenOrder = createOrder({
+      id: 'order-yen',
+      guest_name: 'Yen Guest',
+      currency: 'JPY',
+      price_exponent_mode: 'minor_units',
+      total_cents: 500,
+      items: [
+        {
+          id: 'item-yen',
+          drink_id: 'drink-sake',
+          drink_name: 'Sake',
+          unit_price_cents: 500,
+          quantity: 1,
+          note: '',
+        },
+      ],
+    })
+    const legacyOrder = createOrder({
+      id: 'order-legacy',
+      guest_name: 'Legacy Guest',
+      currency: 'USD',
+      price_exponent_mode: 'legacy_100',
+      total_cents: 1200,
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(yenMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [yenOrder, legacyOrder] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const yenCard = (await screen.findByText('Yen Guest')).closest('li')
+    expect(yenCard?.textContent).toContain('¥500')
+    const legacyCard = screen.getByText('Legacy Guest').closest('li')
+    expect(legacyCard?.textContent).toContain('$12.00')
+  })
+
+  it('renders minor_units JPY prices and totals in the walk-up order form', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(yenMe)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/bars/demo-bar') return jsonResponse(yenMenu)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Sake')
+    expect(screen.getByText('Sake').closest('li')?.textContent).toContain('¥500')
+    expect(document.querySelector('.walkup-total')?.textContent).toBe('Total: ¥0')
+    fireEvent.change(screen.getByLabelText('Quantity for Sake'), { target: { value: '2' } })
+    expect(document.querySelector('.walkup-total')?.textContent).toBe('Total: ¥1,000')
+  })
+})

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
-import { formatMoney, paymentStatusLabel } from '../money'
+import { formatMoney, normalizeMoneyMode, paymentStatusLabel } from '../money'
+import type { MoneyMode } from '../money'
 import { usePageTitle } from '../usePageTitle'
 import './AdminOrdersPage.css'
 
@@ -22,6 +23,8 @@ type Order = {
   status: string
   payment_status: string
   total_cents: number
+  currency?: string | null
+  price_exponent_mode?: MoneyMode | null
   note: string
   created_at: string
   updated_at: string
@@ -41,6 +44,7 @@ type Bar = {
   name: string
   tagline: string
   currency: string
+  price_exponent_mode?: MoneyMode | null
   payments_enabled: boolean
 }
 
@@ -383,7 +387,10 @@ export default function AdminOrdersPage() {
       {orders.length > 0 && (
         <>
           <ul aria-label="Orders" className="order-list">
-            {orders.map((order) => (
+            {orders.map((order) => {
+              const orderCurrency = order.currency || currency
+              const orderMode = normalizeMoneyMode(order.price_exponent_mode)
+              return (
               <li key={order.id} className="order-row">
                 <details className="order-details">
                   <summary>
@@ -392,7 +399,7 @@ export default function AdminOrdersPage() {
                       {capitalize(order.status)}
                     </span>
                     <span className="order-total">
-                      {formatMoney(order.total_cents, currency)}
+                      {formatMoney(order.total_cents, orderCurrency, { mode: orderMode })}
                     </span>
                     <span className="payment-status">
                       {paymentStatusLabel(order.payment_status)}
@@ -411,7 +418,9 @@ export default function AdminOrdersPage() {
                           <span className="item-name">{item.drink_name}</span>
                           <span className="item-qty">× {item.quantity}</span>
                           <span className="item-total">
-                            {formatMoney(item.unit_price_cents * item.quantity, currency)}
+                            {formatMoney(item.unit_price_cents * item.quantity, orderCurrency, {
+                              mode: orderMode,
+                            })}
                           </span>
                           {item.note !== '' && (
                             <span className="item-note">Note: {item.note}</span>
@@ -437,7 +446,8 @@ export default function AdminOrdersPage() {
                   </div>
                 </details>
               </li>
-            ))}
+              )
+            })}
           </ul>
           {orders.length < total && (
             <button
