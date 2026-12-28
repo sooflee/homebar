@@ -136,8 +136,9 @@ bar is `/b/demo-bar` from `scripts/seed_demo.py`. Set `SHOT_DIR=/tmp/shots` to h
 
 ### CI
 
-`.github/workflows/ci.yml` runs three jobs: `api` (ruff, graph check, pytest), `web` (oxlint,
-Vitest unit tests, build), and `e2e` (Playwright against the seeded demo bar).
+`.github/workflows/ci.yml` runs four jobs: `api` (ruff, graph check, pytest), `web` (oxlint,
+Vitest unit tests, build), `e2e` (Playwright Chromium + performance budgets against the seeded
+demo bar), and `e2e-webkit` (WebKit golden-path/accessibility gate).
 
 ## Cloudflare deployment
 

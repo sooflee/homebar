@@ -10,13 +10,13 @@
 # PR label/sync events, or manually.
 #
 # Env: GH_TOKEN (writer PAT preferred), GITHUB_REPOSITORY; PR_NUMBER (manual) or
-#      HEAD_BRANCH (workflow_run); REQUIRED_CHECKS (default "api web e2e review alignment").
+#      HEAD_BRANCH (workflow_run); REQUIRED_CHECKS (default "api web e2e e2e-webkit review alignment").
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 : "${GH_TOKEN:?GH_TOKEN must be set}"
-REQUIRED_CHECKS="${REQUIRED_CHECKS:-api web e2e review alignment}"
+REQUIRED_CHECKS="${REQUIRED_CHECKS:-api web e2e e2e-webkit review alignment}"
 REQUIRED_LABELS="risk:low goal:aligned agent:reviewed"
 BLOCKING_LABELS="needs-goal-confirmation needs-revision agent:needs-human blocked:conflict blocked:dependency"
 # Reads use GH_TOKEN (the workflow GITHUB_TOKEN, which has checks: read). Only the merge
@@ -84,9 +84,9 @@ case "$policy_mode" in
   dependabot)
     # Dependabot PR workflows get no repository secrets, so AI review/alignment cannot run.
     # For grouped dependency bumps, CI checks + risk:low + no blocking labels are enough.
-    echo "merge-gate: dependabot PR — requiring CI checks (api web e2e) + risk:low only"
+    echo "merge-gate: dependabot PR — requiring CI checks (api web e2e e2e-webkit) + risk:low only"
     REQUIRED_LABELS="risk:low"
-    REQUIRED_CHECKS="api web e2e"
+    REQUIRED_CHECKS="api web e2e e2e-webkit"
     ;;
   *)
     skip "unexpected merge policy mode '$policy_mode'"

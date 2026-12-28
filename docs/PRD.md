@@ -173,7 +173,8 @@ installed; add one only via a spec.
   text note), drink photos upload (image_url is a URL only)
 - Push notifications/websockets (polling is fine)
 - Guest accounts, social features, analytics dashboards beyond basic order history
-- Native apps, printing, offline mode, i18n
+- Native apps, receipt/kitchen printing, offline mode, i18n (printable table QR cards are in
+  Phase 3 scope)
 - Polish/a11y can be layered in as specs; keep basic semantics and labels
 
 ## Backlog / epics (seeded as `idea` issues)

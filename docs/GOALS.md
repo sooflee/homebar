@@ -8,10 +8,11 @@
 
 ## North star
 
-A host can run a real home-bar night on Opentap: guests scan a QR code and order drinks from
-their phones, bartenders/servers serve them from a live queue and keep the menu current, and a
-few friends can each run their own bar on the same deployment — free today, ready for guest
-payments later — while an agentic workflow ships small, verified PRs that stay on goal.
+A restaurant can run real table service on Opentap: guests scan a table QR code to order food
+and drinks from their phones, staff manage tables and serve from a live queue, and hosts keep
+the menu current — free today, ready for guest payments later — while an agentic workflow
+ships small, verified PRs that stay on goal. Existing bar/home-bar ordering remains supported
+while Opentap grows into restaurant table ordering.
 
 ## Current phase
 
@@ -29,9 +30,12 @@ coverage, error/feedback loops, privacy-friendly analytics/funnel, accessibility
 (axe + WebKit parity), performance budgets, and human-free low-risk merges. All Phase 2
 definition-of-done items are verified in the exit review below.
 
-**Phase 3 — Guest payments (current).** Stripe/tap-to-pay behind `payments_enabled` (G5):
-order payment states, webhooks, and staff comp/void flows. Spec next; no real money moves
-until a human approves the Phase 3 design and enables payments.
+**Phase 3 — Guest payments + restaurant table QR ordering (current).**
+Stripe/tap-to-pay behind `payments_enabled` (G5): order payment states, webhooks, and staff
+comp/void flows (ADR 0025 accepted; no real money moves until a human approves live mode).
+Alongside that, Opentap adds restaurant table QR ordering (G9): tables, per-table QR codes,
+table-scoped guest orders, staff/admin table tools, and food/drink menu items (epic #347 and
+#348–#356).
 
 ## Goals
 
@@ -123,6 +127,24 @@ feedback and errors flowing back into the idea/backlog loop.
   #56 ✅ (post-party debrief loop), plus `cap:*` nodes in `docs/kb/graph.json`.
   **Status:** shipped (done; Phase 2 exit review recorded in decision 0024).
 
+### G9 — Restaurant table QR ordering (Phase 3)
+A restaurant operator can create tables, generate/print per-table QR codes, and let guests
+scan a table QR code to open that restaurant's menu and place orders bound to that table.
+Staff can see/filter orders by table and close/clear a table session, and admins can rotate or
+deactivate table QR tokens safely.
+- **Success signals:** `tables` schema and admin table CRUD are bar-scoped; every active table
+  has an unguessable QR token resolving to a mobile-friendly `/t/{qr_token}` menu/order flow;
+  orders carry server-derived table metadata with cross-table/cross-bar isolation; staff queue
+  shows table labels/filters and can close a table session; admin UI manages tables/QR
+  preview/download/print/rotation; Playwright mobile e2e + axe accessibility coverage passes;
+  existing guest/walk-up/payment flows remain compatible.
+- **Tracked by:** epic #347 and slices #348 (table schema/admin CRUD), #349 (QR token and
+  generation/printing), #350 (public table QR route and table-scoped ordering), #351
+  (restaurant food/drink menu items and copy), #352 (staff table view/filter/session clear),
+  #353 (admin tables/QR UI), #354 (table QR e2e + accessibility), #355 (QR token lifecycle and
+  order access isolation), #356 (payment/acceptance compatibility and docs).
+  **Status:** in_progress (Phase 3).
+
 ## Phase 2 definition of done (G8)
 
 Phase 2 is complete when all of these are true on `main` and production:
@@ -161,8 +183,9 @@ Phase 2 is complete when all of these are true on `main` and production:
 2. **Phase 2 — Party-proof hardening (complete; exit review 0024):** G8
    reliability/observability — G8 features shipped (#41–#43, #52–#56), 1-day live-smoke
    window green, debrief loop triaged, low-risk auto-merge audited.
-3. **Phase 3 — Guest payments (current):** Stripe/tap-to-pay behind `payments_enabled`
-   (G5), order payment states, webhooks, staff comp/void flows.
+3. **Phase 3 — Guest payments + restaurant table QR ordering (current):** Stripe/tap-to-pay
+   behind `payments_enabled` (G5), order payment states, webhooks, staff comp/void flows,
+   plus Opentap restaurant table QR ordering (G9, #347–#356).
 
 ## Non-goals (MVP)
 
@@ -171,7 +194,7 @@ Phase 2 is complete when all of these are true on `main` and production:
 - Push notifications/websockets (polling is fine)
 - Guest accounts, social features, invasive/ad-tech analytics or per-person tracking
   (privacy-friendly aggregate funnel counts are allowed under G8)
-- Native apps, printing, offline mode, i18n
+- Native apps, receipt/kitchen printing, offline mode, i18n (printable table QR cards are in Phase 3 scope)
 - Charges for hosts or guests of any kind in the MVP
 - Storing guest PII beyond the optional display name and order note
 

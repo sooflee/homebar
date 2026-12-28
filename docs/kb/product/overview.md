@@ -116,4 +116,5 @@ in that module — no provider code, pay button, or secrets belong in the fronte
 ## Non-goals (MVP)
 
 Inventory counts, recipes/modifiers, tabs/tips/refunds, push notifications/websockets, guest
-accounts, native apps, printing, i18n.
+accounts, native apps, receipt/kitchen printing, offline mode, i18n (printable table QR cards
+are in Phase 3 scope).

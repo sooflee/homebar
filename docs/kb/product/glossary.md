@@ -25,7 +25,7 @@
 | **Agent runner** | `.github/scripts/agent-run.sh` — interchangeable adapter (`AGENT=deepseek` now, `claude` later, `opencode` optional). |
 | **Build workflow** | `.github/workflows/build.yml` — implements an approved spec and opens a PR. |
 | **KB** | This knowledge base under `docs/kb/`. |
-| **Goal** | A numbered objective `G1`–`G7` in `docs/GOALS.md` (human-owned), with success signals and tracked issues. |
+| **Goal** | A numbered objective `G1`–`G9` in `docs/GOALS.md` (human-owned), with success signals and tracked issues. |
 | **Knowledge graph** | `docs/kb/graph.json` — typed nodes (`goal:*`, `cap:*`, `issue:*`, `comp:*`, `decision:*`, `constraint:*`) and edges linking goals to capabilities/issues/components/decisions. Validated by `scripts/check_graph.py`. |
 | **Goal alignment check** | Agent review of every PR against `docs/GOALS.md` + the graph; outputs `aligned`/`needs_goal_confirmation`/`off_goal`, sets labels and a PR comment. |
 | **`goal:aligned`** | Label added when the alignment check judges the PR on goal. |
