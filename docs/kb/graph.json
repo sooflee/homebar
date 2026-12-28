@@ -1172,7 +1172,7 @@
     {
       "id": "decision:0016-throughput-levers",
       "type": "decision",
-      "label": "Throughput: WIP 5 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, flash review/alignment, daily Scout/UX",
+      "label": "Throughput: WIP 8 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, flash review/alignment, daily Scout/UX",
       "status": "accepted",
       "doc": "docs/kb/decisions/0016-throughput-levers.md"
     },
@@ -1799,6 +1799,24 @@
       "label": "Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void",
       "status": "accepted",
       "doc": "docs/kb/decisions/0025-phase-3-payments-design.md"
+    },
+    {
+      "id": "cap:staff-walkup-checkout",
+      "type": "capability",
+      "label": "Staff walk-up Checkout Session endpoint sharing the guest checkout helper (local stub, no live charges)",
+      "status": "done",
+      "paths": [
+        "src/checkout.py",
+        "src/routes_staff.py",
+        "tests/test_staff_checkout.py"
+      ]
+    },
+    {
+      "id": "issue:333",
+      "type": "issue",
+      "label": "Staff walk-up checkout-session endpoint (ADR 0025 slice 4)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/opentap/issues/333"
     },
     {
       "id": "cap:restaurant-table-ordering",
@@ -4194,6 +4212,46 @@
       "from": "constraint:no-live-payments",
       "to": "cap:payment-review-api",
       "rel": "constrains"
+    },
+    {
+      "from": "cap:staff-walkup-checkout",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:staff-walkup-checkout",
+      "to": "issue:333",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:stripe-payments",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "requires"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "constrains"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:333",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:333",
+      "to": "goal:staff-operations",
+      "rel": "serves"
     },
     {
       "from": "goal:party-ready-ordering",

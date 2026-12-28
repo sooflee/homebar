@@ -1,6 +1,6 @@
 # 0016 — Throughput levers: per-hot-path conflicts, WIP 5, caching, lighter review/alignment, daily Scout/UX
 
-**Status:** Accepted (2026-12-21)
+**Status:** Accepted (2026-12-21; `wip_limit` raised 5 → 8 on 2026-12-28)
 
 ## Context
 
