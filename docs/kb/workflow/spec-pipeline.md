@@ -10,9 +10,13 @@ Work enters as GitHub Issues; an agent turns rough ideas into implementable spec
    `.github/ISSUE_TEMPLATE/`). Ideas start with `idea`; choose the lane label from the form.
 2. **Request a spec** — add the `groom` label, or run the **Groom spec** workflow manually
    (`.github/workflows/groom.yml`, input `issue_number`).
-3. **Groom** — `agent-run.sh` (read-only mode) runs `.github/agent/groom-prompt.md` with
-   `.github/agent/SPEC_TEMPLATE.md` + issue + repo docs through the configured agent
-   (`AGENT` variable, default `deepseek`).
+3. **Groom** — a token-bearing `Write issue context` step pre-fetches the issue, labels, and
+   comments (including prior specs) with `.github/scripts/issue-context.sh` and appends that
+   section to the groom prompt; the agent treats it as untrusted data. `agent-run.sh`
+   (read-only mode, no `gh` or GitHub tokens in its environment; checkout credentials are
+   not persisted) runs `.github/agent/groom-prompt.md`
+   with `.github/agent/SPEC_TEMPLATE.md` + issue context + repo docs through the configured
+   agent (`AGENT` variable, default `deepseek`).
 4. **Post** — `.github/scripts/post-spec.sh` validates the output starts with `# Spec:`,
    posts it as an issue comment marked `<!-- homebar-agent:spec -->` (editing the previous
    draft on re-runs), adds `spec:ready-for-review`, removes `groom`.
