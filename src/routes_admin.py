@@ -30,11 +30,16 @@ from auth import (
     session_secret,
     utc_now,
 )
+from db import Database
 from deps import DbSession
 from payments import (
     PAYMENT_REVIEW_DETAIL_MAX,
+    currency_exponent,
     fetch_order_payment_states,
     fetch_payment_reviews,
+    is_supported_currency,
+    is_zero_decimal_currency,
+    menu_price_digest,
     payments_configured,
     resolve_payment_review,
 )
@@ -63,6 +68,13 @@ class PaymentReviewUpdateRequest(BaseModel):
     resolution_status: Any = None
 
 
+class PriceReentryRequest(BaseModel):
+    currency: Any = None
+    base_menu_version: Any = None
+    base_menu_digest: Any = None
+    prices: Any = None
+
+
 def _payment_review_json(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"],
@@ -78,9 +90,32 @@ def _payment_review_json(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _admin_bar_json(bar: dict[str, Any], request: Request) -> dict[str, Any]:
-    """Admin bar shape: public fields plus the server-side payments readiness flag."""
-    return {**bar_json(bar), "payments_configured": payments_configured(request)}
+def _admin_bar_json(
+    bar: dict[str, Any], request: Request, *, menu_digest: str
+) -> dict[str, Any]:
+    """Admin bar shape: public fields, re-entry state, and payments readiness."""
+    return {
+        **bar_json(bar),
+        "price_reentry_pending": bool(bar["price_reentry_pending"]),
+        "price_reentry_at": bar["price_reentry_at"],
+        "menu_version": bar["menu_version"],
+        "menu_digest": menu_digest,
+        "payments_configured": payments_configured(request),
+    }
+
+
+def _drinks_digest(drinks: list[dict[str, Any]]) -> str:
+    return menu_price_digest(
+        [{"drink_id": drink["id"], "price_cents": drink["price_cents"]} for drink in drinks]
+    )
+
+
+async def _bar_menu_digest(db: Database, bar_id: str) -> str:
+    drinks = await db.fetch_all(
+        "SELECT id, price_cents FROM drinks WHERE bar_id = ? ORDER BY id ASC",
+        (bar_id,),
+    )
+    return _drinks_digest(drinks)
 
 
 class ShiftCodeCreateRequest(BaseModel):
@@ -141,13 +176,15 @@ async def get_admin_bar(request: Request, db: DbSession) -> JSONResponse:
     if error is not None:
         return error
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode, "
+        "price_reentry_pending, price_reentry_at, menu_version "
         "FROM bars WHERE id = ?",
         (user["bar_id"],),
     )
     if bar is None:
         return JSONResponse({"detail": "Not authenticated"}, status_code=401)
-    return JSONResponse(_admin_bar_json(bar, request))
+    menu_digest = await _bar_menu_digest(db, user["bar_id"])
+    return JSONResponse(_admin_bar_json(bar, request, menu_digest=menu_digest))
 
 
 @router.patch("/bar", dependencies=[Depends(reject_non_utf8_json)])
@@ -197,6 +234,8 @@ async def update_admin_bar(
             or _CURRENCY_RE.fullmatch(currency) is None
         ):
             return JSONResponse({"detail": "Currency must be a 3-letter code"}, status_code=422)
+        if not is_supported_currency(currency):
+            return JSONResponse({"detail": "Unsupported currency"}, status_code=422)
         changes["currency"] = currency
     if "payments_enabled" in supplied:
         value = supplied["payments_enabled"]
@@ -205,20 +244,55 @@ async def update_admin_bar(
                 {"detail": "Payments enabled must be a boolean"}, status_code=422
             )
         changes["payments_enabled"] = int(value)
-    if changes.get("payments_enabled") == 1 and not payments_configured(request):
-        return JSONResponse(
-            {"detail": "Payments provider is not configured"}, status_code=409
-        )
 
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
-        "FROM bars WHERE id = ?",
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode, "
+        "price_reentry_pending, price_reentry_at, menu_version FROM bars WHERE id = ?",
         (user["bar_id"],),
     )
     if bar is None:
         return JSONResponse({"detail": "Not authenticated"}, status_code=401)
     if not changes:
-        return JSONResponse(_admin_bar_json(bar, request))
+        menu_digest = await _bar_menu_digest(db, user["bar_id"])
+        return JSONResponse(_admin_bar_json(bar, request, menu_digest=menu_digest))
+
+    current_currency = bar["currency"]
+    target_currency = changes.get("currency", current_currency)
+    if (
+        "currency" in changes
+        and target_currency != current_currency
+        and currency_exponent(target_currency) != currency_exponent(current_currency)
+    ):
+        if bar["payments_enabled"]:
+            return JSONResponse(
+                {
+                    "detail": (
+                        "Cross-exponent currency change is not allowed while payments "
+                        "are enabled"
+                    )
+                },
+                status_code=409,
+            )
+        changes["price_exponent_mode"] = "legacy_100"
+        changes["price_reentry_pending"] = 1
+
+    current_mode = bar["price_exponent_mode"] or "legacy_100"
+    target_mode = changes.get("price_exponent_mode", current_mode)
+    target_pending = changes.get("price_reentry_pending", bar["price_reentry_pending"])
+    if changes.get("payments_enabled") == 1:
+        if not is_supported_currency(target_currency):
+            return JSONResponse({"detail": "Unsupported currency"}, status_code=422)
+        if not payments_configured(request):
+            return JSONResponse(
+                {"detail": "Payments provider is not configured"}, status_code=409
+            )
+        if target_pending or (
+            is_zero_decimal_currency(target_currency) and target_mode != "minor_units"
+        ):
+            return JSONResponse(
+                {"detail": "Price re-entry is required before enabling payments"},
+                status_code=409,
+            )
 
     if "slug" in changes:
         conflict = await db.fetch_one(
@@ -228,20 +302,27 @@ async def update_admin_bar(
         if conflict is not None:
             return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
 
-    updated = {**bar, **changes}
+    assignments = [f"{column} = ?" for column in changes]
+    params: list[Any] = list(changes.values())
+    assignments.append("updated_at = ?")
+    params.append(utc_now())
+    where_guards = ["id = ?"]
+    params.append(user["bar_id"])
+    # Guard state-dependent writes against concurrent reentry/currency/enable changes.
+    if "currency" in changes or "payments_enabled" in changes:
+        where_guards.append("currency = ?")
+        params.append(bar["currency"])
+        where_guards.append("payments_enabled = ?")
+        params.append(bar["payments_enabled"])
+    if changes.get("payments_enabled") == 1:
+        where_guards.append("price_exponent_mode = ?")
+        params.append(bar["price_exponent_mode"])
+        where_guards.append("price_reentry_pending = ?")
+        params.append(bar["price_reentry_pending"])
     try:
-        await db.execute(
-            "UPDATE bars SET name = ?, tagline = ?, slug = ?, currency = ?, "
-            "payments_enabled = ?, updated_at = ? WHERE id = ?",
-            (
-                updated["name"],
-                updated["tagline"],
-                updated["slug"],
-                updated["currency"],
-                updated["payments_enabled"],
-                utc_now(),
-                user["bar_id"],
-            ),
+        updated_count = await db.execute(
+            f"UPDATE bars SET {', '.join(assignments)} WHERE {' AND '.join(where_guards)}",
+            tuple(params),
         )
     except Exception:
         if "slug" in changes and (
@@ -253,7 +334,218 @@ async def update_admin_bar(
         ):
             return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
         raise
-    return JSONResponse(_admin_bar_json(updated, request))
+    if updated_count == 0:
+        if "slug" in changes and (
+            await db.fetch_one(
+                "SELECT id FROM bars WHERE slug = ? AND id != ?",
+                (changes["slug"], user["bar_id"]),
+            )
+            is not None
+        ):
+            return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
+        return JSONResponse(
+            {"detail": "Bar was modified concurrently; refresh and retry"},
+            status_code=409,
+        )
+    fresh = await db.fetch_one(
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode, "
+        "price_reentry_pending, price_reentry_at, menu_version FROM bars WHERE id = ?",
+        (user["bar_id"],),
+    )
+    if fresh is None:
+        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
+    menu_digest = await _bar_menu_digest(db, user["bar_id"])
+    return JSONResponse(_admin_bar_json(fresh, request, menu_digest=menu_digest))
+
+
+@router.post("/bar/price-reentry", dependencies=[Depends(reject_non_utf8_json)])
+async def price_reentry(
+    payload: PriceReentryRequest, request: Request, db: DbSession
+) -> JSONResponse:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+
+    raw_currency = payload.currency
+    currency = raw_currency.strip().upper() if isinstance(raw_currency, str) else ""
+    if (
+        not isinstance(raw_currency, str)
+        or not is_utf8_encodable(currency)
+        or _CURRENCY_RE.fullmatch(currency) is None
+    ):
+        return JSONResponse({"detail": "Currency must be a 3-letter code"}, status_code=422)
+    if not is_supported_currency(currency):
+        return JSONResponse({"detail": "Unsupported currency"}, status_code=422)
+
+    base_version = payload.base_menu_version
+    if (
+        not isinstance(base_version, int)
+        or isinstance(base_version, bool)
+        or base_version < 0
+    ):
+        return JSONResponse(
+            {"detail": "base_menu_version must be a non-negative integer"}, status_code=422
+        )
+    base_digest = payload.base_menu_digest
+    if not isinstance(base_digest, str) or not base_digest:
+        return JSONResponse(
+            {"detail": "base_menu_digest must be a non-empty string"}, status_code=422
+        )
+
+    raw_prices = payload.prices
+    if not isinstance(raw_prices, list):
+        return JSONResponse({"detail": "prices must be a list"}, status_code=422)
+    prices: list[tuple[str, int]] = []
+    seen_ids: set[str] = set()
+    for entry in raw_prices:
+        if not isinstance(entry, dict):
+            return JSONResponse({"detail": "Invalid price manifest"}, status_code=422)
+        drink_id = entry.get("drink_id")
+        price_cents = entry.get("price_cents")
+        if (
+            not isinstance(drink_id, str)
+            or not drink_id
+            or not is_utf8_encodable(drink_id)
+            or not isinstance(price_cents, int)
+            or isinstance(price_cents, bool)
+            or price_cents < 0
+        ):
+            return JSONResponse({"detail": "Invalid price manifest"}, status_code=422)
+        if drink_id in seen_ids:
+            return JSONResponse(
+                {"detail": "Duplicate drink_id in price manifest"}, status_code=422
+            )
+        seen_ids.add(drink_id)
+        prices.append((drink_id, price_cents))
+
+    bar_id = user["bar_id"]
+    bar = await db.fetch_one(
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode, "
+        "price_reentry_pending, menu_version FROM bars WHERE id = ?",
+        (bar_id,),
+    )
+    if bar is None:
+        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
+
+    if (
+        bar["payments_enabled"]
+        and currency != bar["currency"]
+        and currency_exponent(currency) != currency_exponent(bar["currency"])
+    ):
+        return JSONResponse(
+            {
+                "detail": (
+                    "Cross-exponent currency change is not allowed while payments are enabled"
+                )
+            },
+            status_code=409,
+        )
+
+    drinks = await db.fetch_all(
+        "SELECT id, price_cents FROM drinks WHERE bar_id = ? ORDER BY id ASC",
+        (bar_id,),
+    )
+    current_digest = _drinks_digest(drinks)
+    if bar["menu_version"] != base_version:
+        return JSONResponse({"detail": "Menu version is stale"}, status_code=409)
+    if base_digest.strip().lower() != current_digest:
+        return JSONResponse({"detail": "Menu digest is stale"}, status_code=409)
+
+    current_ids = {drink["id"] for drink in drinks}
+    for drink_id, _price_cents in prices:
+        if drink_id not in current_ids:
+            return JSONResponse(
+                {"detail": "Unknown drink_id in price manifest"}, status_code=422
+            )
+    if len(seen_ids) != len(current_ids):
+        return JSONResponse({"detail": "Price manifest is incomplete"}, status_code=422)
+
+    manifest_digest = menu_price_digest(
+        [{"drink_id": drink_id, "price_cents": price_cents} for drink_id, price_cents in prices]
+    )
+    now = utc_now()
+    claim = f"reentry-claim-{uuid4().hex}"
+    event_id = uuid4().hex
+    current_mode = bar["price_exponent_mode"] or "legacy_100"
+    statements: list[tuple[str, tuple[Any, ...]]] = [
+        (
+            "UPDATE bars SET price_reentry_at = ? WHERE id = ? AND menu_version = ? "
+            "AND currency = ? AND payments_enabled = ? AND price_exponent_mode = ? "
+            "AND price_reentry_pending = ?",
+            (
+                claim,
+                bar_id,
+                base_version,
+                bar["currency"],
+                bar["payments_enabled"],
+                current_mode,
+                bar["price_reentry_pending"],
+            ),
+        )
+    ]
+    for drink_id, price_cents in prices:
+        statements.append(
+            (
+                "UPDATE drinks SET price_cents = ?, updated_at = ? "
+                "WHERE id = ? AND bar_id = ? "
+                "AND EXISTS (SELECT 1 FROM bars WHERE id = ? AND price_reentry_at = ?)",
+                (price_cents, now, drink_id, bar_id, bar_id, claim),
+            )
+        )
+    statements.extend(
+        [
+            (
+                "INSERT INTO price_reentry_events (id, bar_id, actor_admin_id, from_currency, "
+                "to_currency, base_menu_version, new_menu_version, price_count, price_digest, "
+                "created_at) "
+                "SELECT ?, ?, ?, ?, ?, ?, menu_version, ?, ?, ? FROM bars "
+                "WHERE id = ? AND price_reentry_at = ?",
+                (
+                    event_id,
+                    bar_id,
+                    user["id"],
+                    bar["currency"],
+                    currency,
+                    base_version,
+                    len(prices),
+                    manifest_digest,
+                    now,
+                    bar_id,
+                    claim,
+                ),
+            ),
+            (
+                "UPDATE bars SET currency = ?, price_exponent_mode = 'minor_units', "
+                "price_reentry_pending = 0, price_reentry_at = ?, updated_at = ? "
+                "WHERE id = ? AND price_reentry_at = ?",
+                (currency, now, now, bar_id, claim),
+            ),
+        ]
+    )
+    await db.batch(statements)
+
+    event = await db.fetch_one(
+        "SELECT id, new_menu_version FROM price_reentry_events WHERE id = ? AND bar_id = ?",
+        (event_id, bar_id),
+    )
+    if event is None:
+        return JSONResponse(
+            {"detail": "Menu changed during price re-entry; refresh and retry"},
+            status_code=409,
+        )
+    updated_bar = await db.fetch_one(
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode, "
+        "price_reentry_pending, price_reentry_at, menu_version FROM bars WHERE id = ?",
+        (bar_id,),
+    )
+    assert updated_bar is not None
+    return JSONResponse(
+        _admin_bar_json(
+            {**updated_bar, "menu_version": event["new_menu_version"]},
+            request,
+            menu_digest=manifest_digest,
+        )
+    )
 
 
 @router.post("/shift-codes", dependencies=[Depends(reject_non_utf8_json)])
