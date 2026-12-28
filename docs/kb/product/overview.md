@@ -2,7 +2,8 @@
 
 **Status:** Current (MVP scope; see `docs/PRD.md` for the full requirements)
 
-Opentap is an online drink-ordering app for home bars. A host (admin) runs a bar; guests
+Opentap is a restaurant table-ordering app for food and drinks. An operator (admin) runs a
+restaurant; guests scan table QR codes to order, and
 scan a QR code or open `/b/{slug}` on their phone, browse the menu, build a cart and submit an
 order without an account. Bartenders/servers work the live order queue from a shift-code
 session and keep the menu up to date. A few friends can each run their own bar from the same

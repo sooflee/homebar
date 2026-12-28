@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build scheduler for Homebar's agent pipeline.
+"""Build scheduler for Opentap's agent pipeline.
 
 Chooses which `spec:approved` issues to build next, respecting:
   * a WIP limit (running + queued builds, default from docs/kb/concurrency.json),
@@ -18,7 +18,7 @@ Usage:
   python3 .github/scripts/scheduler.py            # plan + dispatch
   python3 .github/scripts/scheduler.py --dry-run  # plan only, no mutations
 Requires: gh CLI authenticated (GH_TOKEN in Actions), GITHUB_REPOSITORY / GH_REPO env for API
-calls. Locally: `GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run`.
+calls. Locally: `GITHUB_REPOSITORY=sooflee/opentap python3 .github/scripts/scheduler.py --dry-run`.
 """
 
 from __future__ import annotations
