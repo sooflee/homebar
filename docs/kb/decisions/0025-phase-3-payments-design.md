@@ -98,12 +98,17 @@ migrations are additive and keep their contracts/backward compatibility:
   `reason`, `provider_event_id`, bounded `detail` (no PII/secrets), and `resolution_status`.
   It is written in the same atomic batch where possible (webhook finalize/transition,
   reconcile, expire failure), or immediately after the re-read for a comp/void race that
-  matched 0 rows. The partial unique open-row index includes `provider_event_id`, `order_id`,
-  and `payment_session_id` so distinct orders/sessions with the same `source`+`reason` never
-  collapse, while retries of the same incident dedupe; every mirror insert uses
-  `INSERT ... ON CONFLICT DO NOTHING` so a duplicate alert can never fail an atomic batch.
-  Tests cover two distinct orders in one bar producing the same `source`+`reason` and
-  asserting two open review rows. Webhook rows keep `payment_webhook_events.outcome =
+  matched 0 rows. Webhook mirror rows dedupe on a **non-partial** unique
+  `(bar_id, source, reason, provider_event_id)` (when provider_event_id IS NOT NULL) so a
+  Stripe retry after admin resolution/ignore never recreates an open alert; internal
+  non-webhook rows dedupe on the partial open-row key
+  `(bar_id, source, reason, COALESCE(order_id,''), COALESCE(payment_session_id,'')) WHERE
+  resolution_status='open' AND provider_event_id IS NULL`, so distinct orders/sessions with
+  the same `source`+`reason` never collapse while retries of the same open incident dedupe.
+  Every mirror insert uses `INSERT ... ON CONFLICT DO NOTHING` so a duplicate alert can
+  never fail an atomic batch. Tests cover two distinct orders in one bar producing the same
+  `source`+`reason` (two open rows) and a webhook replay after admin resolution/ignore
+  leaving the resolved row intact (no reopened alert). Webhook rows keep `payment_webhook_events.outcome =
   'needs_review'` for dedupe replay and also mirror into `payment_review_events`; all `open`
   rows are queryable/resolvable **admin-only** via the existing admin-session dependency
   (`_require_admin`, bar-scoped to `user["bar_id"]`; cross-bar 404) at
@@ -113,6 +118,32 @@ migrations are additive and keep their contracts/backward compatibility:
   is added.
 - Staff action metadata (reason/action) stays in #286's `payment_action_events` audit table;
   it does not reuse or collide with #281 `payment_events`.
+
+## Reconciliation with shipped #282 provider seam
+
+Issue #282 is also already shipped on `main`: `src/payments.py` has `StubPaymentProvider`,
+`PAYMENT_PROVIDER` / `PAYMENT_PROVIDER_SECRET` env settings (the stub resolves only when
+`HOMEBAR_LOCAL_DB` is set), `payments_configured(request)`, and `PATCH /api/admin/bar` wires
+the `payments_enabled` toggle with a computed `payments_configured` response flag
+(`tests/test_payments.py`, `tests/test_admin_bar.py`, `docs/kb/architecture/data-model.md`,
+`docs/kb/operations/environments.md`). This ADR keeps that seam rather than creating
+parallel settings:
+
+- Canonical env names remain the shipped `PAYMENT_PROVIDER` and
+  `PAYMENT_PROVIDER_SECRET`; the draft `PAYMENTS_PROVIDER` name is dropped. Provider values
+  are `stub` (shipped local/test `StubPaymentProvider`, provider id `stub`, only with
+  `HOMEBAR_LOCAL_DB` set + non-empty `PAYMENT_PROVIDER_SECRET`, no outbound calls) and
+  `stripe` (production `StripeProvider`, provider id `stripe`, requires
+  `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET` + valid `PUBLIC_BASE_URL`); unset/`disabled`
+  fails closed.
+- `payments_configured(request)` is extended to return true for a configured `stripe`
+  provider as well as the existing `stub` local/test path; the admin response flag and
+  fail-closed toggle behavior are retained. Existing #282 tests/KB/config stay valid, and
+  the follow-up slice updates them for Stripe secrets/webhooks, kill switch, and currency/
+  `confirm_price_reentry` handling. `payment_sessions.provider` stores `stripe` or `stub`
+  (never `mock`).
+- The admin toggle/kill-switch and currency-reentry changes in this ADR are extensions of
+  the shipped #282 endpoint, not a second toggle implementation.
 
 ## Proposed schema
 
@@ -140,7 +171,7 @@ CREATE TABLE IF NOT EXISTS payment_sessions (
   id TEXT PRIMARY KEY,
   bar_id TEXT NOT NULL REFERENCES bars(id) ON DELETE CASCADE,
   order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL CHECK (provider IN ('stripe', 'mock')),
+  provider TEXT NOT NULL CHECK (provider IN ('stripe', 'stub')),
   provider_session_id TEXT UNIQUE,             -- Stripe Checkout Session id
   provider_payment_intent_id TEXT,
   amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
@@ -190,13 +221,14 @@ CREATE TABLE IF NOT EXISTS payment_review_events (
   created_at TEXT NOT NULL,
   resolved_at TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_review_events_dedupe
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_review_events_provider_dedupe
+  ON payment_review_events(bar_id, source, reason, provider_event_id)
+  WHERE provider_event_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_review_events_open_dedupe
   ON payment_review_events(
-    bar_id, source, reason,
-    COALESCE(provider_event_id, ''), COALESCE(order_id, ''),
-    COALESCE(payment_session_id, '')
+    bar_id, source, reason, COALESCE(order_id, ''), COALESCE(payment_session_id, '')
   )
-  WHERE resolution_status = 'open';
+  WHERE resolution_status = 'open' AND provider_event_id IS NULL;
 CREATE INDEX IF NOT EXISTS idx_payment_review_events_open
   ON payment_review_events(bar_id, resolution_status, created_at);
 
@@ -327,7 +359,7 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
 - 503 if the provider is disabled/misconfigured or the kill switch is active.
 - Success response:
   `{"payment_session_id", "provider", "checkout_url", "expires_at", "amount_cents", "currency"}`
-  where `provider` is the active provider id (`stripe` or `mock`) matching the stored
+  where `provider` is the active provider id (`stripe` or `stub`) matching the stored
   `payment_sessions.provider`, and `payment_session_id` is the per-attempt
   `payment_sessions.id` (`uuid4().hex`) — **not** the order-level #281 `payments.id`.
   Stripe metadata stores `payment_session_id` and `order_id`; webhook metadata checks compare
@@ -591,9 +623,10 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
 - Enabling returns deterministic errors: **422** when the bar currency is unsupported (fix
   the setting first); **409** when the active payments provider is not configured for the
   environment or the kill switch is active (configuration/state conflict; production
-  `PAYMENTS_PROVIDER=stripe` requires `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and a
-  valid canonical-origin `PUBLIC_BASE_URL`; `PAYMENTS_PROVIDER=mock` in local/test/e2e
-  counts as configured), or when an existing zero-decimal bar / cross-exponent currency
+  `PAYMENT_PROVIDER=stripe` requires `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and a
+  valid canonical-origin `PUBLIC_BASE_URL`; `PAYMENT_PROVIDER=stub` with `HOMEBAR_LOCAL_DB`
+  set and a non-empty `PAYMENT_PROVIDER_SECRET` in local/test/e2e counts as configured via
+  the existing `payments_configured()` seam), or when an existing zero-decimal bar / cross-exponent currency
   change has not been confirmed via the explicit price re-entry confirmation flow
   (`{confirm_price_reentry: true}` flips `price_exponent_mode` to `minor_units` and records
   the audit). Toggling `payments_enabled` never changes `price_exponent_mode` by itself.
@@ -706,38 +739,40 @@ Exact names (only documented here; this ticket adds none):
 
 | Name | Kind | Purpose |
 |---|---|---|
+| `PAYMENT_PROVIDER` | Worker var | `stub` \| `stripe` \| `disabled`; default `disabled`, production `stripe`, `stub` (shipped #282 seam) only in local/test/e2e with `HOMEBAR_LOCAL_DB` set and a non-empty secret |
+| `PAYMENT_PROVIDER_SECRET` | Worker secret | Shipped #282 credential for the local/test `stub` provider; required non-empty for `stub`, never used for `stripe`, never logged/returned |
 | `STRIPE_SECRET_KEY` | Worker secret | Server-side Stripe API key (never exposed to the browser) |
 | `STRIPE_WEBHOOK_SECRET` | Worker secret | Webhook signing secret for `Stripe-Signature` verification |
-| `PAYMENTS_PROVIDER` | Worker var | `stripe` \| `mock` \| `disabled`; default `disabled`, production `stripe`, `mock` only in local/test with `HOMEBAR_LOCAL_DB` set |
 | `PAYMENTS_KILL_SWITCH` | Worker var | `1` blocks new checkout sessions (and queued order creation while a bar requires payments) |
 | `PAYMENTS_RECONCILE_MINUTES` | Worker var | Processing reconciliation + expire-retry cadence in minutes (default 15); invoked by the Cloudflare Cron Trigger/opportunistic read hook |
 | `PUBLIC_BASE_URL` | Worker var | Canonical origin used to build `success_url`/`cancel_url`; never trust the `Host` header |
 
 - No `STRIPE_PUBLISHABLE_KEY` and no Stripe.js in Phase 3 (hosted Checkout only).
 - Missing or invalid provider configuration fails closed with 503; production never falls
-  back to the `mock` provider. `MockProvider` counts as configured only in local/test/e2e
-  (`PAYMENTS_PROVIDER=mock` with `HOMEBAR_LOCAL_DB` set or an injected test provider), and
-  it satisfies the admin enable check there so the toggle flow is testable without Stripe
-  secrets.
+  back to `stub`. The shipped `StubPaymentProvider` counts as configured only in
+  local/test/e2e (`PAYMENT_PROVIDER=stub` with `HOMEBAR_LOCAL_DB` set + non-empty
+  `PAYMENT_PROVIDER_SECRET`, or an injected test provider), and satisfies the admin enable
+  check there so the toggle flow is testable without Stripe secrets.
 
-## Test-mode & mock-provider strategy
+## Test-mode & stub-provider strategy
 
 - Define a small provider interface with two implementations:
   - `StripeProvider`: direct HTTPS REST calls to Stripe (no Stripe SDK; Workers/Pyodide
     safe).
-  - `MockProvider`: deterministic local checkout URLs and locally signed test webhooks /
-    events; **no outbound network calls** and no real provider calls. Its webhook verifier
-    uses the same `Stripe-Signature` format with a fixed non-secret local signing value
-    (`PAYMENTS_PROVIDER=mock` is allowed only with `HOMEBAR_LOCAL_DB` set or an injected
-    test provider), so tests and Playwright can sign/send mock webhooks without any Stripe
-    secrets; `STRIPE_WEBHOOK_SECRET` is never required or read in mock mode, and the mock
-    secret is never accepted when `PAYMENTS_PROVIDER=stripe`.
-- CI, pytest, and Playwright e2e run only with `MockProvider` (`PAYMENTS_PROVIDER=mock` or an
+  - `StubPaymentProvider` (shipped #282, provider id `stub`): deterministic local checkout
+    URLs and locally signed test webhooks/events; **no outbound network calls** and no real
+    provider calls. Its webhook verifier uses the same `Stripe-Signature` format with a
+    fixed non-secret local signing value (`PAYMENT_PROVIDER=stub` is allowed only with
+    `HOMEBAR_LOCAL_DB` set + non-empty `PAYMENT_PROVIDER_SECRET` or an injected test
+    provider), so tests and Playwright can sign/send stub webhooks without any Stripe
+    secrets; `STRIPE_WEBHOOK_SECRET` is never required or read in stub mode, and the stub
+    secret is never accepted when `PAYMENT_PROVIDER=stripe`.
+- CI, pytest, and Playwright e2e run only with `StubPaymentProvider` (`PAYMENT_PROVIDER=stub` or an
   injected test provider). Unit tests cover signature verification with locally generated
   HMAC fixtures, replay/dedupe, idempotent checkout creation, amount/currency mismatch
   rejection, and comp/void transitions without network access.
-- Production never falls back to mock and makes no provider calls while
-  `payments_enabled = 0` (or `PAYMENTS_PROVIDER=disabled`).
+- Production never falls back to stub and makes no provider calls while
+  `payments_enabled = 0` (or `PAYMENT_PROVIDER=disabled`).
 
 ## Staff comp/void rules
 
@@ -776,7 +811,14 @@ Exact names (only documented here; this ticket adds none):
   order is also cancelled from `pending|accepted|preparing`, and any active payment in
   `creating|open|processing` becomes `cancelled` so a late success webhook records
   `needs_review`). `void` returns 409 when the order status is not
-  `pending|accepted|preparing`.
+  `pending|accepted|preparing|cancelled`. For a **legacy already-`cancelled` unpaid order**
+  (reachable before this ADR while #282 stub mode and PATCH cancel did not check payment
+  status), `/void` is the recovery path: it records the `payment_status='void'` transition
+  + `payment_action_events` audit and cancels/expires active payments without changing the
+  already-`cancelled` order status or duplicating `order_events`; tests cover this legacy
+  row. In the batch guards, `cancelled` is accepted only in that recovery case: the claim
+  insert/audit/ledger updates run while the order-status cancel/order_events statements
+  no-op because the order is already cancelled.
 - **Existing queue cancel path:** `PATCH /api/staff/orders/{order_id}`
   (`pending|accepted|preparing -> cancelled`) remains the queue's cancel action. For **every
   order with `payment_status = 'unpaid'` regardless of the current bar flag**, that cancel
@@ -822,8 +864,8 @@ Exact names (only documented here; this ticket adds none):
   `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET`, validates against Stripe test mode, and
   then enables `payments_enabled` / clears `PAYMENTS_KILL_SWITCH` (the rollout gate). The
   MVP `constraint:no-live-payments` stays active until that approval.
-- Agent PRs implement only against `MockProvider` and never touch production secrets or
-  configuration.
+- Agent PRs implement only against `StubPaymentProvider` and never touch production secrets
+  or configuration.
 
 ## Non-goals
 
@@ -837,7 +879,7 @@ Exact names (only documented here; this ticket adds none):
 ## Consequences
 
 - Implementation can proceed in small, independently testable slices using hosted Checkout
-  and the mock provider, with no frontend Stripe dependency.
+  and the stub provider, with no frontend Stripe dependency.
 - `orders` gains a `currency` snapshot and three new tables (`payment_sessions`,
   `payment_webhook_events`, `payment_review_events`); existing behavior while
   `payments_enabled = 0` is unchanged.
@@ -882,18 +924,23 @@ building if its current slice is narrower than this ADR:
    snapshot; extend `src/payments.py` to own the order-snapshot ledger helpers (create/ensure
    + shared guarded transition) while keeping existing #281 APIs/tests compatible; read
    fallback `COALESCE(orders.currency, bars.currency)` plus post-deploy NULL backfill test.
-2. **Provider interface + MockProvider + StripeProvider + config/kill switch + admin
-   toggle** — **#282**: provider seam (including signature verification/idempotency/
-   mismatch/replay helpers), config validation, `payments_enabled` toggle, and kill switch.
+2. **Provider extension on shipped #282 seam** — **#282**: retain `StubPaymentProvider`,
+   `PAYMENT_PROVIDER`/`PAYMENT_PROVIDER_SECRET`, `payments_configured()`, and admin toggle;
+   add `StripeProvider`, signature verification/idempotency/mismatch/replay helpers, Stripe
+   secret config, `PAYMENTS_KILL_SWITCH`, and extend `payments_configured`/existing tests/KB
+   (no parallel provider settings).
 3. **Order creation & acceptance gating** — **#281/#282**: `payments_enabled` order paths
    (unpaid vs zero-total vs not_required), order-keyed acceptance gate, zero-total cancel
    exemption.
-4. **Guest checkout session API + pay/status UI** — **#283 + #284**: checkout endpoint
-   (ensuring the #281 ledger row atomically from order snapshot, using
-   `payment_session_id` per attempt), creating/processing/stale-open recovery including
-   provider-response recording on cancelled rows, provider return + polling UI,
-   exponent-aware `formatMoney`/parser (GuestOrdersPage, MenuManager) with JPY/KRW tests;
-   **#287** adds deterministic mocked-provider Playwright coverage and the flag-off
+4. **Guest + staff walk-up checkout session API + pay/status UI** — **#283 + #284**:
+   guest checkout endpoint and the staff `POST /api/staff/orders/{order_id}/checkout-session`
+   endpoint sharing the same checkout helper (staff/admin auth, bar-scoping, cross-bar 404,
+   same amount/currency/idempotency/stale-open rules) — ensuring the #281 ledger row
+   atomically from order snapshot, using `payment_session_id` per attempt;
+   creating/processing/stale-open recovery including provider-response recording on
+   cancelled rows, provider return + polling UI, exponent-aware `formatMoney`/parser
+   (GuestOrdersPage, MenuManager) with JPY/KRW tests;
+   **#287** adds deterministic stub-provider Playwright coverage and the flag-off
    regression (and UI validation/screenshots per AGENTS.md rule 11).
 5. **Webhook endpoint** — **#285**: verify, dedupe, `payment_status` mapping (paid vs
    processing vs async success/failure/expired), atomic conditional state updates using the

@@ -103,8 +103,9 @@ no provider code or secrets exist yet).
   `price_exponent_mode` snapshots; see ADR 0025 for columns, indexes, state machines,
   API/webhook contracts, and idempotency rules.
 - Provider configuration is fail-closed via `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
-  `PAYMENTS_PROVIDER`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`. CI, pytest, and e2e use
-  only a network-free mock provider. No live money moves until the owner accepts ADR 0025,
+  `PAYMENT_PROVIDER`, `PAYMENT_PROVIDER_SECRET`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`.
+  CI, pytest, and e2e use only the network-free `stub` provider (`StubPaymentProvider`,
+  gated by `HOMEBAR_LOCAL_DB`). No live money moves until the owner accepts ADR 0025,
   validates Stripe test mode, and explicitly enables payments.
 - MVP UI shows prices and totals; if `payments_enabled` is off, no pay button.
 
