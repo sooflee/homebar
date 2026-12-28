@@ -89,7 +89,11 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
   toggles; switching to `minor_units` requires the admin-only full-menu
   `POST /api/admin/bar/price-reentry` manifest with `base_menu_version` (409/422 if stale/
   incomplete/foreign/duplicate, atomic update + `price_reentry_events` audit) and each order
-  snapshots the mode it was created under.
+  snapshots the mode it was created under. Admin `GET/PATCH /api/admin/bar` expose the
+  current `menu_version`, `menu_digest` (same canonical digest the reentry endpoint
+  verifies), `price_reentry_pending`, and `price_reentry_at` so clients can build a valid
+  reentry manifest; `PATCH /api/admin/bar` only writes the fields supplied or derived by
+  that request so a concurrent reentry completion is never clobbered.
 - Indexes: `idx_payment_sessions_order (order_id, created_at)`,
   `idx_payment_sessions_bar_status (bar_id, status)`, partial unique
   `idx_payment_sessions_one_active` (`WHERE status IN ('creating','open','processing')`),
@@ -104,9 +108,10 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
 The staff walk-up checkout-session endpoint and shared checkout helper shipped in issue #333
 (`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`).
 The Stripe provider adapter and reconcile/expire maintenance helpers landed in #331
-(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint). The guest checkout
-endpoint (#283), webhook route/state writes, admin payment-review UI, mixed-version
-NULL-backfill maintenance, and the price-reentry endpoint remain later slices.
+(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the price-reentry endpoint
+and currency-exponent guards are implemented in #338. The guest checkout endpoint (#283),
+webhook route/state writes, admin payment-review UI, and mixed-version NULL-backfill
+maintenance remain later slices.
 
 ## Conventions
 
