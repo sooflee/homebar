@@ -60,6 +60,16 @@ if git fetch -q origin main >/dev/null 2>&1; then
     fi
   fi
 fi
+# If a previous build already opened this PR, convert it back to draft before pushing so
+# standalone CI/Review/Alignment/Fix runs wait until build.yml's mark_ready job finishes.
+existing_pr="$(gh pr list --head "$branch" --state open --json number -q '.[0].number // ""')"
+if [ -n "$existing_pr" ]; then
+  is_draft="$(gh pr view "$existing_pr" --json isDraft -q .isDraft)"
+  if [ "$is_draft" != "true" ]; then
+    echo "open-pr: converting PR #$existing_pr back to draft during build"
+    gh pr ready "$existing_pr" --undo >/dev/null
+  fi
+fi
 git push --force-with-lease origin "HEAD:refs/heads/${branch}" >/dev/null
 
 # 2. Publish screenshots to the asset branch (keeps binaries out of main)
@@ -171,7 +181,7 @@ print("\n".join(out))
 PY
 
 # 4. Create or update the PR
-existing_pr="$(gh pr list --head "$branch" --state open --json number -q '.[0].number // ""')"
+existing_pr="${existing_pr:-$(gh pr list --head "$branch" --state open --json number -q '.[0].number // ""')}"
 if [ -n "$existing_pr" ]; then
   gh pr edit "$existing_pr" --body-file "$body_file" >/dev/null
   pr_url="$(gh pr view "$existing_pr" --json url -q .url)"

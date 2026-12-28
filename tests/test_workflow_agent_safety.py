@@ -755,13 +755,29 @@ def test_agent_prs_open_draft_and_become_ready_after_build_loop() -> None:
 
 def test_build_inline_review_and_alignment_use_fast_review_harness() -> None:
     jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
-    review1 = _step_block(_steps(jobs["publish"]), "Review loop round 1 (fresh reviewer)")
-    review2 = _step_block(_steps(jobs["update_review"]), "Review loop round 2 (fresh reviewer)")
-    for block in (review1, review2):
-        assert "vars.AGENT_REVIEW || vars.AGENT" in block
-        assert "vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL" in block
-    alignment = _step_block(
-        _steps(jobs["alignment"]), "Goal alignment check (goals + knowledge graph)"
+    for job_name in ("publish", "update_review"):
+        job = jobs[job_name]
+        assert "AGENT: ${{ vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}" in job
+        assert "AGENT_MODEL: ${{ vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}" in job
+        # The installer step must inherit the same role harness as the review step.
+        installer = _step_block(_steps(job), "Install agent CLI")
+        assert "AGENT:" not in _env_keys(installer)
+    alignment = jobs["alignment"]
+    assert "AGENT: ${{ vars.AGENT_ALIGNMENT || vars.AGENT || 'deepseek' }}" in alignment
+    assert "AGENT_MODEL: ${{ vars.AGENT_MODEL_ALIGNMENT || vars.AGENT_MODEL }}" in alignment
+    installer = _step_block(_steps(alignment), "Install agent CLI")
+    assert "AGENT:" not in _env_keys(installer)
+
+
+def test_existing_ready_pr_is_re_drafted_before_build_push() -> None:
+    open_pr = (SCRIPTS / "open-pr.sh").read_text(encoding="utf-8")
+    assert 'gh pr ready "$existing_pr" --undo' in open_pr
+    assert open_pr.index('gh pr ready "$existing_pr" --undo') < open_pr.index(
+        'git push --force-with-lease'
     )
-    assert "vars.AGENT_ALIGNMENT || vars.AGENT" in alignment
-    assert "vars.AGENT_MODEL_ALIGNMENT || vars.AGENT_MODEL" in alignment
+
+
+def test_mark_ready_uses_writer_token_so_workflows_run() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    step = _step_block(_steps(jobs["mark_ready"]), "Mark PR ready for review")
+    assert "GH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN || github.token }}" in step

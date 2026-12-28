@@ -386,6 +386,8 @@ jobs:
     env:
       # Token-bearing job: never import modules/shadow binaries from the untrusted workspace.
       PYTHONSAFEPATH: "1"
+      AGENT: ${{ vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -477,8 +479,6 @@ jobs:
         id: review
         env:
           GH_TOKEN: ${{ github.token }}
-          AGENT: ${{ vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}
-          AGENT_MODEL: ${{ vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}
           AGENT_MODE: read
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -804,6 +804,8 @@ jobs:
       pull-requests: write
     env:
       PYTHONSAFEPATH: "1"
+      AGENT: ${{ vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -894,8 +896,6 @@ jobs:
       - name: Review loop round 2 (fresh reviewer)
         env:
           GH_TOKEN: ${{ github.token }}
-          AGENT: ${{ vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}
-          AGENT_MODEL: ${{ vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}
           AGENT_MODE: read
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -916,6 +916,8 @@ jobs:
       pull-requests: write
     env:
       PYTHONSAFEPATH: "1"
+      AGENT: ${{ vars.AGENT_ALIGNMENT || vars.AGENT || 'deepseek' }}
+      AGENT_MODEL: ${{ vars.AGENT_MODEL_ALIGNMENT || vars.AGENT_MODEL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -947,8 +949,6 @@ jobs:
       - name: Goal alignment check (goals + knowledge graph)
         env:
           GH_TOKEN: ${{ github.token }}
-          AGENT: ${{ vars.AGENT_ALIGNMENT || vars.AGENT || 'deepseek' }}
-          AGENT_MODEL: ${{ vars.AGENT_MODEL_ALIGNMENT || vars.AGENT_MODEL }}
           AGENT_MODE: read
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -981,7 +981,9 @@ jobs:
     steps:
       - name: Mark PR ready for review
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Use the writer PAT so the ready_for_review event triggers standalone workflows;
+          # fall back to github.token when the optional secret is unset.
+          GH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN || github.token }}
           PR_BRANCH: agent/issue-${{ github.event.issue.number || inputs.issue_number }}
         run: |
           pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$PR_BRANCH" --state open --json number -q '.[0].number // ""')"
