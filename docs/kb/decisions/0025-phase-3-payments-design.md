@@ -209,6 +209,7 @@ CREATE TABLE IF NOT EXISTS payment_sessions (
   expire_next_attempt_at TEXT,
   expire_first_failed_at TEXT,
   expire_last_error_code TEXT,
+  create_claim_token TEXT NOT NULL,
   idempotency_key TEXT UNIQUE,
   checkout_url TEXT,
   expires_at TEXT,
@@ -303,6 +304,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_sessions_one_succeeded
   ON payment_sessions(order_id) WHERE status = 'succeeded';
 CREATE INDEX IF NOT EXISTS idx_payment_webhook_events_order ON payment_webhook_events(order_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_webhook_events_bar ON payment_webhook_events(bar_id, created_at);
+
+-- Trigger-enforced menu revision so old-Worker/raw SQL menu edits cannot bypass it.
+CREATE TRIGGER IF NOT EXISTS trg_drinks_menu_version_ai AFTER INSERT ON drinks
+BEGIN UPDATE bars SET menu_version = menu_version + 1 WHERE id = NEW.bar_id; END;
+CREATE TRIGGER IF NOT EXISTS trg_drinks_menu_version_au AFTER UPDATE ON drinks
+BEGIN
+  UPDATE bars SET menu_version = menu_version + 1 WHERE id = OLD.bar_id;
+  UPDATE bars SET menu_version = menu_version + 1
+    WHERE id = NEW.bar_id AND NEW.bar_id != OLD.bar_id;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_drinks_menu_version_ad AFTER DELETE ON drinks
+BEGIN UPDATE bars SET menu_version = menu_version + 1 WHERE id = OLD.bar_id; END;
+CREATE TRIGGER IF NOT EXISTS trg_categories_menu_version_ai AFTER INSERT ON categories
+BEGIN UPDATE bars SET menu_version = menu_version + 1 WHERE id = NEW.bar_id; END;
+CREATE TRIGGER IF NOT EXISTS trg_categories_menu_version_au AFTER UPDATE ON categories
+BEGIN
+  UPDATE bars SET menu_version = menu_version + 1 WHERE id = OLD.bar_id;
+  UPDATE bars SET menu_version = menu_version + 1
+    WHERE id = NEW.bar_id AND NEW.bar_id != OLD.bar_id;
+END;
+CREATE TRIGGER IF NOT EXISTS trg_categories_menu_version_ad AFTER DELETE ON categories
+BEGIN UPDATE bars SET menu_version = menu_version + 1 WHERE id = OLD.bar_id; END;
 ```
 
 Notes:
@@ -329,11 +352,13 @@ Notes:
   calculations therefore use `COALESCE(orders.currency, bars.currency)` (never return/format
   NULL or 500), and an idempotent follow-up backfill (scheduled reconcile/on-access guarded
   update after the Worker deploy) fills remaining NULL rows. The same mixed-version window
-  applies to `orders.price_exponent_mode`: old-Worker order inserts leave it NULL, so reads
-  use `COALESCE(orders.price_exponent_mode, bars.price_exponent_mode, 'legacy_100')` and
-  the follow-up backfill fills NULL rows from the bar's mode (falling back to
-  `legacy_100`). Tests insert an order with the old NULL shape for both columns during the
-  window and assert `COALESCE` fallbacks and later backfill.
+  applies to `orders.price_exponent_mode`: old-Worker order inserts leave it NULL, which
+  must be treated as `legacy_100` regardless of the current bar mode (reads use
+  `COALESCE(orders.price_exponent_mode, 'legacy_100')`; never fall back to the mutable bar
+  mode, which could reinterpret a historical order after the bar switches). The follow-up
+  backfill fills NULL rows with `legacy_100`. Tests insert an order with the old NULL shape
+  for both columns during the window, including while the bar is `minor_units`, and assert
+  the historical order renders/uses `legacy_100` and is backfilled to it.
 - `idx_payment_sessions_one_active` prevents two concurrent open Checkout Sessions for one order;
   `idx_payment_sessions_one_succeeded` guarantees at most one succeeded payment per order.
 - `payment_webhook_events.provider_event_id` is `UNIQUE` so Stripe retries are deduplicated.
@@ -467,12 +492,18 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   concurrent request that loses the `idx_payment_sessions_one_active` race re-reads the active row
   and returns **202** with `Retry-After` (never a 500 or a missing `checkout_url`, and no
   parallel provider create). If the `creating` row's lease is older than 60s (crashed/timeout
-  request), the request conditionally claims it (`UPDATE payment_sessions SET updated_at = now WHERE
-  id = ? AND status = 'creating' AND updated_at <= now - 60s`); the winner re-drives the
-  provider with the same `Idempotency-Key`, and the loser returns **202** with `Retry-After`.
-  An in-progress Stripe idempotency-key error is retryable with backoff. The provider
-  response write **always records `provider_session_id`, `checkout_url`, and `expires_at`**
-  on this row and never leaves a non-payable row stuck in `creating`:
+  request), the request conditionally claims it (`UPDATE payment_sessions SET updated_at =
+  now, create_claim_token = fresh_token WHERE id = ? AND status = 'creating' AND
+  updated_at <= now - 60s`) and only a 1-row update wins the lease; each insert/claim
+  rotates `create_claim_token` (uuid4). The winner re-drives the provider with the same
+  `Idempotency-Key`, and the loser returns **202** with `Retry-After`. Provider response
+  writes are **lease-owned**: they require `create_claim_token = this_request_token` (or
+  `status = 'cancelled'` only for attaching provider bookkeeping to a staff-cancelled row
+  without reopening it); a stale prior-lease response that matches 0 rows must re-read and
+  return 202/409, never overwrite a newer lease's `open`/session id. An in-progress Stripe
+  idempotency-key error is retryable with backoff. The provider response write **always
+  records `provider_session_id`, `checkout_url`, and `expires_at`** on this row and never
+  leaves a non-payable row stuck in `creating`:
   `UPDATE payment_sessions SET provider_session_id = ?, checkout_url = ?, expires_at = ?,
   status = CASE WHEN status = 'creating' AND <order still unpaid/active AND bar
   payments_enabled=1> THEN 'open' WHEN status = 'creating' THEN 'cancelled' ELSE status END,
@@ -482,7 +513,8 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   WHEN <pending expire set> THEN now ELSE expire_next_attempt_at END,
   expire_first_failed_at = CASE WHEN <pending expire set> THEN NULL ELSE
   expire_first_failed_at END, expire_last_error_code = CASE WHEN <pending expire set> THEN
-  NULL ELSE expire_last_error_code END, updated_at = ? WHERE id = ? AND status IN
+  NULL ELSE expire_last_error_code END, updated_at = ? WHERE id = ? AND
+  (create_claim_token = this_request_token OR status = 'cancelled') AND status IN
   ('creating','cancelled')` (a `succeeded` row is never modified/expired). To avoid stuck
   sessions, an order that became paid/comped/void/cancelled/served or a disabled bar while
   the provider call was in flight transitions the `creating` row to `cancelled` and arms the
@@ -498,7 +530,8 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   that existing session (do **not** expire the healthy winner's session); if payment is
   `processing` return 409. Tests cover a staff comp/void race, an order-cancel/disable race
   during provider create, both returning 409 with no stuck `creating` row and expire retry
-  armed. On a
+  armed; a stale prior-lease response matching 0 rows cannot overwrite the new lease and
+  returns 202/409. On a
   definitive provider error mark it `failed`. Only after the provider definitively reports
   failure (or the key is no longer retryable) may `creating` move to `failed` to allow a
   fresh payment row.
@@ -547,8 +580,8 @@ Existing order JSON responses (`GET /api/bars/{slug}/orders[/{id}]`,
   order's totals with the currency it was created in (even after a bar currency change);
   tests cover an order created before and after a currency change.
 - `price_exponent_mode` — the order's `orders.price_exponent_mode` snapshot, returned with
-  the safe fallback `COALESCE(orders.price_exponent_mode, bars.price_exponent_mode,
-  'legacy_100')` for mixed-version NULL rows; tests cover the snapshot, fallback, and
+  the safe fallback `COALESCE(orders.price_exponent_mode, 'legacy_100')` for mixed-version
+  NULL rows (never the current bar mode); tests cover the snapshot, fallback, and
   historical orders rendering under their original mode after the bar switches modes.
 - `payment_state` — the active payment's `payment_sessions.status` (`creating|open|processing|
   succeeded|failed|expired|cancelled`) or `null` when no payment row exists, so the guest
@@ -591,9 +624,12 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     stays `unpaid` so the guest can retry or staff can comp/void.
   - `checkout.session.expired` → payment `open|processing -> expired`; the order stays
     `unpaid`.
-  - Any other event type, already-terminal payment no-op, or amount/currency mismatch that
-  matches a Homebar payment/order → record the event with `outcome = 'ignored'` (or
-  `needs_review` for a late settlement success in the state machines) and mutate nothing.
+  - Unknown/unsupported event types are **never persisted** and always return 2xx no-op
+    (even if their object matches a session); see parser reconciliation below.
+  - For the supported event types above, an already-terminal payment no-op or
+    amount/currency mismatch that matches a Homebar payment/order → record the event with
+    `outcome = 'ignored'` (or `needs_review` for a late settlement success/conflict) and
+    mutate nothing.
 - **Event → payment lookup:** resolve the Homebar payment solely by
   `payment_sessions.provider_session_id = event.data.object.id` (bar-scoped). If
   `metadata.payment_session_id`/`metadata.order_id` is present and disagrees with that matched row,
@@ -601,10 +637,12 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   mutation: `outcome = 'needs_review'` for a settlement-success event (funds may have been
   captured) and `outcome = 'ignored'` for non-success events. Only a provider object id that
   maps to no session/order is an unmatched event (below).
-- **Unmatched events:** if a valid-signature event cannot be matched to a Homebar payment
-  or order (for example an unknown event type or another Stripe account object), return 2xx
-  without persisting it — there is no `bar_id` to satisfy `payment_webhook_events.bar_id NOT NULL`,
-  and an ignorable event must never become a 5xx. `payment_webhook_events.bar_id` stays `NOT NULL`.
+- **Unmatched events:** an unknown/unsupported event type (after valid signature) or a
+  supported event whose provider object id maps to no Homebar session/order (e.g. another
+  Stripe account object) returns 2xx without persisting any row — there is no trusted
+  `bar_id`/session to persist against, and an ignorable event must never become a 5xx.
+  `payment_webhook_events.bar_id` stays `NOT NULL`. Supported events only persist when the
+  provider object id resolves to a bar-scoped `payment_sessions` row.
 - Return 2xx for valid-signature duplicate or unknown/unmatched events (no state change),
   400 for invalid/expired signatures or malformed payloads, 413 for oversized bodies, and
   503 when the webhook secret or provider is not configured. **Shipped parser reconciliation:**
@@ -631,8 +669,9 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      `processed`, so a processing event that did apply still replays as processed even if a
      later success supersedes it). Also compute and persist `review_reason` in the same
      insert so every `base_outcome='needs_review'` row has a deterministic non-null reason
-     (constraint above): metadata mismatch → `metadata_mismatch`; amount/currency mismatch →
-     `amount_currency_mismatch`; conflicting #281 ledger → `ledger_conflict`; any other
+     (constraint above), with precedence metadata mismatch → `metadata_mismatch`; conflicting
+     #281 ledger (status/amount/currency/event) → `ledger_conflict`; provider amount/currency
+     mismatch vs session → `amount_currency_mismatch`; any other
      settlement success (valid settlement OR possible lost race/comp-void race) gets the
      fallback `late_settlement`. If that settlement's marker succeeds (`transition_applied
      = 1`) the final outcome is `processed` and no mirror is inserted; if the marker stays 0
@@ -688,11 +727,15 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      including the `payment_sessions` UPDATE, is gated on `EXISTS (SELECT 1 FROM
      payment_webhook_events WHERE id = new_event_id AND transition_applied = 1)` plus
      metadata agreement, so a metadata mismatch or lost guard can never move the session.
-     For settlement success the guard also requires a
-     ledger-compatible #281 row: `NOT EXISTS (SELECT 1 FROM payments p WHERE
+     For settlement success the guard also requires a ledger-compatible #281 row (authoritative
+     money snapshot is `payment_sessions.amount_cents`/`currency`, derived from the order
+     snapshot): `NOT EXISTS (SELECT 1 FROM payments p WHERE
      p.order_id = payment_sessions.order_id AND p.bar_id = payment_sessions.bar_id AND
-     (p.status != 'unpaid' OR EXISTS (SELECT 1 FROM payment_events pe JOIN payments p2 ON
-     p2.id = pe.payment_id WHERE p2.order_id = p.order_id AND pe.status = 'paid')))`.
+     (p.status != 'unpaid' OR p.amount_cents != payment_sessions.amount_cents OR
+     upper(p.currency) != upper(payment_sessions.currency) OR EXISTS (SELECT 1 FROM
+     payment_events pe JOIN payments p2 ON p2.id = pe.payment_id WHERE
+     p2.order_id = p.order_id AND pe.status = 'paid')))`. An unpaid ledger row with
+     mismatched amount/currency is a `ledger_conflict` (needs_review, no mutation).
      Per-statement predicates differ: the **marker UPDATE and the `payment_sessions`
      UPDATE** use the pre-update source-status set plus amount/currency/order-unpaid and
      duplicate/ledger predicates; **subsequent `orders` and #281 ledger statements do not
@@ -808,29 +851,33 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     cannot flip `price_exponent_mode` with a bare boolean flag. Admin-only bar-scoped
     `POST /api/admin/bar/price-reentry` accepts `{currency, base_menu_version, prices:
     [{drink_id, price_cents}, ...]}` where `price_cents` are explicit integer minor units
-    for the target currency and `base_menu_version` is the `bars.menu_version` the admin
-    viewed. **Every menu mutation — including staff-session category/drink create/update/
-    delete endpoints in `src/routes_staff.py`, not only admin edits — increments
-    `bars.menu_version` in the same atomic batch**, so concurrent staff price changes
-    invalidate an in-flight manifest. In **one atomic transaction/batch** the server
+    for the target currency, `base_menu_version`/`base_menu_digest` are the
+    `bars.menu_version` and SHA-256 digest of the complete current drink price list the
+    admin viewed. **DB triggers on `drinks`/`categories` INSERT/UPDATE/DELETE increment
+    `bars.menu_version` in the database itself**, so every mutation — staff-session edits in
+    `src/routes_staff.py`, admin edits, and even old-Worker SQL during the
+    migration-before-deploy window that does not know the column — bumps the version
+    without relying on application code. In **one atomic transaction/batch** the server
     verifies: target currency is supported; if `payments_enabled = 1`, changing to a
     currency in a **different exponent group** is rejected 409 (same guard as PATCH;
     cross-exponent changes require disable → re-entry → re-enable); `base_menu_version`
-    still equals `bars.menu_version`; the manifest covers **every** drink for the bar
-    exactly once with no foreign/duplicate ids (stale version/incomplete/duplicate/foreign
-    → 409/422 with no writes). It then updates all `drinks.price_cents` from the manifest,
-    sets `bars.currency`/`price_exponent_mode = 'minor_units'`,
-    `bars.price_reentry_pending = 0`, `bars.price_reentry_at = now`, increments
-    `bars.menu_version`, and inserts a `price_reentry_events` audit row (`actor_admin_id`,
-    from/to currency, base/new menu version, price count, SHA-256 digest of the submitted
+    equals `bars.menu_version` **and** the server-computed current menu digest equals
+    `base_menu_digest`; the manifest covers **every** drink for the bar exactly once with
+    no foreign/duplicate ids (stale version/digest/incomplete/duplicate/foreign → 409/422
+    with no writes). It then updates all `drinks.price_cents` from the manifest (the
+    triggers bump `menu_version` once per row), sets `bars.currency`/
+    `price_exponent_mode = 'minor_units'`, `bars.price_reentry_pending = 0`,
+    `bars.price_reentry_at = now`, and inserts a `price_reentry_events` audit row
+    (`actor_admin_id`, from/to currency, base/new menu version read from `bars` after the
+    trigger updates in the same transaction, price count, SHA-256 digest of the submitted
     price list, time) in that same atomic batch. Enabling payments on an existing zero-decimal bar or after a
     cross-exponent currency change returns 409 until that completed re-entry exists
     (`price_exponent_mode='minor_units'` and `price_reentry_pending=0`). Tests cover
-    incomplete/duplicate/foreign/stale-version manifests rejected without writes, a
-    concurrent/admin **and staff-session menu edit** bumping `menu_version` so the stale
-    manifest is rejected, valid full manifest atomically updates every price + mode +
-    pending flag + audit row, enabled cross-exponent target 409, and enable blocked until
-    completion.
+    incomplete/duplicate/foreign/stale-version/stale-digest manifests rejected without
+    writes, concurrent/admin/staff-session menu edits and an **old-Worker-style raw SQL**
+    drink update/delete bumping `menu_version` (trigger-enforced) and invalidating the
+    manifest, valid full manifest atomically updates every price + mode + pending flag +
+    audit row, enabled cross-exponent target 409, and enable blocked until completion.
   - Table-driven tests cover every allowed code, all listed denied codes, and unknown
     codes, and assert Stripe `unit_amount`/`amount` equals `total_cents` for allowed codes
     (no implicit ×100 for exponent-0 currencies).
@@ -844,8 +891,9 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   is the persisted bar/order value (not `payments_enabled`); `legacy_100`
   preserves today's `/100` behavior, while `minor_units` uses the currency-exponent allowlist
   (`JPY` 500 → `¥500`). Bar payloads/API responses expose `price_exponent_mode`; order
-  responses expose the order snapshots `orders.currency` + `orders.price_exponent_mode`, and
-  order views use those snapshots rather than the current bar values.
+  responses expose the order snapshots `orders.currency` + `orders.price_exponent_mode`
+  (NULL legacy rows resolve to `legacy_100`), and order views use those snapshots rather
+  than the current bar values.
   Every existing money/order display caller must be migrated to the shared
   `{ mode }` helpers: `frontend/src/pages/GuestOrdersPage.tsx` (remove duplicate hard-coded
   `/100` `formatPrice`; order/item totals use order snapshots `currency` +
@@ -1117,6 +1165,13 @@ Follow-up specs must include fail-before/pass-after coverage for at least:
 - **Leases/races:** stale `open` expiry recovery and concurrent stale-open checkouts,
   `creating` 60s lease claim/re-drive with `202` + `Retry-After` losers, in-flight comp/void
   vs provider create returning 409, and webhook/checkout/comp-void races above.
+- **Runtime kill switch:** with `PAYMENTS_KILL_SWITCH=1`, new checkout sessions and
+  payments-enabled order creation return 503, disabled-bar order creation still works, and
+  webhooks still reconcile existing payments; clearing the switch restores both.
+- **Webhook transport:** route returns 413 for oversized bodies, 503 when the webhook secret
+  or provider is not configured, 400 for malformed JSON/UTF-8/signature/expired timestamp,
+  and 2xx no-op for unknown/unmatched valid-signature events; tests assert bodies/secrets
+  are never logged.
 - **Webhook auth/unmatched:** a valid-signature event of a known or unknown type whose
   provider session/order maps to no Homebar row returns 2xx and creates zero
   `payment_webhook_events`/`payment_review_events` rows; malformed-signature/JSON still

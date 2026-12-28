@@ -1,14 +1,17 @@
 # Phase 3 payments — production readiness and exit review
 
 **Status:** Planned / live mode blocked by #280 acceptance and #283 checkout API (issue
-#288, serves G5 + G7); #281/#282/#284/#285/#286/#287 are shipped/closed.
+#288, serves G5 + G7); coding for #281/#282/#284/#285/#286/#287 has merged (graph issue
+nodes remain open while their capability nodes are done).
 
 ## Status
 
 Phase 3 guest payments are **not live**. #280 (ADR 0025) is proposed awaiting owner
-acceptance and #283 (guest checkout payment API) remains open; #281 ledger/state machine,
-#282 stub provider seam/admin toggle, #284 payment UI, #285 webhook verification core, #286
-comp/void actions, and #287 e2e/flag-off work are shipped/closed. Real payments remain an
+acceptance and #283 (guest checkout payment API) remains open; merged work covers #281
+ledger/state machine, #282 stub provider seam/admin toggle, #284 payment UI, #285 webhook
+verification core, #286 comp/void actions, and #287 e2e/flag-off work (their graph issue
+nodes stay `open` per the tracking convention while capability nodes are `done`). Real
+payments remain an
 MVP non-goal until the human owner explicitly approves Phase 3 and live mode. The production
 defaults stay:
 
@@ -26,14 +29,16 @@ Every dependency must be closed (merged and verified) before go-live gates can b
 
 - #280 — Phase 3 payments design ADR — **open**: proposed in
   `docs/kb/decisions/0025-phase-3-payments-design.md`, awaiting owner acceptance
-- #281 — payments table + state machine — **shipped/closed**
-- #282 — provider config seam + admin toggle — **shipped/closed** (extended by ADR follow-up)
+- #281 — payments table + state machine — **merged** (`cap:payments-persistence` done)
+- #282 — provider config seam + admin toggle — **merged** (`cap:payments-config` done;
+  extended by ADR follow-up)
 - #283 — guest checkout API — **open** (remaining implementation slice)
-- #284 — guest pay/status UI — **closed**
-- #285 — verified webhook — **closed** (verification core shipped; route/state-write slice
-  follows ADR 0025)
-- #286 — staff comp/void actions — **shipped/closed** (extensions per ADR 0025)
-- #287 — payment e2e + flag-off regression — **closed**
+- #284 — guest pay/status UI — **merged** (`cap:payment-display` done)
+- #285 — verified webhook — **merged** (verification core; route/state-write slice follows
+  ADR 0025)
+- #286 — staff comp/void actions — **merged** (`cap:payment-actions` done; extensions per
+  ADR 0025)
+- #287 — payment e2e + flag-off regression — **merged**
 
 ## Go-live gates
 

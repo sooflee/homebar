@@ -70,7 +70,8 @@ does **not** yet migrate:
   applied migrations).
 - `bars.price_exponent_mode` (`legacy_100` default | `minor_units`), `bars.price_reentry_at`,
   `bars.price_reentry_pending` (cross-exponent reentry required flag), `bars.menu_version`
-  (bumped by every staff/admin menu mutation), and `orders.price_exponent_mode` — persisted
+  (trigger-enforced bump on every drinks/categories mutation, including raw/old-Worker SQL),
+  and `orders.price_exponent_mode` — persisted
   money display/parser mode so display semantics do not change when `payments_enabled`
   toggles; switching to `minor_units` requires the admin-only full-menu
   `POST /api/admin/bar/price-reentry` manifest with `base_menu_version` (409/422 if stale/
