@@ -10,11 +10,11 @@ it points to stay where they are.
 |---|---|---|
 | Goals | [`docs/GOALS.md`](../GOALS.md) + [goals-and-graph.md](goals-and-graph.md) | Human-owned goals (G1–G9), phases, Phase 2 definition of done, non-goals; how the knowledge graph connects them |
 | Goals | [graph.json](graph.json) | Machine-readable knowledge graph (nodes/edges) validated by `scripts/check_graph.py` |
-| Product | [product/overview.md](product/overview.md) | What Opentap is, roles, core flows, payments-later status |
+| Product | [product/overview.md](product/overview.md) | What Opentap is, roles, core flows, current Phase 3 payment status |
 | Product | [product/glossary.md](product/glossary.md) | Shared terms (bar, slug, guest token, shift code, spec, lane, repro gate, …) |
 | Architecture | [architecture/system-overview.md](architecture/system-overview.md) | Pages → Functions → Worker → D1 topology, repo layout |
 | Architecture | [architecture/data-model.md](architecture/data-model.md) | Tables, conventions, migrations |
-| Architecture | [architecture/auth-model.md](architecture/auth-model.md) | Auth model: admin + staff sessions current; guest tokens planned |
+| Architecture | [architecture/auth-model.md](architecture/auth-model.md) | Auth model: admin + staff sessions and guest tokens implemented; payment provider seam |
 | Workflow | [workflow/spec-pipeline.md](workflow/spec-pipeline.md) | Idea → groom → spec review → `spec:approved` |
 | Workflow | [workflow/build-pipeline.md](workflow/build-pipeline.md) | Build workflow: agent → checks → repro gate → PR |
 | Workflow | [workflow/parallel-development.md](workflow/parallel-development.md) | Parallel-safe structure, scheduler, WIP limit, conflict locks, hot paths, priorities |
@@ -89,11 +89,18 @@ Canonical documents (not duplicated here):
   0023). The golden path is the full single-bar party rehearsal on a newly created bar (host
   signup → shift code → staff menu management → guest order → staff serves → guest status →
   admin history) on Chromium and WebKit.
+- Phase 3 (in progress): guest payments slices shipped for ledger (#281), stub/provider seam
+  (#282/#331), guest payment-status display (#284), staff comp/void actions (#286), payment e2e +
+  flag-off regression (#287), schema (#330), snapshots/acceptance (#332), staff
+  checkout-session (#333), admin payment reviews API (#335), money mode (#336), and price
+  reentry (#338); remaining #283/#334/#337/#339. Restaurant table QR ordering (G9, #347–#356) is also in progress.
+  Payments stay off (`payments_enabled = 0`, provider env unset) until owner approval.
 - Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
   a `Goals:` header from `docs/GOALS.md`).
 - Build pipeline: implemented (scheduler → agent → `make check` → repro gate → Playwright
   validation → PR with screenshots → review loop → goal alignment → Merge gate auto-merges
-  low-risk PRs; med/high stay human).
+  `risk:low` and small non-protected `risk:med` PRs with `agent:reviewed` + `goal:aligned` +
+  all checks green; high/oversized/protected stay human).
 - Parallel development: domain router slots (`src/routes_*.py`), auto-routed pages
   (`frontend/src/pages/`), timestamped migrations, and a WIP/conflict/hot-path
   **Scheduler** (`docs/kb/concurrency.json`). Specs run when the scheduler dispatches them.

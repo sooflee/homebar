@@ -111,11 +111,13 @@ mutations.
 
 ## 4. What is not automatic yet
 
-- **Auto-rebase / update branch** on PRs when `main` moves, and a GitHub merge queue are not
-  wired yet; `shared_overlap_paths` conflicts are resolved manually/on rebase for now.
-- **Auto-merge** is still off (decision 0004).
-- **Agent PRs still don't get separate CI check runs** (GITHUB_TOKEN recursion guard); the
-  build workflow itself runs `make check`, repro gate, e2e, and alignment.
+- **GitHub merge queue / required-check branch protection** is not wired yet; Conflict
+  repair auto-merges `main` into open PR branches and resolves markers (decision 0019).
+- **Auto-merge** is handled by the Merge gate for `risk:low` and small non-protected
+  `risk:med` PRs with `agent:reviewed` + `goal:aligned` + all checks green (decision 0015);
+  `risk:high`, oversized, protected-path, or blocking-label PRs stay human.
+- **Agent PRs opened with `GITHUB_TOKEN`** may need workflow approval unless the
+  `AGENT_PUSH_TOKEN` secret is configured (see [build-pipeline.md](build-pipeline.md)).
 
 ## 5. Merge gate serialization and graph resolver
 

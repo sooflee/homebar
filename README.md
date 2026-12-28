@@ -105,7 +105,7 @@ merging), playbooks, and command cheat sheet.
    swaps the label to `spec:ready-for-review`. You edit/skim, then add `spec:approved`.
 4. `spec:approved` queues the spec. The **Scheduler** workflow
    (`.github/scripts/scheduler.py`, config `docs/kb/concurrency.json`) dispatches
-   `.github/workflows/build.yml` within a WIP limit (5, configurable in `docs/kb/concurrency.json`), locking predicted files
+   `.github/workflows/build.yml` within a WIP limit (8, configurable in `docs/kb/concurrency.json`), locking predicted files
    (`Touches:` + `In scope` + graph paths) against open PRs and other builds, serializing hot
    paths, and honoring `priority:p0`/`priority:p1`; blocked specs get `blocked:conflict`.
    The agent implements the spec, the harness runs `make check`, the **repro gate** (the new
