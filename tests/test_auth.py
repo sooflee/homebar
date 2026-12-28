@@ -128,6 +128,7 @@ def test_signup_creates_bar_and_admin_and_sets_session_cookie(
         "tagline": "",
         "currency": "USD",
         "payments_enabled": False,
+        "price_exponent_mode": "legacy_100",
     }
     assert "password_hash" not in response.text
     assert SIGNUP["password"] not in response.text

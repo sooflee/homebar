@@ -101,6 +101,7 @@ def test_public_menu_returns_bar_categories_and_drinks(
             "tagline": "Cocktails at home",
             "currency": "USD",
             "payments_enabled": False,
+            "price_exponent_mode": "legacy_100",
         },
         "categories": [{"id": "cat-1", "name": "Classics", "sort_order": 0}],
         "drinks": [
@@ -252,7 +253,9 @@ def test_public_menu_is_scoped_to_bar_and_exposes_no_private_fields(
     assert response.status_code == 200
     body = response.json()
     assert body["bar"]["payments_enabled"] is True
-    assert set(body["bar"]) == {"slug", "name", "tagline", "currency", "payments_enabled"}
+    assert set(body["bar"]) == {
+        "slug", "name", "tagline", "currency", "payments_enabled", "price_exponent_mode"
+    }
     assert [c["id"] for c in body["categories"]] == ["cat-1"]
     assert [d["id"] for d in body["drinks"]] == ["d-1"]
     assert "Other Bar" not in response.text
@@ -260,3 +263,19 @@ def test_public_menu_is_scoped_to_bar_and_exposes_no_private_fields(
     assert "admin@example.com" not in response.text
     assert "secret-hash" not in response.text
     assert "shift-hash" not in response.text
+
+
+def test_public_menu_includes_persisted_price_exponent_mode(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'JPY', price_exponent_mode = 'minor_units' "
+            "WHERE id = 'bar-1'"
+        )
+    )
+
+    body = client.get("/api/bars/my-bar").json()
+
+    assert body["bar"]["price_exponent_mode"] == "minor_units"

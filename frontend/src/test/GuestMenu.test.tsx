@@ -1177,4 +1177,27 @@ describe('GuestMenu money modes', () => {
     const confirmation = await screen.findByRole('status', { name: 'Order confirmation' })
     expect(confirmation.textContent).toContain('Total: ¥5')
   })
+
+  it('treats a missing order snapshot mode field as legacy_100', async () => {
+    installMenuFetch(yenMenuPayload, {
+      id: 'order-1',
+      status: 'pending',
+      total_cents: 500,
+      currency: 'JPY',
+    })
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="yen-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'Yen Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Sake' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const confirmation = await screen.findByRole('status', { name: 'Order confirmation' })
+    expect(confirmation.textContent).toContain('Total: ¥5')
+  })
 })

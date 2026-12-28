@@ -113,6 +113,7 @@ async def fetch_public_menu(db: Database, slug: str) -> dict[str, Any] | None:
             "tagline": bar["tagline"],
             "currency": bar["currency"],
             "payments_enabled": bool(bar["payments_enabled"]),
+            "price_exponent_mode": bar.get("price_exponent_mode") or "legacy_100",
         },
         "categories": [category_json(row) for row in categories],
         "drinks": [drink_json(row) for row in drinks],

@@ -1930,6 +1930,38 @@ describe('StaffQueuePage money modes', () => {
     expect(legacyCard?.textContent).toContain('$12.00')
   })
 
+  it('treats NULL or missing order snapshot mode as legacy_100 in the queue', async () => {
+    const nullModeOrder = createOrder({
+      id: 'order-null-mode',
+      guest_name: 'Null Mode Guest',
+      currency: 'JPY',
+      price_exponent_mode: null,
+      total_cents: 500,
+    })
+    const missingModeOrder = createOrder({
+      id: 'order-missing-mode',
+      guest_name: 'Missing Mode Guest',
+      currency: 'JPY',
+      total_cents: 500,
+    })
+    delete (missingModeOrder as { price_exponent_mode?: unknown }).price_exponent_mode
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(yenMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [nullModeOrder, missingModeOrder] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const nullCard = (await screen.findByText('Null Mode Guest')).closest('li')
+    expect(nullCard?.textContent).toContain('¥5')
+    expect(nullCard?.textContent).not.toContain('¥500')
+    const missingCard = screen.getByText('Missing Mode Guest').closest('li')
+    expect(missingCard?.textContent).toContain('¥5')
+    expect(missingCard?.textContent).not.toContain('¥500')
+  })
+
   it('renders minor_units JPY prices and totals in the walk-up order form', async () => {
     installFetch((url, method) => {
       if (url === '/api/staff/me') return jsonResponse(yenMe)

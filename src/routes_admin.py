@@ -115,7 +115,8 @@ async def get_admin_bar(request: Request, db: DbSession) -> JSONResponse:
     if error is not None:
         return error
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
+        "FROM bars WHERE id = ?",
         (user["bar_id"],),
     )
     if bar is None:
@@ -184,7 +185,8 @@ async def update_admin_bar(
         )
 
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
+        "FROM bars WHERE id = ?",
         (user["bar_id"],),
     )
     if bar is None:

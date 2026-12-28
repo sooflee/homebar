@@ -44,7 +44,6 @@ type Bar = {
   name: string
   tagline: string
   currency: string
-  price_exponent_mode?: MoneyMode | null
   payments_enabled: boolean
 }
 

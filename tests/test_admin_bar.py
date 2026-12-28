@@ -99,7 +99,7 @@ def test_get_admin_bar_returns_session_bar_without_private_fields(
     assert response.json() == {**signup["bar"], "payments_configured": False}
     assert set(response.json()) == {
         "id", "slug", "name", "tagline", "currency", "payments_enabled",
-        "payments_configured",
+        "price_exponent_mode", "payments_configured",
     }
     assert "payments_configured" not in signup["bar"]
     assert isinstance(response.json()["payments_enabled"], bool)
@@ -167,7 +167,8 @@ def test_patch_bar_updates_fields_and_public_menu_reflects_slug_change(
     assert response.status_code == 200
     assert response.json() == {"id": bar_id, "slug": "new-bar", "name": "New Bar",
                                "tagline": "Cocktails", "currency": "EUR",
-                               "payments_enabled": False, "payments_configured": False}
+                               "payments_enabled": False, "price_exponent_mode": "legacy_100",
+                               "payments_configured": False}
     row = _bar_row(db, bar_id)
     assert (row["name"], row["tagline"], row["slug"], row["currency"]) == (
         "New Bar", "Cocktails", "new-bar", "EUR"
@@ -177,7 +178,8 @@ def test_patch_bar_updates_fields_and_public_menu_reflects_slug_change(
     menu = client.get("/api/bars/new-bar")
     assert menu.status_code == 200
     assert menu.json()["bar"] == {"slug": "new-bar", "name": "New Bar", "tagline": "Cocktails",
-                                  "currency": "EUR", "payments_enabled": False}
+                                  "currency": "EUR", "payments_enabled": False,
+                                  "price_exponent_mode": "legacy_100"}
 
 
 def test_patch_bar_partial_update_and_ignores_uneditable_fields(

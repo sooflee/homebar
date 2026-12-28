@@ -134,4 +134,3 @@ export function paymentStatusLabel(status: string): string {
 }
 
 // Backwards-compatible alias for existing callers; prefer formatMoney for new code.
-export const formatPrice = formatMoney
