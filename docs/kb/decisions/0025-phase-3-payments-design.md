@@ -120,6 +120,7 @@ CREATE TABLE IF NOT EXISTS payment_webhook_events (
   order_id TEXT REFERENCES orders(id) ON DELETE CASCADE,
   provider_event_id TEXT UNIQUE,               -- unique for webhook dedupe
   event_type TEXT NOT NULL,
+  payment_status TEXT,                         -- Stripe session.payment_status (normalized transition input)
   amount_cents INTEGER,
   currency TEXT,
   outcome TEXT NOT NULL CHECK (outcome IN
@@ -156,7 +157,9 @@ Notes:
 - `payment_webhook_events.provider_event_id` is `UNIQUE` so Stripe retries are deduplicated.
 - Existing #281 `payments`/`payment_events` stay in place; only the additive
   `payment_sessions`, `payment_webhook_events`, `orders.currency`, and
-  `schema_migrations` objects are new.
+  `schema_migrations` objects are new here. #286 owns the separate
+  `payment_action_events` DDL (`id`, `bar_id`, `order_id`, `action`, `from_status`,
+  `to_status`, `actor_role`, `reason`, `created_at` with bar/order indexes).
 - All IDs are `uuid4().hex`; timestamps are UTC ISO-8601 ending in `Z`.
 
 ## State machines
@@ -227,7 +230,9 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
 - 422 if the bar/order currency is unsupported.
 - 503 if the provider is disabled/misconfigured or the kill switch is active.
 - Success response:
-  `{"payment_id", "provider": "stripe", "checkout_url", "expires_at", "amount_cents", "currency"}`.
+  `{"payment_id", "provider", "checkout_url", "expires_at", "amount_cents", "currency"}`
+  where `provider` is the active provider id (`stripe` or `mock`) matching the stored
+  `payment_sessions.provider`.
 - Derives `amount_cents` from `orders.total_cents` and `currency` from the order/bar
   snapshot; creates (or reuses) a single open Checkout Session for the order. Retries while
   an existing session is `open` and unexpired return that same session.
@@ -336,9 +341,12 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   matches a Homebar payment/order → record the event with `outcome = 'ignored'` (or
   `needs_review` for a late settlement success in the state machines) and mutate nothing.
 - **Event → payment lookup:** resolve the Homebar payment solely by
-  `payment_sessions.provider_session_id = event.data.object.id` (bar-scoped); verify
-  `metadata.payment_id`/`metadata.order_id` if present match that row and its bar. An
-  unknown or mismatched object is an unmatched event (below), never trusted for lookup.
+  `payment_sessions.provider_session_id = event.data.object.id` (bar-scoped). If
+  `metadata.payment_id`/`metadata.order_id` is present and disagrees with that matched row,
+  the event is still persisted under the matched session's `bar_id`/`order_id` with no state
+  mutation: `outcome = 'needs_review'` for a settlement-success event (funds may have been
+  captured) and `outcome = 'ignored'` for non-success events. Only a provider object id that
+  maps to no session/order is an unmatched event (below).
 - **Unmatched events:** if a valid-signature event cannot be matched to a Homebar payment
   or order (for example an unknown event type or another Stripe account object), return 2xx
   without persisting it — there is no `bar_id` to satisfy `payment_webhook_events.bar_id NOT NULL`,
@@ -351,17 +359,23 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   (LocalDatabase uses `cursor.rowcount`; D1 uses per-statement result change metadata) with
   tests for both adapters (existing callers ignore the return value). Webhook handling then
   runs **one** `batch_changes` per event:
-  1. `INSERT OR IGNORE INTO payment_webhook_events (..., provider_event_id, outcome='received')`
-     with a fresh event id. An insert count of 0 means this provider event already exists:
-     if its stored `outcome` is final (`processed`/`ignored`/`needs_review`), return 2xx
-     no-op; if it is still `received` (prior delivery crashed before outcome finalize),
-     skip all mutation statements and finalize that row from its stored event type +
-     whether the payment_sessions/orders state already matches the event's transition
-     (settlement success with session `succeeded` + order `paid` → `processed`, proving
-     the crashed batch won; a non-applied event → `needs_review`/`ignored` per step 3).
-     The initial batch was atomic so mutations either all committed with the `received`
-     row or none did; replay never re-applies them and never misclassifies a committed
-     transition as `ignored`. Guards below also make concurrent duplicates no-ops.
+  1. `INSERT INTO payment_webhook_events (..., provider_event_id, event_type, payment_status,
+     outcome='received') ... ON CONFLICT(provider_event_id) DO NOTHING` (never `INSERT OR
+     IGNORE`, which would also swallow NOT NULL/CHECK violations) with a fresh event id.
+     Persist the normalized `payment_status` from the Checkout Session so
+     `checkout.session.completed` with `paid` vs `unpaid` is unambiguous on replay. An insert
+     count of 0 means this provider event already exists: if its stored `outcome` is final
+     (`processed`/`ignored`/`needs_review`), return 2xx no-op; if it is still `received`
+     (prior delivery crashed before outcome finalize), skip all mutation statements and
+     finalize that row from its stored `event_type` + `payment_status` and whether the
+     payment_sessions/orders state already matches that normalized transition (settlement
+     success with session `succeeded` + order `paid` → `processed`, proving the crashed batch
+     won; a non-applied event → `needs_review`/`ignored` per step 3). Tests cover a crash
+     between the batch and outcome update for both `completed` variants (`paid` and
+     `unpaid`). The initial batch was atomic so mutations either all committed with the
+     `received` row or none did; replay never re-applies them and never misclassifies a
+     committed transition as `ignored`. Guards below also make concurrent duplicates
+     no-ops.
   2. Conditional payment update uses the **transition-source set** in SQL, not one stale
      pre-read status: `open→processing`, `open|processing→succeeded`, `open|processing→failed`,
      `open→expired`, with `amount_cents = ? AND upper(currency) = ?` (normalize Stripe's
@@ -441,6 +455,10 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     (no implicit ×100 for exponent-0 currencies).
 - In the implementation follow-up, frontend `formatMoney` must become currency-exponent
   aware (using `Intl.NumberFormat` / minor-unit exponents) instead of hard-coding `/100`.
+  `frontend/src/pages/GuestOrdersPage.tsx` currently defines a duplicate hard-coded `/100`
+  `formatPrice`; that slice removes it and reuses the shared exponent-aware helper for order
+  and item totals, with a JPY test asserting `¥500` renders for `500` (and `money.test.ts`
+  covers zero-decimal formatting).
 
 ## Idempotency & webhook security
 
@@ -507,18 +525,29 @@ Exact names (only documented here; this ticket adds none):
 
 - Future endpoints: `POST /api/staff/orders/{order_id}/comp` and
   `POST /api/staff/orders/{order_id}/void`; both require `payment_status = 'unpaid'`
-  (otherwise 409). Run **one** guarded `batch_changes` call containing: (a) the conditional
-  order write `UPDATE orders SET payment_status = ? WHERE id = ? AND bar_id = ? AND
-  payment_status = 'unpaid'`; (b) active session cancel `UPDATE payment_sessions SET
-  status = 'cancelled' ... WHERE order_id = ? AND status IN ('creating','open','processing')
-  AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? AND payment_status = <target>)`;
-  (c) the guarded `payment_action_events` insert with the same order-target predicate; and
-  (d) when a #281 `payments` row exists, update `payments.status` to comped/void and append
-  its `payment_events` status row guarded on the order update. Inspect the batch's
-  change counts **after** commit: if the order update matched 0, no other statement applied;
-  re-read the order/payment and return 409 if already paid/comped/void, or record
+  (otherwise 409). Run **one** guarded `batch_changes` call: (a) claim insert
+  `INSERT INTO payment_action_events (id = fresh action_event_id, ...) SELECT ... WHERE
+  EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'
+  [AND for void: status IN ('pending','accepted','preparing')])
+  AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?)` — this unique id
+  is the proof marker for this request; every later statement is gated on
+  `EXISTS (SELECT 1 FROM payment_action_events WHERE id = action_event_id)`;
+  (b) `UPDATE orders SET payment_status = <target>, updated_at = ? WHERE id = ? AND bar_id = ?
+  AND payment_status = 'unpaid' [AND for void: status IN ('pending','accepted','preparing')]
+  AND EXISTS (... action_event_id)`; (c) void's order cancel (`UPDATE orders SET status =
+  'cancelled'` plus the `order_events` audit row); (d) active session cancel
+  `UPDATE payment_sessions SET status = 'cancelled' ... WHERE order_id = ? AND status IN
+  ('creating','open','processing') AND EXISTS (... action_event_id)` (never cancel a
+  `succeeded` session); and (e) when a #281 `payments` row exists, conditional
+  `UPDATE payments SET status = <target> WHERE order_id = ? AND bar_id = ? AND status =
+  'unpaid' AND EXISTS (... action_event_id)` plus its `payment_events` status insert
+  (`SELECT ... FROM payments WHERE ... status = <target> AND EXISTS (... action_event_id)
+  AND NOT EXISTS` the status row). Inspect the batch's change counts **after** commit: if
+  the claim insert matched 0, no other statement applied; re-read the order/payment and return
+  409 if already paid/comped/void/cancelled/status-ineligible/duplicate action, or record
   `needs_review` if a settlement webhook won the race (never overwrite a terminal `paid`
-  order or cancel a succeeded payment). Add a race test for webhook-success vs comp/void.
+  order or cancel a succeeded payment). Add race tests for webhook-success vs comp/void,
+  duplicate comp/void, and void vs concurrent status advance to `served`.
 - Any active staff session (`bartender` or `server`) or admin may comp an `unpaid` order
   (`unpaid → comped`; the order stays active in the queue) or void it (`unpaid → void`; the
   order is also cancelled from `pending|accepted|preparing`, and any active payment in
@@ -553,9 +582,10 @@ Exact names (only documented here; this ticket adds none):
   with `total_cents > 0` is rejected with 409 and deferred to a refund follow-up. Zero-total
   orders are created `paid` with no payment row and no money moved, so they are **exempt**:
   staff may cancel them via the existing PATCH cancel path (`payment_status` stays `paid`).
-- Every comp/void appends a `payment_action_events` row (`actor_role`, action, reason,
-  outcome) and is bar-scoped (cross-bar looks like 404); when a #281 `payments` row exists,
-  the same batch also updates its status and appends the corresponding `payment_events` row.
+- Every comp/void appends one `payment_action_events` row (`from_status`, `to_status`,
+  `actor_role`, action, bounded reason, timestamp; DDL owned by #286) and is bar-scoped
+  (cross-bar looks like 404); when a #281 `payments` row exists, the same batch also updates
+  its status and appends the corresponding `payment_events` row.
 
 ## Rollout & human gates
 

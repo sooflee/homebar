@@ -73,11 +73,11 @@ Free today: `bars.payments_enabled = 0`, orders are created with `payment_status
 'not_required'`. Prices (`price_cents`), totals (`total_cents`), and payment status are
 modeled now so a payment provider (Stripe / tap-to-pay) can be added later behind the flag.
 The Phase 3 design is **proposed** in
-[ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, proposed
-`payments`/`payment_events` schema, webhooks, comp/void, mock-provider tests, human rollout
-gate); the additive #281 payments persistence migration (`payments`/`payment_events`) is
-already shipped, while no provider code or secrets exist yet — see `docs/PRD.md` "Payments
-(designed now, wired later)".
+[ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, additive
+`payment_sessions`/`payment_webhook_events` schema on the shipped #281
+`payments`/`payment_events` ledger, webhooks, comp/void, mock-provider tests, human rollout
+gate); the #281 payments persistence migration is already shipped, while no provider code or
+secrets exist yet — see `docs/PRD.md` "Payments (designed now, wired later)".
 
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
 cents + currency as `$12.50` (or `Free` for 0; `formatMoneyAmount` formats the exact amount
