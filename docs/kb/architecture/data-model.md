@@ -15,7 +15,7 @@ corresponding specs ship)
 | `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
 | `drinks` | Menu items | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, timestamps |
 | `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, `table_id` (optional, SET NULL; issue #350), timestamps |
-| `tables` | Dining tables with per-table QR tokens (issue #350) | `id`, `bar_id` (CASCADE), `label`, `qr_token` (unique), `is_active` (0/1), timestamps |
+| `tables` | Dining tables with per-table QR tokens (issues #348/#350) | `id`, `bar_id` (CASCADE), `label` (unique per bar), `qr_token` (unique), `is_active` (0/1), timestamps |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
 | `payment_action_events` | Payment comp/void audit trail (issue #286; never stores guest tokens or names) | `id`, `bar_id` (CASCADE), `order_id` (CASCADE), `action` (`comp`\|`void`), `from_status`, `to_status`, `actor_role` (`bartender`\|`server`\|`admin`), `reason` (trimmed, 0–200 chars), `created_at` |
@@ -111,11 +111,14 @@ The staff walk-up checkout-session endpoint and shared checkout helper shipped i
 checkout-session endpoint shipped in issue #283 (`POST
 /api/bars/{slug}/orders/{order_id}/checkout-session` in `src/routes_public.py`).
 The Stripe provider adapter and reconcile/expire maintenance helpers landed in #331
-(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the admin price-reentry
-endpoint and currency-exponent guards are implemented in #338; the admin payment-review API
-is implemented in #335. The public webhook route/state writes (#334), staff comp/void
-provider-session expiry/extensions (#337), admin payment-review/settings UI (#339), and
-mixed-version NULL-backfill maintenance remain later slices.
+(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the admin
+price-reentry endpoint and currency-exponent guards are implemented in #338; the admin
+payment-review API is implemented in #335; staff comp/void extensions (void order
+cancellation, session-expiry arming, legacy cancelled recovery, and settlement-race
+review mirroring) are implemented in #337 (`src/payments.py`, `src/routes_staff.py`).
+The public webhook route/state writes (#334), staff/admin comp/void UI controls, admin
+payment-reentry/settings UI (#339), and mixed-version NULL-backfill maintenance remain
+later slices.
 
 ## Conventions
 
@@ -164,16 +167,28 @@ mixed-version NULL-backfill maintenance remain later slices.
   `(bar_id, idempotency_key)` is idempotent, duplicate `provider_event_id` per bar is rejected,
   and `create_payment` calls with `payments_enabled = 0` fail 409 without touching orders. No
   provider calls, secrets, or guest PII.
-- **Payment actions (issue #286):** staff/admin `POST /api/staff/orders/{id}/payment`
+- **Payment actions (issues #286/#337):** staff/admin `POST /api/staff/orders/{id}/payment`
   (`{action: "comp"|"void", reason?}`) accepts only `unpaid → comped` and `unpaid → void`
   via `src/payments.py`'s `record_order_payment_action`; every other transition returns 409
   without writes. One atomic batch claims a unique `payment_action_events` row (guarded by
-  the order being `unpaid` and having no prior action), updates the order using that exact
-  claim id, cancels active `payment_sessions`, and — when a #281 `payments` row exists —
-  mirrors the status and appends the matching `payment_events` row. `void` also cancels the
-  order from `pending|accepted|preparing` and appends one `order_events` `cancelled` row
-  (accepting already-`cancelled` orders as the legacy recovery path without duplicating the
-  event). No payment provider is called and `paid → void`/refunds are out of scope.
+  the order being `unpaid`, having no prior action, and no conflicting #281 `payments` row
+  or target `payment_events` row), updates the order using that exact claim id, cancels
+  active `payment_sessions`, and — when a #281 `payments` row exists — mirrors the status
+  and appends the matching `payment_events` row. Active `payment_sessions`
+  (`creating|open|processing`) become `cancelled`; only an `open` session with a non-empty
+  `provider_session_id` arms `provider_expire_pending = 1` with `expire_attempts = 0`,
+  `expire_next_attempt_at = now`, and cleared failure fields (a `creating` row whose
+  in-flight provider response arrives later has the session id attached and expiry armed;
+  `succeeded` rows are never mutated). `void` also cancels the order from
+  `pending|accepted|preparing` and appends one `order_events` `cancelled` row (accepting
+  already-`cancelled` orders as the legacy recovery path without duplicating the event).
+  When the claim insert matches 0 rows and the lost race was a settlement on a non-zero
+  total order (order/ledger `paid` or a `succeeded` session, no prior action event), the
+  helper mirrors a `payment_review_events` row (`source='comp_void'`, `reason='settlement_race'`,
+  order/succeeded-session ids) via idempotent `ON CONFLICT DO NOTHING` dedupe and returns
+  409; it never overwrites a terminal `paid` order or cancels a `succeeded` session.
+  Duplicate-action and status-advance races return 409 without a review row or writes. No
+  payment provider is called by comp/void and `paid → void`/refunds are out of scope.
 - **Guest checkout sessions (issue #283, ADR 0025 slice 4):**
   `POST /api/bars/{slug}/orders/{order_id}/checkout-session` in `src/routes_public.py`
   accepts only JSON `{"guest_token": "..."}` (client amount/currency/price/status fields are
@@ -247,11 +262,19 @@ mixed-version NULL-backfill maintenance remain later slices.
   multi-statement writes: D1's `batch()` / `LocalDatabase.execute_many` (one transaction;
   any failure rolls the whole batch back).
 
-## Table QR ordering (issue #350)
+## Table QR ordering (issues #348/#350)
 
 `migrations/202612281400_issue-350_tables.sql` adds `tables` (`id`, `bar_id`, `label`,
 `qr_token` unique, `is_active`, timestamps) and a nullable `orders.table_id` (`SET NULL`) with
-`idx_orders_table`. Public routes resolve a table's `qr_token` server-side under the
+`idx_orders_table`; `migrations/202612281500_issue-348_table_label_unique.sql` adds the
+per-bar unique identity index `idx_tables_bar_label_unique (bar_id, label)`.
+Admin table management is bar-scoped and admin-session-only in `src/routes_admin.py`:
+`GET /api/admin/tables` lists tables, `POST /api/admin/tables` creates one with a
+server-generated opaque `qr_token` (validated non-empty 1-80 char label, unique per bar,
+409 on duplicate label), `PATCH /api/admin/tables/{id}` renames/reactivates/deactivates
+(`is_active` boolean), and `DELETE /api/admin/tables/{id}` soft-deactivates (idempotent 204);
+unknown or cross-bar IDs return 404, invalid fields 422. `GET /api/admin/bar` includes the
+bar's `table_count`. Public routes resolve a table's `qr_token` server-side under the
 underscored `/_tables` namespace (bar slugs cannot contain `_`, so a bar slug named `tables`
 is never shadowed): `GET /api/bars/_tables/{qr_token}` returns the bar menu plus
 `table: {id, label}` (404 unknown, 410 inactive); `POST /api/bars/_tables/{qr_token}/orders`

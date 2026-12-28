@@ -729,3 +729,61 @@ def test_fix_checks_script_separates_tokenless_agent_from_token_bearing_modes() 
         ):
             hits.append(command)
     assert hits == []
+
+
+def test_agent_prs_open_draft_and_become_ready_after_build_loop() -> None:
+    open_pr = (SCRIPTS / "open-pr.sh").read_text(encoding="utf-8")
+    assert "draft_flag=(--draft)" in open_pr
+    assert 'gh pr create "${draft_flag[@]}"' in open_pr
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    assert "mark_ready" in jobs
+    mark_ready = jobs["mark_ready"]
+    assert _job_permissions(mark_ready).get("pull-requests") == "write"
+    assert _job_needs(mark_ready) == {"publish", "alignment"}
+    assert "gh pr ready" in mark_ready
+    assert "is_draft" in mark_ready
+    assert "mark_ready" in _job_needs(jobs["nudge"])
+    assert "mark_ready" in _job_needs(jobs["notify_failure"])
+
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    assert "types: [opened, synchronize, reopened, ready_for_review]" in ci
+    assert ci.count("github.event.pull_request.draft != true") == 4, (
+        "every CI job must skip draft PRs and run when the build marks the PR ready"
+    )
+    recover = (WORKFLOWS / "recover.yml").read_text(encoding="utf-8")
+    assert "group: recover-stale\n  cancel-in-progress: false" in recover
+
+
+def test_build_inline_review_and_alignment_use_fast_review_harness() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    for job_name in ("publish", "update_review"):
+        job = jobs[job_name]
+        assert "AGENT: ${{ vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}" in job
+        assert "AGENT_MODEL: ${{ vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}" in job
+        # The installer step must inherit the same role harness as the review step.
+        installer = _step_block(_steps(job), "Install agent CLI")
+        assert "AGENT" not in _env_keys(installer)
+    alignment = jobs["alignment"]
+    assert "AGENT: ${{ vars.AGENT_ALIGNMENT || vars.AGENT || 'deepseek' }}" in alignment
+    assert "AGENT_MODEL: ${{ vars.AGENT_MODEL_ALIGNMENT || vars.AGENT_MODEL }}" in alignment
+    installer = _step_block(_steps(alignment), "Install agent CLI")
+    assert "AGENT" not in _env_keys(installer)
+
+
+def test_existing_ready_pr_is_re_drafted_before_build_push() -> None:
+    open_pr = (SCRIPTS / "open-pr.sh").read_text(encoding="utf-8")
+    assert 'gh pr ready "$existing_pr" --undo' in open_pr
+    assert open_pr.index('gh pr ready "$existing_pr" --undo') < open_pr.index(
+        'git push --force-with-lease'
+    )
+    assert 'if [ -n "$existing_pr" ] && [ -n "${PUSH_TOKEN:-}" ]' in open_pr
+
+
+def test_mark_ready_uses_writer_token_so_workflows_run() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    job = jobs["mark_ready"]
+    assert "if: always()" in job, "cancelled builds must still flip a draft PR ready"
+    step = _step_block(_steps(job), "Mark PR ready for review")
+    assert "PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}" in step
+    assert 'GH_TOKEN="$PUSH_TOKEN" gh pr ready' in step
+    assert "AGENT_PUSH_TOKEN is unset" in step

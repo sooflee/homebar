@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import uuid4
@@ -50,6 +51,8 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 _EXPIRES_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 _DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
+TABLE_LABEL_MAX = 80
+TABLE_COLUMNS = "id, label, qr_token, is_active, created_at, updated_at"
 OrderStatus = Literal[
     "pending", "accepted", "preparing", "ready", "served", "cancelled"
 ]
@@ -75,6 +78,69 @@ class PriceReentryRequest(BaseModel):
     prices: Any = None
 
 
+class TableCreateRequest(BaseModel):
+    label: Any = None
+    is_active: Any = None
+
+
+class TableUpdateRequest(BaseModel):
+    label: Any = None
+    is_active: Any = None
+
+
+def _table_json(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "label": row["label"],
+        "qr_token": row["qr_token"],
+        "is_active": bool(row["is_active"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def _clean_table_label(value: Any) -> tuple[str | None, JSONResponse | None]:
+    message = f"Table label must be 1-{TABLE_LABEL_MAX} characters"
+    if not isinstance(value, str):
+        return None, JSONResponse({"detail": message}, status_code=422)
+    label = value.strip()
+    if not 1 <= len(label) <= TABLE_LABEL_MAX or not is_utf8_encodable(label):
+        return None, JSONResponse({"detail": message}, status_code=422)
+    return label, None
+
+
+def _clean_is_active(value: Any) -> tuple[bool | None, JSONResponse | None]:
+    if not isinstance(value, bool):
+        return None, JSONResponse(
+            {"detail": "is_active must be a boolean"}, status_code=422
+        )
+    return value, None
+
+
+async def _fetch_admin_table(
+    db: Database, bar_id: str, table_id: str
+) -> dict[str, Any] | None:
+    return await db.fetch_one(
+        f"SELECT {TABLE_COLUMNS} FROM tables WHERE id = ? AND bar_id = ?",
+        (table_id, bar_id),
+    )
+
+
+async def _table_label_exists(
+    db: Database, bar_id: str, label: str, *, exclude_id: str | None = None
+) -> bool:
+    if exclude_id is None:
+        row = await db.fetch_one(
+            "SELECT id FROM tables WHERE bar_id = ? AND label = ?", (bar_id, label)
+        )
+    else:
+        row = await db.fetch_one(
+            "SELECT id FROM tables WHERE bar_id = ? AND label = ? AND id != ?",
+            (bar_id, label, exclude_id),
+        )
+    return row is not None
+
+
 def _payment_review_json(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row["id"],
@@ -91,17 +157,26 @@ def _payment_review_json(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _admin_bar_json(
-    bar: dict[str, Any], request: Request, *, menu_digest: str
+    bar: dict[str, Any], request: Request, *, menu_digest: str, table_count: int
 ) -> dict[str, Any]:
-    """Admin bar shape: public fields, re-entry state, and payments readiness."""
+    """Admin bar shape: public fields, re-entry state, tables, and payments readiness."""
     return {
         **bar_json(bar),
         "price_reentry_pending": bool(bar["price_reentry_pending"]),
         "price_reentry_at": bar["price_reentry_at"],
         "menu_version": bar["menu_version"],
         "menu_digest": menu_digest,
+        "table_count": table_count,
         "payments_configured": payments_configured(request),
     }
+
+
+async def _bar_table_count(db: Database, bar_id: str) -> int:
+    row = await db.fetch_one(
+        "SELECT COUNT(*) AS count FROM tables WHERE bar_id = ?", (bar_id,)
+    )
+    assert row is not None
+    return int(row["count"])
 
 
 def _drinks_digest(drinks: list[dict[str, Any]]) -> str:
@@ -184,7 +259,12 @@ async def get_admin_bar(request: Request, db: DbSession) -> JSONResponse:
     if bar is None:
         return JSONResponse({"detail": "Not authenticated"}, status_code=401)
     menu_digest = await _bar_menu_digest(db, user["bar_id"])
-    return JSONResponse(_admin_bar_json(bar, request, menu_digest=menu_digest))
+    table_count = await _bar_table_count(db, user["bar_id"])
+    return JSONResponse(
+        _admin_bar_json(
+            bar, request, menu_digest=menu_digest, table_count=table_count
+        )
+    )
 
 
 @router.patch("/bar", dependencies=[Depends(reject_non_utf8_json)])
@@ -254,7 +334,12 @@ async def update_admin_bar(
         return JSONResponse({"detail": "Not authenticated"}, status_code=401)
     if not changes:
         menu_digest = await _bar_menu_digest(db, user["bar_id"])
-        return JSONResponse(_admin_bar_json(bar, request, menu_digest=menu_digest))
+        table_count = await _bar_table_count(db, user["bar_id"])
+        return JSONResponse(
+            _admin_bar_json(
+                bar, request, menu_digest=menu_digest, table_count=table_count
+            )
+        )
 
     current_currency = bar["currency"]
     target_currency = changes.get("currency", current_currency)
@@ -355,7 +440,12 @@ async def update_admin_bar(
     if fresh is None:
         return JSONResponse({"detail": "Not authenticated"}, status_code=401)
     menu_digest = await _bar_menu_digest(db, user["bar_id"])
-    return JSONResponse(_admin_bar_json(fresh, request, menu_digest=menu_digest))
+    table_count = await _bar_table_count(db, user["bar_id"])
+    return JSONResponse(
+        _admin_bar_json(
+            fresh, request, menu_digest=menu_digest, table_count=table_count
+        )
+    )
 
 
 @router.post("/bar/price-reentry", dependencies=[Depends(reject_non_utf8_json)])
@@ -544,8 +634,153 @@ async def price_reentry(
             {**updated_bar, "menu_version": event["new_menu_version"]},
             request,
             menu_digest=manifest_digest,
+            table_count=await _bar_table_count(db, bar_id),
         )
     )
+
+
+@router.get("/tables")
+async def list_admin_tables(request: Request, db: DbSession) -> JSONResponse:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+    rows = await db.fetch_all(
+        f"SELECT {TABLE_COLUMNS} FROM tables WHERE bar_id = ? "
+        "ORDER BY label COLLATE NOCASE ASC, id ASC",
+        (user["bar_id"],),
+    )
+    return JSONResponse({"tables": [_table_json(row) for row in rows]})
+
+
+@router.post("/tables", dependencies=[Depends(reject_non_utf8_json)])
+async def create_admin_table(
+    payload: TableCreateRequest, request: Request, db: DbSession
+) -> JSONResponse:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+    supplied = payload.model_dump(exclude_unset=True)
+    if "label" not in supplied:
+        return JSONResponse(
+            {"detail": f"Table label must be 1-{TABLE_LABEL_MAX} characters"},
+            status_code=422,
+        )
+    label, error = _clean_table_label(supplied["label"])
+    if error is not None:
+        return error
+    assert label is not None
+    is_active = True
+    if "is_active" in supplied:
+        cleaned, error = _clean_is_active(supplied["is_active"])
+        if error is not None:
+            return error
+        assert cleaned is not None
+        is_active = cleaned
+
+    bar_id = user["bar_id"]
+    if await _table_label_exists(db, bar_id, label):
+        return JSONResponse({"detail": "Table label already exists"}, status_code=409)
+
+    table_id = uuid4().hex
+    now = utc_now()
+    for attempt in range(3):
+        qr_token = secrets.token_urlsafe(24)
+        try:
+            await db.execute(
+                "INSERT INTO tables (id, bar_id, label, qr_token, is_active, created_at, "
+                "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (table_id, bar_id, label, qr_token, int(is_active), now, now),
+            )
+            break
+        except Exception:
+            if await _table_label_exists(db, bar_id, label):
+                return JSONResponse(
+                    {"detail": "Table label already exists"}, status_code=409
+                )
+            if attempt == 2:
+                raise
+    row = await _fetch_admin_table(db, bar_id, table_id)
+    assert row is not None
+    return JSONResponse({"table": _table_json(row)}, status_code=201)
+
+
+@router.patch("/tables/{table_id}", dependencies=[Depends(reject_non_utf8_json)])
+async def update_admin_table(
+    table_id: str,
+    payload: TableUpdateRequest,
+    request: Request,
+    db: DbSession,
+) -> JSONResponse:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+    bar_id = user["bar_id"]
+    row = await _fetch_admin_table(db, bar_id, table_id)
+    if row is None:
+        return JSONResponse({"detail": "Table not found"}, status_code=404)
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        return JSONResponse({"detail": "No fields to update"}, status_code=422)
+    changes: dict[str, Any] = {}
+    if "label" in updates:
+        label, error = _clean_table_label(updates["label"])
+        if error is not None:
+            return error
+        assert label is not None
+        if label != row["label"] and await _table_label_exists(
+            db, bar_id, label, exclude_id=table_id
+        ):
+            return JSONResponse(
+                {"detail": "Table label already exists"}, status_code=409
+            )
+        changes["label"] = label
+    if "is_active" in updates:
+        is_active, error = _clean_is_active(updates["is_active"])
+        if error is not None:
+            return error
+        assert is_active is not None
+        changes["is_active"] = int(is_active)
+
+    assignments = [f"{column} = ?" for column in changes]
+    params: list[Any] = list(changes.values())
+    assignments.append("updated_at = ?")
+    params.append(utc_now())
+    params.extend([table_id, bar_id])
+    try:
+        await db.execute(
+            f"UPDATE tables SET {', '.join(assignments)} WHERE id = ? AND bar_id = ?",
+            tuple(params),
+        )
+    except Exception:
+        if "label" in changes and await _table_label_exists(
+            db, bar_id, changes["label"], exclude_id=table_id
+        ):
+            return JSONResponse(
+                {"detail": "Table label already exists"}, status_code=409
+            )
+        raise
+    updated = await _fetch_admin_table(db, bar_id, table_id)
+    assert updated is not None
+    return JSONResponse({"table": _table_json(updated)})
+
+
+@router.delete("/tables/{table_id}")
+async def deactivate_admin_table(
+    table_id: str, request: Request, db: DbSession
+) -> Response:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+    bar_id = user["bar_id"]
+    row = await _fetch_admin_table(db, bar_id, table_id)
+    if row is None:
+        return JSONResponse({"detail": "Table not found"}, status_code=404)
+    if row["is_active"]:
+        await db.execute(
+            "UPDATE tables SET is_active = 0, updated_at = ? WHERE id = ? AND bar_id = ?",
+            (utc_now(), table_id, bar_id),
+        )
+    return Response(status_code=204)
 
 
 @router.post("/shift-codes", dependencies=[Depends(reject_non_utf8_json)])
