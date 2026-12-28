@@ -25,7 +25,8 @@ runner or process tree with GitHub tokens. The workflow is split into jobs:
 | `revision` | `contents: read`; **no GitHub token env** | Download verified workspace + revision prompt/findings/fresh PR/issue context artifacts, run write-mode revision agent |
 | `verify_revision` | `contents: read`; **no GitHub token env** | Download revised workspace + harness + issue context, run `verify-with-fix.sh` again |
 | `update_review` | `contents: write`, `issues: write`, `pull-requests: write` | Apply final verified workspace, run `open-pr.sh` update, run review round 2 |
-| `alignment` | `contents: read`, `issues: write`, `pull-requests: write` | Run `alignment-check.sh` from trusted harness, mark issue done |
+| `alignment` | `contents: read`, `issues: write`, `pull-requests: write` | Run `alignment-check.sh` from trusted harness (using `AGENT_ALIGNMENT` harness vars), mark issue done |
+| `mark_ready` | `contents: read`, `pull-requests: write`; `GH_TOKEN` on its step | Mark the draft PR ready for review once the build/review loop has finished so standalone CI/Review/Alignment run once on the final head |
 | `notify_failure` | `actions: read`, `contents: read`, `issues: write` | On any stage failure (`if: always() && contains(needs.*.result, 'failure')`): add `agent:needs-human`, fetch fresh harness from `tarball/$GITHUB_SHA`, upsert deduped failure comment |
 | `nudge` | `actions: write` | Always nudge the Scheduler to free the WIP slot |
 
@@ -82,10 +83,13 @@ modules, and `alignment` runs `gh auth setup-git` before fetching `origin/main`.
      them in the PR body (plus full-size links)
    - PR body: `Closes #N`, agent summary, verification (make check, repro gate log collapsed,
      Playwright e2e), UI validation paragraph + screenshots
-   - creates or updates the PR, copies `lane:*` labels from the issue, adds `risk:<level>`
+   - creates the PR as a **draft** (or updates the existing draft), copies `lane:*` labels
+     from the issue, adds `risk:<level>`; draft keeps standalone CI/Review/Alignment/Fix
+     checks from running on intermediate publish/revision pushes
    - removes `agent:running`.
 7. **Review round 1** (`publish`, token-bearing) — `review-loop.sh review 1` runs a
-   fresh-context reviewer (`review-check.sh` → `.github/agent/review-prompt.md`). `clean` →
+   fresh-context reviewer (`review-check.sh` → `.github/agent/review-prompt.md`) using the
+   same `AGENT_REVIEW`/`AGENT_MODEL_REVIEW` harness vars as the standalone Review workflow. `clean` →
    label `agent:reviewed` and continue to alignment. `needs_revision` → label
    `needs-revision`; the harness writes `revision-prompt`, `revision-context` (fresh PR/issue
    context from `pr-context.sh` + `issue-context.sh`), and `review-result` artifacts and sets
@@ -102,12 +106,17 @@ modules, and `alignment` runs `gh auth setup-git` before fetching `origin/main`.
    comments for a human). See [review-loop.md](review-loop.md).
 10. **Goal alignment check** (`alignment`, token-bearing) — `alignment-check.sh` reviews the
     final PR state against `docs/GOALS.md` and `docs/kb/graph.json` (see
-    [goal-alignment.md](goal-alignment.md)). Aligned → label `goal:aligned`; not aligned/unclear
+    [goal-alignment.md](goal-alignment.md)) using the `AGENT_ALIGNMENT`/`AGENT_MODEL_ALIGNMENT`
+    harness vars. Aligned → label `goal:aligned`; not aligned/unclear
     → label `needs-goal-confirmation`, a PR comment with one human question, and the job
     fails until a human resolves the goal. On success the issue's `agent:running`/`agent:queued`
     labels are removed. The job gates on `always() && !cancelled()` plus publish success and
     either no revision or a successful `update_review`, so it still runs after a clean round 1.
-11. On failure at any stage (prepare, agent, checks, repro gate, e2e, PR creation, review loop,
+11. **Mark PR ready** (`mark_ready`, token-bearing) — when publish succeeded or failed
+    after opening the PR, `gh pr ready` flips the draft PR to ready; the `ready_for_review`
+    event then runs standalone CI/Review/Goal alignment once on the final head. Failed build
+    PRs are also made ready so a human/fixer can take over.
+12. On failure at any stage (prepare, agent, checks, repro gate, e2e, PR creation, review loop,
     revision verify, or alignment): `notify_failure`
     (`if: always() && contains(needs.*.result, 'failure')`) adds `agent:needs-human` to the
     issue, removes `agent:running`/`agent:queued`, fetches a fresh harness from
@@ -115,8 +124,9 @@ modules, and `alignment` runs `gh auth setup-git` before fetching `origin/main`.
     deduped failure comment. The scheduler skips `agent:needs-human` issues until a human
     removes that label.
 
-Every PR also gets the standalone **Review** workflow on PR events (human PRs or PAT-pushed
-branches): fresh review + inline comments + `agent:reviewed`/`needs-revision` labels.
+Every non-draft PR also gets the standalone **Review** workflow on PR events (human PRs or
+agent PRs once `mark_ready` flips them ready): fresh review + inline comments +
+`agent:reviewed`/`needs-revision` labels.
 
 Agents must read `docs/GOALS.md` + `docs/kb/graph.json` before building and list any
 `goal_conflicts` in the result JSON; the PR body surfaces them under "⚠️ Goal conflicts

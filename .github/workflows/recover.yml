@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: recover-stale
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   recover:

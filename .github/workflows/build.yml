@@ -477,6 +477,8 @@ jobs:
         id: review
         env:
           GH_TOKEN: ${{ github.token }}
+          AGENT: ${{ vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}
           AGENT_MODE: read
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -892,6 +894,8 @@ jobs:
       - name: Review loop round 2 (fresh reviewer)
         env:
           GH_TOKEN: ${{ github.token }}
+          AGENT: ${{ vars.AGENT_REVIEW || vars.AGENT || 'deepseek' }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL }}
           AGENT_MODE: read
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -943,6 +947,8 @@ jobs:
       - name: Goal alignment check (goals + knowledge graph)
         env:
           GH_TOKEN: ${{ github.token }}
+          AGENT: ${{ vars.AGENT_ALIGNMENT || vars.AGENT || 'deepseek' }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL_ALIGNMENT || vars.AGENT_MODEL }}
           AGENT_MODE: read
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -963,8 +969,36 @@ jobs:
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER/labels/$label" >/dev/null 2>&1 || true
           done
 
+  mark_ready:
+    needs: [publish, alignment]
+    if: >-
+      always() && !cancelled() &&
+      (needs.publish.result == 'success' || needs.publish.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Mark PR ready for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BRANCH: agent/issue-${{ github.event.issue.number || inputs.issue_number }}
+        run: |
+          pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$PR_BRANCH" --state open --json number -q '.[0].number // ""')"
+          if [ -z "$pr_number" ]; then
+            echo "mark-ready: no open PR for $PR_BRANCH — skipping"
+            exit 0
+          fi
+          is_draft="$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)"
+          if [ "$is_draft" = "true" ]; then
+            gh pr ready "$pr_number" --repo "$GITHUB_REPOSITORY"
+            echo "mark-ready: PR #$pr_number is ready for review"
+          else
+            echo "mark-ready: PR #$pr_number is already ready"
+          fi
+
   notify_failure:
-    needs: [prepare, implement, verify, publish, revision, verify_revision, update_review, alignment]
+    needs: [prepare, implement, verify, publish, revision, verify_revision, update_review, alignment, mark_ready]
     if: always() && contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     permissions:
@@ -989,7 +1023,7 @@ jobs:
           bash /tmp/harness-failure/.github/scripts/comment-failure.sh || true
 
   nudge:
-    needs: [prepare, implement, verify, publish, revision, verify_revision, update_review, alignment, notify_failure]
+    needs: [prepare, implement, verify, publish, revision, verify_revision, update_review, alignment, mark_ready, notify_failure]
     if: always()
     runs-on: ubuntu-latest
     permissions:

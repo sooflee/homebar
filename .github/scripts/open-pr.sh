@@ -177,7 +177,9 @@ if [ -n "$existing_pr" ]; then
   pr_url="$(gh pr view "$existing_pr" --json url -q .url)"
   echo "Updated PR #$existing_pr: $pr_url"
 else
-  pr_url="$(gh pr create --base "$BASE_BRANCH" --head "$branch" \
+  # Agent PRs open as drafts so standalone CI/Review/Alignment/Fix checks only run on the
+  # final head SHA after build.yml's inline review/revision loop marks the PR ready.
+  pr_url="$(gh pr create --draft --base "$BASE_BRANCH" --head "$branch" \
     --title "Implement #${ISSUE_NUMBER}: ${issue_title}" --body-file "$body_file")"
   echo "Opened PR: $pr_url"
 fi

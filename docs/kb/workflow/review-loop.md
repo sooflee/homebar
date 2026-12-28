@@ -62,8 +62,9 @@ creep/new dependency/dead code. `should_fix`/`nit` never block.
 Order after PR creation: **review loop → goal alignment check → mark issue done**. Each stage
 runs in its own job so no write agent shares a runner with GitHub tokens:
 
-1. `publish` (token-bearing) opens the PR with `open-pr.sh` and runs `review-loop.sh review 1`
-   (`review-check.sh` → fresh reviewer).
+1. `publish` (token-bearing) opens the PR as a **draft** with `open-pr.sh` (so standalone
+   CI/Review/Alignment/Fix checks wait for the final head) and runs `review-loop.sh review 1`
+   (`review-check.sh` → fresh reviewer, using `AGENT_REVIEW` harness vars).
 2. Clean → label `agent:reviewed` and continue to alignment.
 3. If `needs_revision` and rounds remain: `publish` writes the revision prompt
    (`revision-prompt.md` + findings JSON) and fresh PR/issue context (`pr-context.sh` +
@@ -81,9 +82,10 @@ runs in its own job so no write agent shares a runner with GitHub tokens:
    `agent:needs-human`, PR keeps `needs-revision` + review comments for a human.
 7. Then `alignment` (token-bearing) runs the goal alignment check against the final PR state
    (main's goals + graph) and marks the issue done.
+8. `mark_ready` flips the draft PR to ready (even after a failed review round, for humans).
 
-The standalone `.github/workflows/review.yml` on PR events is unchanged; it still runs a
-fresh reviewer only.
+The standalone `.github/workflows/review.yml` skips drafts (`pull_request.draft != true`) and
+runs a fresh reviewer once on final PR events (`ready_for_review` / later synchronize).
 
 ## Changing the prompts
 

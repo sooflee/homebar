@@ -729,3 +729,39 @@ def test_fix_checks_script_separates_tokenless_agent_from_token_bearing_modes() 
         ):
             hits.append(command)
     assert hits == []
+
+
+def test_agent_prs_open_draft_and_become_ready_after_build_loop() -> None:
+    open_pr = (SCRIPTS / "open-pr.sh").read_text(encoding="utf-8")
+    assert "gh pr create --draft" in open_pr
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    assert "mark_ready" in jobs
+    mark_ready = jobs["mark_ready"]
+    assert _job_permissions(mark_ready).get("pull-requests") == "write"
+    assert _job_needs(mark_ready) == {"publish", "alignment"}
+    assert "gh pr ready" in mark_ready
+    assert "is_draft" in mark_ready
+    assert "mark_ready" in _job_needs(jobs["nudge"])
+    assert "mark_ready" in _job_needs(jobs["notify_failure"])
+
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    assert "types: [opened, synchronize, reopened, ready_for_review]" in ci
+    assert ci.count("github.event.pull_request.draft != true") == 4, (
+        "every CI job must skip draft PRs and run when the build marks the PR ready"
+    )
+    recover = (WORKFLOWS / "recover.yml").read_text(encoding="utf-8")
+    assert "group: recover-stale\n  cancel-in-progress: true" in recover
+
+
+def test_build_inline_review_and_alignment_use_fast_review_harness() -> None:
+    jobs = _jobs(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    review1 = _step_block(_steps(jobs["publish"]), "Review loop round 1 (fresh reviewer)")
+    review2 = _step_block(_steps(jobs["update_review"]), "Review loop round 2 (fresh reviewer)")
+    for block in (review1, review2):
+        assert "vars.AGENT_REVIEW || vars.AGENT" in block
+        assert "vars.AGENT_MODEL_REVIEW || vars.AGENT_MODEL" in block
+    alignment = _step_block(
+        _steps(jobs["alignment"]), "Goal alignment check (goals + knowledge graph)"
+    )
+    assert "vars.AGENT_ALIGNMENT || vars.AGENT" in alignment
+    assert "vars.AGENT_MODEL_ALIGNMENT || vars.AGENT_MODEL" in alignment
