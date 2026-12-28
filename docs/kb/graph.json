@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "description": "Knowledge graph for Homebar: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -68,7 +68,8 @@
         "src/auth.py",
         "src/routes_auth.py",
         "src/db.py",
-        "tests/test_auth.py"
+        "tests/test_auth.py",
+        "docs/kb/architecture/auth-model.md"
       ]
     },
     {
@@ -147,7 +148,8 @@
         "src/routes_admin.py",
         "tests/test_shift_auth.py",
         "frontend/src/pages/StaffLoginPage.tsx",
-        "frontend/e2e/staff-login.spec.ts"
+        "frontend/e2e/staff-login.spec.ts",
+        "docs/kb/architecture/auth-model.md"
       ]
     },
     {
@@ -1692,6 +1694,13 @@
       "status": "in_progress",
       "url": "https://github.com/sooflee/homebar/issues/288",
       "doc": "docs/kb/operations/phase3-payments-readiness.md"
+    },
+    {
+      "id": "issue:306",
+      "type": "issue",
+      "label": "Order staff queue and admin history by insertion order on same-second ties",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/306"
     },
     {
       "id": "decision:0024-phase-2-exit-review",
@@ -3933,6 +3942,26 @@
       "from": "constraint:bar-isolation",
       "to": "cap:payment-actions",
       "rel": "constrains"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:306",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:order-history",
+      "to": "issue:306",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:306",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:306",
+      "to": "goal:host-control",
+      "rel": "serves"
     },
     {
       "from": "decision:0025-phase-3-payments-design",

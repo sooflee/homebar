@@ -15,8 +15,10 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr
 
 from auth import (
+    SESSION_COOKIE,
     STAFF_SESSION_COOKIE,
     STAFF_SESSION_MAX_AGE,
+    clear_cookie,
     hash_shift_code,
     is_utf8_encodable,
     make_staff_token,
@@ -133,6 +135,7 @@ async def staff_login(
     _set_staff_cookie(
         response, request, make_staff_token(row["bar_id"], row["role"], row["id"], secret)
     )
+    clear_cookie(response, request, SESSION_COOKIE)
     return response
 
 
@@ -258,7 +261,7 @@ async def list_staff_orders(
         placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
         sql = (
             f"SELECT {ORDER_COLUMNS} FROM orders WHERE bar_id = ? "
-            f"AND status IN ({placeholders}) ORDER BY created_at ASC, id ASC"
+            f"AND status IN ({placeholders}) ORDER BY created_at ASC, rowid ASC"
         )
         params: list[Any] = [session["bar_id"], *ACTIVE_STATUSES]
         if limit is not None:
@@ -270,7 +273,7 @@ async def list_staff_orders(
         if status != "all":
             sql += " AND status = ?"
             params.append(status)
-        sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
         params.append(limit if limit is not None else 50)
     orders = await db.fetch_all(sql, tuple(params))
     return JSONResponse({"orders": await _orders_json(db, orders)})

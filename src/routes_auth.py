@@ -18,7 +18,9 @@ from auth import (
     RESERVED_SLUGS,
     SESSION_COOKIE,
     SESSION_MAX_AGE,
+    STAFF_SESSION_COOKIE,
     bar_json,
+    clear_cookie,
     dummy_password_check,
     hash_password,
     is_utf8_encodable,
@@ -171,6 +173,7 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
         {"user": _user_json(user), "bar": bar_json(bar)}, status_code=201
     )
     _set_session_cookie(response, request, _new_token(user_id, bar_id, secret))
+    clear_cookie(response, request, STAFF_SESSION_COOKIE)
     return response
 
 
@@ -209,21 +212,15 @@ async def login(payload: LoginRequest, request: Request, db: DbSession) -> JSONR
         return JSONResponse({"detail": "Invalid email or password"}, status_code=401)
     response = JSONResponse({"user": _user_json(user), "bar": bar_json(bar)})
     _set_session_cookie(response, request, _new_token(user["id"], user["bar_id"], secret))
+    clear_cookie(response, request, STAFF_SESSION_COOKIE)
     return response
 
 
 @router.post("/logout")
 async def logout(request: Request) -> Response:
     response = Response(status_code=204)
-    response.set_cookie(
-        key=SESSION_COOKIE,
-        value="",
-        max_age=0,
-        httponly=True,
-        samesite="lax",
-        path="/",
-        secure=request.url.scheme == "https",
-    )
+    clear_cookie(response, request, SESSION_COOKIE)
+    clear_cookie(response, request, STAFF_SESSION_COOKIE)
     return response
 
 

@@ -19,7 +19,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
 
 from db import Database
 from deps import DbSession
@@ -199,8 +199,34 @@ def make_staff_token(
     )
 
 
+def clear_cookie(response: Response, request: Request, key: str) -> None:
+    """Expire a session cookie with the same attributes used when setting it."""
+    response.set_cookie(
+        key=key,
+        value="",
+        max_age=0,
+        httponly=True,
+        samesite="lax",
+        path="/",
+        secure=request.url.scheme == "https",
+    )
+
+
 async def load_staff_session(request: Request, db: Database) -> dict[str, Any] | None:
-    """Return the active staff session (or admin acting as staff), else ``None``."""
+    """Resolve the active session, preferring a valid admin session over a staff one.
+
+    Returns an admin session when both cookies are present so a stale staff cookie cannot
+    shadow the host's own bar; otherwise validates the staff cookie and shift code row.
+    """
+    admin = await load_admin_session(request, db)
+    if admin is not None:
+        user, _ = admin
+        return {
+            "bar_id": user["bar_id"],
+            "role": "admin",
+            "shift_code_id": None,
+            "label": "",
+        }
     token = request.cookies.get(STAFF_SESSION_COOKIE)
     secret = session_secret(request)
     if token and secret:
@@ -223,15 +249,6 @@ async def load_staff_session(request: Request, db: Database) -> dict[str, Any] |
                     "shift_code_id": row["id"],
                     "label": row["label"],
                 }
-    admin = await load_admin_session(request, db)
-    if admin is not None:
-        user, _ = admin
-        return {
-            "bar_id": user["bar_id"],
-            "role": "admin",
-            "shift_code_id": None,
-            "label": "",
-        }
     return None
 
 

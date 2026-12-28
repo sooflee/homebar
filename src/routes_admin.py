@@ -350,11 +350,12 @@ async def list_admin_orders(
         "p.created_at, p.updated_at, oi.id AS item_id, oi.drink_id, oi.drink_name, "
         "oi.unit_price_cents, oi.quantity, oi.note AS item_note "
         f"FROM (SELECT o.id, o.guest_name, o.status, o.payment_status, o.total_cents, "
-        f"o.note, o.created_at, o.updated_at FROM orders o WHERE {where_sql} "
-        "ORDER BY o.created_at DESC, o.id DESC LIMIT ? OFFSET ?) p "
+        f"o.note, o.created_at, o.updated_at, o.rowid AS order_seq "
+        f"FROM orders o WHERE {where_sql} "
+        "ORDER BY o.created_at DESC, o.rowid DESC LIMIT ? OFFSET ?) p "
         "JOIN orders o ON o.id = p.id AND o.bar_id = ? "
         "LEFT JOIN order_items oi ON oi.order_id = p.id "
-        "ORDER BY p.created_at DESC, p.id DESC, oi.rowid ASC",
+        "ORDER BY p.created_at DESC, p.order_seq DESC, oi.rowid ASC",
         (*params, limit, offset, user["bar_id"]),
     )
 

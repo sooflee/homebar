@@ -669,3 +669,191 @@ def test_staff_login_fails_closed_without_session_secret(
     assert me.status_code == 500
     assert me.json() == expected
     assert client.delete("/api/staff/session").status_code == 204
+
+
+def _set_cookie_headers(response) -> list[str]:
+    return response.headers.get_list("set-cookie")
+
+
+def _cookie_header(response, key: str) -> str:
+    matches = [h for h in _set_cookie_headers(response) if h.startswith(f"{key}=")]
+    assert len(matches) == 1, f"expected one Set-Cookie for {key}, got {matches}"
+    return matches[0]
+
+
+def _assert_cleared_cookie(header: str, key: str) -> None:
+    assert header.startswith(f"{key}=\"\";") or header.startswith(f"{key}=;")
+    assert "Max-Age=0" in header
+    assert "HttpOnly" in header
+    assert "SameSite=lax" in header
+    assert "Path=/" in header
+
+
+def test_host_login_overrides_stale_staff_cookie_from_another_bar(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    assert _signup(client).status_code == 201
+    code_a = _create_code(client, label="Bar A").json()
+    assert client.post("/api/auth/logout").status_code == 204
+    staff_login = client.post("/api/staff/session", json={"code": code_a["code"]})
+    assert staff_login.status_code == 200
+    stale_staff_token = client.cookies.get(STAFF_SESSION_COOKIE)
+    assert stale_staff_token
+
+    with _other_client(db) as host_b:
+        signup_b = _signup(
+            host_b,
+            email="host-b@example.com",
+            bar_name="Bar B",
+            slug="bar-b",
+        )
+        assert signup_b.status_code == 201
+        bar_b_id = signup_b.json()["bar"]["id"]
+
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "host-b@example.com", "password": ADMIN["password"]},
+    )
+    assert login.status_code == 200
+    clear_header = _cookie_header(login, STAFF_SESSION_COOKIE)
+    _assert_cleared_cookie(clear_header, STAFF_SESSION_COOKIE)
+    assert "Secure" not in clear_header
+    assert STAFF_SESSION_COOKIE not in client.cookies
+    admin_token = client.cookies.get(SESSION_COOKIE)
+    assert admin_token
+
+    me = client.get("/api/staff/me")
+    assert me.status_code == 200
+    assert me.json()["bar"]["id"] == bar_b_id
+    assert me.json()["role"] == "admin"
+    assert me.json()["label"] == ""
+
+    # Both cookies sent together still resolve the admin session first.
+    with _other_client(db) as mixed:
+        both = mixed.get(
+            "/api/staff/me",
+            headers={
+                "Cookie": f"{SESSION_COOKIE}={admin_token}; "
+                f"{STAFF_SESSION_COOKIE}={stale_staff_token}"
+            },
+        )
+        assert both.status_code == 200
+        assert both.json()["bar"]["id"] == bar_b_id
+        assert both.json()["role"] == "admin"
+        assert both.json()["label"] == ""
+
+
+def test_host_signup_overrides_stale_staff_cookie(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    assert _signup(client).status_code == 201
+    code_a = _create_code(client, label="Bar A").json()
+    assert client.post("/api/auth/logout").status_code == 204
+    assert client.post("/api/staff/session", json={"code": code_a["code"]}).status_code == 200
+    assert STAFF_SESSION_COOKIE in client.cookies
+
+    signup = _signup(
+        client,
+        email="new-host@example.com",
+        bar_name="New Bar",
+        slug="new-bar",
+    )
+    assert signup.status_code == 201
+    new_bar_id = signup.json()["bar"]["id"]
+    _assert_cleared_cookie(
+        _cookie_header(signup, STAFF_SESSION_COOKIE), STAFF_SESSION_COOKIE
+    )
+    assert STAFF_SESSION_COOKIE not in client.cookies
+
+    me = client.get("/api/staff/me")
+    assert me.status_code == 200
+    assert me.json()["bar"]["id"] == new_bar_id
+    assert me.json()["role"] == "admin"
+    assert me.json()["label"] == ""
+
+
+def test_admin_logout_clears_admin_and_stale_staff_cookies(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    signup = _signup(client)
+    assert signup.status_code == 201
+    bar_id = signup.json()["bar"]["id"]
+    code = _create_code(client, label="Bar A").json()
+    staff_token = make_staff_token(bar_id, "bartender", code["shift_code"]["id"], SECRET)
+    client.cookies.set(STAFF_SESSION_COOKIE, staff_token, domain="testserver.local", path="/")
+    assert SESSION_COOKIE in client.cookies
+    assert STAFF_SESSION_COOKIE in client.cookies
+
+    response = client.post("/api/auth/logout")
+    assert response.status_code == 204
+    _assert_cleared_cookie(_cookie_header(response, SESSION_COOKIE), SESSION_COOKIE)
+    _assert_cleared_cookie(
+        _cookie_header(response, STAFF_SESSION_COOKIE), STAFF_SESSION_COOKIE
+    )
+    assert SESSION_COOKIE not in client.cookies
+    assert STAFF_SESSION_COOKIE not in client.cookies
+    assert client.get("/api/auth/me").status_code == 401
+    assert client.get("/api/auth/me").json() == {"detail": "Not authenticated"}
+    staff_me = client.get("/api/staff/me")
+    assert staff_me.status_code == 401
+    assert staff_me.json() == {"detail": "Not authenticated"}
+
+    # Idempotent even with no cookies present: still both clear headers.
+    again = client.post("/api/auth/logout")
+    assert again.status_code == 204
+    _assert_cleared_cookie(_cookie_header(again, SESSION_COOKIE), SESSION_COOKIE)
+    _assert_cleared_cookie(
+        _cookie_header(again, STAFF_SESSION_COOKIE), STAFF_SESSION_COOKIE
+    )
+
+
+def test_staff_login_clears_stale_admin_cookie(client: TestClient) -> None:
+    signup = _signup(client)
+    assert signup.status_code == 201
+    code = _create_code(client, label="Friday shift").json()
+    assert SESSION_COOKIE in client.cookies
+
+    response = client.post("/api/staff/session", json={"code": code["code"]})
+    assert response.status_code == 200
+    _assert_cleared_cookie(_cookie_header(response, SESSION_COOKIE), SESSION_COOKIE)
+    assert SESSION_COOKIE not in client.cookies
+    assert STAFF_SESSION_COOKIE in client.cookies
+
+    me = client.get("/api/staff/me")
+    assert me.status_code == 200
+    assert me.json()["role"] == "bartender"
+    assert me.json()["label"] == "Friday shift"
+
+    # Failed staff sign-in emits no cookie headers.
+    failed = client.post("/api/staff/session", json={"code": "WRONG-CODE"})
+    assert failed.status_code == 401
+    assert "set-cookie" not in failed.headers
+
+
+def test_clear_cookie_headers_include_secure_for_https(db: LocalDatabase) -> None:
+    app = create_app()
+    app.state.db = db
+    with TestClient(app, base_url="https://testserver") as https_client:
+        assert _signup(https_client).status_code == 201
+        code = _create_code(https_client).json()
+        logout = https_client.post("/api/auth/logout")
+        assert logout.status_code == 204
+        for key in (SESSION_COOKIE, STAFF_SESSION_COOKIE):
+            header = _cookie_header(logout, key)
+            _assert_cleared_cookie(header, key)
+            assert "Secure" in header
+
+        staff_login = https_client.post("/api/staff/session", json={"code": code["code"]})
+        assert staff_login.status_code == 200
+        admin_clear = _cookie_header(staff_login, SESSION_COOKIE)
+        _assert_cleared_cookie(admin_clear, SESSION_COOKIE)
+        assert "Secure" in admin_clear
+
+        assert https_client.post("/api/auth/login", json={
+            "email": ADMIN["email"],
+            "password": ADMIN["password"],
+        }).status_code == 200
+        logout2 = https_client.post("/api/auth/logout")
+        assert logout2.status_code == 204
+        assert "Secure" in _cookie_header(logout2, SESSION_COOKIE)
+        assert "Secure" in _cookie_header(logout2, STAFF_SESSION_COOKIE)

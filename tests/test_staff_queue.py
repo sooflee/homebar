@@ -868,3 +868,39 @@ def test_list_orders_loads_items_for_more_than_100_orders(db: LocalDatabase) -> 
         assert [item["id"] for item in order["items"]] == [
             order["id"].replace("order-", "item-")
         ]
+
+
+def test_active_queue_same_second_ties_use_insertion_order(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0306")
+    _insert_order(db, "order-earlier", "bar-1", created_at="2026-01-01T00:00:00Z")
+    # Inserted order-z before order-a in the same second; UUID ordering disagrees.
+    _insert_order(db, "order-z", "bar-1", created_at="2026-01-01T00:00:01Z")
+    _insert_order(db, "order-a", "bar-1", created_at="2026-01-01T00:00:01Z")
+
+    client = _staff_client(db, "BAR1-CODE-0306")
+    response = client.get("/api/staff/orders")
+    assert response.status_code == 200
+    assert [o["id"] for o in response.json()["orders"]] == [
+        "order-earlier",
+        "order-z",
+        "order-a",
+    ]
+
+
+def test_filtered_queue_same_second_ties_use_reverse_insertion_order(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-0307")
+    _insert_order(db, "order-z", "bar-1", created_at="2026-01-01T00:00:01Z")
+    _insert_order(db, "order-a", "bar-1", created_at="2026-01-01T00:00:01Z")
+
+    client = _staff_client(db, "BAR1-CODE-0307")
+    all_orders = client.get("/api/staff/orders", params={"status": "all"})
+    assert all_orders.status_code == 200
+    assert [o["id"] for o in all_orders.json()["orders"]] == ["order-a", "order-z"]
+
+    limited = client.get("/api/staff/orders", params={"status": "pending", "limit": 1})
+    assert limited.status_code == 200
+    assert [o["id"] for o in limited.json()["orders"]] == ["order-a"]

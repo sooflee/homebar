@@ -87,6 +87,11 @@ does **not** yet migrate:
 - **Bar isolation:** every bar-scoped query filters by `bar_id` from the session/URL.
 - **Order snapshots:** `order_items` copies `drink_name` and `unit_price_cents` at order time;
   later menu edits/prices never change past orders. Totals computed server-side.
+- **Order ordering (issue #306):** order timestamps are one-second precision, so every
+  order-list query breaks same-second ties with SQLite/D1 implicit `rowid` (insertion order),
+  not random UUIDs. Guest and admin history lists are newest-first with `rowid DESC`; the staff
+  active queue is oldest-first with `rowid ASC`; filtered/recent staff lists are newest-first
+  with `rowid DESC`. `order_items` and `order_events` also order by `rowid ASC`.
 - **Order status machine:** `pending → accepted → preparing → ready → served`; cancel allowed
   from `pending|accepted|preparing`; `served`/`cancelled` terminal; invalid transition → 409.
 - **Payment status:** `not_required` while `payments_enabled=0`; `unpaid`, `paid`, `comped`,
