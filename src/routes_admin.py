@@ -302,15 +302,26 @@ async def update_admin_bar(
         if conflict is not None:
             return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
 
-    updated = {**bar, **changes}
     assignments = [f"{column} = ?" for column in changes]
     params: list[Any] = list(changes.values())
     assignments.append("updated_at = ?")
     params.append(utc_now())
+    where_guards = ["id = ?"]
     params.append(user["bar_id"])
+    # Guard state-dependent writes against concurrent reentry/currency/enable changes.
+    if "currency" in changes or "payments_enabled" in changes:
+        where_guards.append("currency = ?")
+        params.append(bar["currency"])
+        where_guards.append("payments_enabled = ?")
+        params.append(bar["payments_enabled"])
+    if changes.get("payments_enabled") == 1:
+        where_guards.append("price_exponent_mode = ?")
+        params.append(bar["price_exponent_mode"])
+        where_guards.append("price_reentry_pending = ?")
+        params.append(bar["price_reentry_pending"])
     try:
-        await db.execute(
-            f"UPDATE bars SET {', '.join(assignments)} WHERE id = ?",
+        updated_count = await db.execute(
+            f"UPDATE bars SET {', '.join(assignments)} WHERE {' AND '.join(where_guards)}",
             tuple(params),
         )
     except Exception:
@@ -323,8 +334,28 @@ async def update_admin_bar(
         ):
             return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
         raise
+    if updated_count == 0:
+        if "slug" in changes and (
+            await db.fetch_one(
+                "SELECT id FROM bars WHERE slug = ? AND id != ?",
+                (changes["slug"], user["bar_id"]),
+            )
+            is not None
+        ):
+            return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
+        return JSONResponse(
+            {"detail": "Bar was modified concurrently; refresh and retry"},
+            status_code=409,
+        )
+    fresh = await db.fetch_one(
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode, "
+        "price_reentry_pending, price_reentry_at, menu_version FROM bars WHERE id = ?",
+        (user["bar_id"],),
+    )
+    if fresh is None:
+        return JSONResponse({"detail": "Not authenticated"}, status_code=401)
     menu_digest = await _bar_menu_digest(db, user["bar_id"])
-    return JSONResponse(_admin_bar_json(updated, request, menu_digest=menu_digest))
+    return JSONResponse(_admin_bar_json(fresh, request, menu_digest=menu_digest))
 
 
 @router.post("/bar/price-reentry", dependencies=[Depends(reject_non_utf8_json)])
