@@ -334,6 +334,7 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
     assert build.get("PUSH_TOKEN") == {
         "Open pull request (with screenshots)",
         "Open pull request (update after revision, with screenshots)",
+        "Mark PR ready for review",
     }
     assert build.get("GH_TOKEN") == {
         "Require groomed spec",
@@ -344,6 +345,7 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
         "Open pull request (update after revision, with screenshots)",
         "Review loop round 2 (fresh reviewer)",
         "Goal alignment check (goals + knowledge graph)",
+        "Mark PR ready for review",
         "Mark issue done",
         "Mark issue needs human (on failure)",
         "Nudge scheduler",

@@ -85,6 +85,7 @@ def _admin_bar_expected(bar: dict, **overrides) -> dict:
         "price_reentry_at": None,
         "menu_version": 0,
         "menu_digest": menu_price_digest([]),
+        "table_count": 0,
         **overrides,
     }
 
@@ -121,7 +122,7 @@ def test_get_admin_bar_returns_session_bar_without_private_fields(
     assert set(response.json()) == {
         "id", "slug", "name", "tagline", "currency", "payments_enabled",
         "price_exponent_mode", "payments_configured", "price_reentry_pending",
-        "price_reentry_at", "menu_version", "menu_digest",
+        "price_reentry_at", "menu_version", "menu_digest", "table_count",
     }
     assert "payments_configured" not in signup["bar"]
     assert isinstance(response.json()["payments_enabled"], bool)

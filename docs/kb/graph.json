@@ -1879,6 +1879,8 @@
         "migrations/",
         "src/routes_admin.py",
         "src/routes_public.py",
+        "tests/test_tables.py",
+        "docs/kb/architecture/data-model.md",
         "frontend/src/"
       ]
     },
@@ -1951,6 +1953,13 @@
       "label": "[ops] Table order compatibility with existing payment/acceptance flows and docs",
       "status": "open",
       "url": "https://github.com/sooflee/opentap/issues/356"
+    },
+    {
+      "id": "issue:337",
+      "type": "issue",
+      "label": "Staff comp/void extensions: void cancel, session expiry, legacy recovery, and review races (ADR 0025 slice 6)",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/337"
     },
     {
       "id": "issue:339",
@@ -4632,13 +4641,53 @@
       "rel": "serves"
     },
     {
-      "from": "issue:339",
+      "from": "cap:payment-actions",
+      "to": "issue:337",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:payment-display",
+      "to": "issue:339",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:payment-review-api",
+      "to": "issue:339",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:price-reentry",
+      "to": "issue:339",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:337",
       "to": "goal:payments-ready",
       "rel": "serves"
     },
     {
+      "from": "issue:337",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:337",
+      "to": "issue:286",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:337",
+      "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
       "from": "issue:339",
       "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:339",
+      "to": "goal:payments-ready",
       "rel": "serves"
     },
     {
@@ -4655,21 +4704,6 @@
       "from": "issue:339",
       "to": "issue:338",
       "rel": "depends_on"
-    },
-    {
-      "from": "cap:payment-review-api",
-      "to": "issue:339",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:price-reentry",
-      "to": "issue:339",
-      "rel": "tracked_by"
-    },
-    {
-      "from": "cap:payment-display",
-      "to": "issue:339",
-      "rel": "tracked_by"
     }
   ]
 }

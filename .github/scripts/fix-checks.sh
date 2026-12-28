@@ -73,7 +73,7 @@ case "$mode" in
       fi
     fi
 
-    pr_info="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefName,headRefOid,isCrossRepository,body,labels,title)"
+    pr_info="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefName,headRefOid,isCrossRepository,isDraft,body,labels,title)"
     pr_state="$(printf '%s' "$pr_info" | jq -r '.state')"
     if [ "$pr_state" != "OPEN" ]; then
       echo "fix: PR #$PR_NUMBER is $pr_state — skipping"
@@ -82,6 +82,11 @@ case "$mode" in
     fi
     if [ "$(printf '%s' "$pr_info" | jq -r '.isCrossRepository')" = "true" ]; then
       echo "fix: PR #$PR_NUMBER comes from a fork — cannot push fixes, skipping"
+      set_output should_fix false
+      exit 0
+    fi
+    if [ "$FORCE" != "1" ] && [ "$(printf '%s' "$pr_info" | jq -r '.isDraft')" = "true" ]; then
+      echo "fix: PR #$PR_NUMBER is a draft (build loop still active) — skipping"
       set_output should_fix false
       exit 0
     fi
@@ -224,12 +229,24 @@ I already tried **${attempts}** automatic fix attempt(s) on this PR and checks a
 
     run_checks() {
       : > "$FIX_CHECK_LOG"
+      # Keep harness/verify variables out of build and test subprocesses. The project's own
+      # tests read these names from the environment, so leaking them makes `make check`
+      # fail inside the verify job regardless of the PR's changes.
+      local -a clean_env=(
+        env
+        -u BRANCH -u PR_NUMBER -u ATTEMPT
+        -u FIX_VERIFY_BASE_SHA -u FIX_VERIFY_BASE_FILE
+        -u FIX_VERIFY_RC_FILE -u FIX_VERIFY_REASON_FILE
+        -u FIX_CHECK_LOG -u FIX_CHECK_TAIL_FILE
+        -u FIX_CONTEXT_FILE -u FIX_SUMMARY_FILE
+        -u FIX_AGENT_RC_FILE -u FIX_AGENT_STDERR_FILE
+      )
       echo "--- make check"
-      if ! make check > "$FIX_CHECK_LOG" 2>&1; then
+      if ! "${clean_env[@]}" make check > "$FIX_CHECK_LOG" 2>&1; then
         return 1
       fi
       echo "--- Playwright e2e"
-      if ! npm --prefix frontend run test:e2e >> "$FIX_CHECK_LOG" 2>&1; then
+      if ! "${clean_env[@]}" npm --prefix frontend run test:e2e >> "$FIX_CHECK_LOG" 2>&1; then
         return 1
       fi
     }
