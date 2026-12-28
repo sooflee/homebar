@@ -1837,7 +1837,13 @@
       "id": "cap:table-qr-ordering",
       "type": "capability",
       "label": "Restaurant table QR ordering",
-      "status": "in_progress"
+      "status": "in_progress",
+      "paths": [
+        "migrations/",
+        "src/routes_admin.py",
+        "src/routes_public.py",
+        "frontend/src/"
+      ]
     },
     {
       "id": "issue:347",
