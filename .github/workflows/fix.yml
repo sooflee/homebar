@@ -126,7 +126,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       # No dependency/browser caches here: this job checks out untrusted PR content, and
       # caches are shared with the default branch (cache poisoning risk).
@@ -135,7 +135,7 @@ jobs:
           node-version: 22
 
       - name: Download harness artifact
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: harness
           path: /tmp/harness-download
@@ -152,7 +152,7 @@ jobs:
         run: bash /tmp/harness/scripts/install-agent-cli.sh
 
       - name: Download fix context artifact
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: fix-context
           path: /tmp
@@ -243,7 +243,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       # No dependency/browser caches here: this job checks out untrusted PR content, and
       # caches are shared with the default branch (cache poisoning risk).
@@ -252,7 +252,7 @@ jobs:
           node-version: 22
 
       - name: Download harness artifact
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: harness
           path: /tmp/harness-download
@@ -264,7 +264,7 @@ jobs:
           tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
 
       - name: Download fixed workspace artifact
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: fixed-workspace
           path: /tmp/workspace-download
@@ -368,7 +368,7 @@ jobs:
           persist-credentials: false
 
       - name: Download harness artifact
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: harness
           path: /tmp/harness-download
@@ -380,14 +380,14 @@ jobs:
           tar -xzf /tmp/harness-download/harness.tar.gz -C /tmp/harness
 
       - name: Download agent runtime artifact
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: agent-runtime
           path: /tmp/agent-runtime-download
 
       - name: Download verify runtime artifact
         if: needs.verify.result == 'success' || needs.verify.result == 'failure'
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: verify-runtime
           path: /tmp/verify-runtime-download
@@ -405,7 +405,7 @@ jobs:
 
       - name: Download verified workspace artifact
         if: needs.verify.result == 'success'
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: verified-workspace
           path: /tmp/workspace-download
