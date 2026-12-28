@@ -561,3 +561,30 @@ def test_signup_padded_reserved_slug_is_reserved(client: TestClient, db: LocalDa
     assert response.status_code == 422
     assert response.json() == {"detail": "Slug is reserved"}
     assert _count(db, "bars") == 0
+
+
+def test_auth_bar_payloads_expose_persisted_price_exponent_mode(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    response = _signup(client)
+    assert response.status_code == 201
+    token = response.cookies[SESSION_COOKIE]
+    bar_id = response.json()["bar"]["id"]
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'JPY', price_exponent_mode = 'minor_units' "
+            "WHERE id = ?",
+            (bar_id,),
+        )
+    )
+
+    me = _me(client, token)
+    assert me.status_code == 200
+    assert me.json()["bar"]["price_exponent_mode"] == "minor_units"
+    login = client.post(
+        "/api/auth/login",
+        json={"email": SIGNUP["email"], "password": SIGNUP["password"]},
+    )
+    assert login.status_code == 200
+    assert login.json()["bar"]["price_exponent_mode"] == "minor_units"
+    assert client.get("/api/auth/me").json()["bar"]["price_exponent_mode"] == "minor_units"

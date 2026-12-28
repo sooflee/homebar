@@ -51,7 +51,7 @@ export function formatMoneyAmount(
   const value = cents / 10 ** exponent
   try {
     const formatter =
-      mode === 'minor_units' && isAllowlisted(currency, mode)
+      mode === 'minor_units'
         ? {
             style: 'currency' as const,
             currency,
@@ -133,4 +133,3 @@ export function paymentStatusLabel(status: string): string {
   return `Payment: ${label}`
 }
 
-// Backwards-compatible alias for existing callers; prefer formatMoney for new code.

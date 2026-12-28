@@ -586,3 +586,24 @@ def test_admin_orders_expose_order_snapshots_and_payment_state(
     assert orders["order-null"]["currency"] == "GBP"
     assert orders["order-null"]["price_exponent_mode"] == "legacy_100"
     assert "guest_token" not in response.text
+
+
+def test_admin_bar_exposes_persisted_price_exponent_mode(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    signup, token = _signup(client)
+    bar_id = signup["bar"]["id"]
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'JPY', price_exponent_mode = 'minor_units' "
+            "WHERE id = ?",
+            (bar_id,),
+        )
+    )
+
+    got = _get_bar(client, token)
+    assert got.status_code == 200
+    assert got.json()["price_exponent_mode"] == "minor_units"
+    patched = _patch_bar(client, token, {"tagline": "Updated"})
+    assert patched.status_code == 200
+    assert patched.json()["price_exponent_mode"] == "minor_units"
