@@ -123,6 +123,35 @@ describe('GuestMenu', () => {
     expect(screen.queryByRole('button', { name: 'Cart' })).toBeNull()
   })
 
+  it('shows the empty state when the bar has neither categories nor drinks', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...menuPayload,
+        categories: [],
+        drinks: [],
+      }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByText('No drinks on the menu yet — check back soon.'),
+    ).toBeTruthy()
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
+    expect(screen.queryByRole('listitem')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Cart/ })).toBeNull()
+  })
+
   it('still renders all-sold-out menus instead of the empty state', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
