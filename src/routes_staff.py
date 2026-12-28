@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr
 
@@ -40,10 +40,16 @@ from menu import (
     fetch_drinks,
     is_valid_image_url,
 )
+from payments import (
+    ALLOWED_PAYMENT_TRANSITIONS,
+    PAYMENT_ACTIONS,
+    record_order_payment_action,
+)
 from routes_public import (
     FeedbackCreate,
     OrderCreate,
     OrderItemIn,
+    TrimmedItemNote,
     TrimmedNote,
     TrimmedShort,
     create_feedback_record,
@@ -189,6 +195,14 @@ class OrderStatusUpdate(BaseModel):
     status: OrderStatus
 
 
+PaymentAction = Literal["comp", "void"]
+
+
+class PaymentActionRequest(BaseModel):
+    action: PaymentAction
+    reason: TrimmedItemNote = ""
+
+
 async def _orders_json(db: DbSession, orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not orders:
         return []
@@ -295,6 +309,52 @@ async def update_staff_order(
         "VALUES (?, ?, ?, ?, ?)",
         (uuid4().hex, order_id, payload.status, session["role"], timestamp),
     )
+    updated = await db.fetch_one(
+        f"SELECT {ORDER_COLUMNS} FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, session["bar_id"]),
+    )
+    assert updated is not None
+    return JSONResponse((await _orders_json(db, [updated]))[0])
+
+
+@router.post(
+    "/orders/{order_id}/payment", dependencies=[Depends(reject_non_utf8_json)]
+)
+async def update_staff_order_payment(
+    order_id: str, payload: PaymentActionRequest, request: Request, db: DbSession
+) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    order = await db.fetch_one(
+        "SELECT id, bar_id, payment_status FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, session["bar_id"]),
+    )
+    if order is None:
+        return JSONResponse({"detail": "Order not found"}, status_code=404)
+    target = PAYMENT_ACTIONS.get(payload.action)
+    if target is None or target not in ALLOWED_PAYMENT_TRANSITIONS.get(
+        order["payment_status"], frozenset()
+    ):
+        return JSONResponse({"detail": "Invalid payment transition"}, status_code=409)
+
+    try:
+        await record_order_payment_action(
+            db,
+            session["bar_id"],
+            order_id,
+            payload.action,
+            actor_role=session["role"],
+            reason=payload.reason,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        still_exists = await db.fetch_one(
+            "SELECT id FROM orders WHERE id = ? AND bar_id = ?",
+            (order_id, session["bar_id"]),
+        )
+        if still_exists is None:
+            return JSONResponse({"detail": "Order not found"}, status_code=404)
+        return JSONResponse({"detail": "Invalid payment transition"}, status_code=409)
     updated = await db.fetch_one(
         f"SELECT {ORDER_COLUMNS} FROM orders WHERE id = ? AND bar_id = ?",
         (order_id, session["bar_id"]),
