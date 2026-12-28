@@ -49,19 +49,26 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   the same shared lone-surrogate JSON guard (`reject_non_utf8_json`) also covers
   `POST /api/staff/feedback` and `POST /api/staff/orders` (issue #123);
   `routes_staff.py` serves shift sessions,
-  the order queue, and `/api/staff/menu/categories` + `/api/staff/menu/drinks` CRUD
-  (staff/admin, bar-scoped; issue #7).
+  the order queue, `/api/staff/menu/categories` + `/api/staff/menu/drinks` CRUD
+  (staff/admin, bar-scoped; issue #7), staff/admin payment comp/void (#286), and
+  `POST /api/staff/orders/{order_id}/checkout-session` for walk-up checkout sessions (#333);
+  `routes_admin.py` also serves `/api/admin/payment-reviews` (#335) and
+  `/api/admin/bar/price-reentry` (#338).
 - **`src/menu.py`** — menu queries and serializers shared by public and staff routes:
   `fetch_public_menu` (bar, categories, drinks) plus category/drink fetch + validation helpers
   (`is_valid_image_url`); Worker-safe (no `sqlite3`/`local_db`).
-- **`src/payments.py`** — payment state machine, fail-closed provider config seam
-  (`stub` local/test provider and stdlib HTTPS/REST `StripeProvider` adapter with injectable
-  transport, kill switch, canonical `PUBLIC_BASE_URL`), reconciliation/expire maintenance
-  helpers, and pure Stripe webhook verification/parsing helpers (`verify_stripe_signature`,
-  `parse_stripe_event`, `verify_and_parse_stripe_event`): stdlib HMAC-SHA256 over raw request
-  bytes, timestamp tolerance, payload size cap, event allowlist validation, and redacted errors.
-  Verification/parsing and maintenance only in this slice; checkout/webhook routes are later
-  slices. Worker-safe (no `sqlite3`/`local_db`).
+- **`src/payments.py`** — payment ledger/state machine (#281/#286), admin payment-review
+  helpers (#335), fail-closed provider config seam (`stub` local/test provider and stdlib
+  HTTPS/REST `StripeProvider` adapter with injectable transport, kill switch, canonical
+  `PUBLIC_BASE_URL`), reconciliation/expire maintenance helpers (#331), and pure Stripe
+  webhook verification/parsing helpers (`verify_stripe_signature`, `parse_stripe_event`,
+  `verify_and_parse_stripe_event`: stdlib HMAC-SHA256 over raw request bytes, timestamp
+  tolerance, payload size cap, event allowlist validation, redacted errors). The public
+  webhook route and atomic state writes remain #334. Worker-safe (no `sqlite3`/`local_db`).
+- **`src/checkout.py`** — shared Worker-safe Checkout Session helper (#333): per-attempt
+  `payment_sessions` lifecycle, provider idempotency/leases, kill switch, supported-currency
+  allowlist, and checkout rate limits; called by the staff walk-up checkout route (guest
+  checkout #283 remains a later slice).
 - **`src/security_headers.py`** — pure ASGI middleware installed in `create_app()` after error
   logging (outermost), setting/replacing the canonical security headers (`Content-Security-Policy`
   with `frame-ancestors 'none'`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`,

@@ -9,7 +9,7 @@ corresponding specs ship)
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `bars` | One row per home bar | `id`, `slug` (unique), `name`, `tagline`, `currency`, `payments_enabled` (0/1), `price_exponent_mode` (`legacy_100`\|`minor_units`), `price_reentry_at`, `price_reentry_pending` (0/1), `menu_version` (trigger-enforced), timestamps |
+| `bars` | One row per bar/restaurant (tenant) | `id`, `slug` (unique), `name`, `tagline`, `currency`, `payments_enabled` (0/1), `price_exponent_mode` (`legacy_100`\|`minor_units`), `price_reentry_at`, `price_reentry_pending` (0/1), `menu_version` (trigger-enforced), timestamps |
 | `users` | Admin accounts | `id`, `bar_id`, `email` (unique, NOCASE), `password_hash`, `role='admin'`, `created_at` |
 | `shift_codes` | Staff shift credentials | `id`, `bar_id`, `code_hash` (unique), `label`, `role` (`bartender`\|`server`), `created_by`, `expires_at`, `revoked_at` |
 | `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
@@ -67,7 +67,7 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
   NOT NULL` for provider-event mirrors and `(bar_id, source, reason,
   COALESCE(order_id,''), COALESCE(payment_session_id,'')) WHERE provider_event_id IS NULL`
   for internal rows, plus the bar/status/created index. Queried/resolved via bar-scoped admin
-  `GET/PATCH /api/admin/payment-reviews` (implemented in issue #335, `src/routes_admin.py`,
+  `GET /api/admin/payment-reviews` + `PATCH /api/admin/payment-reviews/{review_id}` (implemented in issue #335, `src/routes_admin.py`,
   helpers in `src/payments.py`); `record_payment_review_event` mirrors outcomes with
   `INSERT ... ON CONFLICT DO NOTHING` so replay after resolution/ignore never reopens a row,
   and `detail` is bounded to 500 chars in writes/responses. Surfaced in the admin UI/ops
@@ -109,9 +109,11 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
 The staff walk-up checkout-session endpoint and shared checkout helper shipped in issue #333
 (`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`).
 The Stripe provider adapter and reconcile/expire maintenance helpers landed in #331
-(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the price-reentry endpoint
-and currency-exponent guards are implemented in #338. The guest checkout endpoint (#283),
-webhook route/state writes, admin payment-review UI, and mixed-version NULL-backfill
+(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the admin
+price-reentry endpoint and currency-exponent guards are implemented in #338; the admin
+payment-review API is implemented in #335. The guest checkout endpoint (#283), public
+webhook route/state writes (#334), staff comp/void provider-session expiry/extensions
+(#337), admin payment-review/settings UI (#339), and mixed-version NULL-backfill
 maintenance remain later slices.
 
 ## Conventions
