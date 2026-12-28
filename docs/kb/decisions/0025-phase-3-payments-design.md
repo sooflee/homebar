@@ -182,10 +182,11 @@ startup (`scripts/seed_demo.py` reopens an existing DB). Slice 1 therefore also 
 `schema_migrations(name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)` and skip files already
 recorded there (D1 already tracks applied migrations separately; existing migrations are
 `IF NOT EXISTS`-safe, so the first tracked run on a legacy local DB can re-apply them safely
-and then record them). Each file is applied atomically in one explicit SQLite transaction
-(execute its statements inside `BEGIN`/`COMMIT` and insert its `schema_migrations` row in
-that same transaction; roll back on any error — do not use `executescript`, whose implicit
-commit would allow a partial migration or a recorded-but-partial file). The `orders.currency`
+and then record them). Each file is applied atomically in one explicit SQLite transaction:
+wrap the file SQL plus the `schema_migrations` insert in explicit `BEGIN`/`COMMIT` (via
+`executescript` with explicit transaction control, or a `sqlite3.complete_statement` loop
+rather than a naive semicolon splitter) and roll back on any error so a failed migration
+leaves neither partial DDL nor a recorded row. The `orders.currency`
 `ALTER` and backfill then run exactly once on both local SQLite and D1. Tracker tests cover:
 a fresh DB records every applied file, a reopen skips recorded files, a legacy DB without
 `schema_migrations` re-applies existing files once then records them, and a failed migration
@@ -206,6 +207,7 @@ CREATE TABLE IF NOT EXISTS payment_sessions (
   provider_expire_pending INTEGER NOT NULL DEFAULT 0 CHECK (provider_expire_pending IN (0, 1)),
   expire_attempts INTEGER NOT NULL DEFAULT 0 CHECK (expire_attempts >= 0),
   expire_next_attempt_at TEXT,
+  expire_first_failed_at TEXT,
   expire_last_error_code TEXT,
   idempotency_key TEXT UNIQUE,
   checkout_url TEXT,
@@ -284,6 +286,8 @@ CREATE INDEX IF NOT EXISTS idx_price_reentry_events_bar
 ALTER TABLE bars ADD COLUMN price_exponent_mode TEXT NOT NULL DEFAULT 'legacy_100'
   CHECK (price_exponent_mode IN ('legacy_100', 'minor_units'));
 ALTER TABLE bars ADD COLUMN price_reentry_at TEXT;
+ALTER TABLE bars ADD COLUMN price_reentry_pending INTEGER NOT NULL DEFAULT 0
+  CHECK (price_reentry_pending IN (0, 1));
 ALTER TABLE bars ADD COLUMN menu_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN currency TEXT;
 ALTER TABLE orders ADD COLUMN price_exponent_mode TEXT;
@@ -309,8 +313,11 @@ Notes:
   (below), never implicitly by toggling `payments_enabled`; each order snapshots
   `orders.price_exponent_mode` so historical totals render under the mode they were entered
   in. Existing bars/orders backfill to `legacy_100`; new orders copy the bar's current mode.
-  Toggling `payments_enabled` on a two-decimal bar does not alter display behavior, and
-  `payments_enabled=0` retains legacy behavior for all existing bars.
+  `bars.price_reentry_pending` persists the cross-exponent-reentry requirement (set 1 on a
+  cross-exponent currency change, cleared only by the full-menu price-reentry transaction);
+  enabling payments is rejected 409 while it is 1. Toggling `payments_enabled` on a
+  two-decimal bar does not alter display behavior, and `payments_enabled=0` retains legacy
+  behavior for all existing bars.
 - `orders.currency` is a per-order snapshot so later edits to `bars.currency` can never
   change what an existing order owes. New orders copy `bars.currency` at creation; the
   implementation migration backfills existing rows. Slice 1 must also update **every**
@@ -331,15 +338,14 @@ Notes:
   `idx_payment_sessions_one_succeeded` guarantees at most one succeeded payment per order.
 - `payment_webhook_events.provider_event_id` is `UNIQUE` so Stripe retries are deduplicated.
 - Existing #281 `payments`/`payment_events` stay in place; the additive migration objects
-  are the `payment_sessions`, `payment_webhook_events`, and `payment_review_events` tables
-  (with their indexes) plus the `orders.currency`,
-  `payment_review_events`/`price_reentry_events` tables (with indexes) plus
-  `bars.price_exponent_mode`, `bars.price_reentry_at`, `bars.menu_version`, and
-  `orders.price_exponent_mode` columns/backfills.
-  `schema_migrations` is only the local-SQLite migration tracker (added by slice 1, not
-  D1 migration SQL). #286 owns the separate `payment_action_events` DDL (`id`, `bar_id`,
-  `order_id`, `action`, `from_status`, `to_status`, `actor_role`, `reason`, `created_at`
-  with bar/order indexes).
+  are the four tables `payment_sessions`, `payment_webhook_events`,
+  `payment_review_events`, and `price_reentry_events` (with their indexes), plus the
+  columns/backfills `orders.currency`, `bars.price_exponent_mode`,
+  `bars.price_reentry_at`, `bars.price_reentry_pending`, `bars.menu_version`, and
+  `orders.price_exponent_mode`. `schema_migrations` is only the local-SQLite migration
+  tracker (added by slice 1, not D1 migration SQL). #286 already owns the separate shipped
+  `payment_action_events` table (`id`, `bar_id`, `order_id`, `action`, `from_status`,
+  `to_status`, `actor_role`, `reason`, `created_at` with bar/order indexes).
 - All IDs are `uuid4().hex`; timestamps are UTC ISO-8601 ending in `Z`.
 
 ## State machines
@@ -429,11 +435,13 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   SET status = 'expired', updated_at = now WHERE id = ? AND status = 'open' AND expires_at
   <= now` plus a guarded `INSERT INTO payment_sessions (...) SELECT ... creating ...
   WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? AND payment_status =
-  'unpaid' AND status NOT IN ('cancelled','served')) AND NOT EXISTS (SELECT 1 FROM
+  'unpaid' AND status NOT IN ('cancelled','served')) AND EXISTS (SELECT 1 FROM bars b
+  WHERE b.id = ? AND b.payments_enabled = 1) AND NOT EXISTS (SELECT 1 FROM
   payment_sessions WHERE order_id = ? AND status IN ('creating','open','processing'))`
   (the partial unique index `idx_payment_sessions_one_active` is the race backstop; a
-  terminal/paid/cancelled/comped/void/served order or cross-bar order can never get a new
-  `creating` row). Proceed to the provider only if
+  terminal/paid/cancelled/comped/void/served order, a disabled bar, or a cross-bar order
+  can never get a new `creating` row; concurrent admin disable between pre-check and claim
+  is covered by a race test). Proceed to the provider only if
   this request's insert produced its new row. After the batch, inspect expire/insert counts
   and re-read the order/active payment:
   - An active row remains (expire matched 0 because a webhook/staff action moved it to
@@ -587,7 +595,15 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   and an ignorable event must never become a 5xx. `payment_webhook_events.bar_id` stays `NOT NULL`.
 - Return 2xx for valid-signature duplicate or unknown/unmatched events (no state change),
   400 for invalid/expired signatures or malformed payloads, 413 for oversized bodies, and
-  503 when the webhook secret or provider is not configured.
+  503 when the webhook secret or provider is not configured. **Shipped parser reconciliation:**
+  `src/payments.py` `parse_stripe_event(payload, allowed_types)` raises `StripeWebhookError`
+  for event types outside `allowed_types`. The route must verify the signature first, then
+  distinguish structural parse errors (400) from a validly signed unsupported/unknown event
+  type (2xx no-op, no persisted row) — e.g. call the parser with optional
+  `allowed_types=None`/a supporting-subset parse and dispatch only supported types, or catch
+  the dedicated unsupported-type error after signature verification and return 2xx. Tests
+  cover a valid signature on an unknown type returning 2xx (not 400) with no
+  `payment_webhook_events` row, while malformed JSON/signature still returns 400.
 - **Atomic webhook protocol (adapter contract):** current `Database.batch()` returns
   `None`, so slice #285 adds an additive `batch_changes(statements) -> list[int]` method
   (LocalDatabase uses `cursor.rowcount`; D1 uses per-statement result change metadata) with
@@ -771,31 +787,38 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     even if the new code is supported (existing integer prices would otherwise be charged
     at the wrong exponent); enabling payments rejects bars with unsupported currency (422).
     Admin can change currency while payments are disabled, but a cross-exponent change
-    resets `price_exponent_mode` to `legacy_100`/requires the full-menu price re-entry
-    below, and enabling remains blocked (409) until that re-entry completes. Tests cover
-    enabled USD↔JPY edits rejected 409 and disable → re-entry → re-enable.
+    atomically sets `price_exponent_mode='legacy_100'` and `price_reentry_pending=1` in the
+    same update; enabling remains blocked (409) while `price_reentry_pending=1` or while a
+    zero-decimal bar lacks `price_exponent_mode='minor_units'`, until the full-menu
+    price-reentry completes. Tests cover enabled USD↔JPY edits rejected 409, persisted
+    `price_reentry_pending` blocking enable, and disable → re-entry → re-enable.
   - **Enforced price re-entry endpoint (atomic + auditable):** `PATCH /api/admin/bar`
     cannot flip `price_exponent_mode` with a bare boolean flag. Admin-only bar-scoped
     `POST /api/admin/bar/price-reentry` accepts `{currency, base_menu_version, prices:
     [{drink_id, price_cents}, ...]}` where `price_cents` are explicit integer minor units
     for the target currency and `base_menu_version` is the `bars.menu_version` the admin
-    viewed; every admin menu create/update/delete increments `bars.menu_version`. In **one
-    atomic transaction/batch** the server verifies: target currency is supported; if
-    `payments_enabled = 1`, changing to a currency in a **different exponent group** is
-    rejected 409 (same guard as PATCH; cross-exponent changes require disable → re-entry →
-    re-enable); `base_menu_version` still equals `bars.menu_version`; the manifest covers
-    **every** drink for the bar exactly once with no foreign/duplicate ids (stale version/
-    incomplete/duplicate/foreign → 409/422 with no writes). It then updates all
-    `drinks.price_cents` from the manifest, sets `bars.currency`/`price_exponent_mode =
-    'minor_units'`, `bars.price_reentry_at = now`, increments `bars.menu_version`, and
-    inserts a `price_reentry_events` audit row (`actor_admin_id`, from/to currency,
-    base/new menu version, price count, SHA-256 digest of the submitted price list, time)
-    in that same atomic batch. Enabling payments on an existing zero-decimal bar or after a
+    viewed. **Every menu mutation — including staff-session category/drink create/update/
+    delete endpoints in `src/routes_staff.py`, not only admin edits — increments
+    `bars.menu_version` in the same atomic batch**, so concurrent staff price changes
+    invalidate an in-flight manifest. In **one atomic transaction/batch** the server
+    verifies: target currency is supported; if `payments_enabled = 1`, changing to a
+    currency in a **different exponent group** is rejected 409 (same guard as PATCH;
+    cross-exponent changes require disable → re-entry → re-enable); `base_menu_version`
+    still equals `bars.menu_version`; the manifest covers **every** drink for the bar
+    exactly once with no foreign/duplicate ids (stale version/incomplete/duplicate/foreign
+    → 409/422 with no writes). It then updates all `drinks.price_cents` from the manifest,
+    sets `bars.currency`/`price_exponent_mode = 'minor_units'`,
+    `bars.price_reentry_pending = 0`, `bars.price_reentry_at = now`, increments
+    `bars.menu_version`, and inserts a `price_reentry_events` audit row (`actor_admin_id`,
+    from/to currency, base/new menu version, price count, SHA-256 digest of the submitted
+    price list, time) in that same atomic batch. Enabling payments on an existing zero-decimal bar or after a
     cross-exponent currency change returns 409 until that completed re-entry exists
-    (`price_exponent_mode='minor_units'`). Tests cover incomplete/duplicate/foreign/stale-
-    version/concurrent-menu-edit manifests rejected without writes, valid full manifest
-    atomically updates every price + mode + audit row, enabled cross-exponent target 409,
-    and enable blocked until completion.
+    (`price_exponent_mode='minor_units'` and `price_reentry_pending=0`). Tests cover
+    incomplete/duplicate/foreign/stale-version manifests rejected without writes, a
+    concurrent/admin **and staff-session menu edit** bumping `menu_version` so the stale
+    manifest is rejected, valid full manifest atomically updates every price + mode +
+    pending flag + audit row, enabled cross-exponent target 409, and enable blocked until
+    completion.
   - Table-driven tests cover every allowed code, all listed denied codes, and unknown
     codes, and assert Stripe `unit_amount`/`amount` equals `total_cents` for allowed codes
     (no implicit ×100 for exponent-0 currencies).
@@ -995,27 +1018,37 @@ Exact names (only documented here; this ticket adds none):
   the creating-recovery response write records that id on the cancelled row and sets
   `provider_expire_pending = 1` before best-effort expiring (see Guest checkout session).
   Then best-effort call Stripe's `POST /v1/checkout/sessions/{id}/expire` for those open
-  sessions. On pending creation set `expire_attempts = 0` and `expire_next_attempt_at = now`;
-  maintenance (Cron Trigger/opportunistic pass) claims `provider_expire_pending = 1 AND
+  sessions. On pending creation/reset set `expire_attempts = 0`,
+  `expire_next_attempt_at = now`, and `expire_first_failed_at = NULL`; maintenance
+  (Cron Trigger/opportunistic pass) claims `provider_expire_pending = 1 AND
   expire_next_attempt_at <= now` rows and calls expire:
   - success or `404` (already expired/gone) → clear `provider_expire_pending`,
-    `expire_next_attempt_at`, and `expire_last_error_code`; **no** review row.
-  - non-retryable `400` / invalid session id → clear the flag/next-attempt fields and insert
-    one `payment_review_events` row (`source='expire'`, `reason='expire_failure'`) for owner
-    reconciliation.
-  - retryable failure/timeout/429/5xx → increment `expire_attempts`, store only a bounded
+    `expire_next_attempt_at`, `expire_first_failed_at`, and `expire_last_error_code`; **no**
+    review row.
+  - non-retryable `400` / invalid session id → clear the flag/next-attempt/first-failed
+    fields and insert one `payment_review_events` row (`source='expire'`,
+    `reason='expire_failure'`) for owner reconciliation.
+  - retryable failure/timeout/429/5xx → increment `expire_attempts`, set
+    `expire_first_failed_at = COALESCE(expire_first_failed_at, now)`, store only a bounded
     HTTP status/code in `expire_last_error_code` (never secret/raw response), and set
-    `expire_next_attempt_at = now + min(60 * 2^expire_attempts, 3600)` seconds. After a
-    bounded cap (8 attempts or 24 hours since first failure) clear the flag/next-attempt and
-    insert the `expire_failure` review row instead of retrying forever.
-  Tests cover persisted attempt/next-time backoff, success/404 clearing with no review,
-  non-retryable-400 clearing + review, retryable failures backing off, and cap exhaustion.
+    `expire_next_attempt_at = now + min(60 * 2^expire_attempts, 3600)` seconds. After the
+    bounded cap (`expire_attempts >= 8` or `now - expire_first_failed_at >= 24 hours`)
+    clear the flag/next-attempt/first-failed fields and insert the `expire_failure` review
+    row instead of retrying forever.
+  Tests cover persisted attempt/next-time/first-failed backoff, success/404 clearing with
+  no review, non-retryable-400 clearing + review, retryable failures backing off, and
+  attempt/time cap exhaustion.
   A late settlement success is still recorded as `needs_review` in `payment_webhook_events` and
   mirrored in `payment_review_events` and can never mark the order paid automatically.
 - `paid` is terminal in Phase 3: there is no refund path; cancelling/voiding a `paid` order
   with `total_cents > 0` is rejected with 409 and deferred to a refund follow-up. Zero-total
   orders are created `paid` with no payment row and no money moved, so they are **exempt**:
   staff may cancel them via the existing PATCH cancel path (`payment_status` stays `paid`).
+  **Legacy zero-total unpaid orders:** slice 1's idempotent backfill/fixup normalizes any
+  pre-existing `payment_status='unpaid' AND total_cents = 0` row to `paid` (no payment row,
+  no provider call) so they are not stuck behind checkout/PATCH-unpaid guards; tests cover
+  a legacy zero-total unpaid row backfilled to paid, PATCH-cancellable, and never sent to
+  checkout/provider.
 - Every comp/void appends one `payment_action_events` row (`from_status`, `to_status`,
   `actor_role`, action, bounded reason, timestamp; DDL owned by #286) and is bar-scoped
   (cross-bar looks like 404); when a #281 `payments` row exists, the same batch also updates
@@ -1045,8 +1078,10 @@ Exact names (only documented here; this ticket adds none):
 
 - Implementation can proceed in small, independently testable slices using hosted Checkout
   and the stub provider, with no frontend Stripe dependency.
-- `orders` gains a `currency` snapshot and three new tables (`payment_sessions`,
-  `payment_webhook_events`, `payment_review_events`); existing behavior while
+- `orders` gains `currency`/`price_exponent_mode` snapshots, `bars` gains
+  `price_exponent_mode`/`price_reentry_at`/`price_reentry_pending`/`menu_version`, and four
+  new tables are added (`payment_sessions`, `payment_webhook_events`,
+  `payment_review_events`, `price_reentry_events`); existing behavior while
   `payments_enabled = 0` is unchanged.
 - Refunds and per-bar payouts remain explicit follow-ups requiring owner decisions.
 - The graph records this as a **proposed** decision linked to `cap:stripe-payments`
@@ -1056,9 +1091,10 @@ Exact names (only documented here; this ticket adds none):
 
 Follow-up specs must include fail-before/pass-after coverage for at least:
 
-- **Expire retry:** persisted `expire_attempts`/`expire_next_attempt_at` backoff; success/
-  404 clears with no review; non-retryable 400 + attempt-cap exhaustion clear and insert
-  `payment_review_events`; retryable timeout/429/5xx back off; never expiring `succeeded`.
+- **Expire retry:** persisted `expire_attempts`/`expire_next_attempt_at`/
+  `expire_first_failed_at` backoff; success/404 clears with no review; non-retryable 400 +
+  attempt/time-cap exhaustion clear and insert `payment_review_events`; retryable
+  timeout/429/5xx back off; never expiring `succeeded`.
 - **Reconciliation:** bounded `processing` reconciliation provider-status query applies
   guarded success/failure, records `payment_review_events` on amount/currency mismatch and
   provider ambiguity, and is idempotent on repeated runs.
@@ -1089,11 +1125,12 @@ Follow-up specs must include fail-before/pass-after coverage for at least:
 The follow-up work maps onto the existing Phase 3 issues; extend an existing spec before
 building if its current slice is narrower than this ADR:
 
-1. **Schema + order currency snapshot** — **#281**: migration for `payment_sessions`,
-   `payment_webhook_events`, `payment_review_events` (all columns/indexes in this ADR),
-   `orders.currency` + `bars.price_exponent_mode`/`bars.price_reentry_at`/
-   `orders.price_exponent_mode`
-   (+ `provider_expire_pending` if not already added), indexes, backfill,
+1. **Schema + order currency snapshot** — **#281**: migration for `payment_sessions`
+   (including expire retry columns), `payment_webhook_events`, `payment_review_events`,
+   and `price_reentry_events` (all columns/indexes in this ADR), `orders.currency` +
+   `bars.price_exponent_mode`/`bars.price_reentry_at`/`bars.price_reentry_pending`/
+   `bars.menu_version` + `orders.price_exponent_mode` (+ `provider_expire_pending` if not
+   already added), indexes, backfill/fixup (including legacy zero-total unpaid → paid),
    and state machine; `LocalDatabase.apply_migrations` tracking in `schema_migrations` with
    new-DB/reopen/legacy/failed-migration tests so the `ALTER TABLE` runs once locally; update
    every order-insert path (`scripts/seed_demo.py`, test fixtures) to populate the currency

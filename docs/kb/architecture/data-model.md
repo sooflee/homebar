@@ -35,7 +35,9 @@ does **not** yet migrate:
   `provider_session_id` (unique), `provider_payment_intent_id`, `amount_cents`,
   `currency`, `status` (`creating|open|processing|succeeded|failed|expired|cancelled`),
   `provider_expire_pending` (0/1 retry flag for comp/void session expiry),
-  `idempotency_key` (unique), `checkout_url`, `expires_at`, `paid_at`, timestamps.
+  `expire_attempts`, `expire_next_attempt_at`, `expire_first_failed_at`,
+  `expire_last_error_code` (bounded backoff state), `idempotency_key` (unique),
+  `checkout_url`, `expires_at`, `paid_at`, timestamps.
 - `payment_webhook_events` — `id`, `bar_id` (`NOT NULL`; unmatched/foreign webhook events
   are acknowledged 2xx without persisting), `payment_session_id`, `order_id`,
   `provider_event_id` (unique for webhook dedupe), `event_type`, `payment_status`
@@ -66,11 +68,13 @@ does **not** yet migrate:
   applied filenames in `schema_migrations` and skip them on re-open, while D1 already tracks
   applied migrations).
 - `bars.price_exponent_mode` (`legacy_100` default | `minor_units`), `bars.price_reentry_at`,
-  and `orders.price_exponent_mode` — persisted money display/parser mode so display semantics
-  do not change when `payments_enabled` toggles; switching to `minor_units` requires the
-  admin-only full-menu `POST /api/admin/bar/price-reentry` manifest (422 if incomplete/
-  foreign/duplicate, atomic update + audit) and each order snapshots the mode it was created
-  under.
+  `bars.price_reentry_pending` (cross-exponent reentry required flag), `bars.menu_version`
+  (bumped by every staff/admin menu mutation), and `orders.price_exponent_mode` — persisted
+  money display/parser mode so display semantics do not change when `payments_enabled`
+  toggles; switching to `minor_units` requires the admin-only full-menu
+  `POST /api/admin/bar/price-reentry` manifest with `base_menu_version` (409/422 if stale/
+  incomplete/foreign/duplicate, atomic update + `price_reentry_events` audit) and each order
+  snapshots the mode it was created under.
 - Indexes: `idx_payment_sessions_order (order_id, created_at)`,
   `idx_payment_sessions_bar_status (bar_id, status)`, partial unique
   `idx_payment_sessions_one_active` (`WHERE status IN ('creating','open','processing')`),

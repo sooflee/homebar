@@ -74,7 +74,8 @@ Free today: `bars.payments_enabled = 0`, orders are created with `payment_status
 modeled now so a payment provider (Stripe / tap-to-pay) can be added later behind the flag.
 The Phase 3 design is **proposed** in
 [ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, additive
-`payment_sessions`/`payment_webhook_events`/`payment_review_events` schema on the shipped #281
+`payment_sessions`/`payment_webhook_events`/`payment_review_events`/`price_reentry_events`
+schema on the shipped #281
 `payments`/`payment_events` ledger, webhooks, comp/void, stub-provider tests, human rollout
 gate); the #281 payments persistence migration and #282 local/test `StubPaymentProvider`
 seam are already shipped, while no Stripe/live provider integration or secrets exist yet —

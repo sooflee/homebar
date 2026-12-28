@@ -99,10 +99,11 @@ live integration, new Phase 3 payment-session migration, or secrets exist yet).
   table-driven 0/2-decimal allowlist; unsupported currencies are rejected with 422. `paid`
   is terminal — refunds are out of scope for Phase 3.
 - Proposed additive schema (not migrated on top of shipped #281 `payments`/`payment_events`):
-  `payment_sessions` (including `provider_expire_pending`), `payment_webhook_events`, and
-  `payment_review_events` tables plus `orders.currency` and persisted
-  `price_exponent_mode` snapshots; see ADR 0025 for columns, indexes, state machines,
-  API/webhook contracts, and idempotency rules.
+  `payment_sessions` (including `provider_expire_pending` and expire retry columns),
+  `payment_webhook_events`, `payment_review_events`, and `price_reentry_events` tables plus
+  `orders.currency`, persisted `price_exponent_mode`, and price-reentry/menu-version fields;
+  see ADR 0025 for columns, indexes, state machines, API/webhook contracts, and idempotency
+  rules.
 - Provider configuration is fail-closed via `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
   `PAYMENT_PROVIDER`, `PAYMENT_PROVIDER_SECRET`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`.
   CI, pytest, and e2e use only the network-free `stub` provider (`StubPaymentProvider`,
