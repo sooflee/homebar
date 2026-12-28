@@ -1,12 +1,16 @@
 # Phase 3 payments — production readiness and exit review
 
-**Status:** Planned / blocked by #280–#287 (issue #288, serves G5 + G7).
+**Status:** Planned / live mode blocked by #280 acceptance and #283 checkout API (issue
+#288, serves G5 + G7); #281/#282/#284/#285/#286/#287 are shipped/closed.
 
 ## Status
 
-Phase 3 guest payments are **not live**. All eight implementation dependencies (#280–#287)
-are still open, and real payments remain an MVP non-goal until the human owner explicitly
-approves Phase 3 and live mode. The production defaults stay:
+Phase 3 guest payments are **not live**. #280 (ADR 0025) is proposed awaiting owner
+acceptance and #283 (guest checkout payment API) remains open; #281 ledger/state machine,
+#282 stub provider seam/admin toggle, #284 payment UI, #285 webhook verification core, #286
+comp/void actions, and #287 e2e/flag-off work are shipped/closed. Real payments remain an
+MVP non-goal until the human owner explicitly approves Phase 3 and live mode. The production
+defaults stay:
 
 - `payments_enabled = 0`
 - `payment_status = 'not_required'`
@@ -20,15 +24,16 @@ Phase 3 exit review.
 
 Every dependency must be closed (merged and verified) before go-live gates can be signed:
 
-- #280 — Phase 3 payments design ADR (must be recorded under `docs/kb/decisions/` and marked
-  **Accepted**)
-- #281 — payments table + state machine
-- #282 — provider config seam + admin toggle
-- #283 — guest checkout API
-- #284 — guest pay/status UI
-- #285 — verified webhook
-- #286 — staff comp/void actions
-- #287 — payment e2e + flag-off regression
+- #280 — Phase 3 payments design ADR — **open**: proposed in
+  `docs/kb/decisions/0025-phase-3-payments-design.md`, awaiting owner acceptance
+- #281 — payments table + state machine — **shipped/closed**
+- #282 — provider config seam + admin toggle — **shipped/closed** (extended by ADR follow-up)
+- #283 — guest checkout API — **open** (remaining implementation slice)
+- #284 — guest pay/status UI — **closed**
+- #285 — verified webhook — **closed** (verification core shipped; route/state-write slice
+  follows ADR 0025)
+- #286 — staff comp/void actions — **shipped/closed** (extensions per ADR 0025)
+- #287 — payment e2e + flag-off regression — **closed**
 
 ## Go-live gates
 

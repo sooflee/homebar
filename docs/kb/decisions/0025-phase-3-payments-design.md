@@ -102,14 +102,14 @@ migrations are additive and keep their contracts/backward compatibility:
   `reason`, `provider_event_id`, bounded `detail` (no PII/secrets), and `resolution_status`.
   It is written in the same atomic batch where possible (webhook finalize/transition,
   reconcile, expire failure), or immediately after the re-read for a comp/void race that
-  matched 0 rows. Webhook mirror rows dedupe on a **non-partial** unique
-  `(bar_id, source, reason, provider_event_id)` (when provider_event_id IS NOT NULL) so a
-  Stripe retry after admin resolution/ignore never recreates an open alert; internal
-  non-webhook rows dedupe on the **non-partial** key
+  matched 0 rows. Two partial unique expression indexes (not filtered by resolution
+  status, so dedupe survives admin resolution/ignore) match the DDL below: provider-event
+  mirrors dedupe on `(bar_id, source, reason, provider_event_id) WHERE provider_event_id IS
+  NOT NULL`, while internal rows dedupe on
   `(bar_id, source, reason, COALESCE(order_id,''), COALESCE(payment_session_id,'')) WHERE
-  provider_event_id IS NULL`, so distinct orders/sessions with the same `source`+`reason`
-  never collapse while reconcile/expire retries after admin resolution/ignore also stay
-  deduped (no reopened alert). Every mirror insert uses `INSERT ... ON CONFLICT DO NOTHING`
+  provider_event_id IS NULL`; distinct orders/sessions with the same `source`+`reason`
+  never collapse, distinct provider events for one order/session never collapse, and
+  replay/retries after resolution do not reopen alerts. Every mirror insert uses `INSERT ... ON CONFLICT DO NOTHING`
   so a duplicate alert can never fail an atomic batch. Tests cover two distinct orders in
   one bar producing the same `source`+`reason` (two open rows), a webhook replay after admin
   resolution/ignore leaving the resolved row intact, and a reconcile/expire retry after
@@ -380,7 +380,7 @@ When `payments_enabled = 1`:
 
 - `creating → open | failed | cancelled`
 - `open → processing | succeeded | failed | expired | cancelled`
-- `processing → succeeded | failed | cancelled`
+- `processing → succeeded | failed | expired | cancelled`
 - Any non-terminal payment (`creating`, `open`, `processing`) → `cancelled` on staff
   **comp or void** (comp keeps the order active in the queue but stops payment collection).
 - `processing` is entered only by `checkout.session.completed` with
@@ -472,22 +472,33 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   provider with the same `Idempotency-Key`, and the loser returns **202** with `Retry-After`.
   An in-progress Stripe idempotency-key error is retryable with backoff. The provider
   response write **always records `provider_session_id`, `checkout_url`, and `expires_at`**
-  on this row, then transitions `creating` → `open` only if the order is still unpaid and
-  payable: `UPDATE payment_sessions SET provider_session_id = ?, checkout_url = ?, expires_at
-  = ?, status = CASE WHEN status = 'creating' AND <order still unpaid/active> THEN 'open'
-  ELSE status END, provider_expire_pending = CASE WHEN status = 'cancelled' THEN 1 ELSE
-  provider_expire_pending END, updated_at = ? WHERE id = ? AND status IN ('creating',
-  'cancelled')` (a `succeeded` row is never modified/expired). If staff comp/void cancelled
-  the `creating` row while the provider call was in flight, this records the new
-  `provider_session_id` on the cancelled row and sets `provider_expire_pending = 1`, then
-  best-effort expires it (and maintenance retries if expire fails/times out) so no collectible
-  Checkout Session outlives a rejected order. After the write, **re-read the order/payment in
-  all cases** (even when the update matched 1 row): if the row is `cancelled` or the order is
-  paid/comped/void/cancelled/not payable, return 409 (never 200 with a `checkout_url`); if
-  the update matched 0 rows and a concurrent winner left an `open` + unexpired payment with
-  an `unpaid` order, reuse/return that existing session (do **not** expire the healthy
-  winner's session); if payment is `processing` return 409. Tests cover a staff comp/void
-  race during provider create returning 409 after recording/expiring the session. On a
+  on this row and never leaves a non-payable row stuck in `creating`:
+  `UPDATE payment_sessions SET provider_session_id = ?, checkout_url = ?, expires_at = ?,
+  status = CASE WHEN status = 'creating' AND <order still unpaid/active AND bar
+  payments_enabled=1> THEN 'open' WHEN status = 'creating' THEN 'cancelled' ELSE status END,
+  provider_expire_pending = CASE WHEN status IN ('creating','cancelled') AND <not
+  transitioning to open> THEN 1 ELSE provider_expire_pending END, expire_attempts = CASE
+  WHEN <pending expire set> THEN 0 ELSE expire_attempts END, expire_next_attempt_at = CASE
+  WHEN <pending expire set> THEN now ELSE expire_next_attempt_at END,
+  expire_first_failed_at = CASE WHEN <pending expire set> THEN NULL ELSE
+  expire_first_failed_at END, expire_last_error_code = CASE WHEN <pending expire set> THEN
+  NULL ELSE expire_last_error_code END, updated_at = ? WHERE id = ? AND status IN
+  ('creating','cancelled')` (a `succeeded` row is never modified/expired). To avoid stuck
+  sessions, an order that became paid/comped/void/cancelled/served or a disabled bar while
+  the provider call was in flight transitions the `creating` row to `cancelled` and arms the
+  expire retry immediately (same state reset as staff comp/void); staff comp/void already
+  cancelled rows get the session id attached and expire retry armed (`provider_expire_pending
+  = 1, expire_attempts = 0, expire_next_attempt_at = now, expire_first_failed_at = NULL,
+  expire_last_error_code = NULL`). Then best-effort expires it (maintenance retries if
+  expire fails/times out) so no collectible Checkout Session outlives a rejected order.
+  After the write, **re-read the order/payment in all cases** (even when the update matched
+  1 row): if the row is `cancelled` or the order is paid/comped/void/cancelled/not payable,
+  return 409 (never 200 with a `checkout_url`); if the update matched 0 rows and a
+  concurrent winner left an `open` + unexpired payment with an `unpaid` order, reuse/return
+  that existing session (do **not** expire the healthy winner's session); if payment is
+  `processing` return 409. Tests cover a staff comp/void race, an order-cancel/disable race
+  during provider create, both returning 409 with no stuck `creating` row and expire retry
+  armed. On a
   definitive provider error mark it `failed`. Only after the provider definitively reports
   failure (or the key is no longer retryable) may `creating` move to `failed` to allow a
   fresh payment row.
@@ -578,7 +589,8 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     order `unpaid -> paid`, set `paid_at`.
   - `checkout.session.async_payment_failed` → payment `processing|open -> failed`; the order
     stays `unpaid` so the guest can retry or staff can comp/void.
-  - `checkout.session.expired` → payment `open -> expired`; the order stays `unpaid`.
+  - `checkout.session.expired` → payment `open|processing -> expired`; the order stays
+    `unpaid`.
   - Any other event type, already-terminal payment no-op, or amount/currency mismatch that
   matches a Homebar payment/order → record the event with `outcome = 'ignored'` (or
   `needs_review` for a late settlement success in the state machines) and mutate nothing.
@@ -663,7 +675,7 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      session/order/ledger unchanged while recording the event + review mirror.
   2. Conditional updates use the **transition-source set** in SQL, not one stale pre-read
      status: `open→processing`, `open|processing→succeeded`, `open|processing→failed`,
-     `open→expired`, with `amount_cents = ? AND upper(currency) = ?` (normalize Stripe's
+     `open|processing→expired`, with `amount_cents = ? AND upper(currency) = ?` (normalize Stripe's
      lowercase currency) AND `EXISTS (SELECT 1 FROM orders WHERE id = payment_sessions.order_id AND
      bar_id = ? AND payment_status = 'unpaid')` for settlement/processing transitions, plus
      `NOT EXISTS (SELECT 1 FROM payment_webhook_events WHERE provider_event_id = ? AND id !=
@@ -1045,10 +1057,14 @@ Exact names (only documented here; this ticket adds none):
   orders are created `paid` with no payment row and no money moved, so they are **exempt**:
   staff may cancel them via the existing PATCH cancel path (`payment_status` stays `paid`).
   **Legacy zero-total unpaid orders:** slice 1's idempotent backfill/fixup normalizes any
-  pre-existing `payment_status='unpaid' AND total_cents = 0` row to `paid` (no payment row,
-  no provider call) so they are not stuck behind checkout/PATCH-unpaid guards; tests cover
-  a legacy zero-total unpaid row backfilled to paid, PATCH-cancellable, and never sent to
-  checkout/provider.
+  pre-existing `payment_status='unpaid' AND total_cents = 0` row so they are not stuck
+  behind checkout/PATCH-unpaid guards, with no provider call: if no #281 `payments` row
+  exists, set `orders.payment_status='paid'`; if a #281 `payments`/`payment_events` row
+  exists (shipped `create_payment` allows `amount_cents=0`), atomically set the order and
+  `payments.status='paid'` and append the matching `payment_events` `paid` row (idempotent,
+  no duplicate status event). Tests cover both legacy zero-total shapes (no ledger row and
+  existing #281 ledger row), PATCH-cancellable after fixup, mirror invariant preserved, and
+  never sent to checkout/provider.
 - Every comp/void appends one `payment_action_events` row (`from_status`, `to_status`,
   `actor_role`, action, bounded reason, timestamp; DDL owned by #286) and is bar-scoped
   (cross-bar looks like 404); when a #281 `payments` row exists, the same batch also updates
@@ -1101,6 +1117,13 @@ Follow-up specs must include fail-before/pass-after coverage for at least:
 - **Leases/races:** stale `open` expiry recovery and concurrent stale-open checkouts,
   `creating` 60s lease claim/re-drive with `202` + `Retry-After` losers, in-flight comp/void
   vs provider create returning 409, and webhook/checkout/comp-void races above.
+- **Webhook auth/unmatched:** a valid-signature event of a known or unknown type whose
+  provider session/order maps to no Homebar row returns 2xx and creates zero
+  `payment_webhook_events`/`payment_review_events` rows; malformed-signature/JSON still
+  returns 400; metadata-mismatch settlement persists event + review with no mutation.
+- **Payment-review authz:** `GET/PATCH /api/admin/payment-reviews` reject unauthenticated
+  (401) and staff/non-admin sessions (401/403), bar-scope admin reads/writes, and return
+  404 for cross-bar review ids; replay-after-resolution and reconcile-retry dedupe tests.
 - **Staff walk-up checkout:** future `POST /api/staff/orders/{order_id}/checkout-session`
   requires active staff/admin session, bar-scopes (cross-bar 404), reuses/creates sessions
   with the same amount/currency/idempotency/stale-open rules as guest checkout.
