@@ -137,8 +137,9 @@ in the page/component's own CSS file imported by it. To add a screen, create a n
 ## CI / CD
 
 - `.github/workflows/ci.yml` — on PR and push to `main`: `api` job (`ruff`, graph check,
-  `pytest`), `web` job (oxlint + Vitest unit tests + build), `e2e` job (Playwright against the
-  seeded demo bar).
+  `pytest`), `web` job (oxlint + Vitest unit tests + build), `e2e` job (Playwright Chromium +
+  performance budgets against the seeded demo bar), and parallel `e2e-webkit` job (WebKit
+  golden-path/accessibility gate).
 - `.github/workflows/deploy-candidate.yml` + `.github/workflows/deploy.yml` — batched,
   human-approved CD: after ~10 merged changes (forced at 15) candidate opens a `deploy:ready`
   issue with the target SHA; a human adds `deploy:approved` (or manually dispatches `Deploy`)
