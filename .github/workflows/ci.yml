@@ -59,25 +59,49 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install Python dependencies
         run: uv sync --frozen
-      - name: Cache Playwright browsers
+      - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium-webkit-${{ hashFiles('frontend/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-playwright-
-
+          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-chromium-
       - name: Install frontend dependencies
         working-directory: frontend
-        run: npm ci
-      - name: Install Playwright Chromium and WebKit
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Install Playwright Chromium
         working-directory: frontend
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install --with-deps chromium
       - name: Run Playwright e2e (seeded demo bar)
         working-directory: frontend
         run: npm run test:e2e
-      - name: Run Playwright golden path on WebKit
-        working-directory: frontend
-        run: npm run test:e2e:webkit
       - name: Performance budgets (LCP)
         working-directory: frontend
         run: npm run test:perf
+
+  e2e-webkit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Python dependencies
+        run: uv sync --frozen
+      - name: Cache Playwright WebKit
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-webkit-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-playwright-webkit-
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Install Playwright WebKit
+        working-directory: frontend
+        run: npx playwright install --with-deps webkit
+      - name: Run Playwright golden path on WebKit
+        working-directory: frontend
+        run: npm run test:e2e:webkit
