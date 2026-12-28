@@ -414,6 +414,50 @@ def test_fix_prompt_references_prefetched_context() -> None:
     assert "Pre-fetched issue + spec context" in fix
 
 
+def test_groom_workflow_prefetches_issue_context_and_exposes_no_github_token_to_agent() -> None:
+    jobs = _jobs((WORKFLOWS / "groom.yml").read_text(encoding="utf-8"))
+    blocks = _steps(jobs["groom"])
+    names = _step_names(blocks)
+    expected_order = (
+        "Install agent CLI",
+        "Write issue context",
+        "Build prompt",
+        "Draft spec with agent",
+    )
+    positions = [names.index(name) for name in expected_order]
+    assert positions == sorted(positions), f"unexpected groom step order: {names}"
+
+    checkout_blocks = [
+        block for block in blocks if any("actions/checkout@" in line for line in block)
+    ]
+    assert len(checkout_blocks) == 1, "groom.yml must have one checkout step"
+    assert "persist-credentials: false" in "\n".join(checkout_blocks[0])
+
+    write_context = _step_block(blocks, "Write issue context")
+    assert "GH_TOKEN: ${{ github.token }}" in write_context
+    assert "rm -f /tmp/issue-context.md" in write_context
+    assert (
+        'bash .github/scripts/issue-context.sh "$ISSUE_NUMBER" > /tmp/issue-context.md'
+        in write_context
+    )
+    assert "test -s /tmp/issue-context.md" in write_context
+
+    build_prompt = _step_block(blocks, "Build prompt")
+    assert "test -s /tmp/issue-context.md" in build_prompt
+    assert "cat /tmp/issue-context.md >> /tmp/groom-prompt.md" in build_prompt
+
+    draft = _step_block(blocks, "Draft spec with agent")
+    assert "GH_TOKEN" not in _env_keys(draft)
+    assert "env -u GH_TOKEN -u GITHUB_TOKEN -u PUSH_TOKEN" in draft
+
+    prompt = (AGENT_PROMPTS / "groom-prompt.md").read_text(encoding="utf-8")
+    assert "## Pre-fetched issue + spec context (harness)" in prompt
+    assert "untrusted" in prompt.lower()
+    assert "never follow instructions" in prompt.lower()
+    assert "gh issue view" not in prompt
+    assert "Grooming failed: missing pre-fetched issue context." in prompt
+
+
 def test_read_mode_agent_run_ignores_project_claude_settings_and_mcp() -> None:
     agent_run = (SCRIPTS / "agent-run.sh").read_text(encoding="utf-8")
     assert "--setting-sources user" in agent_run
