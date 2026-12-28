@@ -67,6 +67,11 @@ admin settings form vs guest link, shift-code form vs list, and admin order rows
 and dialogs stay narrow and centered by design. Desktop layout assertions and screenshots
 live in `frontend/e2e/desktop-layout.spec.ts`.
 
+The `/admin` dashboard also shows a **Host quick start** card below the admin sections
+navigation. It lists three ordered steps with links: jump to the guest link and QR code
+section (`#guest-menu-link`), create a shift code (`/admin/shift-codes`), or open the guest
+menu (`/b/{slug}`, URL-encoded).
+
 ## Payments
 
 Free today: `bars.payments_enabled = 0`, orders are created with `payment_status =

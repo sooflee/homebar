@@ -138,7 +138,25 @@ export default function AdminPage() {
         <Link to="/admin/orders">Order history</Link>
         <Link to="/admin/shift-codes">Shift codes</Link>
       </nav>
-      <section className="admin-guest-share" aria-label="Guest menu link">
+      <section className="admin-quick-start" aria-labelledby="host-quick-start-heading">
+        <h2 id="host-quick-start-heading">Host quick start</h2>
+        <ol className="admin-quick-start-steps">
+          <li>
+            <a href="#guest-menu-link">Share guest link and QR code</a>
+          </li>
+          <li>
+            <Link to="/admin/shift-codes">Create a shift code</Link>
+          </li>
+          <li>
+            <a href={guestPath}>Open the guest menu</a>
+          </li>
+        </ol>
+      </section>
+      <section
+        id="guest-menu-link"
+        className="admin-guest-share"
+        aria-label="Guest menu link"
+      >
         <h2>Guest menu link</h2>
         <p className="admin-guest-url">
           <a href={guestUrl}>{guestUrl}</a>

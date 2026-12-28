@@ -215,6 +215,17 @@
       ]
     },
     {
+      "id": "cap:host-quick-start",
+      "type": "capability",
+      "label": "Host quick-start card on the admin dashboard",
+      "status": "done",
+      "paths": [
+        "frontend/src/pages/AdminPage.tsx",
+        "frontend/src/pages/AdminPage.css",
+        "frontend/e2e/admin-quick-start.spec.ts"
+      ]
+    },
+    {
       "id": "cap:order-history",
       "type": "capability",
       "label": "Admin order history",
@@ -1806,6 +1817,11 @@
     {
       "from": "goal:host-control",
       "to": "cap:admin-subpage-navigation",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:host-quick-start",
       "rel": "requires"
     },
     {

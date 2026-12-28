@@ -3,12 +3,12 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import AdminPage from '../pages/AdminPage'
 
-function adminPayload() {
+function adminPayload(slug = 'demo-bar') {
   return {
     user: { id: 'u1', email: 'host@example.com', role: 'admin', bar_id: 'b1' },
     bar: {
       id: 'b1',
-      slug: 'demo-bar',
+      slug,
       name: 'The Home Bar',
       tagline: '',
       currency: 'USD',
@@ -49,6 +49,76 @@ describe('AdminPage', () => {
     expect(menuLink.getAttribute('href')).toBe('/staff/menu')
     expect(screen.queryByText('Menu management is coming soon.')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Coming soon' })).toBeNull()
+  })
+
+  it('shows a host quick start card with ordered links', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => adminPayload(),
+      }),
+    )
+
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    )
+
+    const quickStart = await screen.findByRole('region', { name: 'Host quick start' })
+    expect(
+      within(quickStart).getByRole('heading', { name: 'Host quick start' }),
+    ).toBeTruthy()
+    const list = within(quickStart).getByRole('list')
+    const items = within(list).getAllByRole('listitem')
+    expect(items).toHaveLength(3)
+
+    const shareLink = within(items[0]).getByRole('link', {
+      name: 'Share guest link and QR code',
+    })
+    expect(shareLink.getAttribute('href')).toBe('#guest-menu-link')
+    const shiftCodeLink = within(items[1]).getByRole('link', {
+      name: 'Create a shift code',
+    })
+    expect(shiftCodeLink.getAttribute('href')).toBe('/admin/shift-codes')
+    const guestMenuLink = within(items[2]).getByRole('link', {
+      name: 'Open the guest menu',
+    })
+    expect(guestMenuLink.getAttribute('href')).toBe('/b/demo-bar')
+
+    const nav = screen.getByRole('navigation', { name: 'Admin sections' })
+    const logout = screen.getByRole('button', { name: 'Log out' })
+    expect(
+      nav.compareDocumentPosition(quickStart) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(
+      quickStart.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('quick start guest menu link encodes the bar slug', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => adminPayload('my bar'),
+      }),
+    )
+
+    render(
+      <MemoryRouter>
+        <AdminPage />
+      </MemoryRouter>,
+    )
+
+    const quickStart = await screen.findByRole('region', { name: 'Host quick start' })
+    const guestMenuLink = within(quickStart).getByRole('link', {
+      name: 'Open the guest menu',
+    })
+    expect(guestMenuLink.getAttribute('href')).toBe('/b/my%20bar')
   })
 
   it('links directly to the order queue', async () => {

@@ -19,6 +19,36 @@
   font-weight: 600;
 }
 
+.admin-quick-start {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border: 1px solid #d9ccb8;
+  border-radius: 0.75rem;
+  background: #fffdf8;
+}
+
+.admin-quick-start h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+
+.admin-quick-start-steps {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.admin-quick-start-steps a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .admin-guest-share {
   margin-top: 1.5rem;
   padding: 1rem;
@@ -65,7 +95,8 @@
 }
 
 .admin-copy-button:focus-visible,
-.admin-guest-url a:focus-visible {
+.admin-guest-url a:focus-visible,
+.admin-quick-start-steps a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -103,6 +134,10 @@
     grid-row: 1 / span 5;
     align-self: start;
     margin-top: 0;
+  }
+
+  .admin-quick-start {
+    grid-column: 1;
   }
 
   .admin-logout {

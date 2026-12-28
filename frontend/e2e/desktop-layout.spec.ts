@@ -157,19 +157,27 @@ test('admin screens use desktop layout at 1024 and 1440', async ({ page }) => {
 
     await page.goto('/admin')
     await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+    await expect(page.locator('.admin-quick-start')).toBeVisible()
     await expect(page.locator('.admin-guest-share')).toBeVisible()
     await assertWideMain(page, '.admin-dashboard', viewport.width)
     await assertSideBySide(page, '.admin-sections', '.admin-guest-share')
+    await assertSideBySide(page, '.admin-quick-start', '.admin-guest-share')
     const sectionsBox = await page.locator('.admin-sections').boundingBox()
+    const quickStartBox = await page.locator('.admin-quick-start').boundingBox()
     const logoutBox = await page.locator('.admin-logout').boundingBox()
     expect(sectionsBox, '.admin-sections has no bounding box').not.toBeNull()
+    expect(quickStartBox, '.admin-quick-start has no bounding box').not.toBeNull()
     expect(logoutBox, '.admin-logout has no bounding box').not.toBeNull()
     expect(
       logoutBox!.width,
       'logout button should size to its content, not stretch across the column',
     ).toBeLessThan(sectionsBox!.width / 2)
     expect(
-      logoutBox!.y - (sectionsBox!.y + sectionsBox!.height),
+      quickStartBox!.y - (sectionsBox!.y + sectionsBox!.height),
+      'host quick start should sit below the admin sections navigation',
+    ).toBeLessThanOrEqual(60)
+    expect(
+      logoutBox!.y - (quickStartBox!.y + quickStartBox!.height),
       'admin dashboard grid rows should not stretch vertically',
     ).toBeLessThanOrEqual(60)
     await screenshot(page, `desktop-admin-dashboard-${viewport.width}.png`)
