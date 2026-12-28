@@ -68,7 +68,8 @@
         "src/auth.py",
         "src/routes_auth.py",
         "src/db.py",
-        "tests/test_auth.py"
+        "tests/test_auth.py",
+        "docs/kb/architecture/auth-model.md"
       ]
     },
     {
@@ -147,7 +148,8 @@
         "src/routes_admin.py",
         "tests/test_shift_auth.py",
         "frontend/src/pages/StaffLoginPage.tsx",
-        "frontend/e2e/staff-login.spec.ts"
+        "frontend/e2e/staff-login.spec.ts",
+        "docs/kb/architecture/auth-model.md"
       ]
     },
     {
