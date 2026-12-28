@@ -24,6 +24,66 @@ tables only used once the corresponding specs ship)
 | `payments` | One payment record per order (issue #281; no guest PII/secrets) | `id`, `bar_id` (CASCADE), `order_id` (unique, CASCADE), `amount_cents` (>= 0), `currency` (3 chars), `status` (`unpaid`\|`paid`\|`comped`\|`void`), `provider`, `provider_payment_id`, `provider_checkout_session_id`, `idempotency_key` (unique per bar), timestamps |
 | `payment_events` | Payment state audit trail (issue #281) | `id`, `bar_id` (CASCADE), `payment_id` (CASCADE), `status`, `actor_role` (default `system`), `provider_event_id` (unique per bar), `created_at`; unique `(payment_id, status)` |
 
+## Planned Phase 3 payment schema (ADR 0025 — proposed, not migrated)
+
+The Phase 3 design in
+[ADR 0025](../decisions/0025-phase-3-payments-design.md) proposes, on top of the shipped #281
+`payments`/`payment_events` tables (which stay authoritative and are not recreated), but
+does **not** yet migrate:
+
+- `payment_sessions` — `id`, `bar_id`, `order_id`, `provider` (`stripe|stub`),
+  `provider_session_id` (unique), `provider_payment_intent_id`, `amount_cents`,
+  `currency`, `status` (`creating|open|processing|succeeded|failed|expired|cancelled`),
+  `provider_expire_pending` (0/1 retry flag for comp/void session expiry),
+  `expire_attempts`, `expire_next_attempt_at`, `expire_first_failed_at`,
+  `expire_last_error_code` (bounded backoff state), `idempotency_key` (unique),
+  `checkout_url`, `expires_at`, `paid_at`, timestamps.
+- `payment_webhook_events` — `id`, `bar_id` (`NOT NULL`; unmatched/foreign webhook events
+  are acknowledged 2xx without persisting), `payment_session_id`, `order_id`,
+  `provider_event_id` (unique for webhook dedupe), `event_type`, `payment_status`
+  (Stripe Checkout Session payment_status for normalized transition replay), `amount_cents`,
+  `currency`, `base_outcome` (`processed|ignored|needs_review` deterministic pre-batch
+  classification used for crash replay), `review_reason` (`metadata_mismatch|amount_currency_mismatch|settlement_race|late_settlement|expire_failure|provider_ambiguity|ledger_conflict` persisted for deterministic mirroring), `transition_applied` (0/1 per-event proof marker set
+  atomically with the guarded transition), `outcome`
+  (`received|processed|ignored|needs_review`; `received` is the retry-safe pending state
+  finalized after the atomic batch), `created_at`.
+- `price_reentry_events` — atomic audit of admin full-menu price re-entry: `id`, `bar_id`
+  (CASCADE), `actor_admin_id`, `from_currency`, `to_currency`, `base_menu_version`,
+  `new_menu_version`, `price_count`, `price_digest`, `created_at`.
+- `payment_review_events` — canonical admin work queue for needs-review outcomes: `id`,
+  `bar_id` (CASCADE), `order_id`/`payment_session_id` (SET NULL), `source`
+  (`webhook|reconcile|comp_void|expire`), `reason`, `provider_event_id`, bounded `detail`,
+  `resolution_status` (`open|resolved|ignored`), timestamps; two partial unique expression
+  indexes not filtered by resolution status (dedupe across resolutions so replay does not
+  reopen alerts): `(bar_id, source, reason, provider_event_id) WHERE provider_event_id IS
+  NOT NULL` for provider-event mirrors and `(bar_id, source, reason,
+  COALESCE(order_id,''), COALESCE(payment_session_id,'')) WHERE provider_event_id IS NULL`
+  for internal rows, plus the bar/status/created index. Queried/resolved via bar-scoped admin
+  `GET/PATCH /api/admin/payment-reviews` and surfaced in admin UI/ops digest.
+- Existing `payments` (`unpaid|paid|comped|void`) and `payment_events` (status transition
+  log) are updated in the same atomic webhook/comp-void batch when a `payments` row exists;
+  staff action metadata uses #286's distinct `payment_action_events` table.
+- `orders.currency` — per-order currency snapshot from `bars.currency` at order creation
+  (existing rows backfilled by the implementation migration; since `ALTER TABLE ADD COLUMN`
+  is not rerunnable locally, slice 1 also makes `LocalDatabase.apply_migrations` record
+  applied filenames in `schema_migrations` and skip them on re-open, while D1 already tracks
+  applied migrations).
+- `bars.price_exponent_mode` (`legacy_100` default | `minor_units`), `bars.price_reentry_at`,
+  `bars.price_reentry_pending` (cross-exponent reentry required flag), `bars.menu_version`
+  (trigger-enforced bump on every drinks/categories mutation, including raw/old-Worker SQL),
+  and `orders.price_exponent_mode` — persisted
+  money display/parser mode so display semantics do not change when `payments_enabled`
+  toggles; switching to `minor_units` requires the admin-only full-menu
+  `POST /api/admin/bar/price-reentry` manifest with `base_menu_version` (409/422 if stale/
+  incomplete/foreign/duplicate, atomic update + `price_reentry_events` audit) and each order
+  snapshots the mode it was created under.
+- Indexes: `idx_payment_sessions_order (order_id, created_at)`,
+  `idx_payment_sessions_bar_status (bar_id, status)`, partial unique
+  `idx_payment_sessions_one_active` (`WHERE status IN ('creating','open','processing')`),
+  partial unique `idx_payment_sessions_one_succeeded` (`WHERE status = 'succeeded'`),
+  `idx_payment_webhook_events_order (order_id, created_at)`, and
+  `idx_payment_webhook_events_bar (bar_id, created_at)`.
+
 ## Conventions
 
 - **IDs:** application-generated text, `uuid.uuid4().hex` (seeded demo rows use readable ids).

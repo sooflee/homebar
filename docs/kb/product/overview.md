@@ -72,7 +72,14 @@ live in `frontend/e2e/desktop-layout.spec.ts`.
 Free today: `bars.payments_enabled = 0`, orders are created with `payment_status =
 'not_required'`. Prices (`price_cents`), totals (`total_cents`), and payment status are
 modeled now so a payment provider (Stripe / tap-to-pay) can be added later behind the flag.
-No payment provider code exists yet — see `docs/PRD.md` "Payments (designed now, wired later)".
+The Phase 3 design is **proposed** in
+[ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, additive
+`payment_sessions`/`payment_webhook_events`/`payment_review_events`/`price_reentry_events`
+schema on the shipped #281
+`payments`/`payment_events` ledger, webhooks, comp/void, stub-provider tests, human rollout
+gate); the #281 payments persistence migration and #282 local/test `StubPaymentProvider`
+seam are already shipped, while no Stripe/live provider integration or secrets exist yet —
+see `docs/PRD.md` "Payments (designed now, wired later)".
 
 Staff and admins can mark an `unpaid` order as `comped` or `void` via
 `POST /api/staff/orders/{order_id}/payment` (`{action: "comp"|"void", reason?}`, reason

@@ -1,12 +1,19 @@
 # Phase 3 payments — production readiness and exit review
 
-**Status:** Planned / blocked by #280–#287 (issue #288, serves G5 + G7).
+**Status:** Planned / live mode blocked by #280 acceptance and #283 checkout API (issue
+#288, serves G5 + G7); coding for #281/#282/#284/#285/#286/#287 has merged (graph issue
+nodes remain open while their capability nodes are done).
 
 ## Status
 
-Phase 3 guest payments are **not live**. All eight implementation dependencies (#280–#287)
-are still open, and real payments remain an MVP non-goal until the human owner explicitly
-approves Phase 3 and live mode. The production defaults stay:
+Phase 3 guest payments are **not live**. #280 (ADR 0025) is proposed awaiting owner
+acceptance and #283 (guest checkout payment API) remains open; merged work covers #281
+ledger/state machine, #282 stub provider seam/admin toggle, #284 payment UI, #285 webhook
+verification core, #286 comp/void actions, and #287 e2e/flag-off work (their graph issue
+nodes stay `open` per the tracking convention while capability nodes are `done`). Real
+payments remain an
+MVP non-goal until the human owner explicitly approves Phase 3 and live mode. The production
+defaults stay:
 
 - `payments_enabled = 0`
 - `payment_status = 'not_required'`
@@ -20,15 +27,18 @@ Phase 3 exit review.
 
 Every dependency must be closed (merged and verified) before go-live gates can be signed:
 
-- #280 — Phase 3 payments design ADR (must be recorded under `docs/kb/decisions/` and marked
-  **Accepted**)
-- #281 — payments table + state machine
-- #282 — provider config seam + admin toggle
-- #283 — guest checkout API
-- #284 — guest pay/status UI
-- #285 — verified webhook
-- #286 — staff comp/void actions
-- #287 — payment e2e + flag-off regression
+- #280 — Phase 3 payments design ADR — **open**: proposed in
+  `docs/kb/decisions/0025-phase-3-payments-design.md`, awaiting owner acceptance
+- #281 — payments table + state machine — **merged** (`cap:payments-persistence` done)
+- #282 — provider config seam + admin toggle — **merged** (`cap:payments-config` done;
+  extended by ADR follow-up)
+- #283 — guest checkout API — **open** (remaining implementation slice)
+- #284 — guest pay/status UI — **merged** (`cap:payment-display` done)
+- #285 — verified webhook — **merged** (verification core; route/state-write slice follows
+  ADR 0025)
+- #286 — staff comp/void actions — **merged** (`cap:payment-actions` done; extensions per
+  ADR 0025)
+- #287 — payment e2e + flag-off regression — **merged**
 
 ## Go-live gates
 
@@ -41,9 +51,11 @@ Every dependency must be closed (merged and verified) before go-live gates can b
 - [ ] **Webhook verification:** the webhook endpoint (#285) is verified against test-mode
   events. Record sanitized evidence in an issue comment covering **signature** verification
   and **replay/idempotency** outcome, with no secrets or PII.
-- [ ] **Kill-switch rehearsal:** with `payments_enabled = 0`, confirm the guest pay UI is
-  hidden and no provider calls occur, orders stay `not_required`, and both
-  `frontend/e2e/golden-path.spec.ts` and the #287 flag-off regression pass.
+- [ ] **Kill-switch rehearsal:** rehearse both levers: (a) admin `payments_enabled = 0`
+  hides pay UI and stops provider calls, keeping `not_required` orders and both
+  `frontend/e2e/golden-path.spec.ts` + #287 flag-off regression green; (b) set
+  `PAYMENTS_KILL_SWITCH=1` and confirm new checkout sessions and payments-enabled order
+  creation return 503 while webhooks still reconcile existing payments. Record both results.
 - [ ] **Automated + security gates:** `make check`, the e2e suite including #287's payment
   e2e and `frontend/e2e/accessibility.spec.ts`, and the security scans
   (`.github/workflows/security.yml`: Bandit + npm audit) pass. Confirm no secrets/PII in
@@ -52,7 +64,7 @@ Every dependency must be closed (merged and verified) before go-live gates can b
   live-mode rollout, naming the target release SHA and the test-mode evidence. Agents never
   flip live mode or process real charges.
 - [ ] **Exit review:** record the Phase 3 **exit review** ADR in `docs/kb/decisions/` using
-  the next free number (currently after 0023; do not pre-allocate it now). The human updates
+  the next free number (currently after 0025; do not pre-allocate it now). The human updates
   `docs/GOALS.md` and `docs/kb/graph.json` (`cap:stripe-payments` and G5 status/scope), run
   `make graph-check` (must print `Graph check OK`), and close #288 with linked evidence/PRs.
 
@@ -72,8 +84,11 @@ secrets or PII):
 - Webhook test-mode event:
   - signature verification result:
   - replay/idempotency result:
-- Kill-switch rehearsal (`payments_enabled = 0`; pay UI hidden, no provider calls,
-  `payment_status = 'not_required'`, golden path + #287 flag-off regression):
+- Kill-switch rehearsal:
+  - admin toggle (`payments_enabled = 0`; pay UI hidden, no provider calls,
+    `payment_status = 'not_required'`, golden path + #287 flag-off regression):
+  - env kill switch (`PAYMENTS_KILL_SWITCH=1`; checkout/order creation 503, webhooks still
+    accepted for reconciliation):
 - `make check` summary:
 - E2E / accessibility (`frontend/e2e/accessibility.spec.ts`) results:
 - Security scan results (`.github/workflows/security.yml`):
@@ -84,10 +99,13 @@ secrets or PII):
 
 ## Rollback / kill switch
 
-Turning `payments_enabled = 0` with the #282 admin toggle is the kill switch: it hides the
-guest pay UI and stops provider calls while the free-today path and the golden path stay
-green. Never delete payment rows or edit applied migrations. If provider configuration is
-wrong or verification fails, fail closed to payments off (`payments_enabled = 0`), post the
+There are two kill-switch levers: turning `payments_enabled = 0` with the #282 admin toggle
+hides the guest pay UI and stops provider calls while the free-today path and the golden
+path stay green; setting `PAYMENTS_KILL_SWITCH=1` (ADR 0025) additionally fails closed
+new checkout sessions and queued/guest order creation for payments-enabled bars (503) while
+webhooks remain accepted for reconciliation. Rehearse both. Never delete payment rows or
+edit applied migrations. If provider configuration is wrong or verification fails, fail
+closed to payments off (`payments_enabled = 0` and/or `PAYMENTS_KILL_SWITCH=1`), post the
 sanitized evidence in #288, and do not proceed to live-mode approval.
 
 ## Out of scope / never

@@ -75,14 +75,40 @@ Transitions are validated server-side; invalid transitions return 409. `served` 
 
 ## Payments (designed now, wired later)
 
+The Phase 3 guest payments design is proposed in
+[ADR 0025](kb/decisions/0025-phase-3-payments-design.md) (pending human owner acceptance;
+the #281 ledger migration and #282 stub provider seam are already shipped, while no Stripe
+live integration, new Phase 3 payment-session migration, or secrets exist yet).
+
 - `orders.payment_status`: `not_required` (payments disabled — current default),
   `unpaid`, `paid`, `comped`, `void`.
 - `bars.payments_enabled` defaults to 0. While 0, new orders get `payment_status =
-  'not_required'` and prices/totals are still recorded for future reporting.
-- When enabled later: order starts `unpaid`, guest pays via a payment provider (Stripe
-  Checkout/PaymentIntents or tap-to-pay), webhook marks it `paid`. Staff can mark `comped`.
-  Adding a `payments` table and provider integration is a future migration + spec. No payment
-  provider code or secrets in the MVP.
+  'not_required'`, no checkout endpoint is called, no pay button is shown, and no provider
+  calls are made; prices/totals are still recorded.
+- When a bar enables payments (Phase 3, after the human rollout gate): positive-total orders
+  (guest or staff walk-up) start `unpaid`; zero-total orders are created `paid`. Guests pay
+  via **Stripe Checkout Sessions** (hosted `mode=payment`, including wallet buttons, no
+  Stripe.js dependency) created server-side; a verified webhook marks the order `paid` only
+  when payment settles (`payment_status=paid` or async success; delayed methods stay
+  `processing`/`unpaid`). Staff may comp or void an `unpaid` order (any active staff session
+  or admin; audit event recorded; the existing cancel path rejects unpaid orders with 409
+  pointing to void; comp/void also cancel active payments and expire open provider sessions),
+  zero-total paid orders may still be cancelled normally, and acceptance rejects only orders
+  whose stored status is `unpaid` (`paid`, `comped`, and legacy `not_required` remain
+  acceptable regardless of the current bar flag). Currency support is an explicit
+  table-driven 0/2-decimal allowlist; unsupported currencies are rejected with 422. `paid`
+  is terminal — refunds are out of scope for Phase 3.
+- Proposed additive schema (not migrated on top of shipped #281 `payments`/`payment_events`):
+  `payment_sessions` (including `provider_expire_pending` and expire retry columns),
+  `payment_webhook_events`, `payment_review_events`, and `price_reentry_events` tables plus
+  `orders.currency`, persisted `price_exponent_mode`, and price-reentry/menu-version fields;
+  see ADR 0025 for columns, indexes, state machines, API/webhook contracts, and idempotency
+  rules.
+- Provider configuration is fail-closed via `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
+  `PAYMENT_PROVIDER`, `PAYMENT_PROVIDER_SECRET`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`.
+  CI, pytest, and e2e use only the network-free `stub` provider (`StubPaymentProvider`,
+  gated by `HOMEBAR_LOCAL_DB`). No live money moves until the owner accepts ADR 0025,
+  validates Stripe test mode, and explicitly enables payments.
 - MVP UI shows prices and totals; if `payments_enabled` is off, no pay button.
 
 ## Data model (see `migrations/0001_initial.sql`)
