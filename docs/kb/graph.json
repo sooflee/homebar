@@ -1861,6 +1861,8 @@
         "migrations/",
         "src/routes_admin.py",
         "src/routes_public.py",
+        "tests/test_tables.py",
+        "docs/kb/architecture/data-model.md",
         "frontend/src/"
       ]
     },
