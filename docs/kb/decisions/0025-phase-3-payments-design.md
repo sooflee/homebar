@@ -69,10 +69,24 @@ Issue #281 has already shipped the order-level payment ledger on `main`
 `(payment_id,status)`). This ADR does **not** recreate or replace those tables; follow-up
 migrations are additive and keep their contracts/backward compatibility:
 
-- Existing `payments` remains the order-level ledger (`unpaid/paid/comped/void`) and is
-  updated atomically whenever the order payment status settles or is comped/voided; existing
-  `payment_events` receives the corresponding status-transition row when a payments row
-  exists (the `src/payments.py` state machine/guards stay authoritative).
+- Existing `payments` remains the one-row-per-order ledger (`unpaid/paid/comped/void`) linked
+  by unique `order_id`, and `src/payments.py` remains the authoritative owner of all ledger
+  writes. Follow-up slices extend it — not duplicate raw SQL in routes/webhooks:
+  - `create_payment`/a shared `ensure_order_payment_ledger` helper creates the ledger row +
+    initial `payment_events` row from the **order snapshot** (`orders.total_cents`,
+    `orders.currency` with `COALESCE(orders.currency, bars.currency)` fallback) rather than
+    reading mutable `bars.currency`; checkout ensures that row atomically with the first
+    `payment_sessions` insert using the deterministic ledger key `order:{order_id}`, and
+    reuses it on later attempts. Orders with `payment_status='not_required'` (payments
+    disabled) keep no ledger row.
+  - A shared guarded transition helper (extending/reusing `transition_payment` and
+    `record_order_payment_action`) performs the `payments` update + `payment_events` insert
+    inside the same atomic batch as `payment_sessions`/`orders` changes, with the marker/
+    change-count guards below; routes and webhook code call this helper instead of writing
+    `payments`/`payment_events` SQL directly. Existing #281 APIs/tests stay compatible.
+  - Tests cover ledger creation using the order currency snapshot after a bar currency edit,
+    ledger sync on webhook settlement and staff comp/void, and no ledger row for
+    `not_required`/payments-disabled orders.
 - New `payment_sessions` adds the provider Checkout lifecycle
   (`creating|open|processing|succeeded|failed|expired|cancelled`) per attempt/order.
 - New `payment_webhook_events` adds dedupe/outcome auditing for verified Stripe deliveries.
@@ -92,7 +106,9 @@ startup (`scripts/seed_demo.py` reopens an existing DB). Slice 1 therefore also 
 recorded there (D1 already tracks applied migrations separately; existing migrations are
 `IF NOT EXISTS`-safe, so the first tracked run on a legacy local DB can re-apply them safely
 and then record them). The `orders.currency` `ALTER` and backfill then run exactly once on
-both local SQLite and D1.
+both local SQLite and D1. Tracker tests cover: a fresh DB records every applied file, a
+reopen skips recorded files, a legacy DB without `schema_migrations` re-applies existing
+files once then records them, and a failed migration rolls back without being recorded.
 
 ```sql
 CREATE TABLE IF NOT EXISTS payment_sessions (
@@ -240,9 +256,12 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
 - 422 if the bar/order currency is unsupported.
 - 503 if the provider is disabled/misconfigured or the kill switch is active.
 - Success response:
-  `{"payment_id", "provider", "checkout_url", "expires_at", "amount_cents", "currency"}`
+  `{"payment_session_id", "provider", "checkout_url", "expires_at", "amount_cents", "currency"}`
   where `provider` is the active provider id (`stripe` or `mock`) matching the stored
-  `payment_sessions.provider`.
+  `payment_sessions.provider`, and `payment_session_id` is the per-attempt
+  `payment_sessions.id` (`uuid4().hex`) — **not** the order-level #281 `payments.id`.
+  Stripe metadata stores `payment_session_id` and `order_id`; webhook metadata checks compare
+  `metadata.payment_session_id` with the matched `payment_sessions.id`.
 - Derives `amount_cents` from `orders.total_cents` and `currency` from the order/bar
   snapshot; creates (or reuses) a single open Checkout Session for the order. Retries while
   an existing session is `open` and unexpired return that same session.
@@ -259,7 +278,9 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   the later `expired` webhook is a no-op, while a later settlement success for that expired
   payment is recorded as `needs_review` (see State machines).
 - **Creating recovery:** insert the `payment_sessions` row first as `creating` with idempotency key
-  `checkout:{order_id}:{payment_id}`, then call the provider with that `Idempotency-Key`.
+  `checkout:{order_id}:{payment_session_id}` (the new row's per-attempt id, so retries of the
+  same attempt reuse the key while a fresh attempt after failure/expiry gets a new id/key and
+  cannot collide with the UNIQUE index), then call the provider with that `Idempotency-Key`.
   Treat `creating` as a short lease (`updated_at` max age 60s). While the lease is fresh, a
   concurrent request that loses the `idx_payment_sessions_one_active` race re-reads the active row
   and returns **202** with `Retry-After` (never a 500 or a missing `checkout_url`, and no
@@ -267,19 +288,25 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   request), the request conditionally claims it (`UPDATE payment_sessions SET updated_at = now WHERE
   id = ? AND status = 'creating' AND updated_at <= now - 60s`); the winner re-drives the
   provider with the same `Idempotency-Key`, and the loser returns **202** with `Retry-After`.
-  An in-progress Stripe idempotency-key error is retryable with backoff. The success write is
-  **conditional**: `UPDATE payment_sessions SET status = 'open', ... WHERE id = ? AND status =
-  'creating'`, followed by re-checking the order before returning `checkout_url`. If the
-  conditional update matched 0 rows (a concurrent winner or webhook/staff transition won),
-  re-read the payment/order: if the active payment is `open` + unexpired and order is
-  `unpaid`, reuse/return that existing session (do **not** expire the healthy winner's
-  session); if payment is `processing` or order is paid/comped/void/cancelled return the
-  appropriate 409. Only when the payment/order is actually cancelled/voided/comped (or the
-  order is no longer payable) should the request best-effort expire a provider session it
-  created (set `provider_expire_pending = 1` only when that payment has an open session id),
-  and never expire a `succeeded` payment. On a definitive provider error mark it `failed`.
-  Only after the provider definitively reports failure (or the key is no longer retryable)
-  may `creating` move to `failed` to allow a fresh payment row.
+  An in-progress Stripe idempotency-key error is retryable with backoff. The provider
+  response write **always records `provider_session_id`, `checkout_url`, and `expires_at`**
+  on this row, then transitions `creating` → `open` only if the order is still unpaid and
+  payable: `UPDATE payment_sessions SET provider_session_id = ?, checkout_url = ?, expires_at
+  = ?, status = CASE WHEN status = 'creating' AND <order still unpaid/active> THEN 'open'
+  ELSE status END, provider_expire_pending = CASE WHEN status = 'cancelled' THEN 1 ELSE
+  provider_expire_pending END, updated_at = ? WHERE id = ? AND status IN ('creating',
+  'cancelled')` (a `succeeded` row is never modified/expired). If staff comp/void cancelled
+  the `creating` row while the provider call was in flight, this records the new
+  `provider_session_id` on the cancelled row and sets `provider_expire_pending = 1`, then
+  best-effort expires it (and maintenance retries if expire fails/times out) so no collectible
+  Checkout Session outlives a rejected order. If the update matched 0 rows (a concurrent
+  winner or webhook/staff transition won), re-read the payment/order: if the active payment
+  is `open` + unexpired and order is `unpaid`, reuse/return that existing session (do **not**
+  expire the healthy winner's session); if payment is `processing` or order is
+  paid/comped/void/cancelled return the appropriate 409. Tests cover a staff comp/void race
+  during provider create. On a definitive provider error mark it `failed`. Only after the
+  provider definitively reports failure (or the key is no longer retryable) may `creating`
+  move to `failed` to allow a fresh payment row.
 - **Processing payment:** if the order's active payment is `processing` (delayed method
   awaiting settlement), checkout returns 409 `{"detail": "Payment is processing"}` without
   creating or returning a Checkout Session; the guest UI disables Pay and shows the
@@ -357,7 +384,7 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   `needs_review` for a late settlement success in the state machines) and mutate nothing.
 - **Event → payment lookup:** resolve the Homebar payment solely by
   `payment_sessions.provider_session_id = event.data.object.id` (bar-scoped). If
-  `metadata.payment_id`/`metadata.order_id` is present and disagrees with that matched row,
+  `metadata.payment_session_id`/`metadata.order_id` is present and disagrees with that matched row,
   the event is still persisted under the matched session's `bar_id`/`order_id` with no state
   mutation: `outcome = 'needs_review'` for a settlement-success event (funds may have been
   captured) and `outcome = 'ignored'` for non-success events. Only a provider object id that
@@ -455,7 +482,9 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   environment or the kill switch is active (configuration/state conflict; production
   `PAYMENTS_PROVIDER=stripe` requires `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and a
   valid canonical-origin `PUBLIC_BASE_URL`; `PAYMENTS_PROVIDER=mock` in local/test/e2e
-  counts as configured). `disabled` never enables.
+  counts as configured), or when an existing zero-decimal bar / cross-exponent currency
+  change has not been confirmed via the explicit price re-entry confirmation flow. `disabled`
+  never enables.
 - Disabling stops new checkout sessions only; already-paid webhooks continue to be accepted
   and are never hidden.
 - `PAYMENTS_KILL_SWITCH=1` blocks new checkout-session creation and, while a bar requires
@@ -466,8 +495,8 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
 
 - **Server-side source of truth:** immutable `orders.total_cents` plus snapshotted
   `orders.currency`. Client input and Stripe metadata (e.g. `client_reference_id`,
-  `metadata.order_id`, `metadata.payment_id`) are routing hints only and never set the
-  charge amount.
+  `metadata.order_id`, `metadata.payment_session_id`) are routing hints only and never set
+  the charge amount.
 - Webhook `amount_total` must equal the `payment_sessions.amount_cents` and `currency` must match
   after **normalizing case** (uppercase/trim both the stored row's currency and Stripe's
   lowercase webhook currency before comparing; tests include lowercase `usd`/`jpy`
@@ -490,7 +519,12 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     (`MGA`, `MRU`, `ISK`), zero-decimal codes outside the allowlist, and unknown codes.
   - `PATCH /api/admin/bar` rejects changing `currency` while `payments_enabled = 1` unless
     the new code is in this table; enabling payments also rejects bars with unsupported
-    currency (422). Admin can change currency while payments are disabled, then enable.
+    currency (422). Admin can change currency while payments are disabled, then enable —
+    but changing **between exponent groups** (zero-decimal ↔ two-decimal, e.g. JPY ↔ USD)
+    requires an explicit admin confirmation acknowledging that existing stored integer
+    prices are still minor units of the old currency and must be re-entered; the response
+    returns a warning/confirmation requirement (422/409 without the flag) rather than
+    silently reinterpreting menu prices under the new exponent.
   - Table-driven tests cover every allowed code, all listed denied codes, and unknown
     codes, and assert Stripe `unit_amount`/`amount` equals `total_cents` for allowed codes
     (no implicit ×100 for exponent-0 currencies).
@@ -505,15 +539,30 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   must use the shared exponent-aware input parser/formatter instead, with tests covering
   JPY and KRW menu drink price create and edit (entering `500` persists `price_cents = 500`
   and rehydrates as `500`, not `5` or `50000`).
+- **Existing zero-decimal bars and currency-exponent changes:** bars can already store
+  `JPY`/`KRW` while today's UI parsed/formatted with `/100`, so historical stored
+  `price_cents`/`total_cents` cannot be safely auto-converted by a migration (intent is
+  ambiguous). Behavior while `payments_enabled = 0` stays unchanged: the new exponent-aware
+  display/parser activates only for a bar once payments are enabled. Enabling payments on an
+  existing bar whose currency is zero-decimal, or on a bar whose currency was changed across
+  exponent groups, requires an explicit admin confirmation/re-entry flow (e.g.
+  `PATCH /api/admin/bar` with `confirm_price_reentry: true` after the admin reviews the menu
+  prices; recorded/audited) before `payments_enabled` can become 1; without it, enable returns
+  409. Tests cover existing zero-decimal data remaining legacy while disabled, enable blocked
+  without confirmation, and successful enable/re-entry after cross-exponent currency changes.
+  Existing currency values remain readable but never silently charged at 100x under the
+  misparsed interpretation.
 
 ## Idempotency & webhook security
 
 - **Checkout idempotency:** Checkout creation uses a server-derived `Idempotency-Key` header
-  `checkout:{order_id}:{payment_id}`, stored uniquely in `payment_sessions.idempotency_key`. The
-  partial unique index `idx_payment_sessions_one_active` prevents concurrent double sessions;
-  retries while an existing session is open/unexpired return the same session; stale
-  `open` rows are expired on demand and stuck `creating` rows reuse the same payment id and
-  key (see Guest checkout session).
+  `checkout:{order_id}:{payment_session_id}` (the per-attempt `payment_sessions.id`, never
+  #281 `payments.id`), stored uniquely in `payment_sessions.idempotency_key`. The partial
+  unique index `idx_payment_sessions_one_active` prevents concurrent double sessions; retries
+  while an existing session is open/unexpired return the same session; stale `open` rows are
+  expired on demand and stuck `creating` rows reuse the same `payment_session_id`/key (see
+  Guest checkout session); a fresh attempt after terminal failure/expiry inserts a new row
+  with a new id/key.
 - **Webhook verification:** read the raw request body **before** JSON parsing. Parse the
   `Stripe-Signature` header (`t=`, one or more `v1=` values), compute HMAC-SHA256 over
   `"{t}.{raw_body}"` with `STRIPE_WEBHOOK_SECRET` using stdlib `hmac`/`hashlib`, and
@@ -619,14 +668,17 @@ Exact names (only documented here; this ticket adds none):
 - **Comp/void stop collection at the provider:** on comp or void, atomically transition any
   non-terminal payment (`creating|open|processing`) to `cancelled` and set
   `provider_expire_pending = 1` **only when the payment has an `open` provider session with a
-  non-empty `provider_session_id`** (a `creating` row with no session, or a `processing` row
-  whose Checkout Session already completed, cannot be expired; clear/do not set the flag for
-  those). Then best-effort call Stripe's `POST /v1/checkout/sessions/{id}/expire` for those
-  open sessions; if the call fails or times out, keep `provider_expire_pending = 1` and
-  retry with bounded backoff on the next payment action/maintenance pass until expire
-  succeeds, returns 404, or a non-retryable 400 is returned (then clear the flag and record
-  `needs_review`). A late settlement success is still recorded as `needs_review` and can
-  never mark the order paid automatically.
+  non-empty `provider_session_id`** (a `processing` row whose Checkout Session already
+  completed cannot be expired; clear/do not set the flag for those). A `creating` row with no
+  session id yet is cancelled now; if its in-flight provider call later returns a session id,
+  the creating-recovery response write records that id on the cancelled row and sets
+  `provider_expire_pending = 1` before best-effort expiring (see Guest checkout session).
+  Then best-effort call Stripe's `POST /v1/checkout/sessions/{id}/expire` for those open
+  sessions; if the call fails or times out, keep `provider_expire_pending = 1` and retry with
+  bounded backoff on the next payment action/maintenance pass until expire succeeds, returns
+  404, or a non-retryable 400 is returned (then clear the flag and record `needs_review`). A
+  late settlement success is still recorded as `needs_review` and can never mark the order
+  paid automatically.
 - `paid` is terminal in Phase 3: there is no refund path; cancelling/voiding a `paid` order
   with `total_cents > 0` is rejected with 409 and deferred to a refund follow-up. Zero-total
   orders are created `paid` with no payment row and no money moved, so they are **exempt**:
@@ -674,24 +726,33 @@ building if its current slice is narrower than this ADR:
 1. **Schema + order currency snapshot** — **#281**: migration for `payment_sessions`,
    `payment_webhook_events`, `orders.currency` (+ `provider_expire_pending` if not already added),
    indexes, backfill, and state machine; `LocalDatabase.apply_migrations` tracking in
-   `schema_migrations` so the `ALTER TABLE` runs once locally; update every order-insert
-   path (`scripts/seed_demo.py`, test fixtures) to populate the currency snapshot.
+   `schema_migrations` with new-DB/reopen/legacy/failed-migration tests so the `ALTER TABLE`
+   runs once locally; update every order-insert path (`scripts/seed_demo.py`, test fixtures)
+   to populate the currency snapshot; extend `src/payments.py` to own the order-snapshot
+   ledger helpers (create/ensure + shared guarded transition) while keeping existing #281
+   APIs/tests compatible; read fallback `COALESCE(orders.currency, bars.currency)` plus
+   post-deploy NULL backfill test.
 2. **Provider interface + MockProvider + StripeProvider + config/kill switch + admin
    toggle** — **#282**: provider seam (including signature verification/idempotency/
    mismatch/replay helpers), config validation, `payments_enabled` toggle, and kill switch.
 3. **Order creation & acceptance gating** — **#281/#282**: `payments_enabled` order paths
    (unpaid vs zero-total vs not_required), order-keyed acceptance gate, zero-total cancel
    exemption.
-4. **Guest checkout session API + pay/status UI** — **#283 + #284**: checkout endpoint,
-   creating/processing/stale-open recovery, provider return + polling UI, exponent-aware
-   `formatMoney`; **#287** adds deterministic mocked-provider Playwright coverage and the
-   flag-off regression (and UI validation/screenshots per AGENTS.md rule 11).
+4. **Guest checkout session API + pay/status UI** — **#283 + #284**: checkout endpoint
+   (ensuring the #281 ledger row atomically from order snapshot, using
+   `payment_session_id` per attempt), creating/processing/stale-open recovery including
+   provider-response recording on cancelled rows, provider return + polling UI,
+   exponent-aware `formatMoney`/parser (GuestOrdersPage, MenuManager) with JPY/KRW tests;
+   **#287** adds deterministic mocked-provider Playwright coverage and the flag-off
+   regression (and UI validation/screenshots per AGENTS.md rule 11).
 5. **Webhook endpoint** — **#285**: verify, dedupe, `payment_status` mapping (paid vs
-   processing vs async success/failure/expired), atomic conditional state updates,
+   processing vs async success/failure/expired), atomic conditional state updates using the
+   shared `src/payments.py` ledger transition helper and transition_applied replay marker,
    needs-review/unmatched-event handling.
 6. **Staff comp/void endpoints + queue UI** — **#286**: roles, audit events, provider
-   session cancel/expire, paid-order 409 (zero-total exempt), PATCH cancel → `/void`
-   reconciliation, plus staff UI controls.
+   session cancel/expire (including in-flight creating race), paid-order 409 (zero-total
+   exempt), PATCH cancel → `/void` reconciliation, shared ledger sync helper, plus staff UI
+   controls.
 7. **Admin payments settings UI + rollout/exit** — **#284** (walk-up checkout link/QR and
    pay UI surfaces) and **#288** (owner Stripe test-mode validation, secrets, kill-switch
    rehearsal, human live-mode gate, and Phase 3 exit review).

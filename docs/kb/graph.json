@@ -252,7 +252,8 @@
       "type": "capability",
       "label": "Guest payments via Stripe / tap-to-pay",
       "status": "later_phase",
-      "phase": "Phase 3"
+      "phase": "Phase 3",
+      "doc": "docs/kb/decisions/0025-phase-3-payments-design.md"
     },
     {
       "id": "cap:spec-pipeline",
