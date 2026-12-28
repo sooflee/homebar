@@ -99,8 +99,9 @@ no provider code or secrets exist yet).
   is terminal — refunds are out of scope for Phase 3.
 - Proposed additive schema (not migrated on top of shipped #281 `payments`/`payment_events`):
   `payment_sessions` (including `provider_expire_pending`), `payment_webhook_events`, and
-  `payment_review_events` tables plus an `orders.currency` snapshot; see ADR 0025 for
-  columns, indexes, state machines, API/webhook contracts, and idempotency rules.
+  `payment_review_events` tables plus `orders.currency` and persisted
+  `price_exponent_mode` snapshots; see ADR 0025 for columns, indexes, state machines,
+  API/webhook contracts, and idempotency rules.
 - Provider configuration is fail-closed via `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
   `PAYMENTS_PROVIDER`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`. CI, pytest, and e2e use
   only a network-free mock provider. No live money moves until the owner accepts ADR 0025,

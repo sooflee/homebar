@@ -200,11 +200,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_review_events_dedupe
 CREATE INDEX IF NOT EXISTS idx_payment_review_events_open
   ON payment_review_events(bar_id, resolution_status, created_at);
 
--- Proposed snapshot column on orders (from bars.currency at order creation).
+-- Proposed snapshots (from bars at order creation).
 -- Run exactly once via tracked migrations (see note above), then backfill existing rows.
+ALTER TABLE bars ADD COLUMN price_exponent_mode TEXT NOT NULL DEFAULT 'legacy_100'
+  CHECK (price_exponent_mode IN ('legacy_100', 'minor_units'));
 ALTER TABLE orders ADD COLUMN currency TEXT;
+ALTER TABLE orders ADD COLUMN price_exponent_mode TEXT;
 UPDATE orders SET currency = (SELECT b.currency FROM bars b WHERE b.id = orders.bar_id)
 WHERE currency IS NULL;
+UPDATE orders SET price_exponent_mode = 'legacy_100' WHERE price_exponent_mode IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_payment_sessions_order ON payment_sessions(order_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_payment_sessions_bar_status ON payment_sessions(bar_id, status);
@@ -218,6 +222,14 @@ CREATE INDEX IF NOT EXISTS idx_payment_webhook_events_bar ON payment_webhook_eve
 
 Notes:
 
+- **Persisted money display mode:** `bars.price_exponent_mode` defaults to `legacy_100`
+  (today's `/100` display/parser); `minor_units` activates the currency-exponent
+  allowlist/parser. It is changed only by an explicit admin price re-entry confirmation flow
+  (below), never implicitly by toggling `payments_enabled`; each order snapshots
+  `orders.price_exponent_mode` so historical totals render under the mode they were entered
+  in. Existing bars/orders backfill to `legacy_100`; new orders copy the bar's current mode.
+  Toggling `payments_enabled` on a two-decimal bar does not alter display behavior, and
+  `payments_enabled=0` retains legacy behavior for all existing bars.
 - `orders.currency` is a per-order snapshot so later edits to `bars.currency` can never
   change what an existing order owes. New orders copy `bars.currency` at creation; the
   implementation migration backfills existing rows. Slice 1 must also update **every**
@@ -331,10 +343,17 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   staff action moved it to `processing`/`succeeded`/`cancelled` or the order became
   paid/comped/void), re-read the order and active payment: return the appropriate
   reuse/409 response (e.g. processing → 409, paid/comped/void/cancelled → 409, open
-  unexpired → reuse) and never insert a second payment or call the provider. This unblocks
-  `idx_payment_sessions_one_active` when a `checkout.session.expired` webhook is delayed or missed;
-  the later `expired` webhook is a no-op, while a later settlement success for that expired
-  payment is recorded as `needs_review` (see State machines).
+  unexpired → reuse) and never call the provider before a row exists. If the stale-expire
+  update matched 0 rows because a concurrent checkout already expired that row and has not
+  yet inserted its replacement (no active `creating|open|processing` payment exists), retry
+  the guarded insert/claim once with jittered short backoff; if the partial unique index
+  still reports a concurrent winner, re-read the active row and reuse it (or return 202 +
+  `Retry-After` while a fresh `creating` lease is in progress). Never insert two active
+  payments, return 500, or leave the request stalled; tests cover two concurrent stale-open
+  checkouts. This unblocks `idx_payment_sessions_one_active` when a
+  `checkout.session.expired` webhook is delayed or missed; the later `expired` webhook is a
+  no-op, while a later settlement success for that expired payment is recorded as
+  `needs_review` (see State machines).
 - **Creating recovery:** insert the `payment_sessions` row first as `creating` with idempotency key
   `checkout:{order_id}:{payment_session_id}` (the new row's per-attempt id, so retries of the
   same attempt reuse the key while a fresh attempt after failure/expiry gets a new id/key and
@@ -494,9 +513,13 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      superseded by a later `async_payment_succeeded` (processed). Guards below also make
      concurrent duplicates no-ops. When webhook metadata disagrees with the matched session
      (metadata-mismatch path), build the event row with `base_outcome = 'needs_review'` for
-     settlement success (or `ignored` for non-success) and **omit all mutation statements**
-     (or equivalently include metadata agreement in the marker guard so `transition_applied`
-     stays 0); persist a mirror `payment_review_events` row for needs_review.
+     settlement success (including a duplicate on an already succeeded+paid payment/order:
+     mismatch always takes precedence over ignored) or `ignored` for non-success, and
+     **omit every mutation statement** (session, order, ledger, marker all stay untouched;
+     equivalently gate every mutating statement on the metadata-agreement + marker
+     predicate so `transition_applied` stays 0); persist a mirror `payment_review_events`
+     row for needs_review. Tests assert a metadata-mismatch settlement leaves
+     session/order/ledger unchanged while recording the event + review mirror.
   2. Conditional updates use the **transition-source set** in SQL, not one stale pre-read
      status: `open→processing`, `open|processing→succeeded`, `open|processing→failed`,
      `open→expired`, with `amount_cents = ? AND upper(currency) = ?` (normalize Stripe's
@@ -508,7 +531,11 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      or equals its `order_id`). First mark the event applied only if its guard matches the
      pre-update row: `UPDATE payment_webhook_events SET transition_applied = 1 WHERE id =
      new_event_id AND outcome = 'received' AND <metadata-agreement> AND EXISTS (SELECT 1 FROM
-     payment_sessions ... source-set predicates above ...)`. For settlement success the guard also requires a
+     payment_sessions ... source-set predicates above ...)`. **Every mutating statement**,
+     including the `payment_sessions` UPDATE, is gated on `EXISTS (SELECT 1 FROM
+     payment_webhook_events WHERE id = new_event_id AND transition_applied = 1)` plus
+     metadata agreement, so a metadata mismatch or lost guard can never move the session.
+     For settlement success the guard also requires a
      ledger-compatible #281 row: `NOT EXISTS (SELECT 1 FROM payments p WHERE
      p.order_id = payment_sessions.order_id AND p.bar_id = payment_sessions.bar_id AND
      (p.status != 'unpaid' OR EXISTS (SELECT 1 FROM payment_events pe JOIN payments p2 ON
@@ -567,8 +594,10 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   `PAYMENTS_PROVIDER=stripe` requires `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and a
   valid canonical-origin `PUBLIC_BASE_URL`; `PAYMENTS_PROVIDER=mock` in local/test/e2e
   counts as configured), or when an existing zero-decimal bar / cross-exponent currency
-  change has not been confirmed via the explicit price re-entry confirmation flow. `disabled`
-  never enables.
+  change has not been confirmed via the explicit price re-entry confirmation flow
+  (`{confirm_price_reentry: true}` flips `price_exponent_mode` to `minor_units` and records
+  the audit). Toggling `payments_enabled` never changes `price_exponent_mode` by itself.
+  `disabled` never enables.
 - Disabling stops new checkout sessions only; already-paid webhooks continue to be accepted
   and are never hidden.
 - `PAYMENTS_KILL_SWITCH=1` blocks new checkout-session creation and, while a bar requires
@@ -616,32 +645,35 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   exponent-aware modes through an **explicit mode flag** rather than silently changing
   existing signatures: e.g. `formatMoney(cents, currency, options?: { exponentAware?:
   boolean })` and `formatMoneyAmount(..., options?)` plus a shared
-  `parseMoneyToMinorUnits(value, currency, { exponentAware })` / input formatter; default
-  `exponentAware = false` preserves today's `/100` legacy behavior, while
-  `exponentAware = true` uses the currency-exponent allowlist (`JPY` 500 → `¥500`). Call
-  sites pass `exponentAware = bar.payments_enabled` (the bar payload/prop is already
-  available in guest/staff/admin views; order cards use the order's `orders.currency`
-  snapshot rather than the current bar currency). `frontend/src/pages/GuestOrdersPage.tsx`
+  `parseMoneyToMinorUnits(value, currency, { mode })` / input formatter where `mode` is the
+  persisted `legacy_100` or `minor_units` value (not `payments_enabled`); `legacy_100`
+  preserves today's `/100` behavior, while `minor_units` uses the currency-exponent allowlist
+  (`JPY` 500 → `¥500`). Bar payloads/API responses expose `price_exponent_mode`; order
+  responses expose the order snapshots `orders.currency` + `orders.price_exponent_mode`, and
+  order views use those snapshots rather than the current bar values.
+  `frontend/src/pages/GuestOrdersPage.tsx`
   currently defines a duplicate hard-coded `/100` `formatPrice`; that slice removes it and
   reuses the shared helper with the mode flag for order/item totals.
   `frontend/src/MenuManager.tsx` still hydrates price inputs with `drink.price_cents / 100`
   and saves with `Math.round(priceValue * 100)` — it must use the shared parser/formatter
-  with the same mode flag; tests cover both modes, JPY/KRW menu price create/edit
-  (exponent-aware `500` persists `price_cents = 500` and rehydrates `500`; legacy remains
-  `/100`), and a JPY display test asserting `¥500` renders for `500` (and `money.test.ts`
-  covers zero-decimal formatting).
+  with the bar's persisted `price_exponent_mode`; tests cover both modes, JPY/KRW menu price
+  create/edit (minor_units `500` persists `price_cents = 500` and rehydrates `500`; legacy
+  remains `/100`), a JPY display test asserting `¥500` renders for `500`, and toggling
+  `payments_enabled` without a mode confirmation leaves display unchanged (and
+  `money.test.ts` covers zero-decimal formatting).
 - **Existing zero-decimal bars and currency-exponent changes:** bars can already store
   `JPY`/`KRW` while today's UI parsed/formatted with `/100`, so historical stored
   `price_cents`/`total_cents` cannot be safely auto-converted by a migration (intent is
-  ambiguous). Behavior while `payments_enabled = 0` stays unchanged because callers pass
-  `exponentAware = false` (legacy display/parser). Enabling payments on an existing bar
-  whose currency is zero-decimal, or on a bar whose currency was changed across exponent
-  groups, requires an explicit admin confirmation/re-entry flow (e.g.
-  `PATCH /api/admin/bar` with `confirm_price_reentry: true` after the admin reviews the menu
-  prices; recorded/audited) before `payments_enabled` can become 1; without it, enable returns
-  409. Once enabled, `exponentAware = true` applies. Tests cover existing zero-decimal data
-  remaining legacy while disabled, enable blocked without confirmation, and successful
-  enable/re-entry after cross-exponent currency changes. Existing currency values remain
+  ambiguous). Existing bars stay `price_exponent_mode = 'legacy_100'` and behavior while
+  `payments_enabled = 0` is unchanged. Enabling payments on an existing bar whose currency is
+  zero-decimal, or on a bar whose currency was changed across exponent groups, requires an
+  explicit admin confirmation/re-entry flow via `PATCH /api/admin/bar` with
+  `{confirm_price_reentry: true}` (audited) that re-enters/verifies menu prices and flips
+  `price_exponent_mode` to `minor_units`; `payments_enabled` cannot become 1 and the mode
+  cannot flip without that confirmation (409 otherwise). Toggling `payments_enabled` alone
+  never changes the mode. Tests cover existing zero-decimal data remaining legacy while
+  disabled, enable blocked without confirmation, mode persisted after confirmation, orders
+  snapshotting the mode, and cross-exponent currency changes. Existing currency values remain
   readable but never silently charged at 100x under the misparsed interpretation.
 
 ## Idempotency & webhook security
@@ -813,6 +845,28 @@ Exact names (only documented here; this ticket adds none):
 - The graph records this as a **proposed** decision linked to `cap:stripe-payments`
   (`later_phase`); it does not change any goal node.
 
+## Test plan requirements
+
+Follow-up specs must include fail-before/pass-after coverage for at least:
+
+- **Expire retry:** `provider_expire_pending` best-effort expire success/failure/timeout/404
+  and non-retryable 400 clearing + `payment_review_events` insertion; retry/backoff across
+  maintenance passes; never expiring `succeeded`.
+- **Reconciliation:** bounded `processing` reconciliation provider-status query applies
+  guarded success/failure, records `payment_review_events` on amount/currency mismatch and
+  provider ambiguity, and is idempotent on repeated runs.
+- **Leases/races:** stale `open` expiry recovery and concurrent stale-open checkouts,
+  `creating` 60s lease claim/re-drive with `202` + `Retry-After` losers, in-flight comp/void
+  vs provider create returning 409, and webhook/checkout/comp-void races above.
+- **Staff walk-up checkout:** future `POST /api/staff/orders/{order_id}/checkout-session`
+  requires active staff/admin session, bar-scopes (cross-bar 404), reuses/creates sessions
+  with the same amount/currency/idempotency/stale-open rules as guest checkout.
+- **Admin/cancel flows:** admin enable/disable, unsupported currency 422, provider
+  misconfig/kill switch 409, `confirm_price_reentry` and persisted `price_exponent_mode`
+  (including toggling `payments_enabled` without changing mode), PATCH cancel of `unpaid`
+  returning 409 pointing to void, positive-total `paid` cancel 409, zero-total `paid` cancel
+  allowed.
+
 ## Follow-up implementation slices
 
 The follow-up work maps onto the existing Phase 3 issues; extend an existing spec before
@@ -820,7 +874,8 @@ building if its current slice is narrower than this ADR:
 
 1. **Schema + order currency snapshot** — **#281**: migration for `payment_sessions`,
    `payment_webhook_events`, `payment_review_events` (all columns/indexes in this ADR),
-   `orders.currency` (+ `provider_expire_pending` if not already added), indexes, backfill,
+   `orders.currency` + `bars.price_exponent_mode`/`orders.price_exponent_mode`
+   (+ `provider_expire_pending` if not already added), indexes, backfill,
    and state machine; `LocalDatabase.apply_migrations` tracking in `schema_migrations` with
    new-DB/reopen/legacy/failed-migration tests so the `ALTER TABLE` runs once locally; update
    every order-insert path (`scripts/seed_demo.py`, test fixtures) to populate the currency
