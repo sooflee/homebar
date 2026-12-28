@@ -31,7 +31,13 @@ from auth import (
     utc_now,
 )
 from deps import DbSession
-from payments import fetch_order_payment_states, payments_configured
+from payments import (
+    PAYMENT_REVIEW_DETAIL_MAX,
+    fetch_order_payment_states,
+    fetch_payment_reviews,
+    payments_configured,
+    resolve_payment_review,
+)
 from routes_public import reject_non_utf8_json
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -42,6 +48,7 @@ _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 OrderStatus = Literal[
     "pending", "accepted", "preparing", "ready", "served", "cancelled"
 ]
+ReviewStatus = Literal["open", "resolved", "ignored"]
 
 
 class BarUpdateRequest(BaseModel):
@@ -50,6 +57,25 @@ class BarUpdateRequest(BaseModel):
     slug: Any = None
     currency: Any = None
     payments_enabled: Any = None
+
+
+class PaymentReviewUpdateRequest(BaseModel):
+    resolution_status: Any = None
+
+
+def _payment_review_json(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "order_id": row["order_id"],
+        "payment_session_id": row["payment_session_id"],
+        "source": row["source"],
+        "reason": row["reason"],
+        "detail": (row["detail"] or "")[:PAYMENT_REVIEW_DETAIL_MAX],
+        "provider_event_id": row["provider_event_id"],
+        "resolution_status": row["resolution_status"],
+        "created_at": row["created_at"],
+        "resolved_at": row["resolved_at"],
+    }
 
 
 def _admin_bar_json(bar: dict[str, Any], request: Request) -> dict[str, Any]:
@@ -115,7 +141,8 @@ async def get_admin_bar(request: Request, db: DbSession) -> JSONResponse:
     if error is not None:
         return error
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
+        "FROM bars WHERE id = ?",
         (user["bar_id"],),
     )
     if bar is None:
@@ -184,7 +211,8 @@ async def update_admin_bar(
         )
 
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
+        "FROM bars WHERE id = ?",
         (user["bar_id"],),
     )
     if bar is None:
@@ -305,6 +333,40 @@ def _parse_date_bound(value: str, *, end_of_day: bool) -> str | None:
             return None
         return value
     return None
+
+
+@router.get("/payment-reviews")
+async def list_admin_payment_reviews(
+    user: Annotated[dict[str, Any], Depends(_require_admin)],
+    db: DbSession,
+    status: ReviewStatus | None = None,
+) -> JSONResponse:
+    reviews = await fetch_payment_reviews(db, user["bar_id"], status=status)
+    return JSONResponse(
+        {"payment_reviews": [_payment_review_json(review) for review in reviews]}
+    )
+
+
+@router.patch("/payment-reviews/{review_id}", dependencies=[Depends(reject_non_utf8_json)])
+async def update_admin_payment_review(
+    review_id: str,
+    payload: PaymentReviewUpdateRequest,
+    user: Annotated[dict[str, Any], Depends(_require_admin)],
+    db: DbSession,
+) -> JSONResponse:
+    resolution_status = payload.resolution_status
+    if not isinstance(resolution_status, str) or resolution_status not in (
+        "resolved",
+        "ignored",
+    ):
+        return JSONResponse(
+            {"detail": "resolution_status must be resolved or ignored"},
+            status_code=422,
+        )
+    review = await resolve_payment_review(db, user["bar_id"], review_id, resolution_status)
+    if review is None:
+        return JSONResponse({"detail": "Payment review not found"}, status_code=404)
+    return JSONResponse(_payment_review_json(review))
 
 
 @router.get("/orders")

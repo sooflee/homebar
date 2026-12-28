@@ -91,19 +91,25 @@ atomic batch updates its status and appends the matching `payment_events` row. `
 transitions, refunds, `paid → void`, and provider calls remain out of scope; the staff/admin
 comp/void UI is a follow-up.
 
-Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
-cents + currency as `$12.50` (or `Free` for 0; `formatMoneyAmount` formats the exact amount
-including `$0.00`), `formatPaymentStatus` maps the stored
-status codes to human labels (`Not required`, `Unpaid`, `Paid`, `Comp`, `Void`), and
-`paymentStatusLabel` renders those labels behind a visible `Payment:` prefix (e.g.
-`Payment: Not required`), falling back to the raw status for unrecognized codes. Admin order
-history renders order/item totals with `formatMoney` and each row's payment status with
-`paymentStatusLabel`. Guests see the same payment status on My orders cards and the order
-confirmation card only when the bar payload's `payments_enabled` is true; when payments are
-disabled the guest pages render no payment-status text, no pay controls, and make no payment
-or provider requests. The guest menu renders prices with `formatMoney`; the staff queue view
-should reuse these helpers as it grows. The only payment seam is the documented comment in
-that module — no provider code, pay button, or secrets belong in the frontend until
+Shared frontend display helpers live in `frontend/src/money.ts`: one `MoneyMode`
+(`legacy_100` default | `minor_units`) and `{ mode }` option drive `formatMoney`,
+`formatMoneyAmount`, `parseMoneyToMinorUnits`, and menu-manager input formatting. Legacy
+mode keeps integer cents divided by 100 (e.g. USD `1250` -> `$12.50`, `Free` for 0);
+`minor_units` uses the ADR 0025 currency exponent allowlist so zero-decimal `JPY`/`KRW`
+`500` renders `¥500`/`₩500` and `USD` `500` renders `$5.00`. `formatPaymentStatus` maps
+the stored status codes to human labels (`Not required`, `Unpaid`, `Paid`, `Comp`, `Void`),
+and `paymentStatusLabel` renders those labels behind a visible `Payment:` prefix (e.g.
+`Payment: Not required`), falling back to the raw status for unrecognized codes. Guest
+menu/cart prices use the bar's current `currency` + `price_exponent_mode`; confirmation
+cards use the order-create response snapshots. Guest order cards, staff queue cards, and
+admin order history render totals/items with each order's `currency` +
+`price_exponent_mode` snapshots, treating a NULL or missing snapshot mode as `legacy_100`
+rather than the mutable bar mode. The menu manager hydrates/saves prices with the bar's
+persisted mode and shared parser. Guests see the same payment status on My orders cards
+and the order confirmation card only when the bar payload's `payments_enabled` is true;
+when payments are disabled the guest pages render no payment-status text, no pay controls,
+and make no payment or provider requests. The only payment seam is the documented comment
+in that module — no provider code, pay button, or secrets belong in the frontend until
 `payments_enabled` is turned on in Phase 3.
 
 ## Non-goals (MVP)

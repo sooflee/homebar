@@ -66,7 +66,11 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
   NOT NULL` for provider-event mirrors and `(bar_id, source, reason,
   COALESCE(order_id,''), COALESCE(payment_session_id,'')) WHERE provider_event_id IS NULL`
   for internal rows, plus the bar/status/created index. Queried/resolved via bar-scoped admin
-  `GET/PATCH /api/admin/payment-reviews` and surfaced in admin UI/ops digest.
+  `GET/PATCH /api/admin/payment-reviews` (implemented in issue #335, `src/routes_admin.py`,
+  helpers in `src/payments.py`); `record_payment_review_event` mirrors outcomes with
+  `INSERT ... ON CONFLICT DO NOTHING` so replay after resolution/ignore never reopens a row,
+  and `detail` is bounded to 500 chars in writes/responses. Surfaced in the admin UI/ops
+  digest in later slices.
 - Existing `payments` (`unpaid|paid|comped|void`) and `payment_events` (status transition
   log) are updated in the same atomic webhook/comp-void batch when a `payments` row exists;
   staff action metadata uses #286's distinct `payment_action_events` table.
@@ -99,9 +103,10 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
 
 The staff walk-up checkout-session endpoint and shared checkout helper shipped in issue #333
 (`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`). The guest
-checkout endpoint (#283), webhook route/state writes, payment-review API/UI, the Stripe
+checkout endpoint (#283), webhook route/state writes, admin payment-review UI, the Stripe
 provider, mixed-version NULL-backfill maintenance, the price-reentry endpoint, and the
-reconcile/expire maintenance Cron entrypoint remain later slices.
+reconcile/expire maintenance Cron entrypoint remain later slices; they are out of scope for
+#330/#335.
 
 ## Conventions
 

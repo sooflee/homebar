@@ -1204,3 +1204,23 @@ def test_staff_order_responses_include_payment_state_and_active_checkout(
     assert expired["payment_state"] == "open"
     assert expired["checkout_url"] is None
     assert expired["expires_at"] is None
+
+
+def test_staff_session_and_me_expose_persisted_price_exponent_mode(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-MODE")
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'JPY', price_exponent_mode = 'minor_units' "
+            "WHERE id = 'bar-1'"
+        )
+    )
+    client = _client(db)
+    login = client.post("/api/staff/session", json={"code": "BAR1-CODE-MODE"})
+    assert login.status_code == 200
+    assert login.json()["bar"]["price_exponent_mode"] == "minor_units"
+    me = client.get("/api/staff/me")
+    assert me.status_code == 200
+    assert me.json()["bar"]["price_exponent_mode"] == "minor_units"

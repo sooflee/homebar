@@ -77,6 +77,7 @@ def _bar_json(row: dict[str, Any]) -> dict[str, Any]:
         "tagline": row["tagline"],
         "currency": row["currency"],
         "payments_enabled": bool(row["payments_enabled"]),
+        "price_exponent_mode": row.get("price_exponent_mode") or "legacy_100",
     }
 
 
@@ -127,7 +128,8 @@ async def staff_login(
         return invalid
 
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
+        "FROM bars WHERE id = ?",
         (row["bar_id"],),
     )
     if bar is None:
@@ -155,7 +157,8 @@ async def staff_me(request: Request, db: DbSession) -> JSONResponse:
         return _secret_error()
     session = await require_staff_session(request, db)
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
+        "FROM bars WHERE id = ?",
         (session["bar_id"],),
     )
     if bar is None:

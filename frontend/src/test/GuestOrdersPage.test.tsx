@@ -197,3 +197,99 @@ describe('GuestOrdersPage not-found state', () => {
     )
   })
 })
+
+describe('GuestOrdersPage money snapshots', () => {
+  function installSnapshotFetch(orders: unknown[]) {
+    const mockFetch = vi.fn((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            bar: {
+              slug: 'demo-bar',
+              name: 'Yen Bar',
+              tagline: '',
+              currency: 'JPY',
+              price_exponent_mode: 'minor_units',
+              payments_enabled: false,
+            },
+          }),
+        })
+      }
+      if (url.startsWith('/api/bars/demo-bar/orders?guest_token=')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ orders }),
+        })
+      }
+      if (url === '/api/bars/funnel-events') {
+        return Promise.resolve({ ok: true, status: 202, json: async () => ({}) })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+  }
+
+  it('renders historical snapshots after the bar mode changes', async () => {
+    const historical = {
+      ...makeOrder('order-historical', 'served'),
+      currency: 'USD',
+      price_exponent_mode: 'legacy_100',
+    }
+    const current = {
+      ...makeOrder('order-current', 'served'),
+      currency: 'JPY',
+      price_exponent_mode: 'minor_units',
+      total_cents: 500,
+      items: [
+        {
+          id: 'item-current',
+          drink_id: 'drink-sake',
+          drink_name: 'Sake',
+          unit_price_cents: 500,
+          quantity: 1,
+          note: '',
+        },
+      ],
+    }
+    installSnapshotFetch([historical, current])
+    renderOrders()
+
+    await screen.findByRole('heading', { name: 'Your orders' })
+    const cards = screen.getAllByRole('listitem').filter((item) =>
+      item.classList.contains('order-card'),
+    )
+    expect(cards[0].textContent).toContain('$12.00')
+    expect(cards[1].textContent).toContain('¥500')
+  })
+
+  it('treats a NULL order mode as legacy_100 instead of falling back to the bar mode', async () => {
+    const order = {
+      ...makeOrder('order-null-mode', 'served'),
+      currency: 'JPY',
+      price_exponent_mode: null,
+      total_cents: 500,
+      items: [
+        {
+          id: 'item-null-mode',
+          drink_id: 'drink-sake',
+          drink_name: 'Sake',
+          unit_price_cents: 500,
+          quantity: 1,
+          note: '',
+        },
+      ],
+    }
+    installSnapshotFetch([order])
+    renderOrders()
+
+    await screen.findByRole('heading', { name: 'Your orders' })
+    const card = screen
+      .getAllByRole('listitem')
+      .find((item) => item.classList.contains('order-card'))
+    expect(card?.textContent).toContain('¥5')
+    expect(card?.textContent).not.toContain('¥500')
+  })
+})

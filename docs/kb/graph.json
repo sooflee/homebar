@@ -232,21 +232,27 @@
     {
       "id": "cap:payment-display",
       "type": "capability",
-      "label": "Payment-ready price and payment-status display (admin order history and guest menu/orders, guest display gated on payments_enabled)",
+      "label": "Exponent-aware payment-ready price and payment-status display (legacy_100/minor_units modes, order snapshots across admin history, guest menu/orders, staff queue, and menu manager; guest display gated on payments_enabled)",
       "status": "done",
       "paths": [
         "frontend/src/money.ts",
         "frontend/src/pages/AdminOrdersPage.tsx",
         "frontend/src/pages/GuestOrdersPage.tsx",
         "frontend/src/pages/GuestOrdersPage.css",
+        "frontend/src/pages/StaffQueuePage.tsx",
         "frontend/src/GuestMenu.tsx",
         "frontend/src/GuestMenu.css",
+        "frontend/src/MenuManager.tsx",
         "frontend/src/test/money.test.ts",
         "frontend/src/test/AdminOrdersPage.test.tsx",
         "frontend/src/test/GuestOrdersCard.test.tsx",
+        "frontend/src/test/GuestOrdersPage.test.tsx",
         "frontend/src/test/GuestMenu.test.tsx",
+        "frontend/src/test/StaffQueuePage.test.tsx",
+        "frontend/src/test/MenuManager.test.tsx",
         "frontend/e2e/payment-display.spec.ts",
         "frontend/e2e/guest-payment-status.spec.ts",
+        "frontend/e2e/money-mode.spec.ts",
         "docs/kb/product/overview.md"
       ]
     },
@@ -1770,6 +1776,24 @@
       ]
     },
     {
+      "id": "decision:0025-phase-3-payments-design",
+      "type": "decision",
+      "label": "Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0025-phase-3-payments-design.md"
+    },
+    {
+      "id": "cap:payment-review-api",
+      "type": "capability",
+      "label": "Admin-only bar-scoped payment-review work queue API with replay-safe mirroring",
+      "status": "done",
+      "paths": [
+        "src/routes_admin.py",
+        "src/payments.py",
+        "tests/test_admin_payment_reviews.py"
+      ]
+    },
+    {
       "id": "cap:staff-walkup-checkout",
       "type": "capability",
       "label": "Staff walk-up Checkout Session endpoint sharing the guest checkout helper (local stub, no live charges)",
@@ -1788,11 +1812,11 @@
       "url": "https://github.com/sooflee/homebar/issues/333"
     },
     {
-      "id": "decision:0025-phase-3-payments-design",
-      "type": "decision",
-      "label": "Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void",
-      "status": "accepted",
-      "doc": "docs/kb/decisions/0025-phase-3-payments-design.md"
+      "id": "issue:335",
+      "type": "issue",
+      "label": "Admin payment-review API (ADR 0025 slice 5b)",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/335"
     }
   ],
   "edges": [
@@ -4062,9 +4086,19 @@
       "rel": "tracked_by"
     },
     {
-      "from": "goal:payments-ready",
-      "to": "cap:staff-walkup-checkout",
-      "rel": "requires"
+      "from": "cap:payment-review-api",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payment-review-api",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payment-review-api",
+      "to": "issue:335",
+      "rel": "tracked_by"
     },
     {
       "from": "cap:staff-walkup-checkout",
@@ -4072,13 +4106,23 @@
       "rel": "implemented_in"
     },
     {
+      "from": "cap:staff-walkup-checkout",
+      "to": "issue:333",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:stripe-payments",
+      "to": "cap:payment-review-api",
+      "rel": "requires"
+    },
+    {
       "from": "cap:stripe-payments",
       "to": "cap:staff-walkup-checkout",
       "rel": "requires"
     },
     {
-      "from": "constraint:no-live-payments",
-      "to": "cap:staff-walkup-checkout",
+      "from": "constraint:bar-isolation",
+      "to": "cap:payment-review-api",
       "rel": "constrains"
     },
     {
@@ -4087,9 +4131,19 @@
       "rel": "constrains"
     },
     {
-      "from": "cap:staff-walkup-checkout",
-      "to": "issue:333",
-      "rel": "tracked_by"
+      "from": "constraint:no-live-payments",
+      "to": "cap:payment-review-api",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "constrains"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "requires"
     },
     {
       "from": "issue:333",
@@ -4100,6 +4154,21 @@
       "from": "issue:333",
       "to": "goal:staff-operations",
       "rel": "serves"
+    },
+    {
+      "from": "issue:335",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:335",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:335",
+      "to": "issue:330",
+      "rel": "depends_on"
     }
   ]
 }

@@ -3,7 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import FeedbackForm from './FeedbackForm'
 import { trackFunnelEvent } from './funnelAnalytics'
 import { getGuestToken } from './guestToken'
-import { formatMoney, paymentStatusLabel } from './money'
+import { formatMoney, normalizeMoneyMode, paymentStatusLabel } from './money'
+import type { MoneyMode } from './money'
 import { statusLabel } from './orderStatus'
 import { useModalDialog } from './useModalDialog'
 import { usePageTitle } from './usePageTitle'
@@ -15,6 +16,7 @@ type Bar = {
   tagline: string
   currency: string
   payments_enabled: boolean
+  price_exponent_mode?: MoneyMode | null
 }
 
 type Category = {
@@ -57,6 +59,8 @@ type PlacedOrder = {
   status: string
   payment_status: string
   total_cents: number
+  currency: string
+  price_exponent_mode: MoneyMode
   guest_name: string
   note: string
   items: PlacedOrderItem[]
@@ -109,6 +113,8 @@ function parsePlacedOrder(data: unknown): PlacedOrder {
       status: '',
       payment_status: '',
       total_cents: 0,
+      currency: '',
+      price_exponent_mode: 'legacy_100',
       guest_name: '',
       note: '',
       items: [],
@@ -143,6 +149,8 @@ function parsePlacedOrder(data: unknown): PlacedOrder {
       typeof order.total_cents === 'number' && Number.isFinite(order.total_cents)
         ? order.total_cents
         : 0,
+    currency: typeof order.currency === 'string' ? order.currency : '',
+    price_exponent_mode: normalizeMoneyMode(order.price_exponent_mode),
     guest_name: typeof order.guest_name === 'string' ? order.guest_name : '',
     note: typeof order.note === 'string' ? order.note : '',
     items,
@@ -376,6 +384,7 @@ function GuestMenu({ slug }: { slug: string }) {
   }
 
   const { menu } = state
+  const moneyMode = normalizeMoneyMode(menu.bar.price_exponent_mode)
   const sections = groupDrinks(menu)
   const drinksById = new Map(menu.drinks.map((drink) => [drink.id, drink]))
   const cartLines = Object.entries(cart)
@@ -399,7 +408,7 @@ function GuestMenu({ slug }: { slug: string }) {
       itemCount += line.quantity
       totalCents += drink.price_cents * line.quantity
     }
-    return `${itemCount} ${itemCount === 1 ? 'item' : 'items'}, ${formatMoney(totalCents, menu.bar.currency)}`
+    return `${itemCount} ${itemCount === 1 ? 'item' : 'items'}, ${formatMoney(totalCents, menu.bar.currency, { mode: moneyMode })}`
   }
 
   function addDrink(drinkId: string) {
@@ -591,7 +600,14 @@ function GuestMenu({ slug }: { slug: string }) {
         <section className="order-success" role="status" aria-label="Order confirmation">
           <h2>Order placed</h2>
           <p>Status: {statusLabel(placedOrder.status)}</p>
-          <p>Total: {formatMoney(placedOrder.total_cents, menu.bar.currency)}</p>
+          <p>
+            Total:{' '}
+            {formatMoney(
+              placedOrder.total_cents,
+              placedOrder.currency || menu.bar.currency,
+              { mode: placedOrder.price_exponent_mode },
+            )}
+          </p>
           {menu.bar.payments_enabled && placedOrder.payment_status && (
             <p className="order-success-payment">
               {paymentStatusLabel(placedOrder.payment_status)}
@@ -661,7 +677,9 @@ function GuestMenu({ slug }: { slug: string }) {
                       )}
                     </div>
                     <span className="drink-price">
-                      {formatMoney(drink.price_cents, menu.bar.currency)}
+                      {formatMoney(drink.price_cents, menu.bar.currency, {
+                        mode: moneyMode,
+                      })}
                     </span>
                     {drink.is_available && (
                       <button
@@ -710,7 +728,9 @@ function GuestMenu({ slug }: { slug: string }) {
                       <div className="cart-line-info">
                         <span className="cart-line-name">{drink.name}</span>
                         <span className="cart-line-price">
-                          {formatMoney(drink.price_cents * quantity, menu.bar.currency)}
+                          {formatMoney(drink.price_cents * quantity, menu.bar.currency, {
+                            mode: moneyMode,
+                          })}
                         </span>
                       </div>
                       <div className="cart-stepper">
@@ -750,7 +770,7 @@ function GuestMenu({ slug }: { slug: string }) {
               <div className="cart-total-row">
                 <span>Total</span>
                 <span className="cart-total">
-                  {formatMoney(cartTotalCents, menu.bar.currency)}
+                  {formatMoney(cartTotalCents, menu.bar.currency, { mode: moneyMode })}
                 </span>
               </div>
               <div className="cart-field">
