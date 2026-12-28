@@ -3,7 +3,8 @@
 
 A PR is recoverable only when it is open, not draft, mergeable, labeled
 ``agent:reviewed`` + ``goal:aligned`` without blocking labels, and every required check
-(``api``, ``web``, ``e2e``, ``review``, ``alignment``) succeeded on its current head SHA.
+(``api``, ``web``, ``e2e``, ``e2e-webkit``, ``review``, ``alignment``) succeeded on its
+current head SHA.
 For each recoverable PR the script removes ``agent:needs-human`` from the PR and its linked
 issue (open + labeled), and posts one deduped recovery comment. Any ``gh`` lookup error skips
 that PR without mutating anything (fail closed).
@@ -24,7 +25,7 @@ import sys
 from typing import Any
 
 MUTATE_TOKEN_ENV = "RECOVER_MUTATE_TOKEN"
-REQUIRED_CHECKS = ("api", "web", "e2e", "review", "alignment")
+REQUIRED_CHECKS = ("api", "web", "e2e", "e2e-webkit", "review", "alignment")
 REQUIRED_LABELS = ("agent:reviewed", "goal:aligned")
 BLOCKING_LABELS = (
     "needs-revision",

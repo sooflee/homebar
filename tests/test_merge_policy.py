@@ -133,6 +133,14 @@ def test_merge_gate_retries_when_base_branch_moves() -> None:
     assert "could not merge PR #$PR_NUMBER after 3 attempts" in text
 
 
+def test_merge_gate_requires_web_kit_e2e_check() -> None:
+    gate = GATE.read_text(encoding="utf-8")
+    assert 'REQUIRED_CHECKS="${REQUIRED_CHECKS:-api web e2e e2e-webkit review alignment}"' in gate
+    assert 'REQUIRED_CHECKS="api web e2e e2e-webkit"' in gate
+    workflow = (ROOT / ".github" / "workflows" / "merge-gate.yml").read_text(encoding="utf-8")
+    assert 'REQUIRED_CHECKS: "api web e2e e2e-webkit review alignment"' in workflow
+
+
 def test_merge_gate_and_open_pr_use_merge_policy() -> None:
     text = GATE.read_text(encoding="utf-8")
     assert "../../scripts/merge_policy.py" in text
