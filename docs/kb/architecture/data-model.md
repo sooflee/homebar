@@ -94,6 +94,13 @@ does **not** yet migrate:
   with `payments_enabled = 0` fail 409 without touching orders. No provider calls, secrets, guest
   PII, or backfill; the migration is additive and existing orders/`not_required` behavior is
   unchanged.
+- **Payment provider config seam (issue #282):** no schema change; `bars.payments_enabled`
+  (existing `0/1` check constraint) becomes writable only through `PATCH /api/admin/bar`.
+  Provider configuration is env/binding-only (`PAYMENT_PROVIDER`,
+  `PAYMENT_PROVIDER_SECRET`; `HOMEBAR_LOCAL_DB` gates the local/test `stub` provider) and is
+  never stored in the database. `payments_configured` is a computed admin response flag, so
+  secrets can never be read back through the API; production/default stays fail-closed with
+  `payments_enabled = 0`, and enabling without a configured provider returns 409.
 - **Error retention/digest:** `error_store.prune_error_table` runs best-effort on each error
   insert (30-day age cutoff + newest 1000 rows per table); `GET /api/internal/error-digest`
   groups `client_errors`/`server_errors` by fingerprint for the Error monitor workflow.

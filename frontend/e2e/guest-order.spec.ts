@@ -37,7 +37,7 @@ test('guest builds a cart, submits an order, and sees the success state', async 
 
   await page.getByRole('button', { name: 'Place order' }).click()
 
-  const success = page.getByRole('status')
+  const success = page.getByRole('status', { name: 'Order confirmation' })
   await expect(success).toBeVisible()
   await expect(success.getByRole('heading', { name: 'Order placed' })).toBeVisible()
   await expect(success).toContainText('Status: Pending')

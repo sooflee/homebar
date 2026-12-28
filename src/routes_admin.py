@@ -31,6 +31,7 @@ from auth import (
     utc_now,
 )
 from deps import DbSession
+from payments import payments_configured
 from routes_public import reject_non_utf8_json
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -48,6 +49,12 @@ class BarUpdateRequest(BaseModel):
     tagline: Any = None
     slug: Any = None
     currency: Any = None
+    payments_enabled: Any = None
+
+
+def _admin_bar_json(bar: dict[str, Any], request: Request) -> dict[str, Any]:
+    """Admin bar shape: public fields plus the server-side payments readiness flag."""
+    return {**bar_json(bar), "payments_configured": payments_configured(request)}
 
 
 class ShiftCodeCreateRequest(BaseModel):
@@ -113,7 +120,7 @@ async def get_admin_bar(request: Request, db: DbSession) -> JSONResponse:
     )
     if bar is None:
         return JSONResponse({"detail": "Not authenticated"}, status_code=401)
-    return JSONResponse(bar_json(bar))
+    return JSONResponse(_admin_bar_json(bar, request))
 
 
 @router.patch("/bar", dependencies=[Depends(reject_non_utf8_json)])
@@ -125,7 +132,7 @@ async def update_admin_bar(
         return error
 
     supplied = payload.model_dump(exclude_unset=True)
-    changes: dict[str, str] = {}
+    changes: dict[str, Any] = {}
     if "name" in supplied:
         value = supplied["name"]
         name = value.strip() if isinstance(value, str) else ""
@@ -164,6 +171,17 @@ async def update_admin_bar(
         ):
             return JSONResponse({"detail": "Currency must be a 3-letter code"}, status_code=422)
         changes["currency"] = currency
+    if "payments_enabled" in supplied:
+        value = supplied["payments_enabled"]
+        if not isinstance(value, bool):
+            return JSONResponse(
+                {"detail": "Payments enabled must be a boolean"}, status_code=422
+            )
+        changes["payments_enabled"] = int(value)
+    if changes.get("payments_enabled") == 1 and not payments_configured(request):
+        return JSONResponse(
+            {"detail": "Payments provider is not configured"}, status_code=409
+        )
 
     bar = await db.fetch_one(
         "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
@@ -172,7 +190,7 @@ async def update_admin_bar(
     if bar is None:
         return JSONResponse({"detail": "Not authenticated"}, status_code=401)
     if not changes:
-        return JSONResponse(bar_json(bar))
+        return JSONResponse(_admin_bar_json(bar, request))
 
     if "slug" in changes:
         conflict = await db.fetch_one(
@@ -185,13 +203,14 @@ async def update_admin_bar(
     updated = {**bar, **changes}
     try:
         await db.execute(
-            "UPDATE bars SET name = ?, tagline = ?, slug = ?, currency = ?, updated_at = ? "
-            "WHERE id = ?",
+            "UPDATE bars SET name = ?, tagline = ?, slug = ?, currency = ?, "
+            "payments_enabled = ?, updated_at = ? WHERE id = ?",
             (
                 updated["name"],
                 updated["tagline"],
                 updated["slug"],
                 updated["currency"],
+                updated["payments_enabled"],
                 utc_now(),
                 user["bar_id"],
             ),
@@ -206,7 +225,7 @@ async def update_admin_bar(
         ):
             return JSONResponse({"detail": "Slug is already taken"}, status_code=409)
         raise
-    return JSONResponse(bar_json(updated))
+    return JSONResponse(_admin_bar_json(updated, request))
 
 
 @router.post("/shift-codes", dependencies=[Depends(reject_non_utf8_json)])

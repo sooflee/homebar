@@ -120,6 +120,31 @@ has an active status (`pending`, `accepted`, `preparing`, `ready`, via the exist
 `shows the auto-update helper while an order is active` / `hides the auto-update helper once
 all orders are served` Playwright tests in `frontend/e2e/guest-orders.spec.ts`.
 
+## Guest cart live status announcements
+
+`frontend/src/GuestMenu.tsx` renders one persistent, visually hidden live region
+(`p.cart-live-region`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`,
+`aria-label="Cart updates"`) for the whole ready state, including when the cart is empty and
+while the cart dialog is open or closed. It starts empty and stays mounted across cart updates.
+Activating `Add <drink>` or the cart `−` / `+` steppers updates it without moving focus from
+the activated control:
+
+- Add: `<Drink> added. Cart: <n> item(s), <total>.` (using `formatMoney`, so a zero-price
+  drink reads `Free`). At the 99-quantity cap it announces
+  `<Drink> quantity 99. Cart: <n> item(s), <total>.` rather than claiming another was added.
+- Stepper while the line remains: `<Drink> quantity <newQuantity>. Cart: <n> item(s), <total>.`
+- Removing a line while others remain: `<Drink> removed. Cart: <n> item(s), <total>.`
+- Removing the last item: `<Drink> removed. Cart is empty.` (the dialog closes as before.)
+
+Counts are the total quantity across cart lines (matching the visible `Cart (n)` button), with
+singular `1 item`. Note/name/order-note edits, opening/closing the cart, reorder prefill, and
+submission errors remain silent. A successful order submission clears the cart announcement to
+`''`; the post-submit confirmation remains a `role="status"` section (`section.order-success`)
+and now carries `aria-label="Order confirmation"` so the two status regions are
+distinguishable. Covered by `frontend/src/test/GuestMenu.test.tsx`,
+`frontend/src/test/GuestReorder.test.tsx`, `frontend/src/test/guestFunnel.test.tsx`, and
+`frontend/e2e/guest-cart-announcements.spec.ts`.
+
 ## QR accessible-name pattern
 
 `frontend/src/pages/AdminPage.tsx` exposes the guest-menu QR code as one accessible image:

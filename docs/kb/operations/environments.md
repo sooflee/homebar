@@ -80,6 +80,8 @@ own gates (make check, repro gate, e2e, review loop, alignment) still ran before
 opened. Permanent fix: set the `AGENT_PUSH_TOKEN` secret; `open-pr.sh` then pushes/opens PRs
 as that token's identity and the runs start automatically.
 | `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
+| `PAYMENT_PROVIDER` | Worker var/env | unset by default | issue #282 provider name; only `stub` resolves and only with `HOMEBAR_LOCAL_DB` set (local dev/test/e2e). Anything else/missing fails closed (`payments_configured: false`) |
+| `PAYMENT_PROVIDER_SECRET` | Worker secret/env | unset by default | issue #282 provider credential read from Worker binding then process env; never committed, logged, returned, or shown in provider `repr`; required for the local stub |
 | `AGENT` | variable | set: `deepseek` | default agent harness (`deepseek` \| `claude` \| `opencode` \| `codex`) |
 | `AGENT_MODEL` | variable | unset | default model override |
 | `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX`, `AGENT_PROD`, `AGENT_SECURITY`, `AGENT_USER_SIM` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; `AGENT_PROD` falls back to `AGENT_UX` → `AGENT`; `AGENT_USER_SIM` falls back to `AGENT_UX` → `AGENT`; `AGENT_SECURITY` falls back to `AGENT_IDEAS` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`). OpenCode read mode is enforced via a private `OPENCODE_CONFIG` V2 `permissions` deny list (shell/edit/webfetch/websearch/subagent/external_directory/question) with no `--auto`, and review/alignment work with pre-fetched PR/diff/issue context and no `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` (see decision 0013). |
@@ -172,6 +174,12 @@ as that token's identity and the runs start automatically.
 - Dev ports: FastAPI **8100**, Vite **5173**, Playwright Vite **4173** (8000 may be taken by
   other local tools).
 - Local DB: `homebar.db` (ignored) for `make api-dev`; `/tmp/homebar-e2e.db` for e2e.
+- Payment provider seam (issue #282): production/default has `PAYMENT_PROVIDER` and
+  `PAYMENT_PROVIDER_SECRET` unset, so `GET /api/admin/bar` reports
+  `payments_configured: false` and `PATCH {"payments_enabled": true}` returns 409. Only
+  `PAYMENT_PROVIDER=stub` with a non-empty `PAYMENT_PROVIDER_SECRET` and
+  `HOMEBAR_LOCAL_DB` set resolves the local/test stub; it makes no outbound provider calls
+  and moves no real money. Never commit or print provider secrets.
 - Local ops dashboard **Agent Ops**: `make dashboard` → http://127.0.0.1:4310 (reads GitHub
   via `gh`; Backlog buttons mutate only groom/approve/decline via `POST /api/action`; see
   [agent-dashboard.md](agent-dashboard.md)).

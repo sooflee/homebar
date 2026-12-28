@@ -212,6 +212,7 @@ function GuestMenu({ slug }: { slug: string }) {
   )
   const [cart, setCart] = useState<Record<string, CartLine>>({})
   const [cartOpen, setCartOpen] = useState(false)
+  const [cartAnnouncement, setCartAnnouncement] = useState('')
   const [guestName, setGuestName] = useState('')
   const [orderNote, setOrderNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -389,35 +390,73 @@ function GuestMenu({ slug }: { slug: string }) {
     0,
   )
 
+  function cartAnnouncementSummary(nextCart: Record<string, CartLine>): string {
+    let itemCount = 0
+    let totalCents = 0
+    for (const [drinkId, line] of Object.entries(nextCart)) {
+      const drink = drinksById.get(drinkId)
+      if (!drink) continue
+      itemCount += line.quantity
+      totalCents += drink.price_cents * line.quantity
+    }
+    return `${itemCount} ${itemCount === 1 ? 'item' : 'items'}, ${formatMoney(totalCents, menu.bar.currency)}`
+  }
+
   function addDrink(drinkId: string) {
+    const drink = drinksById.get(drinkId)
     setPlacedOrder(null)
-    setCart((current) => {
-      const existing = current[drinkId]
-      return {
-        ...current,
-        [drinkId]: {
-          quantity: Math.min((existing?.quantity ?? 0) + 1, 99),
-          note: existing?.note ?? '',
-        },
-      }
-    })
+    const existing = cart[drinkId]
+    const nextQuantity = Math.min((existing?.quantity ?? 0) + 1, 99)
+    const nextCart = {
+      ...cart,
+      [drinkId]: {
+        quantity: nextQuantity,
+        note: existing?.note ?? '',
+      },
+    }
+    setCart(nextCart)
+    if (drink) {
+      setCartAnnouncement(
+        existing?.quantity === 99
+          ? `${drink.name} quantity 99. Cart: ${cartAnnouncementSummary(nextCart)}.`
+          : `${drink.name} added. Cart: ${cartAnnouncementSummary(nextCart)}.`,
+      )
+    }
   }
 
   function changeQuantity(drinkId: string, delta: number) {
-    setCart((current) => {
-      const existing = current[drinkId]
-      if (!existing) return current
-      const next = existing.quantity + delta
-      if (next <= 0) {
-        const copy = { ...current }
-        delete copy[drinkId]
-        if (Object.keys(copy).length === 0) {
-          setCartOpen(false)
-        }
-        return copy
+    const drink = drinksById.get(drinkId)
+    const existing = cart[drinkId]
+    if (!existing) return
+    const next = existing.quantity + delta
+    if (next <= 0) {
+      const nextCart = { ...cart }
+      delete nextCart[drinkId]
+      setCart(nextCart)
+      const isEmpty = Object.keys(nextCart).length === 0
+      if (isEmpty) {
+        setCartOpen(false)
       }
-      return { ...current, [drinkId]: { ...existing, quantity: Math.min(next, 99) } }
-    })
+      if (drink) {
+        setCartAnnouncement(
+          isEmpty
+            ? `${drink.name} removed. Cart is empty.`
+            : `${drink.name} removed. Cart: ${cartAnnouncementSummary(nextCart)}.`,
+        )
+      }
+      return
+    }
+    const nextQuantity = Math.min(next, 99)
+    const nextCart = {
+      ...cart,
+      [drinkId]: { ...existing, quantity: nextQuantity },
+    }
+    setCart(nextCart)
+    if (drink) {
+      setCartAnnouncement(
+        `${drink.name} quantity ${nextQuantity}. Cart: ${cartAnnouncementSummary(nextCart)}.`,
+      )
+    }
   }
 
   function changeNote(drinkId: string, note: string) {
@@ -463,6 +502,7 @@ function GuestMenu({ slug }: { slug: string }) {
         const order = parsePlacedOrder(await res.json())
         trackFunnelEvent('order_placed', slug)
         setCart({})
+        setCartAnnouncement('')
         setGuestName('')
         setOrderNote('')
         setCartOpen(false)
@@ -518,6 +558,15 @@ function GuestMenu({ slug }: { slug: string }) {
 
   return (
     <main className="menu">
+      <p
+        className="cart-live-region"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        aria-label="Cart updates"
+      >
+        {cartAnnouncement}
+      </p>
       <header className="menu-header">
         <h1>{menu.bar.name}</h1>
         {menu.bar.tagline && <p className="menu-tagline">{menu.bar.tagline}</p>}
@@ -539,7 +588,7 @@ function GuestMenu({ slug }: { slug: string }) {
       )}
 
       {placedOrder && (
-        <section className="order-success" role="status">
+        <section className="order-success" role="status" aria-label="Order confirmation">
           <h2>Order placed</h2>
           <p>Status: {statusLabel(placedOrder.status)}</p>
           <p>Total: {formatMoney(placedOrder.total_cents, menu.bar.currency)}</p>
