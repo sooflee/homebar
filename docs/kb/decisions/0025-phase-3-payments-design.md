@@ -371,7 +371,12 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      and `NOT EXISTS (SELECT 1 FROM payment_webhook_events WHERE provider_event_id = ? AND id !=
      new_event_id)`. Conditional `UPDATE orders ... WHERE id = ? AND bar_id = ? AND
      payment_status = 'unpaid'` is guarded by `EXISTS (SELECT 1 FROM payment_sessions WHERE id = ?
-     AND status = 'succeeded')`. A mismatch skips mutations.
+     AND status = 'succeeded')`. When an existing #281 `payments` row exists for the order,
+     the **same batch** also conditionally updates `payments.status` (`unpaid -> paid` on
+     settlement success; `unpaid -> comped/void` on staff actions) and appends the matching
+     #281 `payment_events` status row (guarded by the same event/session/order predicates);
+     if that ledger update conflicts, the settlement is `needs_review`, never a partial
+     `payment_sessions` success. A mismatch skips mutations.
   3. After the batch returns, compute the outcome from **this batch's change counts and
      event type** (never final row status alone): `insert_count == 0` duplicate final →
      2xx no-op; for a new event, settlement success (`completed` with `payment_status='paid'`

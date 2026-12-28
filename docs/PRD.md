@@ -97,9 +97,10 @@ no provider code or secrets exist yet).
   acceptable regardless of the current bar flag). Currency support is an explicit
   table-driven 0/2-decimal allowlist; unsupported currencies are rejected with 422. `paid`
   is terminal — refunds are out of scope for Phase 3.
-- Proposed schema (not migrated): `payments` (including `provider_expire_pending`) and
-  `payment_events` tables plus an `orders.currency` snapshot; see ADR 0025 for columns,
-  indexes, state machines, API/webhook contracts, and idempotency rules.
+- Proposed additive schema (not migrated on top of shipped #281 `payments`/`payment_events`):
+  `payment_sessions` (including `provider_expire_pending`) and `payment_webhook_events`
+  tables plus an `orders.currency` snapshot; see ADR 0025 for columns, indexes, state
+  machines, API/webhook contracts, and idempotency rules.
 - Provider configuration is fail-closed via `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
   `PAYMENTS_PROVIDER`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`. CI, pytest, and e2e use
   only a network-free mock provider. No live money moves until the owner accepts ADR 0025,

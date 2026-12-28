@@ -26,31 +26,34 @@ tables only used once the corresponding specs ship)
 ## Planned Phase 3 payment schema (ADR 0025 — proposed, not migrated)
 
 The Phase 3 design in
-[ADR 0025](../decisions/0025-phase-3-payments-design.md) proposes, but does **not** yet
-migrate:
+[ADR 0025](../decisions/0025-phase-3-payments-design.md) proposes, on top of the shipped #281
+`payments`/`payment_events` tables (which stay authoritative and are not recreated), but
+does **not** yet migrate:
 
-- `payments` — `id`, `bar_id`, `order_id`, `provider` (`stripe`),
+- `payment_sessions` — `id`, `bar_id`, `order_id`, `provider` (`stripe|mock`),
   `provider_session_id` (unique), `provider_payment_intent_id`, `amount_cents`,
   `currency`, `status` (`creating|open|processing|succeeded|failed|expired|cancelled`),
   `provider_expire_pending` (0/1 retry flag for comp/void session expiry),
   `idempotency_key` (unique), `checkout_url`, `expires_at`, `paid_at`, timestamps.
-- `payment_events` — `id`, `bar_id` (`NOT NULL`; unmatched/foreign webhook events are
-  acknowledged 2xx without persisting), `payment_id`, `order_id`, `source`
-  (`stripe_webhook|staff`), `provider_event_id` (unique for webhook dedupe; null for staff),
-  `event_type`, `amount_cents`, `currency`, `actor_role`, `outcome`
-  (`received|processed|ignored|needs_review`; `received` is the retry-safe pending state
-  finalized after the atomic batch), `created_at`.
+- `payment_webhook_events` — `id`, `bar_id` (`NOT NULL`; unmatched/foreign webhook events
+  are acknowledged 2xx without persisting), `payment_session_id`, `order_id`,
+  `provider_event_id` (unique for webhook dedupe), `event_type`, `amount_cents`,
+  `currency`, `outcome` (`received|processed|ignored|needs_review`; `received` is the
+  retry-safe pending state finalized after the atomic batch), `created_at`.
+- Existing `payments` (`unpaid|paid|comped|void`) and `payment_events` (status transition
+  log) are updated in the same atomic webhook/comp-void batch when a `payments` row exists;
+  staff action metadata uses #286's distinct `payment_action_events` table.
 - `orders.currency` — per-order currency snapshot from `bars.currency` at order creation
   (existing rows backfilled by the implementation migration; since `ALTER TABLE ADD COLUMN`
   is not rerunnable locally, slice 1 also makes `LocalDatabase.apply_migrations` record
   applied filenames in `schema_migrations` and skip them on re-open, while D1 already tracks
   applied migrations).
-- Indexes: `idx_payments_order (order_id, created_at)`,
-  `idx_payments_bar_status (bar_id, status)`, partial unique `idx_payments_one_active`
-  (`WHERE status IN ('creating','open','processing')`), partial unique
-  `idx_payments_one_succeeded` (`WHERE status = 'succeeded'`),
-  `idx_payment_events_order (order_id, created_at)`, and
-  `idx_payment_events_bar (bar_id, created_at)`.
+- Indexes: `idx_payment_sessions_order (order_id, created_at)`,
+  `idx_payment_sessions_bar_status (bar_id, status)`, partial unique
+  `idx_payment_sessions_one_active` (`WHERE status IN ('creating','open','processing')`),
+  partial unique `idx_payment_sessions_one_succeeded` (`WHERE status = 'succeeded'`),
+  `idx_payment_webhook_events_order (order_id, created_at)`, and
+  `idx_payment_webhook_events_bar (bar_id, created_at)`.
 
 ## Conventions
 
