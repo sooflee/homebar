@@ -1812,6 +1812,18 @@
       ]
     },
     {
+      "id": "cap:guest-payment-checkout",
+      "type": "capability",
+      "label": "Guest checkout-session endpoint for unpaid orders (local stub, no live charges)",
+      "status": "done",
+      "paths": [
+        "src/routes_public.py",
+        "src/checkout.py",
+        "src/error_store.py",
+        "tests/test_checkout.py"
+      ]
+    },
+    {
       "id": "issue:333",
       "type": "issue",
       "label": "Staff walk-up checkout-session endpoint (ADR 0025 slice 4)",
@@ -4279,6 +4291,46 @@
     {
       "from": "issue:333",
       "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:guest-payment-checkout",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:guest-payment-checkout",
+      "to": "issue:283",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:stripe-payments",
+      "to": "cap:guest-payment-checkout",
+      "rel": "requires"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:guest-payment-checkout",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:guest-payment-checkout",
+      "rel": "constrains"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:guest-payment-checkout",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:283",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:283",
+      "to": "goal:party-ready-ordering",
       "rel": "serves"
     },
     {
