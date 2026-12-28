@@ -257,6 +257,7 @@ def _setup_repo(tmp_path: Path) -> dict[str, object]:
                 "headRefName": "agent/issue-7",
                 "headRefOid": branch_sha,
                 "isCrossRepository": False,
+                "isDraft": False,
                 "body": "Closes #7",
                 "labels": [],
                 "files": [{"path": "fix.txt"}],
@@ -433,6 +434,33 @@ def _run_pipeline(
         before_publish()
     stages["publish"] = _run_stage(ctx, tmp_path, "publish", publish_extra)
     return stages
+
+
+def test_draft_pr_skips_fix_without_force(tmp_path: Path) -> None:
+    ctx = _setup_repo(tmp_path)
+    pr_json = ctx["pr_json"]
+    data = json.loads(pr_json.read_text(encoding="utf-8"))
+    data["isDraft"] = True
+    pr_json.write_text(json.dumps(data), encoding="utf-8")
+    stages = _run_pipeline(ctx, tmp_path)
+    assert stages["prepare"].returncode == 0, stages["prepare"].stderr
+    assert "is a draft" in stages["prepare"].stdout
+    assert _outputs(tmp_path / "prepare.out")["should_fix"] == "false"
+    assert "agent" not in stages
+    assert not (tmp_path / "gh.log").exists()
+
+
+def test_force_overrides_draft_skip(tmp_path: Path) -> None:
+    ctx = _setup_repo(tmp_path)
+    pr_json = ctx["pr_json"]
+    data = json.loads(pr_json.read_text(encoding="utf-8"))
+    data["isDraft"] = True
+    pr_json.write_text(json.dumps(data), encoding="utf-8")
+    proc = _run_stage(ctx, tmp_path, "prepare", {"FORCE": "1"})
+    assert proc.returncode == 0, proc.stderr
+    assert _outputs(tmp_path / "prepare.out")["should_fix"] == "true"
+    assert _outputs(tmp_path / "prepare.out")["attempt"] == "1"
+    assert (tmp_path / "fix-context.md").is_file()
 
 
 def test_stale_fix_run_skips_when_branch_head_moved(tmp_path: Path) -> None:

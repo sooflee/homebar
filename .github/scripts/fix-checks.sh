@@ -73,7 +73,7 @@ case "$mode" in
       fi
     fi
 
-    pr_info="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefName,headRefOid,isCrossRepository,body,labels,title)"
+    pr_info="$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefName,headRefOid,isCrossRepository,isDraft,body,labels,title)"
     pr_state="$(printf '%s' "$pr_info" | jq -r '.state')"
     if [ "$pr_state" != "OPEN" ]; then
       echo "fix: PR #$PR_NUMBER is $pr_state — skipping"
@@ -82,6 +82,11 @@ case "$mode" in
     fi
     if [ "$(printf '%s' "$pr_info" | jq -r '.isCrossRepository')" = "true" ]; then
       echo "fix: PR #$PR_NUMBER comes from a fork — cannot push fixes, skipping"
+      set_output should_fix false
+      exit 0
+    fi
+    if [ "$FORCE" != "1" ] && [ "$(printf '%s' "$pr_info" | jq -r '.isDraft')" = "true" ]; then
+      echo "fix: PR #$PR_NUMBER is a draft (build loop still active) — skipping"
       set_output should_fix false
       exit 0
     fi

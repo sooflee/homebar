@@ -41,10 +41,10 @@ Triggers:
   `pull_request` event; or
 - manual `workflow_dispatch` with `pr_number` (+ optional `force=true` to ignore the cap).
 
-It **skips** forks, closed PRs, anything without an open PR, and **stale triggers** where
-the PR branch head (`headRefOid`) no longer matches `FAILED_SHA` from the failed run (another
-workflow already pushed a new commit); it **never** acts on Goal alignment failures (those
-need a human goal decision).
+It **skips** forks, closed PRs, draft PRs (unless manually forced), anything without an open
+PR, and **stale triggers** where the PR branch head (`headRefOid`) no longer matches
+`FAILED_SHA` from the failed run (another workflow already pushed a new commit); it **never**
+acts on Goal alignment failures (those need a human goal decision).
 
 The workflow is split into four jobs so the prompt-injected PR content and write-mode agent
 never run with a GitHub token (same boundary as #161):

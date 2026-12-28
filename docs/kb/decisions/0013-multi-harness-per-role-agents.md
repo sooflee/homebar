@@ -37,10 +37,11 @@ other harnesses are usable and how to switch per role.
      fallback for pure code-edit roles (native `--model deepseek/deepseek-chat`).
 2. **Per-role harness selection via repo variables** (each falls back to `AGENT`, then
    `deepseek`; model falls back to `AGENT_MODEL`):
-   - `AGENT_BUILD` / `AGENT_MODEL_BUILD` — `build.yml` (implement + verify + review loop)
+   - `AGENT_BUILD` / `AGENT_MODEL_BUILD` — `build.yml` (implement + verify + revision agents)
    - `AGENT_FIX` / `AGENT_MODEL_FIX` — `fix.yml` (PR check repair)
-   - `AGENT_REVIEW` / `AGENT_MODEL_REVIEW` — `review.yml` (standalone fresh review)
-   - `AGENT_ALIGNMENT` / `AGENT_MODEL_ALIGNMENT` — `alignment.yml`
+   - `AGENT_REVIEW` / `AGENT_MODEL_REVIEW` — `review.yml` (standalone fresh review) and
+     `build.yml` inline review loop rounds 1/2
+   - `AGENT_ALIGNMENT` / `AGENT_MODEL_ALIGNMENT` — `alignment.yml` and `build.yml` alignment job
    - `AGENT_GROOM` / `AGENT_MODEL_GROOM` — `groom.yml`
    - `AGENT_IDEAS` / `AGENT_MODEL_IDEAS` — `idea-scout.yml`
    - `AGENT_UX` / `AGENT_MODEL_UX` — `ux-sim.yml`
