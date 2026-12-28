@@ -3,11 +3,11 @@
 **Status:** Current (MVP scope; see `docs/PRD.md` for the full requirements)
 
 Opentap is a restaurant table-ordering app for food and drinks. An operator (admin) runs a
-restaurant; guests scan table QR codes to order, and
-scan a QR code or open `/b/{slug}` on their phone, browse the menu, build a cart and submit an
-order without an account. Bartenders/servers work the live order queue from a shift-code
-session and keep the menu up to date. A few friends can each run their own bar from the same
-deployment — bars are isolated by slug and staff sessions.
+venue; guests scan a table QR code (or open a bar's `/b/{slug}` guest link) on their phone,
+browse the menu, build a cart, and submit an order without an account. Bartenders/servers
+work the live order queue from a shift-code session and keep the menu up to date. Existing
+bar-ordering flows remain supported while restaurant table ordering (G9, #347–#356) rolls
+out; bars/restaurants are isolated by slug and staff sessions.
 
 ## Roles at a glance
 
@@ -15,7 +15,7 @@ deployment — bars are isolated by slug and staff sessions.
 |---|---|---|
 | Guest | none (`guest_token` in localStorage) | view menu, place orders, track own orders |
 | Server / Bartender | shift code → staff session cookie | order queue + status transitions, place orders for guests, manage categories/drinks/availability |
-| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, order history, (later) payments |
+| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, order history, and Phase 3 payment settings/review UI |
 
 ## Flow
 
@@ -76,11 +76,19 @@ modeled now so a payment provider (Stripe / tap-to-pay) can be added later behin
 The Phase 3 design is **accepted** in
 [ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, additive
 `payment_sessions`/`payment_webhook_events`/`payment_review_events`/`price_reentry_events`
-schema on the shipped #281
-`payments`/`payment_events` ledger, webhooks, comp/void, stub-provider tests, human rollout
-gate); the #281 payments persistence migration and #282 local/test `StubPaymentProvider`
-seam are already shipped, while no Stripe/live provider integration or secrets exist yet —
-see `docs/PRD.md` "Payments (designed now, wired later)".
+schema on the shipped #281 `payments`/`payment_events` ledger, webhooks, comp/void,
+stub-provider tests, human rollout gate). Shipped slices include #281/#282 (ledger + stub
+seam/toggle), #330 (schema migration), #331 (Stripe adapter, kill switch,
+reconcile/expire helpers), #332 (order snapshots, acceptance gating, legacy fixups), #333
+(staff checkout-session endpoint + shared `src/checkout.py` helper), #335 (admin
+payment-review API), #336 (frontend money-mode migration), and #338 (admin price-reentry
+endpoint). #285 shipped Stripe webhook signature verification/parsing helpers only.
+
+No live money moves yet: production provider env is unset (fail-closed), `payments_enabled
+= 0`, and the owner must approve live mode. Remaining slices are #283 guest checkout, #334
+public webhook route + atomic state writes, #337 comp/void extensions, and #339 admin
+payment settings/price-reentry/review UI + ops digest — see `docs/PRD.md` "Payments
+(Phase 3 — partially wired, gated off)".
 
 Staff and admins can mark an `unpaid` order as `comped` or `void` via
 `POST /api/staff/orders/{order_id}/payment` (`{action: "comp"|"void", reason?}`, reason
@@ -89,8 +97,9 @@ and admin sessions, rejects every other payment transition with 409, and appends
 row to `payment_action_events` per successful transition (actor role, action, from/to status,
 bounded reason, timestamp). When a #281 `payments` ledger row exists for the order, the same
 atomic batch updates its status and appends the matching `payment_events` row. `paid`
-transitions, refunds, `paid → void`, and provider calls remain out of scope; the staff/admin
-comp/void UI is a follow-up.
+transitions, refunds, and `paid → void` remain out of scope; comp/void makes no provider
+call itself (active sessions are cancelled/marked for the reconcile/expire Cron), and the
+staff/admin comp/void UI is a follow-up.
 
 Shared frontend display helpers live in `frontend/src/money.ts`: one `MoneyMode`
 (`legacy_100` default | `minor_units`) and `{ mode }` option drive `formatMoney`,
@@ -109,9 +118,9 @@ rather than the mutable bar mode. The menu manager hydrates/saves prices with th
 persisted mode and shared parser. Guests see the same payment status on My orders cards
 and the order confirmation card only when the bar payload's `payments_enabled` is true;
 when payments are disabled the guest pages render no payment-status text, no pay controls,
-and make no payment or provider requests. The only payment seam is the documented comment
-in that module — no provider code, pay button, or secrets belong in the frontend until
-`payments_enabled` is turned on in Phase 3.
+and make no payment or provider requests. The frontend contains no provider code, pay
+button, or secrets; the guest checkout/pay UI remains #283 and the admin payment UI remains
+#339.
 
 ## Non-goals (MVP)
 

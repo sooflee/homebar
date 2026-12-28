@@ -31,7 +31,7 @@ something breaks.
 ## 2. What agents own (hands-off)
 
 - **Auto-groom**: raw ideas become `spec:ready-for-review` while fewer than 5 specs await
-  review (`groom_wip_limit` 2). Approved-but-un-specced issues are auto-groomed **and the
+  review (`groom_wip_limit` 3). Approved-but-un-specced issues are auto-groomed **and the
   inherited `spec:approved` is cleared** — specs always come back for your confirmation.
 - **Scheduler**: dispatches builds within WIP 8, file-conflict locks, per-hot-path/group exclusivity,
   `depends_on` order (`blocked:dependency`), priorities (`priority:p0` > `p1` > default).

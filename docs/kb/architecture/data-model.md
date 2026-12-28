@@ -9,7 +9,7 @@ corresponding specs ship)
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `bars` | One row per home bar | `id`, `slug` (unique), `name`, `tagline`, `currency`, `payments_enabled` (0/1), `price_exponent_mode` (`legacy_100`\|`minor_units`), `price_reentry_at`, `price_reentry_pending` (0/1), `menu_version` (trigger-enforced), timestamps |
+| `bars` | One row per bar/restaurant (tenant) | `id`, `slug` (unique), `name`, `tagline`, `currency`, `payments_enabled` (0/1), `price_exponent_mode` (`legacy_100`\|`minor_units`), `price_reentry_at`, `price_reentry_pending` (0/1), `menu_version` (trigger-enforced), timestamps |
 | `users` | Admin accounts | `id`, `bar_id`, `email` (unique, NOCASE), `password_hash`, `role='admin'`, `created_at` |
 | `shift_codes` | Staff shift credentials | `id`, `bar_id`, `code_hash` (unique), `label`, `role` (`bartender`\|`server`), `created_by`, `expires_at`, `revoked_at` |
 | `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
@@ -108,10 +108,11 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
 The staff walk-up checkout-session endpoint and shared checkout helper shipped in issue #333
 (`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`).
 The Stripe provider adapter and reconcile/expire maintenance helpers landed in #331
-(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the price-reentry endpoint
-and currency-exponent guards are implemented in #338. The guest checkout endpoint (#283),
-webhook route/state writes, admin payment-review UI, and mixed-version NULL-backfill
-maintenance remain later slices.
+(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the admin
+price-reentry endpoint and currency-exponent guards are implemented in #338; the admin
+payment-review API is implemented in #335. The guest checkout endpoint (#283), public
+webhook route/state writes (#334), admin payment-review/settings UI (#339), and
+mixed-version NULL-backfill maintenance remain later slices.
 
 ## Conventions
 

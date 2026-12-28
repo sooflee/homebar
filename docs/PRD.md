@@ -2,10 +2,12 @@
 
 ## Summary
 
-Opentap lets a host run a home bar like a tiny venue: guests order drinks from their own
-phones, staff (bartender/server) manage the live queue and the menu, and the admin runs the
-bar. The same deployment hosts a few friends' bars, each isolated by its own URL slug and
-staff.
+Opentap is a restaurant table-ordering app for food and drinks: guests scan a table QR code
+(or open a bar's guest link `/b/{slug}`) on their phone, browse the menu, build a cart, and
+submit an order; staff work the live queue and keep the menu current; and the admin runs the
+venue. The same deployment hosts multiple bars/restaurants, each isolated by its own URL
+slug and staff. Existing home-bar ordering remains supported while Phase 3 restaurant table
+ordering (G9, #347–#356) rolls out.
 
 Everything is free today. Guests will be able to pay for drinks later (e.g. Stripe or
 tap-to-pay), so prices, order totals, and payment status are part of the data model now even
@@ -37,6 +39,12 @@ Multi-bar: each admin signs up and creates a bar with a unique slug. Bars are fu
 5. Order lands in the staff queue as `pending`. The guest's phone tracks the order status
    (`pending → accepted → preparing → ready → served`, or `cancelled`) by polling
    `/api/bars/{slug}/orders/{id}` with the same `guest_token`.
+
+### Restaurant tables (Phase 3, G9 — in progress)
+Restaurant operators can create tables, generate/print per-table QR codes, and let guests
+scan `/t/{qr_token}` to open that venue's menu and place table-scoped orders. Staff and admin
+tools add table labels/filters, table-session close/clear, and QR token lifecycle management
+(issues #347–#356; see `docs/GOALS.md` G9).
 
 ### Staff queue
 - Staff enter a shift code at `/staff`; the code identifies the bar and the role
@@ -73,12 +81,27 @@ Multi-bar: each admin signs up and creates a bar with a unique slug. Bars are fu
 Transitions are validated server-side; invalid transitions return 409. `served` and
 `cancelled` are terminal. Every transition appends an `order_events` row.
 
-## Payments (designed now, wired later)
+## Payments (Phase 3 — partially wired, gated off)
 
 The Phase 3 guest payments design is accepted in
-[ADR 0025](kb/decisions/0025-phase-3-payments-design.md) (owner-accepted 2026-12-28; the
-#281 ledger migration and #282 stub provider seam are already shipped, while no Stripe
-live integration, new Phase 3 payment-session migration, or secrets exist yet).
+[ADR 0025](kb/decisions/0025-phase-3-payments-design.md) (owner-accepted 2026-12-28).
+Payments are **not live**: production defaults to `payments_enabled = 0` and
+`payment_status = 'not_required'` with provider env unset, and no real money moves until
+the owner explicitly approves live mode.
+
+Shipped Phase 3 work: #281 ledger/state machine; #282 stub provider seam + admin
+`payments_enabled` toggle; #330 Phase 3 schema migration (`payment_sessions`,
+`payment_webhook_events`, `payment_review_events`, `price_reentry_events`, snapshot columns,
+menu-version triggers, local migration tracking); #331 Stripe HTTPS adapter, kill switch,
+and reconcile/expire Cron helpers; #332 order snapshots, acceptance gating, and legacy
+zero-total/cancelled fixups; #333 staff walk-up checkout-session endpoint and shared
+`src/checkout.py` helper; #335 admin payment-review API; #336 frontend exponent-aware money
+mode migration; #338 admin price-reentry endpoint and currency-exponent guards. #285 shipped
+Stripe webhook signature verification/parsing helpers only.
+
+Remaining slices: #283 guest checkout endpoint, #334 public webhook route + atomic state
+writes, #337 staff comp/void extensions, and #339 admin payments settings/price-reentry/
+review UI + ops digest.
 
 - `orders.payment_status`: `not_required` (payments disabled — current default),
   `unpaid`, `paid`, `comped`, `void`.
@@ -98,22 +121,32 @@ live integration, new Phase 3 payment-session migration, or secrets exist yet).
   acceptable regardless of the current bar flag). Currency support is an explicit
   table-driven 0/2-decimal allowlist; unsupported currencies are rejected with 422. `paid`
   is terminal — refunds are out of scope for Phase 3.
-- Accepted additive schema (follow-up slices, not migrated on top of shipped #281 `payments`/`payment_events`):
-  `payment_sessions` (including `provider_expire_pending` and expire retry columns),
-  `payment_webhook_events`, `payment_review_events`, and `price_reentry_events` tables plus
-  `orders.currency`, persisted `price_exponent_mode`, and price-reentry/menu-version fields;
-  see ADR 0025 for columns, indexes, state machines, API/webhook contracts, and idempotency
-  rules.
+- The additive schema is migrated in #330 on top of the shipped #281
+  `payments`/`payment_events` ledger: `payment_sessions` (including `provider_expire_pending`
+  and expire retry columns), `payment_webhook_events`, `payment_review_events`, and
+  `price_reentry_events` tables plus `orders.currency`, persisted `price_exponent_mode`, and
+  price-reentry/menu-version fields; see ADR 0025 for columns, indexes, state machines,
+  API/webhook contracts, and idempotency rules, and `docs/kb/architecture/data-model.md` for
+  the current schema.
 - Provider configuration is fail-closed via `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
   `PAYMENT_PROVIDER`, `PAYMENT_PROVIDER_SECRET`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`.
   CI, pytest, and e2e use only the network-free `stub` provider (`StubPaymentProvider`,
-  gated by `HOMEBAR_LOCAL_DB`). No live money moves until the owner validates Stripe test
-  mode and explicitly approves/enables live mode.
-- MVP UI shows prices and totals; if `payments_enabled` is off, no pay button.
+  gated by `HOMEBAR_LOCAL_DB`); production has provider env unset and stays fail-closed. The
+  Stripe adapter (#331) and `src/checkout.py` helper (#333) exist, but no live money moves
+  until the owner validates Stripe test mode and explicitly approves/enables live mode. The
+  reconcile/expire Cron handler runs every 15 minutes (`*/15 * * * *`).
+- MVP UI shows prices and totals plus payment status/mode snapshots; if `payments_enabled`
+  is off, no pay button or provider call happens. Guest checkout/pay UI remains #283.
 
-## Data model (see `migrations/0001_initial.sql`)
+## Data model
 
-- `bars` — id, slug (unique), name, tagline, currency, payments_enabled, timestamps
+`migrations/0001_initial.sql` is the baseline; append-only migrations add the observability,
+rate-limit, and payment tables. See
+[`docs/kb/architecture/data-model.md`](kb/architecture/data-model.md) for the full current
+schema, indexes, migration list, and conventions. Baseline tables:
+
+- `bars` — id, slug (unique), name, tagline, currency, payments_enabled, timestamps (+ later
+  money-mode/reentry/menu-version columns)
 - `users` — admin accounts: id, bar_id, email (unique, case-insensitive), password_hash, role
 - `shift_codes` — id, bar_id, code_hash (unique), label, role (`bartender`|`server`),
   created_by, created_at, expires_at, revoked_at
@@ -121,10 +154,14 @@ live integration, new Phase 3 payment-session migration, or secrets exist yet).
 - `drinks` — id, bar_id, category_id, name, description, price_cents, image_url,
   is_available, sort_order, timestamps
 - `orders` — id, bar_id, guest_token, guest_name, status, payment_status, total_cents, note,
-  timestamps
+  timestamps (+ currency/price_exponent_mode snapshot columns)
 - `order_items` — id, order_id, drink_id (nullable on delete), drink_name, unit_price_cents,
   quantity, note
 - `order_events` — id, order_id, status, actor_role, created_at
+
+Phase 3 adds `payments`, `payment_events`, `payment_action_events`, `payment_sessions`,
+`payment_webhook_events`, `payment_review_events`, and `price_reentry_events`; observability
+adds `client_errors`, `server_errors`, `feedback`, `funnel_events`, and rate-limit tables.
 
 ## API sketch (prefix `/api`)
 
@@ -143,11 +180,18 @@ Staff (shift session):
 - `GET/POST/PATCH/DELETE /api/staff/menu/categories`, `/api/staff/menu/drinks`
   (any staff session: server, bartender, or admin)
 - `GET /api/staff/me` — current bar + role
+- `POST /api/staff/orders/{id}/payment` — comp/void an unpaid order (#286; staff or admin)
+- `POST /api/staff/orders/{id}/checkout-session` — create/reuse a provider Checkout Session
+  for a staff walk-up order (#333; staff or admin)
 
 Admin (admin session):
 - `POST /api/auth/signup` (`{email, password, bar_name, slug}`) → creates bar + admin
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
-- `GET/PATCH /api/admin/bar` — settings incl. slug, tagline, payments_enabled (later)
+- `GET/PATCH /api/admin/bar` — settings incl. slug, name, tagline, currency,
+  `payments_enabled`, and price-reentry manifest fields
+- `POST /api/admin/bar/price-reentry` — atomic full-menu price re-entry on money-mode change
+  (#338)
+- `GET/PATCH /api/admin/payment-reviews` — list/resolve payment needs-review rows (#335)
 - `GET/POST/DELETE /api/admin/shift-codes` (list never returns plaintext codes)
 - `GET /api/admin/orders` — order history with filters
 

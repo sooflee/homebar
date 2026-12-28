@@ -6,8 +6,8 @@
 `frontend/src/pages/AdminPage.tsx`), admin bar settings (issue #21: `src/routes_admin.py`,
 `src/auth.py`, `tests/test_admin_bar.py`) and staff shift-code sessions (issue #5:
 `src/auth.py`, `src/routes_admin.py`, `src/routes_staff.py`, `tests/test_shift_auth.py`,
-`frontend/src/pages/StaffLoginPage.tsx`); guest tokens are planned (#3, #4).
-See `docs/PRD.md` Roles.
+`frontend/src/pages/StaffLoginPage.tsx`); guest tokens are implemented (`guest_token` in
+localStorage, issues #3/#4). See `docs/PRD.md` Roles.
 
 No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 
@@ -186,7 +186,9 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   with `Idempotency-Key`, session retrieve with `expand[]=payment_intent`, and session
   expire. It uses `STRIPE_API_BASE` with an injectable transport for tests, bounded timeouts,
   sanitized errors (never secret/response bodies), and rejects HTTP redirects without
-  forwarding `Authorization`. No checkout/webhook route calls it in this slice.
+  forwarding `Authorization`. The shared checkout helper (`src/checkout.py`, staff route
+  #333) is its first call site through `resolve_payment_provider`; the guest checkout route
+  (#283) and public webhook route (#334) are later slices.
 - Settings resolve from the Worker env binding (`request.scope["env"]`) first, then
   `os.environ`; empty/missing/whitespace values are unset. `resolve_payment_provider`
   normalizes the provider name (strip + lowercase): `stub` requires `HOMEBAR_LOCAL_DB`
@@ -210,10 +212,11 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   session). `run_scheduled_payments` (called by `src/worker.py`'s `scheduled` handler) fails
   closed when the provider/database/reconcile-minutes config is unavailable.
 - Fail-closed guarantees: no secret appears in API responses, error `detail`, logs, or
-  provider `repr`; there is no checkout/webhook call site and no live charges in this slice.
-  With `payments_enabled = 0`, guest orders still get `payment_status = "not_required"` and
-  no provider call happens. Production stays fail-closed (provider env unset) and real
-  Stripe/tap-to-pay routes remain later Phase 3 slices.
+  provider `repr`; no live charges happen while provider env is unset or `payments_enabled
+  = 0` (guest orders get `payment_status = "not_required"` and no provider call). The staff
+  walk-up checkout-session route (#333, `src/checkout.py`) is wired for staff/admin sessions,
+  but production stays fail-closed (provider env unset) and the guest checkout route (#283)
+  and public webhook route (#334) remain later Phase 3 slices.
 
 ## Staff sessions (implemented)
 
