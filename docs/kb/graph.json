@@ -1770,6 +1770,24 @@
       ]
     },
     {
+      "id": "cap:staff-walkup-checkout",
+      "type": "capability",
+      "label": "Staff walk-up Checkout Session endpoint sharing the guest checkout helper (local stub, no live charges)",
+      "status": "done",
+      "paths": [
+        "src/checkout.py",
+        "src/routes_staff.py",
+        "tests/test_staff_checkout.py"
+      ]
+    },
+    {
+      "id": "issue:333",
+      "type": "issue",
+      "label": "Staff walk-up checkout-session endpoint (ADR 0025 slice 4)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/homebar/issues/333"
+    },
+    {
       "id": "decision:0025-phase-3-payments-design",
       "type": "decision",
       "label": "Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void",
@@ -4042,6 +4060,46 @@
       "from": "cap:payments-persistence",
       "to": "issue:332",
       "rel": "tracked_by"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:staff-walkup-checkout",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:stripe-payments",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "requires"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:staff-walkup-checkout",
+      "rel": "constrains"
+    },
+    {
+      "from": "cap:staff-walkup-checkout",
+      "to": "issue:333",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:333",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:333",
+      "to": "goal:staff-operations",
+      "rel": "serves"
     }
   ]
 }

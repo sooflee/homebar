@@ -28,6 +28,7 @@ from auth import (
     session_secret,
     utc_now,
 )
+from checkout import create_or_reuse_checkout_session
 from deps import DbSession
 from error_store import allow_auth_attempt, client_ip
 from menu import (
@@ -417,6 +418,24 @@ async def update_staff_order_payment(
     )
     assert updated is not None
     return JSONResponse((await _orders_json(db, [updated], session["bar_id"]))[0])
+
+
+@router.post(
+    "/orders/{order_id}/checkout-session",
+    dependencies=[Depends(reject_non_utf8_json)],
+)
+async def create_staff_checkout_session(
+    order_id: str, request: Request, db: DbSession
+) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    identity = session.get("shift_code_id") or "admin"
+    return await create_or_reuse_checkout_session(
+        db,
+        request,
+        bar_id=session["bar_id"],
+        order_id=order_id,
+        rate_identity=f"staff:{identity}",
+    )
 
 
 @router.post("/orders", dependencies=[Depends(reject_non_utf8_json)])
