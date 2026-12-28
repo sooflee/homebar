@@ -77,7 +77,8 @@ Transitions are validated server-side; invalid transitions return 409. `served` 
 
 The Phase 3 guest payments design is proposed in
 [ADR 0025](kb/decisions/0025-phase-3-payments-design.md) (pending human owner acceptance;
-no provider code or secrets exist yet).
+the #281 ledger migration and #282 stub provider seam are already shipped, while no Stripe
+live integration, new Phase 3 payment-session migration, or secrets exist yet).
 
 - `orders.payment_status`: `not_required` (payments disabled — current default),
   `unpaid`, `paid`, `comped`, `void`.

@@ -2,9 +2,10 @@
 
 **Status:** Proposed (pending human owner acceptance; issue #280)
 
-> Proposed design for review. No provider code, migrations, secrets, or live charges exist
-> until the human owner accepts this ADR in a comment on issue #280 and follow-up
-> implementation issues reference ADR 0025.
+> Proposed design for review. No Stripe live provider integration, new Phase 3
+> payment-session migration, secrets, or live charges exist until the human owner accepts
+> this ADR in a comment on issue #280 and follow-up implementation issues reference ADR
+> 0025. The shipped #281 ledger and #282 stub provider seam are documented below.
 
 ## Context
 
@@ -79,11 +80,14 @@ migrations are additive and keep their contracts/backward compatibility:
     `payment_sessions` insert using the deterministic ledger key `order:{order_id}`, and
     reuses it on later attempts. Orders with `payment_status='not_required'` (payments
     disabled) keep no ledger row.
-  - A shared guarded transition helper (extending/reusing `transition_payment` and
-    `record_order_payment_action`) performs the `payments` update + `payment_events` insert
-    inside the same atomic batch as `payment_sessions`/`orders` changes, with the marker/
-    change-count guards below; routes and webhook code call this helper instead of writing
-    `payments`/`payment_events` SQL directly. Existing #281 APIs/tests stay compatible.
+  - Shipped #281 provides only `create_payment` and `transition_payment`. Follow-up slices
+    extend `transition_payment`/add a shared guarded webhook transition helper, and slice 6
+    adds a **new** `record_order_payment_action` helper for staff comp/void (it does not
+    exist on `main` yet). Each helper performs the `payments` update + `payment_events`
+    insert inside the same atomic batch as `payment_sessions`/`orders` changes, with the
+    marker/change-count guards below; routes and webhook code call these helpers instead of
+    writing `payments`/`payment_events` SQL directly. Existing #281 APIs/tests stay
+    compatible.
   - Tests cover ledger creation using the order currency snapshot after a bar currency edit,
     ledger sync on webhook settlement and staff comp/void, and no ledger row for
     `not_required`/payments-disabled orders.
@@ -373,24 +377,29 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
 - Derives `amount_cents` from `orders.total_cents` and `currency` from the order/bar
   snapshot; creates (or reuses) a single open Checkout Session for the order. Retries while
   an existing session is `open` and unexpired return that same session.
-- **Stale active payment:** before inserting a new payment, if the order's active payment is
-  `open` with `expires_at <= now`, atomically transition it to `expired` (`UPDATE payment_sessions
+- **Stale active payment:** before inserting a new payment, expire a stale active `open`
+  row and insert the replacement using one guarded atomic claim: `UPDATE payment_sessions
   SET status = 'expired', updated_at = now WHERE id = ? AND status = 'open' AND expires_at
-  <= now`) and inspect the affected-row count. Only when that update matched 1 row may the
-  endpoint insert the new `creating` payment. If it matched 0 rows (a concurrent webhook or
-  staff action moved it to `processing`/`succeeded`/`cancelled` or the order became
-  paid/comped/void), re-read the order and active payment: return the appropriate
-  reuse/409 response (e.g. processing → 409, paid/comped/void/cancelled → 409, open
-  unexpired → reuse) and never call the provider before a row exists. If the stale-expire
-  update matched 0 rows because a concurrent checkout already expired that row and has not
-  yet inserted its replacement (no active `creating|open|processing` payment exists), retry
-  the guarded insert/claim once with jittered short backoff; if the partial unique index
-  still reports a concurrent winner, re-read the active row and reuse it (or return 202 +
-  `Retry-After` while a fresh `creating` lease is in progress). Never insert two active
-  payments, return 500, or leave the request stalled; tests cover two concurrent stale-open
-  checkouts. This unblocks `idx_payment_sessions_one_active` when a
-  `checkout.session.expired` webhook is delayed or missed; the later `expired` webhook is a
-  no-op, while a later settlement success for that expired payment is recorded as
+  <= now` plus a guarded `INSERT INTO payment_sessions (...) SELECT ... creating ...
+  WHERE NOT EXISTS (SELECT 1 FROM payment_sessions WHERE order_id = ? AND status IN
+  ('creating','open','processing'))` (the partial unique index
+  `idx_payment_sessions_one_active` is the race backstop). Proceed to the provider only if
+  this request's insert produced its new row. After the batch, inspect expire/insert counts
+  and re-read the order/active payment:
+  - An active row remains (expire matched 0 because a webhook/staff action moved it to
+    `processing`/`succeeded`/`cancelled`, or the order became paid/comped/void): return the
+    appropriate response (processing → 409, paid/comped/void/cancelled → 409, open
+    unexpired → reuse) and never call the provider.
+  - No active row remains (a concurrent checkout already expired the row and has not yet
+    inserted its replacement, or this request's guarded insert hit the unique-index
+    backstop): re-read and retry the guarded claim once with jittered short backoff; if a
+    concurrent winner now has an active row reuse it (or return 202 + `Retry-After` while a
+    fresh `creating` lease is in progress); if the index still reports contention return
+    202 + `Retry-After` rather than looping or 500.
+  Never insert two active payments, return 500, or leave the request stalled; tests cover
+  two concurrent stale-open checkouts. This unblocks `idx_payment_sessions_one_active` when
+  a `checkout.session.expired` webhook is delayed or missed; the later `expired` webhook is
+  a no-op, while a later settlement success for that expired payment is recorded as
   `needs_review` (see State machines).
 - **Creating recovery:** insert the `payment_sessions` row first as `creating` with idempotency key
   `checkout:{order_id}:{payment_session_id}` (the new row's per-attempt id, so retries of the
@@ -457,6 +466,10 @@ Existing order JSON responses (`GET /api/bars/{slug}/orders[/{id}]`, `GET/POST
 - `currency` — the order's `orders.currency` snapshot, so guest/staff/admin UIs format each
   order's totals with the currency it was created in (even after a bar currency change);
   tests cover an order created before and after a currency change.
+- `price_exponent_mode` — the order's `orders.price_exponent_mode` snapshot, returned with
+  the safe fallback `COALESCE(orders.price_exponent_mode, bars.price_exponent_mode,
+  'legacy_100')` for mixed-version NULL rows; tests cover the snapshot, fallback, and
+  historical orders rendering under their original mode after the bar switches modes.
 - `payment_state` — the active payment's `payment_sessions.status` (`creating|open|processing|
   succeeded|failed|expired|cancelled`) or `null` when no payment row exists, so the guest
   My orders/confirmation UI can show "processing" without creating a session as a side
@@ -612,11 +625,20 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      duplicate on already `succeeded`+`paid` → `ignored`; non-settlement transitions
      (`completed` `payment_status='unpaid'` → `processing`, `async_payment_failed`,
      `expired`) with `marker_count == 1 && session_count == 1` (and no order/ledger update
-     required) → `processed`, else `ignored`. Persist the final outcome and review mirror in **one atomic batch**:
+     required) → `processed`, else `ignored`. **Metadata-mismatch precedence:** if webhook
+     metadata disagrees with the matched session, override the count-based result —
+     settlement success always finalizes `needs_review` (including a duplicate on an already
+     `succeeded`+`paid` payment/order) and non-success finalizes `ignored`, with no state
+     mutation; tests include a metadata-mismatched duplicate on an already paid order.
+     Persist the final outcome and review mirror in **one atomic batch**:
      `UPDATE payment_webhook_events SET outcome = ? WHERE id = ? AND outcome = 'received'`
      plus, when the outcome is `needs_review`, `INSERT INTO payment_review_events (...) ...
-     ON CONFLICT DO NOTHING` (for webhook settlement mismatch/late-settlement/lost-race/
-     ledger-conflict rows with source `webhook`). A crash before this batch leaves `received`,
+     ON CONFLICT DO NOTHING` (for webhook needs_review rows with source `webhook`). Mirror
+     `reason` is a deterministic function of stored event/validation flags so replay dedupe
+     is stable: metadata mismatch → `metadata_mismatch`; amount/currency mismatch →
+     `amount_currency_mismatch`; conflicting #281 ledger row → `ledger_conflict`;
+     settlement success that lost a race or hit comped/void/cancelled/expired/failed →
+     `late_settlement`. A crash before this batch leaves `received`,
      which the next Stripe retry finalizes + mirrors atomically from
      `transition_applied`/`base_outcome` as above — never a second mutation or wrong final
      outcome; a crash after it cannot lose the mirror because both statements share the
