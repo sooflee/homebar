@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
+import json
 import logging
 import re
 import sqlite3
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs
 
 import pytest
 from fastapi import HTTPException, Request
@@ -16,15 +21,25 @@ from payments import (
     ALLOWED_PAYMENT_TRANSITIONS,
     PAYMENT_STATUSES,
     PAYMENT_TO_ORDER_STATUS,
+    PaymentConfigError,
+    PaymentProviderError,
+    StripeProvider,
     StubPaymentProvider,
     create_payment,
     fetch_order_payment_states,
     fetch_payment,
     fetch_payment_events,
     fetch_payment_for_order,
+    map_provider_session_status,
     payments_configured,
+    payments_kill_switch_active,
+    reconcile_processing_sessions,
     resolve_payment_provider,
+    resolve_payments_reconcile_minutes,
+    retry_pending_expires,
+    run_scheduled_payments,
     transition_payment,
+    validate_public_base_url,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,21 +156,42 @@ def _insert_session(
     bar_id: str,
     order_id: str,
     *,
+    provider: str = "stub",
+    provider_session_id: str | None = None,
+    amount_cents: int = 2400,
+    currency: str = "USD",
     status: str = "open",
     checkout_url: str | None = "https://checkout.example/session",
     expires_at: str | None = "2099-01-01T00:00:00Z",
     created_at: str = NOW,
+    provider_expire_pending: int = 0,
+    expire_attempts: int = 0,
+    expire_next_attempt_at: str | None = None,
+    expire_first_failed_at: str | None = None,
+    expire_last_error_code: str | None = None,
 ) -> None:
     asyncio.run(
         db.execute(
-            "INSERT INTO payment_sessions (id, bar_id, order_id, provider, amount_cents, "
-            "currency, status, create_claim_token, checkout_url, expires_at, created_at, "
-            "updated_at) VALUES (?, ?, ?, 'stub', 2400, 'USD', ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO payment_sessions (id, bar_id, order_id, provider, "
+            "provider_session_id, amount_cents, currency, status, "
+            "provider_expire_pending, expire_attempts, expire_next_attempt_at, "
+            "expire_first_failed_at, expire_last_error_code, create_claim_token, "
+            "checkout_url, expires_at, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 session_id,
                 bar_id,
                 order_id,
+                provider,
+                provider_session_id,
+                amount_cents,
+                currency,
                 status,
+                provider_expire_pending,
+                expire_attempts,
+                expire_next_attempt_at,
+                expire_first_failed_at,
+                expire_last_error_code,
                 f"claim-{session_id}",
                 checkout_url,
                 expires_at,
@@ -1089,7 +1125,16 @@ def _fake_request(env: object | None = None) -> Request:
 
 @pytest.fixture
 def clean_payment_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    for name in ("PAYMENT_PROVIDER", "PAYMENT_PROVIDER_SECRET", "HOMEBAR_LOCAL_DB"):
+    for name in (
+        "PAYMENT_PROVIDER",
+        "PAYMENT_PROVIDER_SECRET",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "PAYMENTS_KILL_SWITCH",
+        "PAYMENTS_RECONCILE_MINUTES",
+        "PUBLIC_BASE_URL",
+        "HOMEBAR_LOCAL_DB",
+    ):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
@@ -1199,13 +1244,31 @@ def test_stub_provider_repr_is_secret_free_and_checkout_has_no_side_effects(
     assert "secret" not in rendered
     assert "name='stub'" in rendered
 
+    kwargs = {
+        "order_id": "order-1",
+        "amount_cents": 2400,
+        "currency": "USD",
+        "idempotency_key": "checkout:order-1:ps-1",
+        "success_url": "https://bar.example/orders/order-1",
+        "cancel_url": "https://bar.example/orders/order-1",
+        "metadata": {"order_id": "order-1", "payment_session_id": "ps-1"},
+    }
     with caplog.at_level(logging.DEBUG):
-        first = provider.create_checkout(order_id="order-1", total_cents=2400, currency="USD")
-        second = provider.create_checkout(order_id="order-1", total_cents=2400, currency="USD")
-    assert first == second
-    assert first.startswith("stub://checkout/")
-    assert "order-1" in first and "2400" in first and "USD" in first
-    assert secret not in first
+        first = provider.create_checkout(payment_session_id="ps-1", **kwargs)
+        retry = provider.create_checkout(payment_session_id="ps-1", **kwargs)
+        second = provider.create_checkout(
+            payment_session_id="ps-2",
+            **{**kwargs, "idempotency_key": "checkout:order-1:ps-2"},
+        )
+    assert first == retry
+    assert set(first) == {"provider_session_id", "checkout_url", "expires_at"}
+    assert first["provider_session_id"] == "stub_cs_ps-1"
+    assert second["provider_session_id"] == "stub_cs_ps-2"
+    assert first["provider_session_id"] != second["provider_session_id"]
+    assert first["checkout_url"] == "stub://checkout/ps-1"
+    assert second["checkout_url"] == "stub://checkout/ps-2"
+    assert first["expires_at"].endswith("Z")
+    assert secret not in repr(first)
     assert not caplog.records
 
 
@@ -1297,3 +1360,1034 @@ def test_transition_payment_duplicate_provider_event_race_fallback(db: LocalData
     assert _order(db, "order-2") == before_order
     assert asyncio.run(fetch_payment_events(db, bar_id, other["id"])) == before_events
     assert _order(db, order_id)["payment_status"] == "paid"
+
+
+def _session_row(db: LocalDatabase, session_id: str) -> dict:
+    row = asyncio.run(
+        db.fetch_one("SELECT * FROM payment_sessions WHERE id = ?", (session_id,))
+    )
+    assert row is not None
+    return row
+
+
+def _review_rows(db: LocalDatabase, *, source: str) -> list[dict]:
+    return asyncio.run(
+        db.fetch_all(
+            "SELECT * FROM payment_review_events WHERE source = ? ORDER BY created_at",
+            (source,),
+        )
+    )
+
+
+def test_stripe_provider_resolution_requires_secrets_and_public_base_url(
+    clean_payment_env: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch = clean_payment_env
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stripe")
+    assert resolve_payment_provider(_fake_request()) is None
+    assert payments_configured(_fake_request()) is False
+
+    monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_secret")
+    assert resolve_payment_provider(_fake_request()) is None
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_secret")
+    assert resolve_payment_provider(_fake_request()) is None
+
+    for invalid in (
+        "",
+        "not-a-url",
+        "ftp://bar.example",
+        "https://bar.example/path",
+        "https://bar.example?x=1",
+        "https://user:pass@bar.example",
+        "https://bar.example#frag",
+    ):
+        monkeypatch.setenv("PUBLIC_BASE_URL", invalid)
+        assert resolve_payment_provider(_fake_request()) is None
+        assert payments_configured(_fake_request()) is False
+
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://bar.example/")
+    provider = resolve_payment_provider(_fake_request())
+    assert isinstance(provider, StripeProvider)
+    assert provider.name == "stripe"
+    assert provider.public_base_url == "https://bar.example"
+    assert provider.is_configured() is True
+    assert payments_configured(_fake_request()) is True
+    rendered = repr(provider)
+    assert "sk_test_secret" not in rendered
+    assert "whsec_test_secret" not in rendered
+
+    binding = SimpleNamespace(
+        PAYMENT_PROVIDER=" STRIPE ",
+        STRIPE_SECRET_KEY="sk_binding",
+        STRIPE_WEBHOOK_SECRET="whsec_binding",
+        PUBLIC_BASE_URL="http://localhost:8100",
+    )
+    bound = resolve_payment_provider(_fake_request(binding))
+    assert isinstance(bound, StripeProvider)
+    assert bound.public_base_url == "http://localhost:8100"
+
+
+def test_public_base_url_and_kill_switch_and_reconcile_minutes(
+    clean_payment_env: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch = clean_payment_env
+    assert validate_public_base_url("https://ok.example:8443") == "https://ok.example:8443"
+    assert validate_public_base_url("https://ok.example/") == "https://ok.example"
+    assert validate_public_base_url("https://[bad") is None
+    assert validate_public_base_url("https://ok.example:99999") is None
+
+    assert payments_kill_switch_active(_fake_request()) is False
+    for value in ("0", "false", "off", "no"):
+        monkeypatch.setenv("PAYMENTS_KILL_SWITCH", value)
+        assert payments_kill_switch_active(_fake_request()) is False
+    for value in ("1", "true", "yes", "unexpected"):
+        monkeypatch.setenv("PAYMENTS_KILL_SWITCH", value)
+        assert payments_kill_switch_active(_fake_request()) is True
+
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stub")
+    monkeypatch.setenv("PAYMENT_PROVIDER_SECRET", "stub-secret")
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", ":memory:")
+    monkeypatch.setenv("PAYMENTS_KILL_SWITCH", "1")
+    assert resolve_payment_provider(_fake_request()) is not None
+    assert payments_configured(_fake_request()) is False
+    monkeypatch.setenv("PAYMENTS_KILL_SWITCH", "0")
+    assert payments_configured(_fake_request()) is True
+
+    assert resolve_payments_reconcile_minutes(_fake_request()) == 15
+    monkeypatch.setenv("PAYMENTS_RECONCILE_MINUTES", "5")
+    assert resolve_payments_reconcile_minutes(_fake_request()) == 5
+    for invalid in ("0", "-1", "abc", "1441"):
+        monkeypatch.setenv("PAYMENTS_RECONCILE_MINUTES", invalid)
+        with pytest.raises(PaymentConfigError):
+            resolve_payments_reconcile_minutes(_fake_request())
+
+
+def test_stub_provider_expire_and_retrieve_contract() -> None:
+    provider = StubPaymentProvider(secret="stub-secret")
+    created = provider.create_checkout(
+        order_id="order-1",
+        payment_session_id="ps-1",
+        amount_cents=2400,
+        currency="usd",
+        idempotency_key="checkout:order-1:ps-1",
+        success_url="https://bar.example/s",
+        cancel_url="https://bar.example/c",
+        metadata={"payment_session_id": "ps-1"},
+    )
+    retrieved = provider.retrieve_session(created["provider_session_id"])
+    assert retrieved == {
+        "status": "open",
+        "payment_status": "unpaid",
+        "payment_intent_status": None,
+        "amount_cents": 2400,
+        "currency": "USD",
+    }
+    assert provider.expire_session(created["provider_session_id"]) is None
+    expired = provider.retrieve_session(created["provider_session_id"])
+    assert expired["status"] == "expired"
+    assert expired["payment_status"] == "unpaid"
+    assert expired["payment_intent_status"] == "canceled"
+    with pytest.raises(PaymentProviderError) as exc:
+        provider.expire_session("stub_cs_missing")
+    assert exc.value.status_code == 404
+    with pytest.raises(PaymentProviderError) as missing:
+        provider.retrieve_session("stub_cs_missing")
+    assert missing.value.status_code == 404
+
+
+def test_stripe_provider_extended_contract_with_injected_transport() -> None:
+    requests: list[tuple[str, str, dict[str, str], bytes | None]] = []
+
+    def transport(
+        method: str, url: str, headers: dict[str, str], body: bytes | None
+    ) -> tuple[int, bytes]:
+        requests.append((method, url, headers, body))
+        if method == "POST" and url.endswith("/v1/checkout/sessions"):
+            payload = body.decode() if body else ""
+            session_key = "attempt1" if "payment_session_id%5D=ps-1" in payload else "attempt2"
+            return (
+                200,
+                json.dumps(
+                    {
+                        "id": f"cs_test_{session_key}",
+                        "url": f"https://checkout.stripe.test/{session_key}",
+                        "expires_at": 1767225600,
+                    }
+                ).encode(),
+            )
+        if url.endswith("/expire"):
+            return 200, b'{"id": "cs_test_attempt1", "status": "expired"}'
+        return (
+            200,
+            json.dumps(
+                {
+                    "status": "complete",
+                    "payment_status": "paid",
+                    "payment_intent": {"status": "succeeded"},
+                    "amount_total": 2400,
+                    "currency": "usd",
+                }
+            ).encode(),
+        )
+
+    provider = StripeProvider(
+        secret_key="sk_test_secret",
+        webhook_secret="whsec_test_secret",
+        public_base_url="https://bar.example",
+        transport=transport,
+    )
+    kwargs = {
+        "order_id": "order-1",
+        "amount_cents": 2400,
+        "currency": "USD",
+        "success_url": "https://bar.example/orders/order-1",
+        "cancel_url": "https://bar.example/orders/order-1",
+        "metadata": {"source": "test"},
+    }
+    first = provider.create_checkout(
+        payment_session_id="ps-1",
+        idempotency_key="checkout:order-1:ps-1",
+        **kwargs,
+    )
+    second = provider.create_checkout(
+        payment_session_id="ps-2",
+        idempotency_key="checkout:order-1:ps-2",
+        **kwargs,
+    )
+    assert first["provider_session_id"] != second["provider_session_id"]
+    assert first["checkout_url"].startswith("https://checkout.stripe.test/")
+    assert first["expires_at"] == "2026-01-01T00:00:00Z"
+
+    create_method, create_url, create_headers, create_body = requests[0]
+    assert create_method == "POST"
+    assert create_url == "https://api.stripe.com/v1/checkout/sessions"
+    assert create_headers["Authorization"] == "Bearer sk_test_secret"
+    assert create_headers["Idempotency-Key"] == "checkout:order-1:ps-1"
+    form = parse_qs(create_body.decode() if create_body else "")
+    assert form["mode"] == ["payment"]
+    assert form["line_items[0][price_data][unit_amount]"] == ["2400"]
+    assert form["line_items[0][price_data][currency]"] == ["usd"]
+    assert form["metadata[order_id]"] == ["order-1"]
+    assert form["metadata[payment_session_id]"] == ["ps-1"]
+    assert form["metadata[source]"] == ["test"]
+
+    retrieved = provider.retrieve_session("cs_test_attempt1")
+    assert retrieved == {
+        "status": "complete",
+        "payment_status": "paid",
+        "payment_intent_status": "succeeded",
+        "amount_cents": 2400,
+        "currency": "USD",
+    }
+    assert requests[-1][0] == "GET"
+    assert requests[-1][1] == (
+        "https://api.stripe.com/v1/checkout/sessions/cs_test_attempt1"
+        "?expand%5B%5D=payment_intent"
+    )
+    assert provider.expire_session("cs_test_attempt1") is None
+    assert requests[-1][0] == "POST"
+    assert requests[-1][1] == "https://api.stripe.com/v1/checkout/sessions/cs_test_attempt1/expire"
+    assert "sk_test_secret" not in repr(provider)
+    assert "whsec_test_secret" not in repr(provider)
+
+
+def test_stripe_provider_errors_are_sanitized_and_classified() -> None:
+    secret = "sk_test_never_leak"
+    responses = [
+        (400, b'{"error": {"code": "invalid_request_error", "message": "bad"}}'),
+        (500, b'{"error": {"type": "api_error"}}'),
+    ]
+
+    def transport(
+        method: str, url: str, headers: dict[str, str], body: bytes | None
+    ) -> tuple[int, bytes]:
+        return responses.pop(0)
+
+    provider = StripeProvider(
+        secret_key=secret,
+        webhook_secret="whsec_never_leak",
+        public_base_url="https://bar.example",
+        transport=transport,
+    )
+    with pytest.raises(PaymentProviderError) as bad:
+        provider.expire_session("cs_1")
+    assert bad.value.status_code == 400
+    assert bad.value.code == "invalid_request_error"
+    assert bad.value.retryable is False
+    assert secret not in str(bad.value)
+    with pytest.raises(PaymentProviderError) as server:
+        provider.expire_session("cs_1")
+    assert server.value.status_code == 500
+    assert server.value.retryable is True
+    assert secret not in str(server.value)
+
+    def failing_transport(
+        method: str, url: str, headers: dict[str, str], body: bytes | None
+    ) -> tuple[int, bytes]:
+        raise TimeoutError("timed out with secret maybe")
+
+    network_provider = StripeProvider(
+        secret_key=secret,
+        webhook_secret="whsec_never_leak",
+        public_base_url="https://bar.example",
+        transport=failing_transport,
+    )
+    with pytest.raises(PaymentProviderError) as network:
+        network_provider.retrieve_session("cs_1")
+    assert network.value.retryable is True
+    assert network.value.code == "network_error"
+    assert "secret" not in str(network.value)
+
+
+@pytest.mark.parametrize(
+    ("result", "expected"),
+    [
+        (
+            {
+                "status": "complete",
+                "payment_status": "paid",
+                "payment_intent_status": None,
+            },
+            "success",
+        ),
+        (
+            {
+                "status": "complete",
+                "payment_status": "unpaid",
+                "payment_intent_status": "succeeded",
+            },
+            "success",
+        ),
+        (
+            {
+                "status": "expired",
+                "payment_status": "unpaid",
+                "payment_intent_status": None,
+            },
+            "expired",
+        ),
+        (
+            {
+                "status": "complete",
+                "payment_status": "unpaid",
+                "payment_intent_status": "canceled",
+            },
+            "failed",
+        ),
+        (
+            {
+                "status": "complete",
+                "payment_status": "unpaid",
+                "payment_intent_status": "requires_payment_method",
+            },
+            "failed",
+        ),
+        (
+            {
+                "status": "complete",
+                "payment_status": "unpaid",
+                "payment_intent_status": "processing",
+            },
+            "processing",
+        ),
+        (
+            {
+                "status": "open",
+                "payment_status": "unpaid",
+                "payment_intent_status": "requires_action",
+            },
+            "processing",
+        ),
+        (
+            {
+                "status": "complete",
+                "payment_status": "unpaid",
+                "payment_intent_status": "requires_confirmation",
+            },
+            "processing",
+        ),
+        ({"status": "weird", "payment_status": "paid"}, "ambiguous"),
+    ],
+)
+def test_map_provider_session_status(result: dict, expected: str) -> None:
+    assert map_provider_session_status(result) == expected
+
+
+class _FakeProvider:
+    def __init__(
+        self,
+        *,
+        name: str = "stub",
+        expire_error: BaseException | None = None,
+        retrieve_result: dict | None = None,
+        retrieve_error: BaseException | None = None,
+    ) -> None:
+        self.name = name
+        self.expire_error = expire_error
+        self.retrieve_result = retrieve_result
+        self.retrieve_error = retrieve_error
+        self.expire_calls: list[str] = []
+        self.retrieve_calls: list[str] = []
+
+    def is_configured(self) -> bool:
+        return True
+
+    def expire_session(self, provider_session_id: str) -> None:
+        self.expire_calls.append(provider_session_id)
+        if self.expire_error is not None:
+            raise self.expire_error
+
+    def retrieve_session(self, provider_session_id: str) -> dict:
+        self.retrieve_calls.append(provider_session_id)
+        if self.retrieve_error is not None:
+            raise self.retrieve_error
+        assert self.retrieve_result is not None
+        return self.retrieve_result
+
+
+def _expire_fixture(db: LocalDatabase, *, status: str = "cancelled") -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_order(db, "order-1", "bar-1")
+    _insert_session(
+        db,
+        "ps-1",
+        "bar-1",
+        "order-1",
+        status=status,
+        provider_session_id="stub_cs_ps-1",
+        provider_expire_pending=1,
+        expire_next_attempt_at=NOW,
+    )
+
+
+@pytest.mark.parametrize(
+    "error",
+    [None, PaymentProviderError("gone", status_code=404, retryable=False)],
+)
+def test_expire_maintenance_success_or_404_clears_without_review(
+    db: LocalDatabase, error: PaymentProviderError | None
+) -> None:
+    _expire_fixture(db)
+    provider = _FakeProvider(expire_error=error)
+    counts = asyncio.run(retry_pending_expires(db, provider, now=NOW))
+    assert counts["cleared"] == 1
+    assert provider.expire_calls == ["stub_cs_ps-1"]
+    row = _session_row(db, "ps-1")
+    assert row["provider_expire_pending"] == 0
+    assert row["expire_next_attempt_at"] is None
+    assert row["expire_first_failed_at"] is None
+    assert row["expire_last_error_code"] is None
+    assert _review_rows(db, source="expire") == []
+
+
+def test_expire_maintenance_non_retryable_400_clears_and_reviews(
+    db: LocalDatabase,
+) -> None:
+    _expire_fixture(db)
+    provider = _FakeProvider(
+        expire_error=PaymentProviderError(
+            "bad", status_code=400, code="invalid_session", retryable=False
+        )
+    )
+    counts = asyncio.run(retry_pending_expires(db, provider, now=NOW))
+    assert counts["review"] == 1
+    row = _session_row(db, "ps-1")
+    assert row["provider_expire_pending"] == 0
+    assert row["expire_next_attempt_at"] is None
+    assert row["expire_first_failed_at"] is None
+    assert row["expire_last_error_code"] == "invalid_session"
+    reviews = _review_rows(db, source="expire")
+    assert len(reviews) == 1
+    assert reviews[0]["reason"] == "expire_failure"
+    assert reviews[0]["order_id"] == "order-1"
+    assert reviews[0]["payment_session_id"] == "ps-1"
+    assert "invalid_session" in reviews[0]["detail"]
+
+
+def test_expire_maintenance_retryable_failures_backoff_and_cap(
+    db: LocalDatabase,
+) -> None:
+    _expire_fixture(db)
+    provider = _FakeProvider(
+        expire_error=PaymentProviderError("busy", status_code=500, retryable=True)
+    )
+    first = asyncio.run(retry_pending_expires(db, provider, now=NOW))
+    assert first["retrying"] == 1
+    row = _session_row(db, "ps-1")
+    assert row["provider_expire_pending"] == 1
+    assert row["expire_attempts"] == 1
+    assert row["expire_next_attempt_at"] == "2026-12-27T12:02:00Z"
+    assert row["expire_first_failed_at"] == NOW
+    assert row["expire_last_error_code"] == "http_500"
+    assert _review_rows(db, source="expire") == []
+
+    early = asyncio.run(retry_pending_expires(db, provider, now="2026-12-27T12:01:00Z"))
+    assert early["checked"] == 0
+    assert len(provider.expire_calls) == 1
+
+    second = asyncio.run(retry_pending_expires(db, provider, now="2026-12-27T12:02:00Z"))
+    assert second["retrying"] == 1
+    row = _session_row(db, "ps-1")
+    assert row["expire_attempts"] == 2
+    assert row["expire_next_attempt_at"] == "2026-12-27T12:06:00Z"
+    assert row["expire_first_failed_at"] == NOW
+
+    asyncio.run(
+        db.execute(
+            "UPDATE payment_sessions SET expire_attempts = 7, "
+            "expire_next_attempt_at = ? WHERE id = 'ps-1'",
+            (NOW,),
+        )
+    )
+    capped = asyncio.run(retry_pending_expires(db, provider, now=NOW))
+    assert capped["review"] == 1
+    row = _session_row(db, "ps-1")
+    assert row["provider_expire_pending"] == 0
+    assert row["expire_next_attempt_at"] is None
+    assert row["expire_first_failed_at"] is None
+    assert len(_review_rows(db, source="expire")) == 1
+
+
+def test_expire_maintenance_24_hour_cap_and_never_expires_succeeded(
+    db: LocalDatabase,
+) -> None:
+    _expire_fixture(db)
+    asyncio.run(
+        db.execute(
+            "UPDATE payment_sessions SET expire_first_failed_at = ? WHERE id = 'ps-1'",
+            ("2026-12-26T11:59:59Z",),
+        )
+    )
+    provider = _FakeProvider(
+        expire_error=PaymentProviderError("busy", status_code=503, retryable=True)
+    )
+    counts = asyncio.run(retry_pending_expires(db, provider, now=NOW))
+    assert counts["review"] == 1
+    row = _session_row(db, "ps-1")
+    assert row["provider_expire_pending"] == 0
+    assert len(_review_rows(db, source="expire")) == 1
+
+    _insert_order(db, "order-2", "bar-1")
+    _insert_session(
+        db,
+        "ps-2",
+        "bar-1",
+        "order-2",
+        status="succeeded",
+        provider_session_id="stub_cs_ps-2",
+        provider_expire_pending=1,
+        expire_next_attempt_at=NOW,
+    )
+    provider2 = _FakeProvider()
+    asyncio.run(retry_pending_expires(db, provider2, now=NOW))
+    assert provider2.expire_calls == []
+    assert _session_row(db, "ps-2")["provider_expire_pending"] == 1
+
+
+def _reconcile_fixture(db: LocalDatabase, *, ledger: bool = True) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_order(db, "order-1", "bar-1")
+    if ledger:
+        _insert_payment(db, "payment-1", "bar-1", "order-1", amount_cents=2400, currency="USD")
+    _insert_session(
+        db,
+        "ps-1",
+        "bar-1",
+        "order-1",
+        status="processing",
+        provider_session_id="stub_cs_ps-1",
+        amount_cents=2400,
+        currency="USD",
+        created_at="2026-12-27T11:00:00Z",
+    )
+
+
+def test_reconcile_processing_success_applies_guarded_settlement_and_is_idempotent(
+    db: LocalDatabase,
+) -> None:
+    _reconcile_fixture(db)
+    provider = _FakeProvider(
+        retrieve_result={
+            "status": "complete",
+            "payment_status": "paid",
+            "payment_intent_status": "succeeded",
+            "amount_cents": 2400,
+            "currency": "usd",
+        }
+    )
+    counts = asyncio.run(
+        reconcile_processing_sessions(db, provider, now=NOW, reconcile_minutes=15)
+    )
+    assert counts["succeeded"] == 1
+    assert provider.retrieve_calls == ["stub_cs_ps-1"]
+    session = _session_row(db, "ps-1")
+    assert session["status"] == "succeeded"
+    assert session["paid_at"] == NOW
+    assert _order(db, "order-1")["payment_status"] == "paid"
+    ledger = asyncio.run(db.fetch_one("SELECT * FROM payments WHERE id = 'payment-1'"))
+    assert ledger is not None and ledger["status"] == "paid"
+    assert _count(db, "payment_events") == 1
+    assert _review_rows(db, source="reconcile") == []
+
+    again = asyncio.run(
+        reconcile_processing_sessions(db, provider, now=NOW, reconcile_minutes=15)
+    )
+    assert again["checked"] == 0
+    assert len(provider.retrieve_calls) == 1
+    assert _count(db, "payment_events") == 1
+
+
+@pytest.mark.parametrize(
+    ("result", "expected_session"),
+    [
+        (
+            {
+                "status": "complete",
+                "payment_status": "unpaid",
+                "payment_intent_status": "canceled",
+                "amount_cents": 2400,
+                "currency": "USD",
+            },
+            "failed",
+        ),
+        (
+            {
+                "status": "expired",
+                "payment_status": "unpaid",
+                "payment_intent_status": None,
+                "amount_cents": 2400,
+                "currency": "USD",
+            },
+            "expired",
+        ),
+    ],
+)
+def test_reconcile_processing_failed_and_expired_keep_order_unpaid(
+    db: LocalDatabase, result: dict, expected_session: str
+) -> None:
+    _reconcile_fixture(db)
+    provider = _FakeProvider(retrieve_result=result)
+    counts = asyncio.run(
+        reconcile_processing_sessions(db, provider, now=NOW, reconcile_minutes=15)
+    )
+    assert counts[expected_session] == 1
+    assert _session_row(db, "ps-1")["status"] == expected_session
+    assert _order(db, "order-1")["payment_status"] == "unpaid"
+    assert _review_rows(db, source="reconcile") == []
+
+
+def test_reconcile_processing_still_processing_is_a_no_op(db: LocalDatabase) -> None:
+    _reconcile_fixture(db)
+    before = _session_row(db, "ps-1")
+    provider = _FakeProvider(
+        retrieve_result={
+            "status": "open",
+            "payment_status": "unpaid",
+            "payment_intent_status": "requires_action",
+            "amount_cents": 2400,
+            "currency": "USD",
+        }
+    )
+    counts = asyncio.run(
+        reconcile_processing_sessions(db, provider, now=NOW, reconcile_minutes=15)
+    )
+    assert counts["processing"] == 1
+    assert _session_row(db, "ps-1") == before
+    assert _order(db, "order-1")["payment_status"] == "unpaid"
+    assert _review_rows(db, source="reconcile") == []
+
+
+def test_reconcile_processing_mismatch_and_ambiguity_insert_review_rows(
+    db: LocalDatabase,
+) -> None:
+    _reconcile_fixture(db)
+    before = _session_row(db, "ps-1")
+    mismatch = _FakeProvider(
+        retrieve_result={
+            "status": "complete",
+            "payment_status": "paid",
+            "payment_intent_status": "succeeded",
+            "amount_cents": 999,
+            "currency": "USD",
+        }
+    )
+    asyncio.run(
+        reconcile_processing_sessions(db, mismatch, now=NOW, reconcile_minutes=15)
+    )
+    assert _session_row(db, "ps-1") == before
+    reviews = _review_rows(db, source="reconcile")
+    assert [row["reason"] for row in reviews] == ["amount_currency_mismatch"]
+
+    ambiguity = _FakeProvider(
+        retrieve_error=PaymentProviderError("down", status_code=503, retryable=True)
+    )
+    asyncio.run(
+        reconcile_processing_sessions(db, ambiguity, now=NOW, reconcile_minutes=15)
+    )
+    reviews = _review_rows(db, source="reconcile")
+    assert sorted(row["reason"] for row in reviews) == [
+        "amount_currency_mismatch",
+        "provider_ambiguity",
+    ]
+    # Replaying the same mismatch/ambiguity does not duplicate review rows.
+    asyncio.run(
+        reconcile_processing_sessions(db, mismatch, now=NOW, reconcile_minutes=15)
+    )
+    asyncio.run(
+        reconcile_processing_sessions(db, ambiguity, now=NOW, reconcile_minutes=15)
+    )
+    assert len(_review_rows(db, source="reconcile")) == 2
+
+
+def test_reconcile_skips_rows_inside_reconcile_window(db: LocalDatabase) -> None:
+    _reconcile_fixture(db)
+    asyncio.run(
+        db.execute(
+            "UPDATE payment_sessions SET updated_at = '2026-12-27T11:55:00Z' "
+            "WHERE id = 'ps-1'"
+        )
+    )
+    provider = _FakeProvider(
+        retrieve_result={
+            "status": "complete",
+            "payment_status": "paid",
+            "payment_intent_status": "succeeded",
+            "amount_cents": 2400,
+            "currency": "USD",
+        }
+    )
+    counts = asyncio.run(
+        reconcile_processing_sessions(db, provider, now=NOW, reconcile_minutes=15)
+    )
+    assert counts["checked"] == 0
+    assert provider.retrieve_calls == []
+
+
+def test_run_scheduled_payments_wires_env_and_fails_closed(
+    db: LocalDatabase, clean_payment_env: pytest.MonkeyPatch
+) -> None:
+    unconfigured = SimpleNamespace(PAYMENT_PROVIDER="disabled")
+    assert asyncio.run(run_scheduled_payments(unconfigured, db=db, now=NOW)) == {
+        "skipped": "provider_unavailable"
+    }
+
+    stub_env = SimpleNamespace(
+        PAYMENT_PROVIDER="stub",
+        PAYMENT_PROVIDER_SECRET="stub-secret",
+        HOMEBAR_LOCAL_DB=":memory:",
+        PAYMENTS_RECONCILE_MINUTES="15",
+    )
+    result = asyncio.run(run_scheduled_payments(stub_env, db=db, now=NOW))
+    assert result["reconcile"]["checked"] == 0
+    assert result["expire"]["checked"] == 0
+
+    bad_minutes = SimpleNamespace(
+        **{**vars(stub_env), "PAYMENTS_RECONCILE_MINUTES": "nope"}
+    )
+    assert asyncio.run(run_scheduled_payments(bad_minutes, db=db, now=NOW)) == {
+        "skipped": "invalid_reconcile_minutes"
+    }
+
+
+def test_worker_and_wrangler_wire_cron_scheduled_entrypoint() -> None:
+    wrangler = json.loads((ROOT / "wrangler.jsonc").read_text(encoding="utf-8"))
+    assert wrangler["main"] == "src/worker.py"
+    assert wrangler["triggers"]["crons"] == ["*/15 * * * *"]
+    worker = (ROOT / "src" / "worker.py").read_text(encoding="utf-8")
+    assert "async def scheduled" in worker
+    assert "run_scheduled_payments" in worker
+    assert "D1Database" in worker
+
+
+def test_resolved_stub_provider_keeps_state_across_resolutions(
+    clean_payment_env: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch = clean_payment_env
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stub")
+    monkeypatch.setenv("PAYMENT_PROVIDER_SECRET", "stub-secret")
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", ":memory:")
+    request = _fake_request()
+    first = resolve_payment_provider(request)
+    second = resolve_payment_provider(request)
+    assert isinstance(first, StubPaymentProvider)
+    assert isinstance(second, StubPaymentProvider)
+    assert first is not second
+
+    kwargs = {
+        "order_id": "order-resolve-1",
+        "payment_session_id": "ps-resolve-1",
+        "amount_cents": 2400,
+        "currency": "USD",
+        "idempotency_key": "checkout:resolve:1",
+        "success_url": "https://bar.example/orders/order-resolve-1",
+        "cancel_url": "https://bar.example/orders/order-resolve-1",
+        "metadata": {"order_id": "order-resolve-1"},
+    }
+    created = first.create_checkout(**kwargs)
+    assert second.create_checkout(**kwargs) == created
+    provider_session_id = created["provider_session_id"]
+    assert second.retrieve_session(provider_session_id)["status"] == "open"
+    second.expire_session(provider_session_id)
+    assert first.retrieve_session(provider_session_id)["status"] == "expired"
+
+
+@pytest.mark.parametrize("payload", [b"not-json", b"[]"])
+def test_stripe_provider_malformed_2xx_is_retryable(payload: bytes) -> None:
+    provider = StripeProvider(
+        secret_key="sk_test_secret",
+        webhook_secret="whsec_test_secret",
+        public_base_url="https://bar.example",
+        transport=lambda method, url, headers, body: (200, payload),
+    )
+    with pytest.raises(PaymentProviderError) as exc:
+        provider.retrieve_session("cs_1")
+    assert exc.value.status_code == 200
+    assert exc.value.code == "invalid_response"
+    assert exc.value.retryable is True
+
+
+def test_expire_maintenance_backs_off_on_malformed_stripe_2xx(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_order(db, "order-1", "bar-1")
+    _insert_session(
+        db,
+        "ps-1",
+        "bar-1",
+        "order-1",
+        provider="stripe",
+        status="cancelled",
+        provider_session_id="cs_test_1",
+        provider_expire_pending=1,
+        expire_next_attempt_at=NOW,
+    )
+    provider = StripeProvider(
+        secret_key="sk_test_secret",
+        webhook_secret="whsec_test_secret",
+        public_base_url="https://bar.example",
+        transport=lambda method, url, headers, body: (200, b"{"),
+    )
+    counts = asyncio.run(retry_pending_expires(db, provider, now=NOW))
+    assert counts["retrying"] == 1
+    row = _session_row(db, "ps-1")
+    assert row["provider_expire_pending"] == 1
+    assert row["expire_attempts"] == 1
+    assert row["expire_last_error_code"] == "invalid_response"
+    assert _review_rows(db, source="expire") == []
+
+
+@contextlib.contextmanager
+def _redirect_server():
+    hits: list[tuple[str, str | None]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            hits.append((self.path, self.headers.get("Authorization")))
+            self.send_response(302)
+            self.send_header("Location", "/redirect-target")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        yield f"http://{host}:{port}", hits
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_stripe_transport_rejects_redirect_without_forwarding_authorization() -> None:
+    secret = "sk_test_redirect_secret"
+    with _redirect_server() as (base_url, hits):
+        provider = StripeProvider(
+            secret_key=secret,
+            webhook_secret="whsec_test_secret",
+            public_base_url="https://bar.example",
+            api_base=base_url,
+        )
+        with pytest.raises(PaymentProviderError) as exc:
+            provider.retrieve_session("cs_redirect")
+    assert exc.value.status_code == 302
+    assert exc.value.retryable is False
+    assert secret not in str(exc.value)
+    assert [path for path, _ in hits] == [
+        "/v1/checkout/sessions/cs_redirect?expand%5B%5D=payment_intent"
+    ]
+
+
+def _paid_provider_result() -> dict:
+    return {
+        "status": "complete",
+        "payment_status": "paid",
+        "payment_intent_status": "succeeded",
+        "amount_cents": 2400,
+        "currency": "USD",
+    }
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_reason"),
+    [
+        ("ledger_comped", "ledger_conflict"),
+        ("ledger_amount", "ledger_conflict"),
+        ("ledger_currency", "ledger_conflict"),
+        ("ledger_paid_event", "ledger_conflict"),
+        ("order_comped_no_ledger", "late_settlement"),
+        ("order_void_no_ledger", "late_settlement"),
+        ("order_paid_no_ledger", "late_settlement"),
+        ("order_paid_with_ledger", "ledger_conflict"),
+    ],
+)
+def test_reconcile_settlement_guard_rejection_records_review_and_leaves_state_unchanged(
+    db: LocalDatabase, case: str, expected_reason: str
+) -> None:
+    no_ledger_cases = {"order_comped_no_ledger", "order_void_no_ledger", "order_paid_no_ledger"}
+    _reconcile_fixture(db, ledger=case not in no_ledger_cases)
+    if case == "ledger_comped":
+        asyncio.run(db.execute("UPDATE payments SET status = 'comped' WHERE id = 'payment-1'"))
+    elif case == "ledger_amount":
+        asyncio.run(
+            db.execute("UPDATE payments SET amount_cents = 999 WHERE id = 'payment-1'")
+        )
+    elif case == "ledger_currency":
+        asyncio.run(db.execute("UPDATE payments SET currency = 'EUR' WHERE id = 'payment-1'"))
+    elif case == "ledger_paid_event":
+        asyncio.run(
+            db.execute(
+                "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+                "provider_event_id, created_at) VALUES ('event-paid', 'bar-1', 'payment-1', "
+                "'paid', 'system', NULL, ?)",
+                (NOW,),
+            )
+        )
+    elif case == "order_comped_no_ledger":
+        asyncio.run(
+            db.execute("UPDATE orders SET payment_status = 'comped' WHERE id = 'order-1'")
+        )
+    elif case == "order_void_no_ledger":
+        asyncio.run(
+            db.execute("UPDATE orders SET payment_status = 'void' WHERE id = 'order-1'")
+        )
+    elif case in ("order_paid_no_ledger", "order_paid_with_ledger"):
+        asyncio.run(
+            db.execute("UPDATE orders SET payment_status = 'paid' WHERE id = 'order-1'")
+        )
+
+    before_session = _session_row(db, "ps-1")
+    before_order = _order(db, "order-1")
+    before_ledger = asyncio.run(
+        db.fetch_one("SELECT * FROM payments WHERE id = 'payment-1'")
+    )
+    before_events = _count(db, "payment_events")
+    provider = _FakeProvider(retrieve_result=_paid_provider_result())
+
+    counts = asyncio.run(
+        reconcile_processing_sessions(db, provider, now=NOW, reconcile_minutes=15)
+    )
+    assert counts["succeeded"] == 0
+    assert counts["review"] == 1
+    assert _session_row(db, "ps-1") == before_session
+    assert _order(db, "order-1") == before_order
+    assert (
+        asyncio.run(db.fetch_one("SELECT * FROM payments WHERE id = 'payment-1'"))
+        == before_ledger
+    )
+    assert _count(db, "payment_events") == before_events
+    reviews = _review_rows(db, source="reconcile")
+    assert len(reviews) == 1
+    assert reviews[0]["reason"] == expected_reason
+    assert reviews[0]["order_id"] == "order-1"
+    assert reviews[0]["payment_session_id"] == "ps-1"
+
+    replay = asyncio.run(
+        reconcile_processing_sessions(db, provider, now=NOW, reconcile_minutes=15)
+    )
+    assert replay["review"] == 0
+    assert replay["skipped"] == 1
+    assert len(_review_rows(db, source="reconcile")) == 1
+
+
+@pytest.mark.parametrize("provider", [None, _FakeProvider(name="stripe")], ids=["none", "mismatch"])
+def test_reconcile_reviews_provider_ambiguity_when_provider_missing_or_mismatched(
+    db: LocalDatabase, provider: _FakeProvider | None
+) -> None:
+    _reconcile_fixture(db)
+    before = _session_row(db, "ps-1")
+    counts = asyncio.run(
+        reconcile_processing_sessions(db, provider, now=NOW, reconcile_minutes=15)
+    )
+    assert counts["checked"] == 1
+    assert counts["review"] == 1
+    assert counts["succeeded"] == 0
+    assert _session_row(db, "ps-1") == before
+    if provider is not None:
+        assert provider.retrieve_calls == []
+    reviews = _review_rows(db, source="reconcile")
+    assert [row["reason"] for row in reviews] == ["provider_ambiguity"]
+
+
+def test_expire_maintenance_skips_provider_mismatch(db: LocalDatabase) -> None:
+    _expire_fixture(db)
+    assert asyncio.run(retry_pending_expires(db, None, now=NOW))["checked"] == 0
+    provider = _FakeProvider(name="stripe")
+    counts = asyncio.run(retry_pending_expires(db, provider, now=NOW))
+    assert counts["checked"] == 1
+    assert counts["skipped"] == 1
+    assert provider.expire_calls == []
+    row = _session_row(db, "ps-1")
+    assert row["provider_expire_pending"] == 1
+    assert _review_rows(db, source="expire") == []
+
+
+class _ConcurrentSucceededDB:
+    """Simulate a webhook marking the session succeeded just before the expire batch."""
+
+    def __init__(self, inner: LocalDatabase, session_id: str) -> None:
+        self._inner = inner
+        self._session_id = session_id
+        self._transitioned = False
+
+    async def fetch_all(self, sql, params=()):
+        return await self._inner.fetch_all(sql, params)
+
+    async def fetch_one(self, sql, params=()):
+        return await self._inner.fetch_one(sql, params)
+
+    async def execute(self, sql, params=()):
+        return await self._inner.execute(sql, params)
+
+    async def execute_many(self, statements):
+        await self._inner.execute_many(statements)
+
+    async def batch(self, statements):
+        if not self._transitioned:
+            self._transitioned = True
+            await self._inner.execute(
+                "UPDATE payment_sessions SET status = 'succeeded', paid_at = ? "
+                "WHERE id = ?",
+                (NOW, self._session_id),
+            )
+        await self._inner.batch(statements)
+
+
+def test_expire_failure_review_gated_on_guarded_clear_matching(db: LocalDatabase) -> None:
+    _expire_fixture(db)
+    provider = _FakeProvider(
+        expire_error=PaymentProviderError(
+            "bad", status_code=400, code="invalid_session", retryable=False
+        )
+    )
+    racing_db = _ConcurrentSucceededDB(db, "ps-1")
+    counts = asyncio.run(retry_pending_expires(racing_db, provider, now=NOW))
+    assert provider.expire_calls == ["stub_cs_ps-1"]
+    assert counts["review"] == 0
+    assert counts["skipped"] == 1
+    row = _session_row(db, "ps-1")
+    assert row["status"] == "succeeded"
+    assert row["provider_expire_pending"] == 1
+    assert _review_rows(db, source="expire") == []

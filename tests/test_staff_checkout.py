@@ -200,13 +200,9 @@ def test_staff_and_admin_can_create_checkout_session_with_order_snapshot(
     calls: list[tuple[str, int, str]] = []
     original = StubPaymentProvider.create_checkout
 
-    def recording_checkout(
-        self, *, order_id: str, total_cents: int, currency: str
-    ) -> str:
-        calls.append((order_id, total_cents, currency))
-        return original(
-            self, order_id=order_id, total_cents=total_cents, currency=currency
-        )
+    def recording_checkout(self, **kwargs) -> dict:
+        calls.append((kwargs["order_id"], kwargs["amount_cents"], kwargs["currency"]))
+        return original(self, **kwargs)
 
     monkeypatch.setattr(StubPaymentProvider, "create_checkout", recording_checkout)
     _insert_bar(db, "bar-1", "my-bar", currency="USD", payments_enabled=1)
@@ -316,13 +312,9 @@ def test_checkout_session_reuses_open_unexpired_session_without_provider_call(
     calls: list[str] = []
     original = StubPaymentProvider.create_checkout
 
-    def recording_checkout(
-        self, *, order_id: str, total_cents: int, currency: str
-    ) -> str:
-        calls.append(order_id)
-        return original(
-            self, order_id=order_id, total_cents=total_cents, currency=currency
-        )
+    def recording_checkout(self, **kwargs) -> dict:
+        calls.append(kwargs["order_id"])
+        return original(self, **kwargs)
 
     monkeypatch.setattr(StubPaymentProvider, "create_checkout", recording_checkout)
     _insert_bar(db, "bar-1", "my-bar")
@@ -417,13 +409,9 @@ def test_stale_creating_lease_is_claimed_and_redriven(
     calls: list[str] = []
     original = StubPaymentProvider.create_checkout
 
-    def recording_checkout(
-        self, *, order_id: str, total_cents: int, currency: str
-    ) -> str:
-        calls.append(order_id)
-        return original(
-            self, order_id=order_id, total_cents=total_cents, currency=currency
-        )
+    def recording_checkout(self, **kwargs) -> dict:
+        calls.append(kwargs["order_id"])
+        return original(self, **kwargs)
 
     monkeypatch.setattr(StubPaymentProvider, "create_checkout", recording_checkout)
     _insert_bar(db, "bar-1", "my-bar")
@@ -484,15 +472,16 @@ def test_disabled_and_misconfigured_payments_never_call_provider(
     assert _count(db, "payment_sessions") == 0
     assert _count(db, "payments") == 0
 
-    # Configure the provider but enable the kill switch: fail closed with 503.
+    # Configure the provider but enable the kill switch: fail closed with 503 for any
+    # non-false value (including typos/unexpected values).
     _configure_stub_provider(monkeypatch)
-    monkeypatch.setenv("PAYMENTS_KILL_SWITCH", "1")
     misconfigured_client = _staff_client(db, "BAR1-CODE-MISCONFIG")
-    killed = misconfigured_client.post(
-        "/api/staff/orders/order-misconfigured/checkout-session"
-    )
-    assert killed.status_code == 503
-
+    for value in ("1", "true", "yes", "unexpected"):
+        monkeypatch.setenv("PAYMENTS_KILL_SWITCH", value)
+        killed = misconfigured_client.post(
+            "/api/staff/orders/order-misconfigured/checkout-session"
+        )
+        assert killed.status_code == 503
     monkeypatch.delenv("PAYMENTS_KILL_SWITCH")
     monkeypatch.delenv("PAYMENT_PROVIDER_SECRET")
     unconfigured = misconfigured_client.post(
@@ -609,15 +598,20 @@ def test_inflight_order_cancel_during_provider_create_returns_409_and_expires(
     _configure_stub_provider(monkeypatch)
 
     def cancel_order_during_checkout(
-        self, *, order_id: str, total_cents: int, currency: str
-    ) -> str:
+        self, **kwargs
+    ) -> dict:
+        order_id = kwargs["order_id"]
+        total_cents = kwargs["amount_cents"]
+        currency = kwargs["currency"]
         db._conn.execute(
             "UPDATE orders SET status = 'cancelled' WHERE id = ?", (order_id,)
         )
         db._conn.commit()
-        return (
-            f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}"
-        )
+        return {
+            "provider_session_id": f"stub_cs_{kwargs['payment_session_id']}",
+            "checkout_url": f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}",
+            "expires_at": "2099-01-01T00:00:00Z",
+        }
 
     monkeypatch.setattr(
         StubPaymentProvider, "create_checkout", cancel_order_during_checkout
@@ -654,15 +648,20 @@ def test_inflight_disable_during_provider_create_returns_409_and_expires(
     _configure_stub_provider(monkeypatch)
 
     def disable_bar_during_checkout(
-        self, *, order_id: str, total_cents: int, currency: str
-    ) -> str:
+        self, **kwargs
+    ) -> dict:
+        order_id = kwargs["order_id"]
+        total_cents = kwargs["amount_cents"]
+        currency = kwargs["currency"]
         db._conn.execute(
             "UPDATE bars SET payments_enabled = 0 WHERE id = 'bar-1'"
         )
         db._conn.commit()
-        return (
-            f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}"
-        )
+        return {
+            "provider_session_id": f"stub_cs_{kwargs['payment_session_id']}",
+            "checkout_url": f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}",
+            "expires_at": "2099-01-01T00:00:00Z",
+        }
 
     monkeypatch.setattr(
         StubPaymentProvider, "create_checkout", disable_bar_during_checkout
@@ -811,7 +810,7 @@ def test_extended_provider_contract_records_provider_metadata(
     db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _configure_stub_provider(monkeypatch)
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://app.example/")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "  https://app.example/  ")
     seen: dict[str, object] = {}
 
     def extended_checkout(
@@ -886,7 +885,7 @@ def test_definitive_provider_error_marks_failed_and_allows_new_attempt(
 ) -> None:
     _configure_stub_provider(monkeypatch)
 
-    def reject(self, **kwargs: object) -> str:
+    def reject(self, **kwargs: object) -> dict:
         raise ProviderError("card declined", retryable=False)
 
     monkeypatch.setattr(StubPaymentProvider, "create_checkout", reject)
@@ -909,8 +908,15 @@ def test_definitive_provider_error_marks_failed_and_allows_new_attempt(
         f"checkout:order-definitive:{failed['id']}"
     )
 
-    def accept(self, *, order_id: str, total_cents: int, currency: str) -> str:
-        return f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}"
+    def accept(self, **kwargs) -> dict:
+        order_id = kwargs["order_id"]
+        total_cents = kwargs["amount_cents"]
+        currency = kwargs["currency"]
+        return {
+            "provider_session_id": f"stub_cs_{kwargs['payment_session_id']}",
+            "checkout_url": f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}",
+            "expires_at": "2099-01-01T00:00:00Z",
+        }
 
     monkeypatch.setattr(StubPaymentProvider, "create_checkout", accept)
     second = staff.post("/api/staff/orders/order-definitive/checkout-session")
@@ -1131,8 +1137,11 @@ def test_inflight_staff_comp_during_provider_create_returns_409_and_arms_expire(
     _configure_stub_provider(monkeypatch)
 
     def comp_order_during_checkout(
-        self, *, order_id: str, total_cents: int, currency: str
-    ) -> str:
+        self, **kwargs
+    ) -> dict:
+        order_id = kwargs["order_id"]
+        total_cents = kwargs["amount_cents"]
+        currency = kwargs["currency"]
         db._conn.execute(
             "UPDATE orders SET payment_status = 'comped' WHERE id = ?", (order_id,)
         )
@@ -1141,9 +1150,11 @@ def test_inflight_staff_comp_during_provider_create_returns_409_and_arms_expire(
             (order_id,),
         )
         db._conn.commit()
-        return (
-            f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}"
-        )
+        return {
+            "provider_session_id": f"stub_cs_{kwargs['payment_session_id']}",
+            "checkout_url": f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}",
+            "expires_at": "2099-01-01T00:00:00Z",
+        }
 
     monkeypatch.setattr(
         StubPaymentProvider, "create_checkout", comp_order_during_checkout
@@ -1218,12 +1229,17 @@ def test_concurrent_stale_open_checkouts_create_single_replacement(
     monkeypatch.setattr(checkout, "_active_session", synced_active_session)
 
     def recording_checkout(
-        self, *, order_id: str, total_cents: int, currency: str
-    ) -> str:
+        self, **kwargs
+    ) -> dict:
+        order_id = kwargs["order_id"]
+        total_cents = kwargs["amount_cents"]
+        currency = kwargs["currency"]
         provider_calls.append(order_id)
-        return (
-            f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}"
-        )
+        return {
+            "provider_session_id": f"stub_cs_{kwargs['payment_session_id']}",
+            "checkout_url": f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}",
+            "expires_at": "2099-01-01T00:00:00Z",
+        }
 
     monkeypatch.setattr(StubPaymentProvider, "create_checkout", recording_checkout)
     _insert_bar(db, "bar-1", "my-bar")

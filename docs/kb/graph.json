@@ -88,30 +88,6 @@
       ]
     },
     {
-      "id": "cap:table-qr-ordering",
-      "type": "capability",
-      "label": "Public table QR landing route and table-scoped guest ordering",
-      "status": "done",
-      "paths": [
-        "migrations/202612281400_issue-350_tables.sql",
-        "src/menu.py",
-        "src/routes_public.py",
-        "src/routes_staff.py",
-        "src/routes_admin.py",
-        "scripts/seed_demo.py",
-        "frontend/src/GuestMenu.tsx",
-        "frontend/src/pages/TableOrderPage.tsx",
-        "frontend/src/pages/TableOrdersPage.tsx",
-        "frontend/src/pages/GuestOrdersPage.tsx",
-        "frontend/src/pages/AdminOrdersPage.tsx",
-        "tests/test_table_orders.py",
-        "tests/test_guest_orders.py",
-        "tests/test_staff_queue.py",
-        "tests/test_admin_orders.py",
-        "frontend/e2e/table-ordering.spec.ts"
-      ]
-    },
-    {
       "id": "cap:guest-cart",
       "type": "capability",
       "label": "Guest cart, reorder prefill, unavailable-item recovery, and order submission",
@@ -1841,6 +1817,37 @@
       "label": "Staff walk-up checkout-session endpoint (ADR 0025 slice 4)",
       "status": "in_progress",
       "url": "https://github.com/sooflee/opentap/issues/333"
+    },
+    {
+      "id": "issue:331",
+      "type": "issue",
+      "label": "Extend provider seam for Stripe, kill switch, and reconcile/expire helpers (ADR 0025 slice 2)",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/331"
+    },
+    {
+      "id": "cap:table-qr-ordering",
+      "type": "capability",
+      "label": "Public table QR landing route and table-scoped guest ordering",
+      "status": "done",
+      "paths": [
+        "migrations/202612281400_issue-350_tables.sql",
+        "src/menu.py",
+        "src/routes_public.py",
+        "src/routes_staff.py",
+        "src/routes_admin.py",
+        "scripts/seed_demo.py",
+        "frontend/src/GuestMenu.tsx",
+        "frontend/src/pages/TableOrderPage.tsx",
+        "frontend/src/pages/TableOrdersPage.tsx",
+        "frontend/src/pages/GuestOrdersPage.tsx",
+        "frontend/src/pages/AdminOrdersPage.tsx",
+        "tests/test_table_orders.py",
+        "tests/test_guest_orders.py",
+        "tests/test_staff_queue.py",
+        "tests/test_admin_orders.py",
+        "frontend/e2e/table-ordering.spec.ts"
+      ]
     },
     {
       "id": "issue:350",
@@ -4200,6 +4207,26 @@
       "from": "issue:333",
       "to": "goal:staff-operations",
       "rel": "serves"
+    },
+    {
+      "from": "issue:331",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:331",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:331",
+      "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:payments-config",
+      "to": "issue:331",
+      "rel": "tracked_by"
     },
     {
       "from": "goal:party-ready-ordering",
