@@ -10,7 +10,6 @@ lifecycle, provider idempotency, stale-open/creating leases, and calls the share
 from __future__ import annotations
 
 import asyncio
-import inspect
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -44,7 +43,7 @@ def _now() -> datetime:
 
 
 def _kill_switch_active(request: Request) -> bool:
-    return (payments._env_setting(request, "PAYMENTS_KILL_SWITCH") or "").strip() == "1"
+    return payments.payments_kill_switch_active(request)
 
 
 async def _fetch_order(
@@ -238,36 +237,16 @@ def _invoke_provider(
     cancel_url: str,
     metadata: dict[str, str],
 ) -> Any:
-    method = provider.create_checkout
-    try:
-        params = inspect.signature(method).parameters
-    except (TypeError, ValueError):
-        params = {}
-    extended = (
-        "amount_cents" in params
-        or "payment_session_id" in params
-        or any(
-            parameter.kind == inspect.Parameter.VAR_KEYWORD
-            for parameter in params.values()
-        )
-    )
-    if extended:
-        return method(
-            order_id=order_id,
-            payment_session_id=payment_session_id,
-            amount_cents=amount_cents,
-            currency=currency,
-            idempotency_key=idempotency_key,
-            success_url=success_url,
-            cancel_url=cancel_url,
-            metadata=metadata,
-        )
-    return method(
+    return provider.create_checkout(
         order_id=order_id,
-        total_cents=amount_cents,
+        payment_session_id=payment_session_id,
+        amount_cents=amount_cents,
         currency=currency,
+        idempotency_key=idempotency_key,
+        success_url=success_url,
+        cancel_url=cancel_url,
+        metadata=metadata,
     )
-
 
 def _definitive_provider_error(exc: Exception) -> bool:
     if isinstance(exc, (TimeoutError, asyncio.TimeoutError, ConnectionError)):
@@ -322,7 +301,9 @@ async def _drive_provider(
         f"checkout:{order_id}:{session_id}"
     )
     now = _iso(now_dt)
-    base_url = (payments._env_setting(request, "PUBLIC_BASE_URL") or "").rstrip("/")
+    base_url = payments.validate_public_base_url(
+        payments._env_setting(request, "PUBLIC_BASE_URL")
+    ) or ""
     success_url = f"{base_url}/b/{slug}/orders" if base_url and slug else ""
     cancel_url = success_url
     default_expires_at = _iso(
@@ -340,16 +321,11 @@ async def _drive_provider(
             cancel_url=cancel_url,
             metadata={"order_id": order_id, "payment_session_id": session_id},
         )
-        if isinstance(result, dict):
-            provider_session_id = str(result.get("provider_session_id") or "")
-            checkout_url = str(result.get("checkout_url") or "")
-            expires_at = str(result.get("expires_at") or default_expires_at)
-        elif isinstance(result, str):
-            provider_session_id = f"{session['provider']}_cs_{session_id}"
-            checkout_url = result
-            expires_at = default_expires_at
-        else:
+        if not isinstance(result, dict):
             raise ValueError("Invalid provider checkout response")
+        provider_session_id = str(result.get("provider_session_id") or "")
+        checkout_url = str(result.get("checkout_url") or "")
+        expires_at = str(result.get("expires_at") or default_expires_at)
         if not provider_session_id or not checkout_url:
             raise ValueError("Invalid provider checkout response")
     except Exception as exc:

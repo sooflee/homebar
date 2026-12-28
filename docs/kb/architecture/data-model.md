@@ -102,11 +102,11 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
 ### Remaining Phase 3 slices (not wired yet)
 
 The staff walk-up checkout-session endpoint and shared checkout helper shipped in issue #333
-(`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`). The guest
-checkout endpoint (#283), webhook route/state writes, admin payment-review UI, the Stripe
-provider, mixed-version NULL-backfill maintenance, the price-reentry endpoint, and the
-reconcile/expire maintenance Cron entrypoint remain later slices; they are out of scope for
-#330/#335.
+(`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`).
+The Stripe provider adapter and reconcile/expire maintenance helpers landed in #331
+(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint). The guest checkout
+endpoint (#283), webhook route/state writes, admin payment-review UI, mixed-version
+NULL-backfill maintenance, and the price-reentry endpoint remain later slices.
 
 ## Conventions
 
@@ -196,13 +196,15 @@ reconcile/expire maintenance Cron entrypoint remain later slices; they are out o
   (staff session/guest token) and 120 requests/60s per client IP, returning 429 +
   `Retry-After` before any provider call or payment-row insert.
 
-- **Payment provider config seam (issue #282):** no schema change; `bars.payments_enabled`
+- **Payment provider config seam (issues #282/#331):** no schema change; `bars.payments_enabled`
   (existing `0/1` check constraint) becomes writable only through `PATCH /api/admin/bar`.
   Provider configuration is env/binding-only (`PAYMENT_PROVIDER`,
-  `PAYMENT_PROVIDER_SECRET`; `HOMEBAR_LOCAL_DB` gates the local/test `stub` provider) and is
-  never stored in the database. `payments_configured` is a computed admin response flag, so
-  secrets can never be read back through the API; production/default stays fail-closed with
-  `payments_enabled = 0`, and enabling without a configured provider returns 409.
+  `PAYMENT_PROVIDER_SECRET` + `HOMEBAR_LOCAL_DB` for the local/test `stub`; `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`, `PUBLIC_BASE_URL` for `stripe`; plus `PAYMENTS_KILL_SWITCH` and
+  `PAYMENTS_RECONCILE_MINUTES`) and is never stored in the database. `payments_configured` is
+  a computed admin response flag, so secrets can never be read back through the API;
+  production/default stays fail-closed with `payments_enabled = 0`, and enabling without a
+  configured provider (or with the kill switch active) returns 409.
 - **Error retention/digest:** `error_store.prune_error_table` runs best-effort on each error
   insert (30-day age cutoff + newest 1000 rows per table); `GET /api/internal/error-digest`
   groups `client_errors`/`server_errors` by fingerprint for the Error monitor workflow.

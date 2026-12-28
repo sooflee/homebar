@@ -152,27 +152,53 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   admin resolution/ignore never reopens or duplicates an alert. Every query filters by the
   session `bar_id`.
 
-## Payment provider seam (issue #282, fail closed)
+## Payment provider seam (issues #282/#331, fail closed)
 
 - `src/payments.py` (Worker-safe: stdlib + `FastAPI Request`, no `sqlite3`/`local_db`)
   defines a `PaymentProvider` `Protocol` (`name`, `is_configured()`,
-  `create_checkout(*, order_id, total_cents, currency) -> str`) and a local/test
-  `StubPaymentProvider` dataclass (`name = "stub"`, `secret` stored with
-  `field(default="", repr=False)` so `repr()` never exposes it). The stub's
-  `create_checkout` returns a deterministic `stub://checkout/...` string with no network,
-  filesystem, or logging side effects.
-- Settings `PAYMENT_PROVIDER` and `PAYMENT_PROVIDER_SECRET` resolve from the Worker env
-  binding (`request.scope["env"]`) first, then `os.environ`; empty/missing/whitespace values
-  are unset. `resolve_payment_provider(request)` normalizes the provider name
-  (strip + lowercase) and returns a stub only when the name is `stub`, `HOMEBAR_LOCAL_DB` is
-  set (local dev/test/e2e only; production Workers never set it), and a non-empty secret is
-  present; everything else returns `None`. `payments_configured(request)` is true only when
-  that provider's `is_configured()` is true.
+  `create_checkout(*, order_id, payment_session_id, amount_cents, currency,
+  idempotency_key, success_url, cancel_url, metadata) -> {provider_session_id,
+  checkout_url, expires_at}`, `expire_session(provider_session_id)`, and
+  `retrieve_session(provider_session_id)` returning status, payment_status,
+  payment_intent_status, amount_cents, currency).
+- `StubPaymentProvider` (`name = "stub"`, `secret` stored `repr=False`) is local/test-only:
+  it returns deterministic per-`payment_session_id` IDs/URLs (`stub_cs_<session>`,
+  `stub://checkout/<session>`), replays idempotent retries, and serves
+  retrieve/expire from process-scoped state shared across `resolve_payment_provider`
+  calls (no network, filesystem, or logging side effects).
+- `StripeProvider` (`name = "stripe"`, secret key and webhook secret `repr=False`) is a
+  direct stdlib HTTPS/REST adapter (no Stripe SDK): form-encoded Checkout Session creation
+  with `Idempotency-Key`, session retrieve with `expand[]=payment_intent`, and session
+  expire. It uses `STRIPE_API_BASE` with an injectable transport for tests, bounded timeouts,
+  sanitized errors (never secret/response bodies), and rejects HTTP redirects without
+  forwarding `Authorization`. No checkout/webhook route calls it in this slice.
+- Settings resolve from the Worker env binding (`request.scope["env"]`) first, then
+  `os.environ`; empty/missing/whitespace values are unset. `resolve_payment_provider`
+  normalizes the provider name (strip + lowercase): `stub` requires `HOMEBAR_LOCAL_DB`
+  (local dev/test/e2e only; production Workers never set it) plus non-empty
+  `PAYMENT_PROVIDER_SECRET`; `stripe` requires non-empty `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`, and a canonical-origin `PUBLIC_BASE_URL` (no path/query/fragment/
+  credentials). Everything else returns `None`. `PAYMENTS_KILL_SWITCH` is fail-safe active
+  for any value except `0`/`false`/`no`/`off` and forces `payments_configured` false
+  (blocking new checkout sessions), while provider resolution for webhook/reconcile paths
+  still works. `PAYMENTS_RECONCILE_MINUTES` (default 15, 1–1440) is the reconciliation
+  cutoff window only; the Cron Trigger cadence is fixed at `*/15 * * * *`.
+- Reconciliation maps provider session/PaymentIntent states to success/failed/expired/
+  processing/ambiguous, records idempotent `payment_review_events` for amount/currency
+  mismatch, provider ambiguity, or guarded-settlement rejection (`ledger_conflict` when a
+  ledger row exists, `late_settlement` otherwise), and applies success only when the session
+  is still `processing`, the order is `unpaid`, and any payment ledger row is unpaid with a
+  matching amount/currency and no existing `paid` event. Expire maintenance retries
+  `provider_expire_pending` sessions with persisted attempts/backoff/first-failure/error
+  code, clears on success or provider 404, and records a guarded `expire_failure` review on
+  non-retryable errors or the 8-attempt/24-hour cap (never for a concurrently succeeded
+  session). `run_scheduled_payments` (called by `src/worker.py`'s `scheduled` handler) fails
+  closed when the provider/database/reconcile-minutes config is unavailable.
 - Fail-closed guarantees: no secret appears in API responses, error `detail`, logs, or
-  provider `repr`; there is no checkout call site and no outbound provider I/O in this slice
-  (no live charges). With `payments_enabled = 0`, guest orders still get
-  `payment_status = "not_required"` and no provider call happens. Real Stripe/tap-to-pay
-  adapters remain Phase 3 work (#280) and production stays fail-closed until one exists.
+  provider `repr`; there is no checkout/webhook call site and no live charges in this slice.
+  With `payments_enabled = 0`, guest orders still get `payment_status = "not_required"` and
+  no provider call happens. Production stays fail-closed (provider env unset) and real
+  Stripe/tap-to-pay routes remain later Phase 3 slices.
 
 ## Staff sessions (implemented)
 
