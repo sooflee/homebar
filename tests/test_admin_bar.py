@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from auth import SESSION_COOKIE, sign_session
 from local_db import LocalDatabase
 from main import create_app
-from payments import StubPaymentProvider, create_payment
+from payments import StubPaymentProvider, create_payment, menu_price_digest
 
 SECRET = "test-session-secret"
 SIGNUP = {
@@ -77,6 +77,18 @@ def _bar_row(db: LocalDatabase, bar_id: str) -> dict:
     return row
 
 
+def _admin_bar_expected(bar: dict, **overrides) -> dict:
+    return {
+        **bar,
+        "payments_configured": False,
+        "price_reentry_pending": False,
+        "price_reentry_at": None,
+        "menu_version": 0,
+        "menu_digest": menu_price_digest([]),
+        **overrides,
+    }
+
+
 class _ConflictingExecuteDatabase:
     """Wraps LocalDatabase and inserts a competing bar right before execute."""
 
@@ -105,14 +117,16 @@ def test_get_admin_bar_returns_session_bar_without_private_fields(
     signup, token = _signup(client)
     response = _get_bar(client, token)
     assert response.status_code == 200
-    assert response.json() == {**signup["bar"], "payments_configured": False}
+    assert response.json() == _admin_bar_expected(signup["bar"])
     assert set(response.json()) == {
         "id", "slug", "name", "tagline", "currency", "payments_enabled",
-        "price_exponent_mode", "payments_configured",
+        "price_exponent_mode", "payments_configured", "price_reentry_pending",
+        "price_reentry_at", "menu_version", "menu_digest",
     }
     assert "payments_configured" not in signup["bar"]
     assert isinstance(response.json()["payments_enabled"], bool)
     assert isinstance(response.json()["payments_configured"], bool)
+    assert menu_price_digest([]) == response.json()["menu_digest"]
     assert "password_hash" not in response.text
     assert signup["user"]["email"] not in response.text
 
@@ -174,10 +188,13 @@ def test_patch_bar_updates_fields_and_public_menu_reflects_slug_change(
     response = _patch_bar(client, token, {"name": "  New Bar  ", "tagline": "  Cocktails  ",
                                           "slug": "new-bar", "currency": " eur "})
     assert response.status_code == 200
-    assert response.json() == {"id": bar_id, "slug": "new-bar", "name": "New Bar",
-                               "tagline": "Cocktails", "currency": "EUR",
-                               "payments_enabled": False, "price_exponent_mode": "legacy_100",
-                               "payments_configured": False}
+    assert response.json() == _admin_bar_expected(
+        {
+            "id": bar_id, "slug": "new-bar", "name": "New Bar",
+            "tagline": "Cocktails", "currency": "EUR",
+            "payments_enabled": False, "price_exponent_mode": "legacy_100",
+        }
+    )
     row = _bar_row(db, bar_id)
     assert (row["name"], row["tagline"], row["slug"], row["currency"]) == (
         "New Bar", "Cocktails", "new-bar", "EUR"
@@ -198,15 +215,11 @@ def test_patch_bar_partial_update_and_ignores_uneditable_fields(
     initial, bar_id = signup["bar"], signup["bar"]["id"]
     partial = _patch_bar(client, token, {"tagline": "  Happy hour  "})
     assert partial.status_code == 200
-    assert partial.json() == {
-        **initial, "tagline": "Happy hour", "payments_configured": False
-    }
+    assert partial.json() == _admin_bar_expected(initial, tagline="Happy hour")
     assert _bar_row(db, bar_id)["name"] == "My Bar" and _bar_row(db, bar_id)["slug"] == "my-bar"
     ignored = _patch_bar(client, token, {"id": "hacked"})
     assert ignored.status_code == 200
-    assert ignored.json() == {
-        **initial, "tagline": "Happy hour", "payments_configured": False
-    }
+    assert ignored.json() == _admin_bar_expected(initial, tagline="Happy hour")
     gated = _patch_bar(client, token, {"id": "hacked", "payments_enabled": True})
     assert gated.status_code == 409
     assert gated.json() == {"detail": "Payments provider is not configured"}
@@ -214,14 +227,14 @@ def test_patch_bar_partial_update_and_ignores_uneditable_fields(
     assert row["id"] == bar_id and row["payments_enabled"] == 0 and row["name"] == "My Bar"
     before_empty = row["updated_at"]
     empty = _patch_bar(client, token, {})
-    assert empty.status_code == 200 and empty.json() == {
-        **initial, "tagline": "Happy hour", "payments_configured": False
-    }
+    assert empty.status_code == 200 and empty.json() == _admin_bar_expected(
+        initial, tagline="Happy hour"
+    )
     assert _bar_row(db, bar_id)["updated_at"] == before_empty
     own_slug = _patch_bar(client, token, {"slug": "my-bar"})
-    assert own_slug.status_code == 200 and own_slug.json() == {
-        **initial, "tagline": "Happy hour", "payments_configured": False
-    }
+    assert own_slug.status_code == 200 and own_slug.json() == _admin_bar_expected(
+        initial, tagline="Happy hour"
+    )
 
 
 BAD_NAME = "Bar name must be 1-80 characters"
@@ -291,9 +304,7 @@ def test_patch_bar_is_scoped_to_session_bar(client: TestClient, db: LocalDatabas
     assert response.status_code == 200
     assert _get_bar(client, token_a).json()["name"] == "A Updated"
     assert _get_bar(client, token_a).json()["slug"] == "bar-a"
-    assert _get_bar(client, token_b).json() == {
-        **signup_b["bar"], "payments_configured": False
-    }
+    assert _get_bar(client, token_b).json() == _admin_bar_expected(signup_b["bar"])
     assert _bar_row(db, signup_b["bar"]["id"])["name"] == "Bar B"
     assert client.get("/api/bars/bar-a").json()["bar"]["name"] == "A Updated"
     assert client.get("/api/bars/bar-b").json()["bar"]["name"] == "Bar B"
@@ -414,9 +425,9 @@ def test_admin_can_enable_and_disable_payments_with_local_stub_provider(
 
     enabled = _patch_bar(client, token, {"payments_enabled": True})
     assert enabled.status_code == 200
-    assert enabled.json() == {
-        **signup["bar"], "payments_enabled": True, "payments_configured": True
-    }
+    assert enabled.json() == _admin_bar_expected(
+        signup["bar"], payments_enabled=True, payments_configured=True
+    )
     row = _bar_row(db, bar_id)
     assert row["payments_enabled"] == 1
     assert row["updated_at"] != "2000-01-01T00:00:00Z"
@@ -427,9 +438,9 @@ def test_admin_can_enable_and_disable_payments_with_local_stub_provider(
 
     disabled = _patch_bar(client, token, {"payments_enabled": False})
     assert disabled.status_code == 200
-    assert disabled.json() == {
-        **signup["bar"], "payments_enabled": False, "payments_configured": True
-    }
+    assert disabled.json() == _admin_bar_expected(
+        signup["bar"], payments_enabled=False, payments_configured=True
+    )
     assert _bar_row(db, bar_id)["payments_enabled"] == 0
     assert client.get("/api/bars/my-bar").json()["bar"]["payments_enabled"] is False
 
@@ -634,6 +645,18 @@ def test_admin_bar_exposes_persisted_price_exponent_mode(
     patched = _patch_bar(client, token, {"tagline": "Updated"})
     assert patched.status_code == 200
     assert patched.json()["price_exponent_mode"] == "minor_units"
+
+
+@pytest.mark.parametrize("code", ["CHF", "BHD", "MGA", "ZZZ"])
+def test_patch_bar_rejects_unsupported_currency(
+    client: TestClient, db: LocalDatabase, code: str
+) -> None:
+    signup, token = _signup(client)
+    before = _bar_row(db, signup["bar"]["id"])
+    response = _patch_bar(client, token, {"currency": code})
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Unsupported currency"}
+    assert _bar_row(db, signup["bar"]["id"]) == before
 
 
 def test_admin_accepts_configured_stripe_provider_without_leaking_secrets(

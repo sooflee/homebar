@@ -88,45 +88,60 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   which exports a fixed non-production test `SESSION_SECRET` so auth calls work under
   Playwright; no production secret is committed.
 
-## Admin bar settings (implemented)
+## Admin bar settings (implemented, ADR 0025)
 
 - Endpoints: `GET /api/admin/bar` (200) and `PATCH /api/admin/bar` (200) return the session
-  bar as `{id, slug, name, tagline, currency, payments_enabled, payments_configured}`
-  (booleans), where `bar_json` provides the public/auth fields and the admin-only
-  `_admin_bar_json` helper in `src/routes_admin.py` adds the provider readiness flag.
-  Auth signup/login/me `bar_json` responses and public menu responses do **not** include
-  `payments_configured`. Both admin endpoints require an admin session cookie: missing,
-  tampered, expired, wrong-role, wrong-bar, or deleted-user sessions return 401
+  bar as `{id, slug, name, tagline, currency, payments_enabled, payments_configured,
+  price_exponent_mode, price_reentry_pending, price_reentry_at, menu_version, menu_digest}`.
+  `bar_json` provides public/auth fields; the admin-only `_admin_bar_json` helper in
+  `src/routes_admin.py` adds provider readiness, persisted price-exponent/reentry state, and
+  the canonical menu digest used to build reentry manifests. Auth signup/login/me and public
+  menu responses expose `price_exponent_mode` but not `payments_configured` or admin reentry
+  fields. Both admin endpoints require an admin session cookie: missing, tampered, expired,
+  wrong-role, wrong-bar, or deleted-user sessions return 401
   `{"detail": "Not authenticated"}`; unset `SESSION_SECRET` fails closed with 500
   `{"detail": "SESSION_SECRET is not configured"}`.
-- `PATCH` accepts any subset of `name`, `tagline`, `slug`, `currency`, and
-  `payments_enabled` (unknown fields such as `id` are ignored; `{}` returns the current bar
-  without a write; explicit `null` is 422). Validation runs before any write: `name` trimmed
-  1–80 chars; `tagline` trimmed ≤120 chars (empty allowed); `slug` trimmed via
-  `normalize_slug` (leading/trailing whitespace removed), reserved slugs → 422
-  `Slug is reserved`, otherwise `is_valid_slug` → 422 `Invalid slug`; `currency` trimmed
-  and uppercased to 3 uppercase letters (`" eur "` → `"EUR"`); strings must be UTF-8
-  encodable. `payments_enabled` must be a JSON boolean (`isinstance(value, bool)`);
-  otherwise 422 `{"detail": "Payments enabled must be a boolean"}` and nothing is written.
-  Enabling (`true`) when no provider is configured returns 409
-  `{"detail": "Payments provider is not configured"}` and writes nothing (including other
-  valid fields in the same request); disabling (`false`) is always allowed. The gated
-  `UPDATE bars SET name = ?, tagline = ?, slug = ?, currency = ?, payments_enabled = ?,
-  updated_at = ? WHERE id = ?` is scoped to the session `bar_id` and stores `0`/`1` with a
-  refreshed UTC `updated_at`.
-- Slug uniqueness excludes the caller's own bar: a slug owned by another bar returns 409
-  `{"detail": "Slug is already taken"}` without writing (including a concurrent takeover
-  race during the `UPDATE`, detected by re-querying). Public menu lookups by slug reflect
-  the new name/tagline/currency/payments flag, and the old slug returns 404.
+- `PATCH /api/admin/bar` accepts any subset of `name`, `tagline`, `slug`, `currency`, and
+  `payments_enabled` (unknown fields such as `id` or `confirm_price_reentry` are ignored;
+  `{}` returns the current bar without a write; explicit `null` is 422). Validation runs
+  before any write: `name` trimmed 1–80 chars; `tagline` trimmed ≤120 chars (empty allowed);
+  `slug` trimmed via `normalize_slug` (reserved slugs → 422 `Slug is reserved`, invalid →
+  422 `Invalid slug`); `currency` trimmed/uppercased to 3 letters and must be in the ADR 0025
+  allowlist (`JPY`/`KRW` zero-decimal; `USD`/`EUR`/`GBP`/`CAD`/`AUD`/`NZD` two-decimal;
+  others → 422 `Unsupported currency`); strings must be UTF-8 encodable.
+  `payments_enabled` must be a JSON boolean (422 otherwise). Enabling (`true`) requires a
+  configured provider (else 409 `Payments provider is not configured`), rejects a pending
+  reentry or zero-decimal bar not on `minor_units` (409 `Price re-entry is required before
+  enabling payments`), and rejects unsupported stored currencies (422). A cross-exponent
+  currency change while `payments_enabled = 1` returns 409; while disabled it atomically
+  resets `price_exponent_mode = 'legacy_100'` and sets `price_reentry_pending = 1`.
+  Disabling (`false`) is always allowed.
+- Writes are **partial and guarded**: only supplied fields plus `updated_at` are updated.
+  State-dependent writes (`currency`/`payments_enabled`, plus enabling) include snapshot
+  guards on `currency`/`payments_enabled` (and `price_exponent_mode`/
+  `price_reentry_pending` for enable); if a concurrent change makes the guarded `UPDATE`
+  match 0 rows the endpoint returns 409 `Bar was modified concurrently; refresh and retry`
+  with no write. After a successful update the bar row is re-fetched so the response returns
+  committed state, not the pre-update snapshot. Slug uniqueness excludes the caller's own bar
+  (concurrent takeover returns 409 `Slug is already taken`). Public menu lookups by slug
+  reflect the new name/tagline/currency/payments flag, and the old slug returns 404.
+- `POST /api/admin/bar/price-reentry` (admin-only, body dependency `reject_non_utf8_json`)
+  accepts `{currency, base_menu_version, base_menu_digest, prices: [{drink_id, price_cents}]}`
+  and enforces the ADR 0025 full-menu manifest contract: supported target currency,
+  cross-exponent change rejected while payments are enabled, current `menu_version`/digest
+  match, exact coverage of every bar drink once (409/422 with no writes on stale/incomplete/
+  foreign/duplicate input), one atomic batch updating `drinks.price_cents` (menu triggers
+  bump `menu_version`), setting `currency`/`price_exponent_mode = 'minor_units'`/
+  `price_reentry_pending = 0`/`price_reentry_at`, and inserting a `price_reentry_events`
+  audit row with submitted-price SHA-256 digest.
 - UI (issue #37): auto-routed `frontend/src/pages/AdminSettingsPage.tsx` (`/admin/settings`,
   styles in `AdminSettingsPage.css`, linked from `/admin`) fetches `GET /api/admin/bar` on
   mount (401 → `/login?next=%2Fadmin%2Fsettings`, other errors show `role="alert"` + Retry),
   submits all four fields (trimming the slug so the saved value matches the previewed guest
   link) via `PATCH /api/admin/bar`, renders server `detail` errors inline in `role="alert"`
-  (including 409 slug conflicts) while preserving typed values, and updates the displayed
-  guest link `/b/<slug>` after a saved slug change. Covered by
-  `frontend/e2e/admin-settings.spec.ts`. A dedicated payments toggle UI (with
-  confirmation/warning copy) is deferred to a follow-up issue.
+  (including 409 slug/concurrency conflicts) while preserving typed values, and updates the
+  displayed guest link `/b/<slug>` after a saved slug change. Covered by
+  `frontend/e2e/admin-settings.spec.ts`. The payment-review UI is under issue #339.
 
 ## Admin payment reviews (issue #335)
 

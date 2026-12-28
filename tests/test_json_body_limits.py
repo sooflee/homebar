@@ -45,11 +45,13 @@ AUTHENTICATED_STAFF_JSON_ROUTES = [
 
 AUTHENTICATED_ADMIN_JSON_ROUTES = [
     ("PATCH", "/api/admin/bar"),
+    ("POST", "/api/admin/bar/price-reentry"),
     ("POST", "/api/admin/shift-codes"),
 ]
 
 NEWLY_GUARDED_JSON_ROUTES = [
     ("PATCH", "/api/admin/bar"),
+    ("POST", "/api/admin/bar/price-reentry"),
     ("POST", "/api/admin/shift-codes"),
     ("POST", "/api/staff/menu/categories"),
     ("PATCH", "/api/staff/menu/categories/cat-1"),
