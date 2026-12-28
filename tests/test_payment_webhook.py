@@ -121,6 +121,7 @@ def test_missing_or_malformed_signature_header_fails() -> None:
         b"t=1,v1=00",
         "not-a-header",
         "t=abc,v1=" + digest,
+        "t=" + "9" * 5000 + ",v1=" + digest,
         "t=+1700000000,v1=" + digest,
         "t=1700000000.0,v1=" + digest,
         "v1=" + digest,

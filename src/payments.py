@@ -40,8 +40,10 @@ class StripeWebhookConfigError(RuntimeError):
     """Missing or blank Stripe webhook signing secret."""
 
 
-def _is_ascii_digits(value: str) -> bool:
-    return bool(value) and value.isascii() and value.isdigit()
+def _is_ascii_digits(value: str, *, max_len: int | None = None) -> bool:
+    if not value or not value.isascii() or not value.isdigit():
+        return False
+    return max_len is None or len(value) <= max_len
 
 
 def _is_hex_digest(value: str) -> bool:
@@ -64,7 +66,7 @@ def _parse_signature_header(signature_header: object) -> tuple[int, list[str]]:
         if not key or not value:
             raise StripeWebhookError("Invalid Stripe signature header")
         if key == "t":
-            if timestamp is not None or not _is_ascii_digits(value):
+            if timestamp is not None or not _is_ascii_digits(value, max_len=12):
                 raise StripeWebhookError("Invalid Stripe signature header")
             timestamp = int(value)
         elif key == "v1":
