@@ -420,8 +420,9 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   (`completed` with `payment_status = 'paid'` or `async_payment_succeeded`) the mismatch is
   recorded in `payment_webhook_events` with `outcome = 'needs_review'` (funds may have been captured
   and must not be hidden as `ignored`). For non-success/ignored events a mismatch is
-  recorded with `outcome = 'ignored'`. The only allowed outcomes are
-  `processed|ignored|needs_review`.
+  recorded with `outcome = 'ignored'`. Final allowed outcomes are
+  `processed|ignored|needs_review`; `received` is the internal pending state used by the
+  retry-safe webhook protocol until the final outcome is persisted.
 - `price_cents` / `total_cents` are smallest-currency-unit integers:
   - 2-decimal currency: `1200` = $12.00; Stripe `unit_amount`/`amount` = `total_cents`.
   - Zero-decimal currency (e.g. JPY, KRW): `500` = ¥500; Stripe `unit_amount`/`amount` =
