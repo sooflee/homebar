@@ -17,8 +17,10 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   `POST /api/auth/logout` (204, idempotent), `GET /api/auth/me` (200/401). Success responses
   are `{user, bar}` (never `password_hash`); errors use `{"detail": ...}`.
 - Cookie: `homebar_admin`, `HttpOnly`, `SameSite=lax`, `Path=/`, `Max-Age=604800` (7 days),
-  and `Secure` when the request scheme is `https`. Logout clears it with `Max-Age=0` and the
-  same attributes (does not require `SESSION_SECRET`).
+  and `Secure` when the request scheme is `https`. Successful signup/login also clear any
+  stale `homebar_staff` cookie (`Max-Age=0`, same attributes) via `clear_cookie` in
+  `src/auth.py`. Logout clears both `homebar_admin` and `homebar_staff` with `Max-Age=0` and
+  the same attributes (does not require `SESSION_SECRET`, idempotent).
 - Token: `<base64url(payload)>.<base64url(HMAC-SHA256(payload_b64, SESSION_SECRET))>`, both
   unpadded; payload is compact sorted-key JSON `{sub, bar_id, role, iat, exp}` with
   `role = "admin"` and a 7-day expiry. `verify_session` rejects malformed (including
@@ -169,12 +171,18 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - `verify_session` accepts `role` in `admin|bartender|server` (`admin` requires string `sub`;
   staff roles require string `shift_code_id`); `load_admin_session` still rejects any
   non-admin role.
-- `load_staff_session` validates the staff cookie, then loads the `shift_codes` row by
-  `id = shift_code_id AND bar_id` and rejects missing rows, revoked codes, role mismatches, or
-  expired codes (`expires_at <= now`). Revoking or expiring a code therefore invalidates
-  existing staff sessions. If there is no valid staff cookie it falls back to
-  `load_admin_session` and returns `{bar_id, role: "admin", shift_code_id: None, label: ""}`
-  so admins retain staff capabilities.
+- Successful `POST /api/staff/session` sets `homebar_staff` and also clears any stale
+  `homebar_admin` cookie (`Max-Age=0`, same attributes) via `clear_cookie`, keeping the two
+  session cookies mutually exclusive. Failed staff sign-in emits no `Set-Cookie` headers;
+  `DELETE /api/staff/session` clears only `homebar_staff` (unchanged).
+- `load_staff_session` checks `load_admin_session` **first**: when both cookies are sent, a
+  valid admin session wins and returns `{bar_id, role: "admin", shift_code_id: None, label:
+  ""}` without consulting `homebar_staff`, so a stale staff cookie for another bar cannot
+  shadow the host's own bar. Requests without an admin cookie add no extra DB query (the
+  admin loader returns early). Otherwise it validates the staff cookie, then loads the
+  `shift_codes` row by `id = shift_code_id AND bar_id` and rejects missing rows, revoked
+  codes, role mismatches, or expired codes (`expires_at <= now`). Revoking or expiring a
+  code therefore invalidates existing staff sessions.
 - Guards for downstream staff endpoints: `require_staff_session` (401 `Not authenticated`) and
   `require_staff_roles(*roles)` (403 `Insufficient role`; role `admin` bypasses the role
   restriction).
