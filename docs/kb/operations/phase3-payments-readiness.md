@@ -42,10 +42,10 @@ Every dependency must be closed (merged and verified) before go-live gates can b
   events. Record sanitized evidence in an issue comment covering **signature** verification
   and **replay/idempotency** outcome, with no secrets or PII.
 - [ ] **Kill-switch rehearsal:** rehearse both levers: (a) admin `payments_enabled = 0`
-  hides pay UI and stops provider calls, keeping `not_required` orders and golden path +
-  #287 flag-off regression green; (b) set `PAYMENTS_KILL_SWITCH=1` and confirm new checkout
-  sessions and payments-enabled order creation return 503 while webhooks still reconcile
-  existing payments. Record both results.
+  hides pay UI and stops provider calls, keeping `not_required` orders and both
+  `frontend/e2e/golden-path.spec.ts` + #287 flag-off regression green; (b) set
+  `PAYMENTS_KILL_SWITCH=1` and confirm new checkout sessions and payments-enabled order
+  creation return 503 while webhooks still reconcile existing payments. Record both results.
 - [ ] **Automated + security gates:** `make check`, the e2e suite including #287's payment
   e2e and `frontend/e2e/accessibility.spec.ts`, and the security scans
   (`.github/workflows/security.yml`: Bandit + npm audit) pass. Confirm no secrets/PII in
