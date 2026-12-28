@@ -2,7 +2,7 @@
 
 **Status:** Current
 
-Every PR must show it moves Homebar toward its goals (`docs/GOALS.md`) and respects the
+Every PR must show it moves Opentap toward its goals (`docs/GOALS.md`) and respects the
 knowledge graph (`docs/kb/graph.json`). If it does not — or the goal is missing/ambiguous — a
 human must confirm the goal before the PR can proceed.
 
@@ -10,7 +10,7 @@ human must confirm the goal before the PR can proceed.
 
 - `.github/workflows/alignment.yml` — on every `pull_request` (`opened`, `synchronize`,
   `reopened`, `ready_for_review`, `edited`) and via **workflow_dispatch** with `pr_number`
-  (e.g. `gh workflow run alignment.yml -R sooflee/homebar -f pr_number=14`).
+  (e.g. `gh workflow run alignment.yml -R sooflee/opentap -f pr_number=14`).
 - `build.yml` — after the agent PR is opened, a "Goal alignment check" step runs the same
   script on the new PR (because `GITHUB_TOKEN`-created PRs do not trigger `pull_request`
   workflows). Misalignment fails the build job and adds `agent:needs-human` to the issue.
@@ -60,7 +60,7 @@ human must confirm the goal before the PR can proceed.
    existing goal, decline, or decide the goal is changing).
 2. Then:
    - **Existing goal stands / PR is fine** → re-run `alignment.yml` for that PR
-     (`gh workflow run alignment.yml -R sooflee/homebar -f pr_number=<N>`); it re-reviews with
+     (`gh workflow run alignment.yml -R sooflee/opentap -f pr_number=<N>`); it re-reviews with
      the human context and, if aligned, flips to `goal:aligned`. (If the agent still hesitates,
      the human may say so in the PR; re-runs read the latest PR comments.)
    - **Goal is changing** → a human updates `docs/GOALS.md` and goal nodes/edges in

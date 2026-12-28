@@ -15,7 +15,7 @@ waiting for the page heading / key content. One test per surface:
 
 | Surface | Path / setup |
 |---|---|
-| Landing | `/` — heading `Homebar` + `Open menu` button (no health-status copy) |
+| Landing | `/` — heading `Opentap` + `Open menu` button (no health-status copy) |
 | Guest menu + open cart dialog | `/b/demo-bar` — add Negroni, open `Cart (1)`, analyze menu and dialog |
 | My orders | `/b/demo-bar/orders` — `localStorage.homebar_guest_token = 'demo-guest-token'`, seeded orders visible |
 | Staff login | `/staff` — heading `Staff sign in` |
@@ -67,16 +67,16 @@ Behaviour is covered by Vitest (`frontend/src/test/FeedbackForm.test.tsx`,
 
 ## Document titles (WCAG 2.4.2)
 
-Every routed page sets a page-specific `document.title` of the form `"<Page> — Homebar"`
+Every routed page sets a page-specific `document.title` of the form `"<Page> — Opentap"`
 (em dash, spaces) through the shared `frontend/src/usePageTitle.ts` helpers
 (`formatPageTitle(page)` and `usePageTitle(page)`), so tabs, browser history, and screen-reader
-page-load announcements distinguish screens instead of all reading the static `Homebar`
+page-load announcements distinguish screens instead of all reading the static `Opentap`
 fallback in `frontend/index.html`. The hook (not a route list) sets the title from each
 component's state:
 
-- Landing `/`: `Home bar ordering — Homebar`.
+- Landing `/`: `Restaurant ordering — Opentap`.
 - Guest menu `/b/:slug`: `Loading menu` / `Bar not found` / `Could not load menu` /
-  `<bar name> menu` (e.g. `The Home Bar menu — Homebar`).
+  `<bar name> menu` (e.g. `The Home Bar menu — Opentap`).
 - My orders `/b/:slug/orders`: `Loading orders` / `Bar not found` / `Could not load orders` /
   `Your orders`.
 - Staff: `/staff` `Staff sign in`, `/staff/queue` `Order queue` (or `Staff sign in required`
@@ -87,7 +87,7 @@ component's state:
 - Fallbacks: unmatched routes `Page not found`; `ErrorBoundary` recovery screen
   `Something went wrong` (set via `formatPageTitle` in `componentDidCatch`).
 
-The static `<title>Homebar</title>` in `index.html` stays as the initial fallback before React
+The static `<title>Opentap</title>` in `index.html` stays as the initial fallback before React
 mounts. Covered by `frontend/src/test/pageTitles.test.tsx`,
 `frontend/src/test/ErrorBoundary.test.tsx`, and `frontend/e2e/page-titles.spec.ts` (plus the
 title assertion in `frontend/e2e/error-boundary.spec.ts`).

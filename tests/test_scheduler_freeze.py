@@ -22,7 +22,7 @@ def _load() -> ModuleType:
 def test_scheduler_pauses_when_ops_freeze_issue_is_open(
     monkeypatch: Any, capsys: Any
 ) -> None:
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     scheduler = _load()
     freeze_calls: list[tuple[str, ...]] = []
     mutations: list[tuple[str, ...]] = []
@@ -34,7 +34,7 @@ def test_scheduler_pauses_when_ops_freeze_issue_is_open(
                 {
                     "number": 77,
                     "title": "[ops] Actions budget guard — builds paused",
-                    "url": "https://github.com/sooflee/homebar/issues/77",
+                    "url": "https://github.com/sooflee/opentap/issues/77",
                 }
             ]
         raise AssertionError(f"scheduler should stop after freeze check, got {args}")
@@ -62,7 +62,7 @@ def test_scheduler_pauses_when_ops_freeze_issue_is_open(
 
 
 def test_scheduler_pause_is_respected_in_dry_run(monkeypatch: Any, capsys: Any) -> None:
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     scheduler = _load()
     mutations: list[tuple[str, ...]] = []
 
@@ -87,7 +87,7 @@ def test_scheduler_pause_is_respected_in_dry_run(monkeypatch: Any, capsys: Any) 
 def test_scheduler_normal_path_still_dispatches_when_no_freeze(
     monkeypatch: Any, capsys: Any
 ) -> None:
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     scheduler = _load()
     spec_comment = "<!-- homebar-agent:spec -->\n- Touches: `src/menu.py`"
     open_issue = {

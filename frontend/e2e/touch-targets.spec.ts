@@ -189,7 +189,7 @@ test('touch targets: staff sign-in links are at least 44x44 at 390 and 320', asy
     await page.setViewportSize(viewport)
     await page.goto('/staff')
     await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible()
-    await expectMinTarget(page, page.getByRole('link', { name: 'Back to Homebar' }))
+    await expectMinTarget(page, page.getByRole('link', { name: 'Back to Opentap' }))
     await expectMinTarget(page, page.getByRole('link', { name: 'Host log in' }))
     const fitsViewport = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,

@@ -56,7 +56,7 @@ unless its linked PR is recoverable and open.
 ## Manual use
 
 ```sh
-gh workflow run recover.yml -R sooflee/homebar
+gh workflow run recover.yml -R sooflee/opentap
 python3 .github/scripts/recover_stale.py --dry-run   # local/preview with GH_TOKEN set
 ```
 

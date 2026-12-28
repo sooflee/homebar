@@ -109,13 +109,13 @@ def test_graph_tracks_phase3_issue_dependencies_and_goals() -> None:
     main = nodes["issue:288"]
     assert main["label"] == "Phase 3 production readiness and exit review (guest payments)"
     assert main["status"] == "in_progress"
-    assert main["url"] == "https://github.com/sooflee/homebar/issues/288"
+    assert main["url"] == "https://github.com/sooflee/opentap/issues/288"
     assert main["doc"] == "docs/kb/operations/phase3-payments-readiness.md"
 
     for issue in range(280, 288):
         node = nodes[f"issue:{issue}"]
         assert node["status"] == ("done" if issue == 280 else "open")
-        assert node["url"] == f"https://github.com/sooflee/homebar/issues/{issue}"
+        assert node["url"] == f"https://github.com/sooflee/opentap/issues/{issue}"
         assert node["label"]
         assert ("issue:288", f"issue:{issue}", "depends_on") in edges
 

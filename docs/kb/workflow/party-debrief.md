@@ -2,7 +2,7 @@
 
 **Status:** Current
 
-After a real Homebar party, the host fills a short Markdown debrief and converts it into a
+After a real Opentap party, the host fills a short Markdown debrief and converts it into a
 dated `docs/inbox/` note. The Idea Scout reads `docs/inbox/` on its next run, so real-party
 friction flows into the idea → spec → issue loop (G8, G1).
 

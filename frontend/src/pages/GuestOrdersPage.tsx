@@ -304,7 +304,7 @@ export default function GuestOrdersPage() {
         <h1>Bar not found</h1>
         <p>
           We couldn&apos;t find a bar at this link. Check the link for typos, or use{' '}
-          <Link to="/">Back to Homebar</Link>.
+          <Link to="/">Back to Opentap</Link>.
         </p>
       </main>
     )
@@ -315,7 +315,7 @@ export default function GuestOrdersPage() {
         <h1>Could not load orders</h1>
         <p>
           Something went wrong while loading your orders. Please try again later, or{' '}
-          <Link to="/">Back to Homebar</Link>.
+          <Link to="/">Back to Opentap</Link>.
         </p>
         <button
           type="button"

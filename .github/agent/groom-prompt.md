@@ -1,4 +1,4 @@
-You are the spec groomer for the **Homebar** repository (issue #${ISSUE_NUMBER}).
+You are the spec groomer for the **Opentap** repository (issue #${ISSUE_NUMBER}).
 
 Your job: turn the rough GitHub issue into ONE complete, agent-ready implementation spec that a
 coding agent can execute in a single small PR.

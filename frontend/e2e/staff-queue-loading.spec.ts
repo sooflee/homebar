@@ -29,7 +29,7 @@ test('signed-out queue shows an auth-neutral checking state with a sign-in link'
   await expect(
     page.getByRole('heading', { level: 1, name: 'Checking sign-in…' }),
   ).toBeVisible()
-  await expect(page).toHaveTitle('Checking sign-in — Homebar')
+  await expect(page).toHaveTitle('Checking sign-in — Opentap')
   await expect(page.getByText('Loading queue…')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Order queue' })).toHaveCount(0)
   const link = page.getByRole('link', { name: 'Staff sign in' })
@@ -79,7 +79,7 @@ test('stalled sign-in check falls back to the retry error state', async ({ page 
   await page.clock.fastForward(10_000)
 
   await expect(page.getByRole('heading', { level: 1, name: 'Order queue' })).toBeVisible()
-  await expect(page).toHaveTitle('Order queue — Homebar')
+  await expect(page).toHaveTitle('Order queue — Opentap')
   await expect(page.getByRole('alert')).toHaveText('Could not load queue')
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
   await expect(page.getByText('Loading queue…')).toHaveCount(0)

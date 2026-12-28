@@ -85,7 +85,7 @@ never run with a GitHub token (same boundary as #161):
 Manual retry / override after a human looks:
 
 ```sh
-gh workflow run fix.yml -R sooflee/homebar -f pr_number=22 -f force=true
+gh workflow run fix.yml -R sooflee/opentap -f pr_number=22 -f force=true
 ```
 
 ## Labels & signals

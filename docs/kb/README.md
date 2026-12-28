@@ -1,6 +1,6 @@
-# Homebar knowledge base
+# Opentap knowledge base
 
-Start here when you need to understand how Homebar is built, operated, or shipped — whether
+Start here when you need to understand how Opentap is built, operated, or shipped — whether
 you are a human or a coding agent. This folder is the organized map; the canonical documents
 it points to stay where they are.
 
@@ -10,7 +10,7 @@ it points to stay where they are.
 |---|---|---|
 | Goals | [`docs/GOALS.md`](../GOALS.md) + [goals-and-graph.md](goals-and-graph.md) | Human-owned goals (G1–G8), phases, Phase 2 definition of done, non-goals; how the knowledge graph connects them |
 | Goals | [graph.json](graph.json) | Machine-readable knowledge graph (nodes/edges) validated by `scripts/check_graph.py` |
-| Product | [product/overview.md](product/overview.md) | What Homebar is, roles, core flows, payments-later status |
+| Product | [product/overview.md](product/overview.md) | What Opentap is, roles, core flows, payments-later status |
 | Product | [product/glossary.md](product/glossary.md) | Shared terms (bar, slug, guest token, shift code, spec, lane, repro gate, …) |
 | Architecture | [architecture/system-overview.md](architecture/system-overview.md) | Pages → Functions → Worker → D1 topology, repo layout |
 | Architecture | [architecture/data-model.md](architecture/data-model.md) | Tables, conventions, migrations |

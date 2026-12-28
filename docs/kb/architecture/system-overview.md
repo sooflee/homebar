@@ -2,7 +2,7 @@
 
 **Status:** Current
 
-Homebar is two Cloudflare pieces behind one public origin, plus a local-dev setup that runs
+Opentap is two Cloudflare pieces behind one public origin, plus a local-dev setup that runs
 the same FastAPI app on SQLite.
 
 ```text

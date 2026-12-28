@@ -4,7 +4,7 @@
 
 ## Context
 
-Homebar needs a public HTTPS origin for guest QR codes, a Python FastAPI backend, a SQLite-
+Opentap needs a public HTTPS origin for guest QR codes, a Python FastAPI backend, a SQLite-
 compatible database, and minimal ops. The owner already uses Cloudflare. A single Worker with
 static assets works, but the requested public URL style is a `*.pages.dev` domain.
 

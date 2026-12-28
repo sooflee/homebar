@@ -1,5 +1,5 @@
 name: Rough idea
-description: A rough idea for Homebar. Add the `groom` label (or run the Groom spec workflow) to have the spec agent turn it into an agent-ready spec.
+description: A rough idea for Opentap. Add the `groom` label (or run the Groom spec workflow) to have the spec agent turn it into an agent-ready spec.
 title: "[idea] "
 labels: ["idea"]
 assignees: ["sooflee"]
@@ -11,7 +11,7 @@ body:
     id: idea
     attributes:
       label: The idea
-      description: What do you want Homebar to do, and why?
+      description: What do you want Opentap to do, and why?
     validations:
       required: true
   - type: textarea

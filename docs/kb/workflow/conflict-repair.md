@@ -44,8 +44,8 @@ instead of leaving the PR blocked until a human rebases it.
 ## Manual use / retry
 
 ```sh
-gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=57
-gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=57 -f force=false  # opt out of force
+gh workflow run conflict-repair.yml -R sooflee/opentap -f pr_number=57
+gh workflow run conflict-repair.yml -R sooflee/opentap -f pr_number=57 -f force=false  # opt out of force
 ```
 
 Agent role variables: `AGENT_CONFLICT` / `AGENT_MODEL_CONFLICT` (fallback `AGENT_FIX` /

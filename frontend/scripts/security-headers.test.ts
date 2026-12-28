@@ -89,7 +89,7 @@ describe('Pages SPA fallback function', () => {
 
   it('hardens the index.html SPA fallback response', async () => {
     const assetsFetch = vi.fn(
-      async () => new Response('<html><body>Homebar</body></html>', {
+      async () => new Response('<html><body>Opentap</body></html>', {
         status: 200,
         headers: { 'Content-Type': 'text/html' },
       }),
@@ -104,7 +104,7 @@ describe('Pages SPA fallback function', () => {
 
     expect(assetsFetch).toHaveBeenCalledTimes(1)
     expect(response.status).toBe(200)
-    expect(await response.text()).toContain('Homebar')
+    expect(await response.text()).toContain('Opentap')
     expect(response.headers.get('Content-Type')).toBe('text/html')
     expectSecurityHeaders(response.headers)
   })

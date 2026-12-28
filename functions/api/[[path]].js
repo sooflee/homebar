@@ -1,4 +1,4 @@
-// Pages Function: proxy /api/* to the Homebar FastAPI Worker so the whole app is served
+// Pages Function: proxy /api/* to the Opentap FastAPI Worker so the whole app is served
 // from one origin (https://homebar-8d5.pages.dev). FastAPI + D1 stay on the Worker.
 import { withSecurityHeaders } from '../_lib/security-headers.js'
 

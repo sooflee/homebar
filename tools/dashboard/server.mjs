@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Homebar local agent operations dashboard.
+// Opentap local agent operations dashboard.
 //
 // A zero-dependency local server (binds 127.0.0.1 only) that aggregates live GitHub state via
 // the `gh` CLI (your existing login), production health, and local repo config
@@ -23,7 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..', '..')
 const PORT = Number(process.env.DASHBOARD_PORT || 4310)
 const HOST = '127.0.0.1'
-const REPO = process.env.DASHBOARD_REPO || 'sooflee/homebar'
+const REPO = process.env.DASHBOARD_REPO || 'sooflee/opentap'
 const CACHE_TTL_MS = 4000
 const AUX_TTL_MS = 30_000
 const LIVE_BASE_URL = process.env.LIVE_BASE_URL || 'https://homebar-8d5.pages.dev'
@@ -92,7 +92,7 @@ async function fetchProductionHealth() {
     const timer = setTimeout(() => controller.abort(), 6000)
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Homebar-Agent-Ops/1.0 (+https://github.com/sooflee/homebar)' },
+      headers: { 'User-Agent': 'Opentap-Agent-Ops/1.0 (+https://github.com/sooflee/opentap)' },
     })
     clearTimeout(timer)
     const body = await response.json().catch(() => null)

@@ -101,7 +101,7 @@ def test_fetch_open_backlog_unwraps_paginated_pages_and_skips_prs() -> None:
     import unittest.mock
 
     with unittest.mock.patch.object(bq.subprocess, "run", fake_run):
-        issues = bq.fetch_open_backlog("sooflee/homebar")
+        issues = bq.fetch_open_backlog("sooflee/opentap")
     assert [item["number"] for item in issues] == [1, 3]
     assert issues[0]["state"] == "OPEN"
     assert "--paginate" in calls[0] and "--slurp" in calls[0]

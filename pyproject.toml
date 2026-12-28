@@ -1,7 +1,7 @@
 [project]
 name = "homebar"
 version = "0.1.0"
-description = "Homebar: online drink ordering for home bars."
+description = "Opentap: online drink ordering for home bars."
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115",

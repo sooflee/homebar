@@ -1,4 +1,4 @@
-"""Validate docs/kb/graph.json (the Homebar knowledge graph).
+"""Validate docs/kb/graph.json (the Opentap knowledge graph).
 
 Checks (offline, fast):
 - JSON structure, unique node ids of the form ``type:slug``, allowed node types;
@@ -45,7 +45,7 @@ ALLOWED_RELS = {
     "depends_on",
 }
 ID_RE = re.compile(r"^[a-z]+:[a-z0-9][a-z0-9-]*$")
-ISSUE_URL_RE = re.compile(r"^https://github\.com/sooflee/homebar/issues/\d+$")
+ISSUE_URL_RE = re.compile(r"^https://github\.com/sooflee/opentap/issues/\d+$")
 
 
 def validate(graph: dict, goals_text: str, root: Path = ROOT) -> list[str]:

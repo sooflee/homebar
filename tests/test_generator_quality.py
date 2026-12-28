@@ -84,7 +84,7 @@ def _run(
             "AGENT": "claude",
             "ANTHROPIC_API_KEY": "dummy",
             "GH_TOKEN": "dummy",
-            "GITHUB_REPOSITORY": "sooflee/homebar",
+            "GITHUB_REPOSITORY": "sooflee/opentap",
             "ISSUE_ASSIGNEE": "sooflee",
             "GH_LOG": str(tmp_path / "gh.log"),
             "EXISTING_FILE": str(existing_file),

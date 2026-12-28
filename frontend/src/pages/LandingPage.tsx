@@ -23,7 +23,7 @@ function normalizeSlug(value: string): string {
 }
 
 export default function LandingPage() {
-  usePageTitle('Home bar ordering')
+  usePageTitle('Restaurant ordering')
   const navigate = useNavigate()
   const [error, setError] = useState(false)
   const [slug, setSlug] = useState('')
@@ -45,18 +45,18 @@ export default function LandingPage() {
 
   return (
     <main className="landing">
-      <p className="kicker">Home bar ordering</p>
-      <h1>Homebar</h1>
+      <p className="kicker">Restaurant ordering</p>
+      <h1>Opentap</h1>
       <p className="lede">
-        Scan, order, sip. Guests order drinks from their phone; the bartender runs the
-        queue and keeps the menu current.
+        Scan, order, enjoy. Guests order food and drinks from their phone; the team runs
+        the queue and keeps the menu current.
       </p>
       <form className="guest-entry" onSubmit={handleSubmit}>
         <p className="guest-entry-copy">
-          Have a link or QR code from your host? Paste the bar link or enter its slug to
-          open the menu.
+          Have a link or QR code from your restaurant? Paste the restaurant link or enter
+          its slug to open the menu.
         </p>
-        <label htmlFor="bar-slug">Bar link or slug</label>
+        <label htmlFor="bar-slug">Restaurant link or slug</label>
         <input
           id="bar-slug"
           type="text"
@@ -75,7 +75,7 @@ export default function LandingPage() {
       </form>
       {error && (
         <p className="status" role="status">
-          We can't reach the bar service right now. Try again in a moment.
+          We can't reach the restaurant service right now. Try again in a moment.
         </p>
       )}
       <nav className="host-links" aria-label="Get started">

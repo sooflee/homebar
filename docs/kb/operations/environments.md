@@ -10,7 +10,7 @@
 | API Worker (upstream behind `/api` proxy) | https://homebar.priceguess.workers.dev |
 | API health check | https://homebar-8d5.pages.dev/api/health |
 | API docs (FastAPI Swagger) | local dev only: `/api/docs` + `/api/openapi.json` | enabled only when `HOMEBAR_LOCAL_DB` is set; 404 in production |
-| Repo | https://github.com/sooflee/homebar (public) |
+| Repo | https://github.com/sooflee/opentap (public) |
 
 ## Cloudflare resources
 
@@ -75,7 +75,7 @@ Repo secrets / variables:
 PRs opened by `github-actions[bot]` (GITHUB_TOKEN) have their `pull_request` runs (CI, Review,
 Goal alignment) held with conclusion `action_required` until a writer approves them (PR
 Checks tab → **Approve and run workflows**, or
-`gh api --method POST repos/sooflee/homebar/actions/runs/<id>/approve`). The build workflow's
+`gh api --method POST repos/sooflee/opentap/actions/runs/<id>/approve`). The build workflow's
 own gates (make check, repro gate, e2e, review loop, alignment) still ran before the PR was
 opened. Permanent fix: set the `AGENT_PUSH_TOKEN` secret; `open-pr.sh` then pushes/opens PRs
 as that token's identity and the runs start automatically.
@@ -164,7 +164,7 @@ as that token's identity and the runs start automatically.
 - Scheduler labels: `priority:p0`, `priority:p1` (optional), `agent:queued`, `blocked:conflict`
   (scheduler-managed); config `docs/kb/concurrency.json` (`wip_limit` 5, `groom_wip_limit` 3,
   `spec_review_buffer` 5, `serialize_paths`, `hot_path_groups`, 
-  `shared_overlap_paths`). Dry-run: `GITHUB_REPOSITORY=sooflee/homebar python3
+  `shared_overlap_paths`). Dry-run: `GITHUB_REPOSITORY=sooflee/opentap python3
   .github/scripts/scheduler.py --dry-run`.
 
 ## Local environment
