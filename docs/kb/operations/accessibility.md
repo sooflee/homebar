@@ -269,13 +269,13 @@ cd frontend && npx playwright test e2e/admin-qr.spec.ts         # QR role/label 
 
 ## CI wiring
 
-The CI `e2e` job runs `npm run test:e2e` and `npm run test:e2e:webkit`, so the gate runs in
-CI on both browsers:
+CI runs two parallel jobs: `e2e` runs `npm run test:e2e` (Chromium + performance budgets),
+and `e2e-webkit` runs `npm run test:e2e:webkit`, so the gate runs in CI on both browsers:
 
 - **Chromium:** `frontend/playwright.config.ts` uses `testDir: './e2e'`, so the gate runs
   automatically in the `mobile-chromium` project.
 - **WebKit:** `frontend/playwright.webkit.config.ts` matches
-  `/(golden-path|accessibility|touch-targets|dialog-a11y)\.spec\.ts$/`, so the `mobile-webkit`
+  `/(golden-path|accessibility|touch-targets|dialog-a11y|payment-display)\.spec\.ts$/`, so the `mobile-webkit`
   run executes the golden path, the axe gate, the touch-target gate, and the dialog-a11y
   contract.
 

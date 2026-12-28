@@ -25,7 +25,7 @@ A PR is recovered only when **all** hold:
 - labels include `agent:reviewed` and `goal:aligned`;
 - labels do **not** include `needs-revision`, `needs-goal-confirmation`, `blocked:conflict`,
   or `blocked:dependency`;
-- all required checks `api`, `web`, `e2e`, `review`, `alignment` exist for the **current
+- all required checks `api`, `web`, `e2e`, `e2e-webkit`, `review`, `alignment` exist for the **current
   head SHA** and concluded `success` (same REST check-runs + commit-status source as
   `.github/scripts/merge-gate.sh`, so stale checks from older commits are ignored).
 
