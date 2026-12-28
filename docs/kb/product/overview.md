@@ -2,12 +2,16 @@
 
 **Status:** Current (MVP scope; see `docs/PRD.md` for the full requirements)
 
-Opentap is a restaurant table-ordering app for food and drinks. An operator (admin) runs a
-restaurant; guests scan table QR codes to order, and
-scan a QR code or open `/b/{slug}` on their phone, browse the menu, build a cart and submit an
-order without an account. Bartenders/servers work the live order queue from a shift-code
-session and keep the menu up to date. A few friends can each run their own bar from the same
-deployment — bars are isolated by slug and staff sessions.
+Opentap is a restaurant-first table-ordering product. Today's shipped MVP runs a host's
+bar/venue: guests open `/b/{slug}` (QR/link) on their phone, browse the menu, build a cart,
+and submit an order without an account. Bartenders/servers work the live order queue from a
+shift-code session and keep the menu up to date. A few friends can each run their own bar
+from the same deployment — bars are isolated by slug and staff sessions. Internal
+`bars`/`drinks` table names and `/b/{slug}` flows stay supported for compatibility.
+
+Restaurant table QR ordering (`/t/{qr_token}`, tables, staff table views) is planned as
+Phase 3 work (epic #347, slices #348–#355) and is not shipped yet; see the planned section
+below.
 
 ## Roles at a glance
 
@@ -67,6 +71,26 @@ categories/drinks (with a two-column drink list), admin dashboard sections vs gu
 admin settings form vs guest link, shift-code form vs list, and admin order rows. Auth forms
 and dialogs stay narrow and centered by design. Desktop layout assertions and screenshots
 live in `frontend/e2e/desktop-layout.spec.ts`.
+
+## Restaurant Phase 3 — table QR ordering (planned, not yet shipped)
+
+The restaurant pivot is staged across #348–#356 while keeping existing bar and payment
+behavior compatible. None of the table routes, schema, or UI listed here exist yet; each
+lands with its slice:
+
+- **Scope:** table data model + admin table management (#348), per-table QR token and QR
+  generation/printing (#349), public `/t/{qr_token}` landing and table-scoped guest ordering
+  (#350), restaurant food/drink menu items and Opentap copy (#351), staff table view/filter
+  and table session close/clear (#352), admin tables/QR UI (#353), table QR e2e + a11y
+  (#354), QR token lifecycle/rotation and table-order access isolation (#355), and
+  payment/acceptance compatibility + docs (#356).
+- **Non-goals:** reservations, kitchen display routing, table-to-table transfer, online
+  delivery/takeaway, tablet POS hardware, and live payment charges.
+- **Compatibility:** internal `bars`, `drinks`, and `/b/{slug}` names/flows remain supported.
+  Table orders will derive `bar_id` and table metadata server-side from the active QR token;
+  table metadata must never bypass bar isolation, server-side totals/currency snapshots,
+  order-state transitions, acceptance gating, or comp/void rules. With `payments_enabled = 0`
+  table orders will stay `not_required` with no provider calls.
 
 ## Payments
 

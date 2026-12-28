@@ -1799,6 +1799,89 @@
       "label": "Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void",
       "status": "accepted",
       "doc": "docs/kb/decisions/0025-phase-3-payments-design.md"
+    },
+    {
+      "id": "cap:restaurant-table-ordering",
+      "type": "capability",
+      "label": "Restaurant table QR ordering (tables, QR tokens, table-scoped orders, staff/admin table views; Phase 3 pivot preserving bar/payment compatibility)",
+      "status": "in_progress",
+      "paths": [
+        "docs/PRD.md",
+        "docs/kb/product/overview.md",
+        "docs/kb/product/glossary.md",
+        "docs/kb/architecture/data-model.md",
+        "tests/test_table_orders.py"
+      ]
+    },
+    {
+      "id": "issue:347",
+      "type": "issue",
+      "label": "Opentap Phase 3 — restaurant table QR ordering (epic)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/opentap/issues/347"
+    },
+    {
+      "id": "issue:348",
+      "type": "issue",
+      "label": "Opentap table data model and admin table management",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/348"
+    },
+    {
+      "id": "issue:349",
+      "type": "issue",
+      "label": "Per-table QR token and QR code generation/printing",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/349"
+    },
+    {
+      "id": "issue:350",
+      "type": "issue",
+      "label": "Public table QR landing route and table-scoped guest ordering",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/350"
+    },
+    {
+      "id": "issue:351",
+      "type": "issue",
+      "label": "Restaurant menu items (food + drinks) and Opentap menu copy",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/351"
+    },
+    {
+      "id": "issue:352",
+      "type": "issue",
+      "label": "Staff table view, table filter, and table session close/clear",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/352"
+    },
+    {
+      "id": "issue:353",
+      "type": "issue",
+      "label": "Admin tables and QR management UI",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/353"
+    },
+    {
+      "id": "issue:354",
+      "type": "issue",
+      "label": "Table QR ordering Playwright e2e + accessibility coverage",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/354"
+    },
+    {
+      "id": "issue:355",
+      "type": "issue",
+      "label": "Table QR token lifecycle, rotation, and table-order access isolation",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/355"
+    },
+    {
+      "id": "issue:356",
+      "type": "issue",
+      "label": "Table order compatibility with existing payment/acceptance flows and docs",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/opentap/issues/356"
     }
   ],
   "edges": [
@@ -4111,6 +4194,81 @@
       "from": "constraint:no-live-payments",
       "to": "cap:payment-review-api",
       "rel": "constrains"
+    },
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:restaurant-table-ordering",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:staff-operations",
+      "to": "cap:restaurant-table-ordering",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:restaurant-table-ordering",
+      "rel": "requires"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:restaurant-table-ordering",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:restaurant-table-ordering",
+      "rel": "constrains"
+    },
+    {
+      "from": "cap:restaurant-table-ordering",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:restaurant-table-ordering",
+      "to": "comp:docs",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:restaurant-table-ordering",
+      "to": "issue:347",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:restaurant-table-ordering",
+      "to": "issue:356",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:347",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:356",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:356",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:356",
+      "to": "goal:staff-operations",
+      "rel": "serves"
     }
   ]
 }

@@ -2,12 +2,15 @@
 
 | Term | Meaning |
 |---|---|
-| **Bar** | A host's home bar; owns a menu, orders, staff shift codes, and one admin. Identified publicly by `slug`. |
-| **Slug** | URL-safe unique bar identifier used in `/b/{slug}` (e.g. `demo-bar`). Reserved words blocked. |
+| **Bar** | A host's bar/venue (internal compatibility table name `bars`); owns a menu, orders, staff shift codes, and one admin. Identified publicly by `slug`. |
+| **Slug** | URL-safe unique bar/restaurant identifier used in `/b/{slug}` (e.g. `demo-bar`). Reserved words blocked. |
+| **Table** | Planned Phase 3 (#348): a physical restaurant table scoped to one bar/restaurant with a label/number, active state, and a unique opaque QR token. |
+| **Table QR token** | Planned Phase 3 (#349/#355): high-entropy opaque token in a table QR code (public URL `/t/{qr_token}`) that will resolve the active table + restaurant server-side and be rotatable/revocable. |
+| **Table-scoped order** | Planned Phase 3 (#350): an order created from an active table QR token, with `bar_id` and table metadata derived server-side (never trusted from the client); must obey the same tenancy, amount/currency, order-state, acceptance, and payment rules as other orders. |
 | **Guest token** | Client-generated UUID kept in the guest's `localStorage`, sent with order requests to prove ownership of an order. |
-| **Admin / host** | The bar owner; logs in with email + password, manages bar settings, staff codes, menu, history. |
+| **Admin / host** | The bar/restaurant owner; logs in with email + password, manages settings, staff codes, menu, history (Phase 3 planned: tables/QR management). |
 | **Shift code** | Short code created by an admin for a bartender/server shift; stored hashed, shown once, revocable/expirable. Entering it creates a staff session. |
-| **Staff session** | Signed cookie carrying `bar_id`, `role`, `shift_code_id`; grants queue + menu access for that bar. |
+| **Staff session** | Signed cookie carrying `bar_id`, `role`, `shift_code_id`; grants queue + menu access for that bar/restaurant. |
 | **Order statuses** | `pending`, `accepted`, `preparing`, `ready`, `served`, `cancelled` (first two to five are forward-only; cancel only before `served`). |
 | **Payment status** | `not_required` (current, payments off), `unpaid`, `paid`, `comped`, `void`. |
 | **Order event** | Audit row in `order_events` for each status transition. |

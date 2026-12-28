@@ -3,17 +3,19 @@
 **Status:** Current (schema in `migrations/0001_initial.sql` plus append-only migrations such
 as `202612211600_issue-43_client_errors.sql`, `202612271800_issue-281_payments.sql`, and
 `202612281200_issue-330_phase3_payment_schema.sql`; some tables only used once the
-corresponding specs ship)
+corresponding specs ship). Opentap keeps the original `bars`/`drinks` table names internally
+for compatibility; restaurant table ordering is planned Phase 3 work (#348/#350) and is not
+in `migrations/` yet.
 
 ## Tables
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `bars` | One row per home bar | `id`, `slug` (unique), `name`, `tagline`, `currency`, `payments_enabled` (0/1), `price_exponent_mode` (`legacy_100`\|`minor_units`), `price_reentry_at`, `price_reentry_pending` (0/1), `menu_version` (trigger-enforced), timestamps |
+| `bars` | One row per restaurant/venue (internal compatibility table name `bars`) | `id`, `slug` (unique), `name`, `tagline`, `currency`, `payments_enabled` (0/1), `price_exponent_mode` (`legacy_100`\|`minor_units`), `price_reentry_at`, `price_reentry_pending` (0/1), `menu_version` (trigger-enforced), timestamps |
 | `users` | Admin accounts | `id`, `bar_id`, `email` (unique, NOCASE), `password_hash`, `role='admin'`, `created_at` |
 | `shift_codes` | Staff shift credentials | `id`, `bar_id`, `code_hash` (unique), `label`, `role` (`bartender`\|`server`), `created_by`, `expires_at`, `revoked_at` |
 | `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
-| `drinks` | Menu items | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, timestamps |
+| `drinks` | Menu items (internal compatibility table name `drinks`) | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, timestamps |
 | `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, timestamps |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
@@ -29,6 +31,25 @@ corresponding specs ship)
 | `payment_review_events` | Admin work queue for needs-review payment outcomes (issue #330) | `id`, `bar_id` (CASCADE), `order_id`/`payment_session_id` (SET NULL), `source`, `reason`, `provider_event_id`, `detail`, `resolution_status`, `created_at`, `resolved_at` |
 | `price_reentry_events` | Atomic audit of admin full-menu price re-entry (issue #330) | `id`, `bar_id` (CASCADE), `actor_admin_id`, `from_currency`, `to_currency`, `base_menu_version`, `new_menu_version`, `price_count`, `price_digest`, `created_at` |
 | `schema_migrations` | Local-SQLite-only migration tracker (issue #330; not created by D1 migrations) | `name` (PK), `applied_at` |
+
+## Planned Phase 3 — table ordering (not yet migrated; issues #347–#356)
+
+These schema changes are planned by epic #347 and do not exist in `migrations/` yet:
+
+- `tables` (#348) is a bar-scoped table with a unique opaque `qr_token` and `is_active`
+  state (`id`, `bar_id` CASCADE, label/number, timestamps); admin CRUD is bar-scoped and
+  cross-bar ids fail closed.
+- `orders` gains server-derived table metadata (#348/#350) from the active table token;
+  client-supplied `bar_id`/table ids, amounts, currency, status, and payment status are
+  ignored or rejected.
+- Table-scoped orders will obey the existing conventions: bar isolation, immutable
+  server-computed `total_cents`, `orders.currency`/`price_exponent_mode` snapshots, order
+  state machine, acceptance gating, and staff comp/void audits. With `payments_enabled = 0`
+  they stay `not_required` with no payment ledger/session writes and no provider calls
+  (issue #356).
+- Public QR resolution at `/t/{qr_token}` (#350), staff table labels/filtering and table
+  session close/clear (#352), and QR token lifecycle/rotation and cross-table access
+  isolation (#355) are planned slices.
 
 ## Phase 3 payment schema (ADR 0025 — migrated in issue #330)
 
@@ -112,6 +133,11 @@ later slices; they are out of scope for #330/#335.
 - **Money:** integer cents; `0` is a valid price (shown as "Free"). Currency code on `bars`.
 - **Booleans:** stored as SQLite integers `0/1`; API converts to JSON booleans.
 - **Bar isolation:** every bar-scoped query filters by `bar_id` from the session/URL.
+- **Internal compatibility (#356):** `bars`, `drinks`, `/b/{slug}`, and bar-scoped staff
+  sessions keep their names and behavior; future table-scoped orders (#348–#355) must
+  derive `bar_id`/table server-side and obey the same tenancy, amount, currency,
+  order-state, and flag-off payment rules. With `payments_enabled = 0`, orders stay
+  `payment_status = 'not_required'` with no provider calls.
 - **Order snapshots:** `order_items` copies `drink_name` and `unit_price_cents` at order time;
   later menu edits/prices never change past orders. Totals computed server-side. Every order
   creation path (guest, staff walk-up, seeded) snapshots `orders.currency` from `bars.currency`

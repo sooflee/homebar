@@ -47,8 +47,9 @@ you: the ready-for-review buffer is capped at 5. Dependency order is respected: 
   (never auto-groomed or built until prerequisites merge).
 - Raw idea auto-groom skips ideas with unmet dependencies (printed as "idea waits on #…").
 - Scheduler triggers on issue close, so dependents pick up as soon as prerequisites finish.
-Current edges: #5→#1, #7→#5, #3→#2, #4→#3, #6→#3+#5, #9→#5, #10→#1+#3, #8→#1,
-#12→#3+#6.
+Current `issue:N depends_on issue:M` edges: #5→#1, #7→#5, #3→#2, #4→#3, #6→#3+#5,
+#9→#5, #10→#1+#3, #8→#1, #12→#3+#6, #20→#1, #21→#1, #38→#6, #288→#280–#287,
+#332→#281+#330, #335→#330 (see `docs/kb/graph.json`).
 
 ## Config (`docs/kb/concurrency.json`)
 
