@@ -229,8 +229,9 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
         statements.append(
             (
                 "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
-                "payment_status, total_cents, note, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "payment_status, total_cents, note, currency, price_exponent_mode, "
+                "created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     order_id,
                     DEMO_BAR_ID,
@@ -240,6 +241,8 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
                     payment_status,
                     total_cents,
                     note,
+                    "USD",
+                    "legacy_100",
                     created_at,
                     updated_at,
                 ),
@@ -375,8 +378,9 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
         statements.append(
             (
                 "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
-                "payment_status, total_cents, note, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "payment_status, total_cents, note, currency, price_exponent_mode, "
+                "created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     order_id,
                     HISTORY_BAR_ID,
@@ -386,6 +390,8 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
                     "not_required",
                     total_cents,
                     note,
+                    "USD",
+                    "legacy_100",
                     created_at,
                     updated_at,
                 ),
@@ -426,8 +432,9 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
         statements.append(
             (
                 "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
-                "payment_status, total_cents, note, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "payment_status, total_cents, note, currency, price_exponent_mode, "
+                "created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     order_id,
                     HISTORY_BAR_ID,
@@ -437,6 +444,8 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
                     "not_required",
                     1200,
                     "",
+                    "USD",
+                    "legacy_100",
                     timestamp,
                     timestamp,
                 ),

@@ -59,7 +59,7 @@ def is_valid_image_url(value: str) -> bool:
 async def fetch_bar_by_slug(db: Database, slug: str) -> dict[str, Any] | None:
     """Return the bar row for ``slug`` (case-insensitive), or ``None`` if no bar."""
     return await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled "
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
         "FROM bars WHERE slug = ? COLLATE NOCASE",
         (slug,),
     )

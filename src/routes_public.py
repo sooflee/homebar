@@ -438,12 +438,14 @@ async def create_guest_order(
     order_id = uuid4().hex
     payment_status = "unpaid" if bar["payments_enabled"] else "not_required"
     total_cents = sum(drink["price_cents"] * item.quantity for item, drink in resolved)
+    currency = bar.get("currency") or "USD"
+    price_exponent_mode = bar.get("price_exponent_mode") or "legacy_100"
 
     statements: list[tuple[str, tuple[Any, ...]]] = [
         (
             "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
-            "total_cents, note, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)",
+            "total_cents, note, currency, price_exponent_mode, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)",
             (
                 order_id,
                 bar["id"],
@@ -452,6 +454,8 @@ async def create_guest_order(
                 payment_status,
                 total_cents,
                 payload.note,
+                currency,
+                price_exponent_mode,
                 now,
                 now,
             ),
