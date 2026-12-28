@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { formatPrice } from './money'
+import {
+  formatMoney,
+  formatMoneyInput,
+  moneyInputStep,
+  normalizeMoneyMode,
+  parseMoneyToMinorUnits,
+} from './money'
+import type { MoneyMode } from './money'
 import './MenuManager.css'
 
 type Bar = {
   name: string
   currency: string
+  price_exponent_mode?: MoneyMode | null
 }
 
 type Category = {
@@ -60,6 +68,8 @@ export default function MenuManager() {
   const navigate = useNavigate()
   const [status, setStatus] = useState<LoadStatus>('loading')
   const [bar, setBar] = useState<Bar | null>(null)
+  const currency = bar?.currency ?? 'USD'
+  const moneyMode = normalizeMoneyMode(bar?.price_exponent_mode)
   const [role, setRole] = useState('bartender')
   const [signingOut, setSigningOut] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
@@ -226,7 +236,7 @@ export default function MenuManager() {
     setDrinkName(drink.name)
     setDrinkCategoryId(drink.category_id ?? '')
     setDrinkDescription(drink.description)
-    setDrinkPrice(String(drink.price_cents / 100))
+    setDrinkPrice(formatMoneyInput(drink.price_cents, currency, { mode: moneyMode }))
     setDrinkImageUrl(drink.image_url ?? '')
     setDrinkSortOrder(String(drink.sort_order))
     setDrinkAvailable(drink.is_available)
@@ -293,8 +303,8 @@ export default function MenuManager() {
     if (drinkBusy) return
     setDrinkError(null)
     const priceText = drinkPrice.trim()
-    const priceValue = priceText === '' ? Number.NaN : Number(priceText)
-    if (!Number.isFinite(priceValue) || priceValue < 0) {
+    const priceCents = parseMoneyToMinorUnits(priceText, currency, { mode: moneyMode })
+    if (priceCents === null) {
       setDrinkError('Enter a valid price of 0 or more.')
       return
     }
@@ -308,7 +318,7 @@ export default function MenuManager() {
       name: drinkName,
       category_id: effectiveCategoryId === '' ? null : effectiveCategoryId,
       description: drinkDescription,
-      price_cents: Math.round(priceValue * 100),
+      price_cents: priceCents,
       image_url: imageUrl === '' ? null : imageUrl,
       is_available: drinkAvailable,
       sort_order: sortOrder,
@@ -384,7 +394,6 @@ export default function MenuManager() {
     navigate(role === 'admin' ? '/login' : '/staff', { replace: true })
   }
 
-  const currency = bar?.currency ?? 'USD'
   const sortedCategories = sortCategories(categories)
   const defaultCategoryId = sortedCategories[0]?.id ?? ''
   const effectiveCategoryId =
@@ -580,7 +589,7 @@ export default function MenuManager() {
                 <input
                   id="drink-price"
                   type="number"
-                  step="0.01"
+                  step={moneyInputStep(currency, { mode: moneyMode })}
                   min="0"
                   inputMode="decimal"
                   value={drinkPrice}
@@ -656,7 +665,7 @@ export default function MenuManager() {
                           <div className="item-main">
                             <strong>{drink.name}</strong>
                             <span className="item-price">
-                              {formatPrice(drink.price_cents, currency)}
+                              {formatMoney(drink.price_cents, currency, { mode: moneyMode })}
                             </span>
                             <span className="item-meta">{categoryName}</span>
                             <span

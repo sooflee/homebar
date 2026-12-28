@@ -4,7 +4,8 @@ import { Link, useParams } from 'react-router-dom'
 import FeedbackForm from '../FeedbackForm'
 import { trackFunnelEvent } from '../funnelAnalytics'
 import { getGuestToken } from '../guestToken'
-import { paymentStatusLabel } from '../money'
+import { formatMoney, normalizeMoneyMode, paymentStatusLabel } from '../money'
+import type { MoneyMode } from '../money'
 import { statusLabel } from '../orderStatus'
 import { usePageTitle } from '../usePageTitle'
 import './GuestOrdersPage.css'
@@ -37,6 +38,8 @@ type Order = {
   status: string
   payment_status: string
   total_cents: number
+  currency?: string | null
+  price_exponent_mode?: MoneyMode | null
   note: string
   created_at: string
   updated_at: string
@@ -78,19 +81,6 @@ function guestName(order: Order): string {
   return (order.guest_name ?? '').trim() || 'Guest'
 }
 
-function formatPrice(priceCents: number, currency: string): string {
-  if (priceCents === 0) {
-    return 'Free'
-  }
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(
-      priceCents / 100,
-    )
-  } catch {
-    return `${currency} ${(priceCents / 100).toFixed(2)}`
-  }
-}
-
 function formatTime(timestamp: string): string {
   const date = new Date(timestamp)
   return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString()
@@ -123,6 +113,8 @@ function OrderCard({
   slug: string
   paymentsEnabled: boolean
 }) {
+  const orderCurrency = order.currency || currency
+  const orderMode = normalizeMoneyMode(order.price_exponent_mode)
   return (
     <li className="order-card">
       <div className="order-card-header">
@@ -139,7 +131,9 @@ function OrderCard({
                 {item.drink_name} × {item.quantity}
               </span>
               <span className="order-item-price">
-                {formatPrice(item.unit_price_cents * item.quantity, currency)}
+                {formatMoney(item.unit_price_cents * item.quantity, orderCurrency, {
+                  mode: orderMode,
+                })}
               </span>
             </div>
             {item.note && <p className="order-item-note">Note: {item.note}</p>}
@@ -147,7 +141,9 @@ function OrderCard({
         ))}
       </ul>
       {order.note && <p className="order-note">Note: {order.note}</p>}
-      <p className="order-total">Total {formatPrice(order.total_cents, currency)}</p>
+      <p className="order-total">
+        Total {formatMoney(order.total_cents, orderCurrency, { mode: orderMode })}
+      </p>
       {paymentsEnabled && (
         <p className="order-payment">{paymentStatusLabel(order.payment_status)}</p>
       )}

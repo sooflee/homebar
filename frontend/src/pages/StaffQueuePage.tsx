@@ -3,13 +3,15 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { usePageTitle } from '../usePageTitle'
 import FeedbackForm from '../FeedbackForm'
-import { formatMoney, formatMoneyAmount } from '../money'
+import { formatMoney, formatMoneyAmount, normalizeMoneyMode } from '../money'
+import type { MoneyMode } from '../money'
 import './StaffQueuePage.css'
 
 type Bar = {
   slug: string
   name: string
   currency: string
+  price_exponent_mode?: MoneyMode | null
 }
 
 type OrderItem = {
@@ -27,6 +29,8 @@ type Order = {
   status: string
   payment_status: string
   total_cents: number
+  currency?: string | null
+  price_exponent_mode?: MoneyMode | null
   note: string
   created_at: string
   updated_at: string
@@ -46,6 +50,7 @@ type QueueState =
       barSlug: string
       barName: string
       currency: string
+      priceExponentMode: MoneyMode
       role: string
       orders: Order[]
     }
@@ -66,6 +71,7 @@ type MenuDrink = {
 }
 
 type BarMenu = {
+  bar?: Bar
   categories: MenuCategory[]
   drinks: MenuDrink[]
 }
@@ -174,12 +180,14 @@ function groupAvailableDrinks(menu: BarMenu): DrinkSection[] {
 function WalkUpOrderForm({
   slug,
   currency,
+  mode,
   onCreated,
   onUnauthorized,
   onSubmitStart,
 }: {
   slug: string
   currency: string
+  mode: MoneyMode
   onCreated: (created: Order | null) => Promise<void>
   onUnauthorized: () => void
   onSubmitStart: () => void
@@ -264,6 +272,12 @@ function WalkUpOrderForm({
     )
   }
 
+  const menuBar = menuState.menu.bar
+  const effectiveCurrency = menuBar?.currency ?? currency
+  const effectiveMode =
+    menuBar?.price_exponent_mode != null
+      ? normalizeMoneyMode(menuBar.price_exponent_mode)
+      : mode
   const sections = groupAvailableDrinks(menuState.menu)
   const items = sections
     .flatMap((section) => section.drinks)
@@ -354,7 +368,9 @@ function WalkUpOrderForm({
                     <div className="walkup-drink-row">
                       <span className="walkup-drink-name">{drink.name}</span>
                       <span className="walkup-drink-price">
-                        {formatMoney(drink.price_cents, currency)}
+                        {formatMoney(drink.price_cents, effectiveCurrency, {
+                          mode: effectiveMode,
+                        })}
                       </span>
                     </div>
                     <div className="walkup-qty-field">
@@ -422,8 +438,8 @@ function WalkUpOrderForm({
         <p className="walkup-total" aria-live="polite">
           Total:{' '}
           {items.length === 0
-            ? formatMoneyAmount(0, currency)
-            : formatMoney(totalCents, currency)}
+            ? formatMoneyAmount(0, effectiveCurrency, { mode: effectiveMode })
+            : formatMoney(totalCents, effectiveCurrency, { mode: effectiveMode })}
         </p>
         {submitError && (
           <p className="queue-alert" role="alert">
@@ -570,6 +586,7 @@ export default function StaffQueuePage() {
           barSlug: me.bar.slug,
           barName: me.bar.name,
           currency: me.bar.currency,
+          priceExponentMode: normalizeMoneyMode(me.bar.price_exponent_mode),
           role: me.role ?? 'bartender',
           orders: data.orders,
         })
@@ -809,6 +826,7 @@ export default function StaffQueuePage() {
         <WalkUpOrderForm
           slug={state.barSlug}
           currency={state.currency}
+          mode={state.priceExponentMode}
           onCreated={handleOrderCreated}
           onUnauthorized={handleUnauthorized}
           onSubmitStart={clearCreated}
@@ -832,6 +850,8 @@ export default function StaffQueuePage() {
             const actions = ACTIONS[order.status] ?? []
             const busy = busyIds.has(order.id)
             const isNew = order.id === createdOrderId
+            const orderCurrency = order.currency || state.currency
+            const orderMode = normalizeMoneyMode(order.price_exponent_mode)
             const names = orderNames.get(order.id) ?? {
               heading: baseDisplayName(order),
               headingDetail: '',
@@ -885,7 +905,7 @@ export default function StaffQueuePage() {
                 )}
                 {order.note && <p className="queue-note">Note: {order.note}</p>}
                 <p className="queue-total">
-                  Total: {formatMoney(order.total_cents, state.currency)}
+                  Total: {formatMoney(order.total_cents, orderCurrency, { mode: orderMode })}
                 </p>
                 {actions.length > 0 && (
                   <div className="queue-actions">

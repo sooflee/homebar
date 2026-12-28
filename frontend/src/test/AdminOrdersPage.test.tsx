@@ -77,13 +77,16 @@ function localDateBound(date: string, endOfDay: boolean): string {
   return value.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
-function installFetch(ordersHandler: (params: URLSearchParams) => ReturnType<typeof jsonResponse>) {
+function installFetch(
+  ordersHandler: (params: URLSearchParams) => ReturnType<typeof jsonResponse>,
+  bar: typeof barPayload = barPayload,
+) {
   const calls: { url: string; params: URLSearchParams }[] = []
   const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
     const params = new URL(url, 'http://localhost').searchParams
     if (url.startsWith('/api/admin/bar')) {
-      return jsonResponse(barPayload)
+      return jsonResponse(bar)
     }
     if (url.startsWith('/api/admin/orders')) {
       calls.push({ url, params })
@@ -349,5 +352,73 @@ describe('AdminOrdersPage date filters', () => {
     } finally {
       restoreTz()
     }
+  })
+})
+
+describe('AdminOrdersPage money snapshots', () => {
+  const yenBar = { ...barPayload, currency: 'JPY', price_exponent_mode: 'minor_units' }
+
+  it('renders order and item totals with their snapshots after a bar mode change', async () => {
+    const legacyOrder = createOrder({
+      id: 'order-legacy',
+      guest_name: 'Legacy Guest',
+      currency: 'USD',
+      price_exponent_mode: 'legacy_100',
+      total_cents: 1200,
+    })
+    const yenOrder = createOrder({
+      id: 'order-yen',
+      guest_name: 'Yen Guest',
+      currency: 'JPY',
+      price_exponent_mode: 'minor_units',
+      total_cents: 500,
+      items: [
+        {
+          id: 'item-yen',
+          drink_id: 'drink-sake',
+          drink_name: 'Sake',
+          unit_price_cents: 500,
+          quantity: 1,
+          note: '',
+        },
+      ],
+    })
+    installFetch(() => ordersResponse([legacyOrder, yenOrder], 2), yenBar)
+    renderPage()
+
+    await screen.findByText('Legacy Guest')
+    const legacyRow = screen.getByText('Legacy Guest').closest('li')
+    expect(legacyRow?.querySelector('.order-total')?.textContent).toBe('$12.00')
+    expect(legacyRow?.querySelector('.item-total')?.textContent).toBe('$12.00')
+    const yenRow = screen.getByText('Yen Guest').closest('li')
+    expect(yenRow?.querySelector('.order-total')?.textContent).toBe('¥500')
+    expect(yenRow?.querySelector('.item-total')?.textContent).toBe('¥500')
+  })
+
+  it('treats a NULL order mode as legacy_100 rather than the current bar mode', async () => {
+    const order = createOrder({
+      id: 'order-null',
+      guest_name: 'Null Mode Guest',
+      currency: 'JPY',
+      price_exponent_mode: null,
+      total_cents: 500,
+      items: [
+        {
+          id: 'item-null',
+          drink_id: 'drink-sake',
+          drink_name: 'Sake',
+          unit_price_cents: 500,
+          quantity: 1,
+          note: '',
+        },
+      ],
+    })
+    installFetch(() => ordersResponse([order], 1), yenBar)
+    renderPage()
+
+    await screen.findByText('Null Mode Guest')
+    const row = screen.getByText('Null Mode Guest').closest('li')
+    expect(row?.querySelector('.order-total')?.textContent).toBe('¥5')
+    expect(row?.querySelector('.item-total')?.textContent).toBe('¥5')
   })
 })

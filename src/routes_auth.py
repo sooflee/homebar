@@ -138,6 +138,7 @@ async def signup(payload: SignupRequest, request: Request, db: DbSession) -> JSO
         "tagline": "",
         "currency": "USD",
         "payments_enabled": 0,
+        "price_exponent_mode": "legacy_100",
     }
     user = {"id": user_id, "email": email, "role": "admin", "bar_id": bar_id}
     try:
@@ -205,7 +206,8 @@ async def login(payload: LoginRequest, request: Request, db: DbSession) -> JSONR
         return JSONResponse({"detail": "Invalid email or password"}, status_code=401)
 
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
+        "FROM bars WHERE id = ?",
         (user["bar_id"],),
     )
     if bar is None:
@@ -233,7 +235,8 @@ async def me(request: Request, db: DbSession) -> JSONResponse:
         return JSONResponse({"detail": "Not authenticated"}, status_code=401)
     user, _ = session
     bar = await db.fetch_one(
-        "SELECT id, slug, name, tagline, currency, payments_enabled FROM bars WHERE id = ?",
+        "SELECT id, slug, name, tagline, currency, payments_enabled, price_exponent_mode "
+        "FROM bars WHERE id = ?",
         (user["bar_id"],),
     )
     if bar is None:

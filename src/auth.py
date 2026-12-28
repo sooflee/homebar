@@ -310,4 +310,5 @@ def bar_json(row: dict[str, Any]) -> dict[str, Any]:
         "tagline": row["tagline"],
         "currency": row["currency"],
         "payments_enabled": bool(row["payments_enabled"]),
+        "price_exponent_mode": row.get("price_exponent_mode") or "legacy_100",
     }
