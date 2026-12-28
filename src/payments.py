@@ -170,6 +170,51 @@ def verify_and_parse_stripe_event(
     )
     return parse_stripe_event(payload, allowed_types, max_bytes=max_bytes)
 
+CURRENCY_EXPONENTS: dict[str, int] = {
+    "JPY": 0,
+    "KRW": 0,
+    "USD": 2,
+    "EUR": 2,
+    "GBP": 2,
+    "CAD": 2,
+    "AUD": 2,
+    "NZD": 2,
+}
+
+
+def currency_exponent(currency: str) -> int | None:
+    """Return the supported minor-unit exponent for a currency code, else ``None``."""
+    return CURRENCY_EXPONENTS.get(currency)
+
+
+def is_supported_currency(currency: str) -> bool:
+    """Whether ``currency`` is in the explicit ADR 0025 allowlist."""
+    return currency in CURRENCY_EXPONENTS
+
+
+def is_zero_decimal_currency(currency: str) -> bool:
+    """Whether ``currency`` is a supported zero-decimal currency."""
+    return CURRENCY_EXPONENTS.get(currency) == 0
+
+
+def menu_price_digest(prices: list[dict[str, Any]]) -> str:
+    """SHA-256 digest of a drink price list, canonicalized by drink id.
+
+    Accepts rows shaped as ``{"id", "price_cents"}`` (menu rows) or
+    ``{"drink_id", "price_cents"}`` (submitted manifest entries).
+    """
+    canonical = [
+        {
+            "drink_id": item["drink_id"] if "drink_id" in item else item["id"],
+            "price_cents": item["price_cents"],
+        }
+        for item in prices
+    ]
+    canonical.sort(key=lambda item: item["drink_id"])
+    payload = json.dumps(canonical, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
 PAYMENT_STATUSES = frozenset({"unpaid", "paid", "comped", "void"})
 PAYMENT_TO_ORDER_STATUS = {
     "unpaid": "unpaid",

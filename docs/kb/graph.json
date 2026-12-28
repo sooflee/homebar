@@ -1730,6 +1730,13 @@
       "url": "https://github.com/sooflee/homebar/issues/335"
     },
     {
+      "id": "issue:338",
+      "type": "issue",
+      "label": "Admin price-reentry endpoint and currency-exponent guards (ADR 0025 slice 7)",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/338"
+    },
+    {
       "id": "decision:0024-phase-2-exit-review",
       "type": "decision",
       "label": "Phase 2 exit review",
@@ -1780,6 +1787,18 @@
         "migrations/202612281200_issue-330_phase3_payment_schema.sql",
         "src/local_db.py",
         "tests/test_payment_schema.py"
+      ]
+    },
+    {
+      "id": "cap:price-reentry",
+      "type": "capability",
+      "label": "Admin full-menu price-reentry endpoint, currency-exponent guards, and audit",
+      "status": "done",
+      "paths": [
+        "src/payments.py",
+        "src/routes_admin.py",
+        "tests/test_price_reentry.py",
+        "tests/test_admin_bar.py"
       ]
     },
     {
@@ -4110,6 +4129,61 @@
     {
       "from": "constraint:no-live-payments",
       "to": "cap:payment-review-api",
+      "rel": "constrains"
+    },
+    {
+      "from": "issue:338",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:338",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:338",
+      "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:payments-config",
+      "to": "issue:338",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:bar-settings",
+      "to": "issue:338",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:price-reentry",
+      "to": "issue:338",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:price-reentry",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:price-reentry",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:price-reentry",
+      "rel": "requires"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:price-reentry",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:price-reentry",
       "rel": "constrains"
     }
   ]

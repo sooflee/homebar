@@ -180,6 +180,20 @@ as that token's identity and the runs start automatically.
   `PAYMENT_PROVIDER=stub` with a non-empty `PAYMENT_PROVIDER_SECRET` and
   `HOMEBAR_LOCAL_DB` set resolves the local/test stub; it makes no outbound provider calls
   and moves no real money. Never commit or print provider secrets.
+- Currency-exponent guards and price re-entry (issue #338, ADR 0025): supported currencies are
+  zero-decimal `JPY`/`KRW` and two-decimal `USD`/`EUR`/`GBP`/`CAD`/`AUD`/`NZD`; all other
+  codes are rejected 422. `PATCH /api/admin/bar` returns 409 for a cross-exponent currency
+  change while `payments_enabled = 1`, and while disabled resets
+  `price_exponent_mode = 'legacy_100'` plus `price_reentry_pending = 1` atomically. Enabling
+  payments returns 409 while re-entry is pending or a zero-decimal bar is not yet
+  `minor_units`. Admin-only `POST /api/admin/bar/price-reentry` replaces the complete menu
+  price manifest (`currency`, `base_menu_version`, `base_menu_digest`, `prices`) in one
+  atomic batch that bumps `menu_version` via triggers, sets `minor_units`/pending 0, and
+  records `price_reentry_events`; stale version/digest or incomplete/foreign/duplicate
+  manifests write nothing. Admin `GET/PATCH /api/admin/bar` expose `menu_version`,
+  `menu_digest`, `price_reentry_pending`, and `price_reentry_at` (the reentry client inputs);
+  the menu digest is SHA-256 of canonical compact JSON over `[{"drink_id","price_cents"}]`
+  sorted by `drink_id`.
 - Local ops dashboard **Agent Ops**: `make dashboard` → http://127.0.0.1:4310 (reads GitHub
   via `gh`; Backlog buttons mutate only groom/approve/decline via `POST /api/action`; see
   [agent-dashboard.md](agent-dashboard.md)).

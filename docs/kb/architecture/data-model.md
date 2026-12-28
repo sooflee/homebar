@@ -89,7 +89,11 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
   toggles; switching to `minor_units` requires the admin-only full-menu
   `POST /api/admin/bar/price-reentry` manifest with `base_menu_version` (409/422 if stale/
   incomplete/foreign/duplicate, atomic update + `price_reentry_events` audit) and each order
-  snapshots the mode it was created under.
+  snapshots the mode it was created under. Admin `GET/PATCH /api/admin/bar` expose the
+  current `menu_version`, `menu_digest` (same canonical digest the reentry endpoint
+  verifies), `price_reentry_pending`, and `price_reentry_at` so clients can build a valid
+  reentry manifest; `PATCH /api/admin/bar` only writes the fields supplied or derived by
+  that request so a concurrent reentry completion is never clobbered.
 - Indexes: `idx_payment_sessions_order (order_id, created_at)`,
   `idx_payment_sessions_bar_status (bar_id, status)`, partial unique
   `idx_payment_sessions_one_active` (`WHERE status IN ('creating','open','processing')`),
@@ -102,8 +106,8 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
 ### Remaining Phase 3 slices (not wired yet)
 
 Checkout-session endpoints, webhook route/state writes, admin payment-review UI, the Stripe
-provider, mixed-version NULL-backfill maintenance, and the price-reentry endpoint remain
-later slices; they are out of scope for #330/#335.
+provider, and mixed-version NULL-backfill maintenance remain later slices; they are out of
+scope for #330/#335/#338.
 
 ## Conventions
 
