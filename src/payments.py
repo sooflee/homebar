@@ -3,8 +3,12 @@
 Worker-safe: uses only the ``Database`` protocol and stdlib/FastAPI (never ``sqlite3`` or
 ``local_db``) and raises FastAPI ``HTTPException`` so future routes can propagate them
 directly. Provider configuration is resolved fail-closed from Worker bindings/process env;
-secrets are never logged, returned, or exposed in provider ``repr``. Only the local/test
-stub provider exists in this slice: no live charges, SDKs, or outbound provider calls.
+secrets are never logged, returned, or exposed in provider ``repr``. Providers are the
+network-free local/test ``stub`` (gated by ``HOMEBAR_LOCAL_DB``) and a stdlib HTTPS/REST
+``stripe`` adapter (no SDK, injectable transport for tests, no redirects so the bearer key
+is never forwarded). Reconcile/expire maintenance helpers are called by the Worker Cron
+Trigger (``run_scheduled_payments``); no checkout/webhook route is wired in this slice, no
+live charges move, and tests/CI never call Stripe.
 """
 
 from __future__ import annotations
@@ -14,8 +18,11 @@ import hmac
 import json
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
+from urllib.parse import quote, urlencode, urlsplit
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
@@ -25,7 +32,23 @@ from db import Database
 
 PAYMENT_PROVIDER_ENV = "PAYMENT_PROVIDER"
 PAYMENT_PROVIDER_SECRET_ENV = "PAYMENT_PROVIDER_SECRET"
+STRIPE_SECRET_KEY_ENV = "STRIPE_SECRET_KEY"
+STRIPE_WEBHOOK_SECRET_ENV = "STRIPE_WEBHOOK_SECRET"
+PAYMENTS_KILL_SWITCH_ENV = "PAYMENTS_KILL_SWITCH"
+PAYMENTS_RECONCILE_MINUTES_ENV = "PAYMENTS_RECONCILE_MINUTES"
+PUBLIC_BASE_URL_ENV = "PUBLIC_BASE_URL"
 
+DEFAULT_PAYMENTS_RECONCILE_MINUTES = 15
+MAX_PAYMENTS_RECONCILE_MINUTES = 1440
+EXPIRE_MAX_ATTEMPTS = 8
+EXPIRE_MAX_AGE_SECONDS = 24 * 60 * 60
+EXPIRE_BACKOFF_BASE_SECONDS = 60
+EXPIRE_BACKOFF_MAX_SECONDS = 3600
+MAINTENANCE_BATCH_LIMIT = 50
+STRIPE_API_BASE = "https://api.stripe.com"
+STRIPE_REQUEST_TIMEOUT_SECONDS = 10
+
+TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 MAX_WEBHOOK_BODY_BYTES = 64 * 1024
 STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300
 
@@ -213,32 +236,428 @@ _PAYMENT_REVIEW_COLUMNS = (
 )
 
 
+class PaymentConfigError(RuntimeError):
+    """Invalid payment configuration; callers fail closed."""
+
+
+class PaymentProviderError(RuntimeError):
+    """Sanitized provider failure (never includes secrets or raw responses)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        code: str = "",
+        retryable: bool | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = _bounded_code(code or (f"http_{status_code}" if status_code else "error"))
+        if retryable is None:
+            retryable = (
+                status_code is None
+                or status_code in (408, 409, 425, 429)
+                or status_code >= 500
+            )
+        self.retryable = retryable
+
+
+StripeTransport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]]
+SessionClock = Callable[[], datetime]
+
+
+def _bounded_code(value: object, fallback: str = "error") -> str:
+    text = str(value or "").strip()
+    safe = "".join(char for char in text if char.isalnum() or char in "_-.")[:64]
+    return safe or fallback
+
+
+def _parse_timestamp(value: str) -> datetime:
+    try:
+        return datetime.strptime(value, TIMESTAMP_FORMAT).replace(tzinfo=UTC)
+    except (TypeError, ValueError):
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(UTC)
+
+
+def _format_timestamp(value: datetime) -> str:
+    return value.astimezone(UTC).strftime(TIMESTAMP_FORMAT)
+
+
+def _utc_now_datetime() -> datetime:
+    return datetime.now(UTC)
+
+
+def validate_public_base_url(raw: str | None) -> str | None:
+    """Return the canonical ``scheme://host[:port]`` origin or ``None`` if invalid."""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text or any(char.isspace() for char in text):
+        return None
+    try:
+        parts = urlsplit(text)
+        _ = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return None
+    if parts.username is not None or parts.password is not None:
+        return None
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        return None
+    if not parts.hostname:
+        return None
+    return f"{parts.scheme}://{parts.netloc.lower()}"
+
+
 class PaymentProvider(Protocol):
     name: str
 
     def is_configured(self) -> bool: ...
 
     def create_checkout(
-        self, *, order_id: str, total_cents: int, currency: str
-    ) -> str: ...
+        self,
+        *,
+        order_id: str,
+        payment_session_id: str,
+        amount_cents: int,
+        currency: str,
+        idempotency_key: str,
+        success_url: str,
+        cancel_url: str,
+        metadata: dict[str, str],
+    ) -> dict[str, Any]: ...
+
+    def expire_session(self, provider_session_id: str) -> None: ...
+
+    def retrieve_session(self, provider_session_id: str) -> dict[str, Any]: ...
+
+
+_STUB_SESSIONS: dict[str, dict[str, Any]] = {}
+_STUB_IDEMPOTENCY: dict[str, dict[str, Any]] = {}
 
 
 @dataclass
 class StubPaymentProvider:
-    """Local/test-only provider; returns deterministic checkout URLs with no I/O."""
+    """Local/test-only provider; deterministic, network-free, and idempotent."""
 
     secret: str = field(default="", repr=False)
     name: str = "stub"
+    now: SessionClock = field(default=_utc_now_datetime, repr=False, compare=False)
+    _sessions: dict[str, dict[str, Any]] = field(
+        default_factory=dict, repr=False, compare=False
+    )
+    _idempotency: dict[str, dict[str, Any]] = field(
+        default_factory=dict, repr=False, compare=False
+    )
 
     def is_configured(self) -> bool:
         return bool(self.secret)
 
-    def create_checkout(self, *, order_id: str, total_cents: int, currency: str) -> str:
-        return f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}"
+    def create_checkout(
+        self,
+        *,
+        order_id: str,
+        payment_session_id: str,
+        amount_cents: int,
+        currency: str,
+        idempotency_key: str,
+        success_url: str,
+        cancel_url: str,
+        metadata: dict[str, str],
+    ) -> dict[str, Any]:
+        if not isinstance(payment_session_id, str) or not payment_session_id.strip():
+            raise PaymentProviderError(
+                "Invalid payment session id", code="invalid_request", retryable=False
+            )
+        if (
+            not isinstance(amount_cents, int)
+            or isinstance(amount_cents, bool)
+            or amount_cents < 0
+        ):
+            raise PaymentProviderError("Invalid amount", code="invalid_request", retryable=False)
+        currency_code = str(currency).strip().upper()
+        if len(currency_code) != 3:
+            raise PaymentProviderError("Invalid currency", code="invalid_request", retryable=False)
+        cached = self._idempotency.get(idempotency_key)
+        if cached is not None:
+            return dict(cached)
+        provider_session_id = f"stub_cs_{payment_session_id}"
+        result = {
+            "provider_session_id": provider_session_id,
+            "checkout_url": f"stub://checkout/{payment_session_id}",
+            "expires_at": _format_timestamp(self.now() + timedelta(minutes=30)),
+        }
+        self._sessions[provider_session_id] = {
+            "order_id": order_id,
+            "payment_session_id": payment_session_id,
+            "amount_cents": amount_cents,
+            "currency": currency_code,
+            "success_url": success_url,
+            "cancel_url": cancel_url,
+            "metadata": dict(metadata),
+            "status": "open",
+            "payment_status": "unpaid",
+            "payment_intent_status": None,
+        }
+        self._idempotency[idempotency_key] = dict(result)
+        return result
+
+    def expire_session(self, provider_session_id: str) -> None:
+        session = self._sessions.get(provider_session_id)
+        if session is None:
+            raise PaymentProviderError(
+                "Stub session not found",
+                status_code=404,
+                code="resource_missing",
+                retryable=False,
+            )
+        session["status"] = "expired"
+        session["payment_status"] = "unpaid"
+        session["payment_intent_status"] = "canceled"
+
+    def retrieve_session(self, provider_session_id: str) -> dict[str, Any]:
+        session = self._sessions.get(provider_session_id)
+        if session is None:
+            raise PaymentProviderError(
+                "Stub session not found",
+                status_code=404,
+                code="resource_missing",
+                retryable=False,
+            )
+        return {
+            "status": session["status"],
+            "payment_status": session["payment_status"],
+            "payment_intent_status": session["payment_intent_status"],
+            "amount_cents": session["amount_cents"],
+            "currency": session["currency"],
+        }
 
 
-def _env_setting(request: Request, name: str) -> str | None:
-    env = request.scope.get("env")
+def _default_stripe_transport(
+    method: str, url: str, headers: dict[str, str], body: bytes | None
+) -> tuple[int, bytes]:
+    import urllib.error
+    import urllib.request
+
+    class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+        """Reject redirects so ``Authorization`` is never forwarded to another origin."""
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+            return None
+
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    try:
+        with opener.open(request, timeout=STRIPE_REQUEST_TIMEOUT_SECONDS) as response:
+            return int(response.status), response.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            payload = exc.read()
+        except Exception:
+            payload = b""
+        return int(exc.code), payload
+
+
+def _stripe_error_code(payload: bytes, status_code: int) -> str:
+    try:
+        parsed = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return f"http_{status_code}"
+    error = parsed.get("error") if isinstance(parsed, dict) else None
+    if not isinstance(error, dict):
+        return f"http_{status_code}"
+    return _bounded_code(error.get("code") or error.get("type"), f"http_{status_code}")
+
+
+@dataclass
+class StripeProvider:
+    """Direct Stripe HTTPS/REST adapter using stdlib only (no Stripe SDK)."""
+
+    secret_key: str = field(default="", repr=False)
+    webhook_secret: str = field(default="", repr=False)
+    public_base_url: str = ""
+    api_base: str = STRIPE_API_BASE
+    transport: StripeTransport | None = field(default=None, repr=False, compare=False)
+    name: str = "stripe"
+
+    def is_configured(self) -> bool:
+        return (
+            bool(self.secret_key.strip())
+            and bool(self.webhook_secret.strip())
+            and validate_public_base_url(self.public_base_url) is not None
+        )
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        form: list[tuple[str, str]] | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        url = f"{self.api_base.rstrip('/')}/{path.lstrip('/')}"
+        headers = {
+            "Authorization": f"Bearer {self.secret_key}",
+            "Accept": "application/json",
+            "User-Agent": "opentap-payments",
+        }
+        body: bytes | None = None
+        if form is not None:
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            body = urlencode(form).encode("utf-8")
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+        transport = self.transport or _default_stripe_transport
+        try:
+            status_code, payload = transport(method, url, headers, body)
+        except PaymentProviderError:
+            raise
+        except Exception:
+            raise PaymentProviderError(
+                "Stripe request failed", code="network_error", retryable=True
+            ) from None
+        if status_code < 200 or status_code >= 300:
+            raise PaymentProviderError(
+                f"Stripe request failed ({status_code})",
+                status_code=status_code,
+                code=_stripe_error_code(payload, status_code),
+            )
+        try:
+            parsed = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            raise PaymentProviderError(
+                "Invalid Stripe response",
+                status_code=status_code,
+                code="invalid_response",
+                retryable=True,
+            ) from None
+        if not isinstance(parsed, dict):
+            raise PaymentProviderError(
+                "Invalid Stripe response",
+                status_code=status_code,
+                code="invalid_response",
+                retryable=True,
+            )
+        return parsed
+
+    def create_checkout(
+        self,
+        *,
+        order_id: str,
+        payment_session_id: str,
+        amount_cents: int,
+        currency: str,
+        idempotency_key: str,
+        success_url: str,
+        cancel_url: str,
+        metadata: dict[str, str],
+    ) -> dict[str, Any]:
+        if (
+            not isinstance(order_id, str)
+            or not order_id.strip()
+            or not isinstance(payment_session_id, str)
+            or not payment_session_id.strip()
+            or not isinstance(idempotency_key, str)
+            or not idempotency_key.strip()
+        ):
+            raise PaymentProviderError(
+                "Invalid checkout request", code="invalid_request", retryable=False
+            )
+        if (
+            not isinstance(amount_cents, int)
+            or isinstance(amount_cents, bool)
+            or amount_cents < 0
+        ):
+            raise PaymentProviderError("Invalid amount", code="invalid_request", retryable=False)
+        currency_code = str(currency).strip().lower()
+        if len(currency_code) != 3:
+            raise PaymentProviderError("Invalid currency", code="invalid_request", retryable=False)
+        combined_metadata = {
+            str(key): str(value)
+            for key, value in (metadata or {}).items()
+            if str(key) not in ("order_id", "payment_session_id")
+        }
+        combined_metadata["order_id"] = order_id
+        combined_metadata["payment_session_id"] = payment_session_id
+        form = [
+            ("mode", "payment"),
+            ("success_url", success_url),
+            ("cancel_url", cancel_url),
+            ("client_reference_id", order_id),
+            ("line_items[0][price_data][currency]", currency_code),
+            ("line_items[0][price_data][unit_amount]", str(amount_cents)),
+            ("line_items[0][price_data][product_data][name]", f"Order {order_id}"),
+            ("line_items[0][quantity]", "1"),
+        ]
+        form.extend((f"metadata[{key}]", value) for key, value in sorted(combined_metadata.items()))
+        response = self._request(
+            "POST",
+            "v1/checkout/sessions",
+            form=form,
+            idempotency_key=idempotency_key,
+        )
+        session_id = response.get("id")
+        checkout_url = response.get("url")
+        expires_at = response.get("expires_at")
+        if (
+            not isinstance(session_id, str)
+            or not session_id
+            or not isinstance(checkout_url, str)
+            or not checkout_url
+            or not isinstance(expires_at, int)
+            or isinstance(expires_at, bool)
+        ):
+            raise PaymentProviderError(
+                "Invalid Stripe session response", code="invalid_response", retryable=True
+            )
+        return {
+            "provider_session_id": session_id,
+            "checkout_url": checkout_url,
+            "expires_at": _format_timestamp(datetime.fromtimestamp(expires_at, UTC)),
+        }
+
+    def expire_session(self, provider_session_id: str) -> None:
+        session_id = quote(provider_session_id, safe="")
+        self._request("POST", f"v1/checkout/sessions/{session_id}/expire", form=[])
+
+    def retrieve_session(self, provider_session_id: str) -> dict[str, Any]:
+        session_id = quote(provider_session_id, safe="")
+        query = urlencode([("expand[]", "payment_intent")])
+        response = self._request("GET", f"v1/checkout/sessions/{session_id}?{query}")
+        payment_intent = response.get("payment_intent")
+        payment_intent_status = (
+            payment_intent.get("status") if isinstance(payment_intent, dict) else None
+        )
+        status = response.get("status")
+        payment_status = response.get("payment_status")
+        amount_total = response.get("amount_total")
+        currency = response.get("currency")
+        return {
+            "status": status if isinstance(status, str) else None,
+            "payment_status": payment_status if isinstance(payment_status, str) else None,
+            "payment_intent_status": (
+                payment_intent_status if isinstance(payment_intent_status, str) else None
+            ),
+            "amount_cents": (
+                amount_total
+                if isinstance(amount_total, int) and not isinstance(amount_total, bool)
+                else None
+            ),
+            "currency": (
+                currency.strip().upper()
+                if isinstance(currency, str) and currency.strip()
+                else None
+            ),
+        }
+
+
+def _env_setting(source: object | None, name: str) -> str | None:
+    env = source
+    scope = getattr(source, "scope", None) if source is not None else None
+    if isinstance(scope, dict) and "env" in scope:
+        env = scope.get("env")
     value = getattr(env, name, None) if env is not None else None
     if not value:
         value = os.environ.get(name)
@@ -248,23 +667,76 @@ def _env_setting(request: Request, name: str) -> str | None:
     return text if text.strip() else None
 
 
-def resolve_payment_provider(request: Request) -> PaymentProvider | None:
+def payments_kill_switch_active(
+    request: Request | None = None, *, env: object | None = None
+) -> bool:
+    """Return True when ``PAYMENTS_KILL_SWITCH`` blocks new payments (fail-safe)."""
+    source = request if request is not None else env
+    raw = _env_setting(source, PAYMENTS_KILL_SWITCH_ENV)
+    if raw is None:
+        return False
+    return raw.strip().lower() not in {"0", "false", "no", "off"}
+
+
+def resolve_payments_reconcile_minutes(
+    request: Request | None = None, *, env: object | None = None
+) -> int:
+    """Validate ``PAYMENTS_RECONCILE_MINUTES`` (default 15, fail closed on bad input)."""
+    source = request if request is not None else env
+    raw = _env_setting(source, PAYMENTS_RECONCILE_MINUTES_ENV)
+    if raw is None:
+        return DEFAULT_PAYMENTS_RECONCILE_MINUTES
+    text = raw.strip()
+    if not (text.isascii() and text.isdigit()):
+        raise PaymentConfigError("Invalid PAYMENTS_RECONCILE_MINUTES")
+    minutes = int(text)
+    if minutes < 1 or minutes > MAX_PAYMENTS_RECONCILE_MINUTES:
+        raise PaymentConfigError("Invalid PAYMENTS_RECONCILE_MINUTES")
+    return minutes
+
+
+def resolve_payment_provider(
+    request: Request | None = None, *, env: object | None = None
+) -> PaymentProvider | None:
     """Resolve the configured provider, failing closed to ``None`` when incomplete."""
-    name = (_env_setting(request, PAYMENT_PROVIDER_ENV) or "").strip().lower()
-    if name != "stub":
-        return None
-    if not _env_setting(request, "HOMEBAR_LOCAL_DB"):
-        return None
-    secret = _env_setting(request, PAYMENT_PROVIDER_SECRET_ENV)
-    if not secret:
-        return None
-    provider = StubPaymentProvider(secret=secret)
-    return provider if provider.is_configured() else None
+    source = request if request is not None else env
+    name = (_env_setting(source, PAYMENT_PROVIDER_ENV) or "").strip().lower()
+    if name == "stub":
+        if not _env_setting(source, "HOMEBAR_LOCAL_DB"):
+            return None
+        secret = _env_setting(source, PAYMENT_PROVIDER_SECRET_ENV)
+        if not secret:
+            return None
+        provider = StubPaymentProvider(
+            secret=secret.strip(),
+            _sessions=_STUB_SESSIONS,
+            _idempotency=_STUB_IDEMPOTENCY,
+        )
+        return provider if provider.is_configured() else None
+    if name == "stripe":
+        secret_key = _env_setting(source, STRIPE_SECRET_KEY_ENV)
+        webhook_secret = _env_setting(source, STRIPE_WEBHOOK_SECRET_ENV)
+        base_url = validate_public_base_url(_env_setting(source, PUBLIC_BASE_URL_ENV))
+        if not secret_key or not webhook_secret or base_url is None:
+            return None
+        provider = StripeProvider(
+            secret_key=secret_key.strip(),
+            webhook_secret=webhook_secret.strip(),
+            public_base_url=base_url,
+        )
+        return provider if provider.is_configured() else None
+    return None
 
 
-def payments_configured(request: Request) -> bool:
-    provider = resolve_payment_provider(request)
-    return provider is not None and provider.is_configured()
+def payments_configured(
+    request: Request | None = None, *, env: object | None = None
+) -> bool:
+    provider = resolve_payment_provider(request, env=env)
+    return (
+        provider is not None
+        and provider.is_configured()
+        and not payments_kill_switch_active(request, env=env)
+    )
 
 
 
@@ -404,6 +876,49 @@ async def resolve_payment_review(
     return await fetch_payment_review(db, bar_id, review_id)
 
 
+def _payment_review_insert_statement(
+    bar_id: str,
+    *,
+    source: str,
+    reason: str,
+    order_id: str | None = None,
+    payment_session_id: str | None = None,
+    provider_event_id: str | None = None,
+    detail: str = "",
+    now: str | None = None,
+    active_session_bar_id: str | None = None,
+) -> tuple[str, tuple[Any, ...]]:
+    bounded_detail = (detail if isinstance(detail, str) else "")[:PAYMENT_REVIEW_DETAIL_MAX]
+    values = (
+        uuid4().hex,
+        bar_id,
+        order_id,
+        payment_session_id,
+        source,
+        reason,
+        provider_event_id or None,
+        bounded_detail,
+        now or utc_now(),
+    )
+    if active_session_bar_id is None:
+        return (
+            "INSERT INTO payment_review_events (id, bar_id, order_id, payment_session_id, "
+            "source, reason, provider_event_id, detail, resolution_status, created_at, "
+            "resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL) "
+            "ON CONFLICT DO NOTHING",
+            values,
+        )
+    return (
+        "INSERT INTO payment_review_events (id, bar_id, order_id, payment_session_id, "
+        "source, reason, provider_event_id, detail, resolution_status, created_at, "
+        "resolved_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL "
+        "WHERE EXISTS (SELECT 1 FROM payment_sessions WHERE id = ? AND bar_id = ? "
+        "AND provider_expire_pending = 1 AND status != 'succeeded') "
+        "ON CONFLICT DO NOTHING",
+        (*values, payment_session_id, active_session_bar_id),
+    )
+
+
 async def record_payment_review_event(
     db: Database,
     bar_id: str,
@@ -426,24 +941,17 @@ async def record_payment_review_event(
         raise ValueError("Invalid payment review source")
     if reason not in PAYMENT_REVIEW_REASONS:
         raise ValueError("Invalid payment review reason")
-    bounded_detail = (detail if isinstance(detail, str) else "")[:PAYMENT_REVIEW_DETAIL_MAX]
-    inserted = await db.execute(
-        "INSERT INTO payment_review_events (id, bar_id, order_id, payment_session_id, "
-        "source, reason, provider_event_id, detail, resolution_status, created_at, "
-        "resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL) "
-        "ON CONFLICT DO NOTHING",
-        (
-            uuid4().hex,
-            bar_id,
-            order_id,
-            payment_session_id,
-            source,
-            reason,
-            provider_event_id or None,
-            bounded_detail,
-            now or utc_now(),
-        ),
+    statement = _payment_review_insert_statement(
+        bar_id,
+        source=source,
+        reason=reason,
+        order_id=order_id,
+        payment_session_id=payment_session_id,
+        provider_event_id=provider_event_id,
+        detail=detail,
+        now=now,
     )
+    inserted = await db.execute(*statement)
     return inserted > 0
 
 
@@ -941,3 +1449,503 @@ async def transition_payment(
     if updated["status"] != to_status or event is None:
         raise HTTPException(status_code=409, detail="Invalid payment transition")
     return updated
+
+
+def map_provider_session_status(result: dict[str, Any] | None) -> str:
+    """Map a retrieved provider session to a reconciliation outcome.
+
+    Returns ``success``, ``failed``, ``expired``, ``processing``, or ``ambiguous``.
+    """
+    if not isinstance(result, dict):
+        return "ambiguous"
+    status = result.get("status")
+    payment_status = result.get("payment_status")
+    payment_intent_status = result.get("payment_intent_status")
+    if status not in ("open", "complete", "expired"):
+        return "ambiguous"
+    if payment_status == "paid" or payment_intent_status == "succeeded":
+        return "success"
+    if status == "expired":
+        return "expired"
+    if payment_intent_status == "canceled":
+        return "failed"
+    if (
+        status == "complete"
+        and payment_status == "unpaid"
+        and payment_intent_status == "requires_payment_method"
+    ):
+        return "failed"
+    if payment_intent_status in ("processing", "requires_action", "requires_confirmation"):
+        return "processing"
+    if status == "open" and payment_intent_status in (None, "requires_payment_method"):
+        return "processing"
+    if status == "complete" and payment_status == "unpaid":
+        return "processing"
+    return "ambiguous"
+
+
+def _expire_error_code(exc: BaseException) -> str:
+    if isinstance(exc, PaymentProviderError):
+        if exc.code:
+            return _bounded_code(exc.code)
+        if isinstance(exc.status_code, int):
+            return _bounded_code(f"http_{exc.status_code}")
+    return _bounded_code(type(exc).__name__)
+
+
+def _expire_error_retryable(exc: BaseException) -> bool:
+    if isinstance(exc, PaymentProviderError):
+        return exc.retryable
+    return True
+
+
+def _expire_clear_statement(
+    row: dict[str, Any], timestamp: str, error_code: str | None = None
+) -> tuple[str, tuple[Any, ...]]:
+    return (
+        "UPDATE payment_sessions SET provider_expire_pending = 0, "
+        "expire_next_attempt_at = NULL, expire_first_failed_at = NULL, "
+        "expire_last_error_code = ?, updated_at = ? "
+        "WHERE id = ? AND bar_id = ? AND provider_expire_pending = 1 "
+        "AND status != 'succeeded'",
+        (error_code, timestamp, row["id"], row["bar_id"]),
+    )
+
+
+async def retry_pending_expires(
+    db: Database,
+    provider: PaymentProvider | None,
+    *,
+    now: str | None = None,
+    limit: int = MAINTENANCE_BATCH_LIMIT,
+) -> dict[str, int]:
+    """Retry ``provider_expire_pending`` sessions with bounded backoff and review rows."""
+    counts = {"checked": 0, "cleared": 0, "retrying": 0, "review": 0, "skipped": 0}
+    if provider is None or not provider.is_configured() or limit <= 0:
+        return counts
+    now_str = now or utc_now()
+    now_dt = _parse_timestamp(now_str)
+    rows = await db.fetch_all(
+        "SELECT id, bar_id, order_id, provider, provider_session_id, status, "
+        "provider_expire_pending, expire_attempts, expire_next_attempt_at, "
+        "expire_first_failed_at, expire_last_error_code "
+        "FROM payment_sessions WHERE provider_expire_pending = 1 "
+        "AND provider_session_id IS NOT NULL AND TRIM(provider_session_id) != '' "
+        "AND status != 'succeeded' "
+        "AND (expire_next_attempt_at IS NULL OR expire_next_attempt_at <= ?) "
+        "ORDER BY created_at ASC, rowid ASC LIMIT ?",
+        (now_str, limit),
+    )
+    for row in rows:
+        counts["checked"] += 1
+        if provider.name != row["provider"]:
+            counts["skipped"] += 1
+            continue
+        provider_session_id = row["provider_session_id"]
+        error_code: str | None = None
+        retryable = False
+        try:
+            provider.expire_session(provider_session_id)
+        except PaymentProviderError as exc:
+            if exc.status_code == 404:
+                error_code = None
+            else:
+                error_code = _expire_error_code(exc)
+                retryable = _expire_error_retryable(exc)
+        except Exception as exc:
+            error_code = _expire_error_code(exc)
+            retryable = True
+
+        if error_code is None:
+            clear_sql, clear_params = _expire_clear_statement(row, now_str)
+            updated = await db.execute(clear_sql, clear_params)
+            counts["cleared" if updated > 0 else "skipped"] += 1
+            continue
+
+        attempts = int(row["expire_attempts"] or 0) + 1
+        first_failed_at = row["expire_first_failed_at"] or now_str
+        first_failed_dt = _parse_timestamp(first_failed_at)
+        capped = attempts >= EXPIRE_MAX_ATTEMPTS or (
+            (now_dt - first_failed_dt).total_seconds() >= EXPIRE_MAX_AGE_SECONDS
+        )
+        if not retryable or capped:
+            detail = (
+                f"expire failed: code={error_code} attempts={attempts} "
+                f"capped={int(capped)}"
+            )
+            clear_sql, clear_params = _expire_clear_statement(row, now_str, error_code)
+            review_sql, review_params = _payment_review_insert_statement(
+                row["bar_id"],
+                source="expire",
+                reason="expire_failure",
+                order_id=row["order_id"],
+                payment_session_id=row["id"],
+                detail=detail,
+                now=now_str,
+                active_session_bar_id=row["bar_id"],
+            )
+            await db.batch(
+                [(review_sql, review_params), (clear_sql, clear_params)]
+            )
+            current = await db.fetch_one(
+                "SELECT status, provider_expire_pending, expire_last_error_code "
+                "FROM payment_sessions WHERE id = ? AND bar_id = ?",
+                (row["id"], row["bar_id"]),
+            )
+            applied = bool(
+                current is not None
+                and current["status"] != "succeeded"
+                and int(current["provider_expire_pending"] or 0) == 0
+                and current["expire_last_error_code"] == error_code
+            )
+            counts["review" if applied else "skipped"] += 1
+            continue
+
+        delay_seconds = min(
+            EXPIRE_BACKOFF_BASE_SECONDS * (2**attempts),
+            EXPIRE_BACKOFF_MAX_SECONDS,
+        )
+        next_attempt_at = _format_timestamp(now_dt + timedelta(seconds=delay_seconds))
+        updated = await db.execute(
+            "UPDATE payment_sessions SET expire_attempts = ?, "
+            "expire_next_attempt_at = ?, expire_first_failed_at = ?, "
+            "expire_last_error_code = ?, updated_at = ? "
+            "WHERE id = ? AND bar_id = ? AND provider_expire_pending = 1 "
+            "AND status != 'succeeded' AND expire_attempts = ?",
+            (
+                attempts,
+                next_attempt_at,
+                first_failed_at,
+                error_code,
+                now_str,
+                row["id"],
+                row["bar_id"],
+                int(row["expire_attempts"] or 0),
+            ),
+        )
+        counts["retrying" if updated > 0 else "skipped"] += 1
+    return counts
+
+
+async def _record_reconcile_review(
+    db: Database,
+    row: dict[str, Any],
+    *,
+    reason: str,
+    detail: str,
+    now: str,
+) -> bool:
+    return await record_payment_review_event(
+        db,
+        row["bar_id"],
+        source="reconcile",
+        reason=reason,
+        order_id=row["order_id"],
+        payment_session_id=row["id"],
+        detail=detail,
+        now=now,
+    )
+
+
+async def _apply_reconciled_success(
+    db: Database, row: dict[str, Any], *, now: str
+) -> bool:
+    session_id = row["id"]
+    bar_id = row["bar_id"]
+    order_id = row["order_id"]
+    session_update = (
+        "UPDATE payment_sessions SET status = 'succeeded', paid_at = ?, updated_at = ? "
+        "WHERE id = ? AND bar_id = ? AND status = 'processing' "
+        "AND provider_session_id = ? AND amount_cents = ? AND upper(currency) = upper(?) "
+        "AND EXISTS (SELECT 1 FROM orders o WHERE o.id = payment_sessions.order_id "
+        "AND o.bar_id = payment_sessions.bar_id AND o.payment_status = 'unpaid') "
+        "AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = payment_sessions.order_id "
+        "AND p.bar_id = payment_sessions.bar_id AND (p.status != 'unpaid' "
+        "OR p.amount_cents != payment_sessions.amount_cents "
+        "OR upper(p.currency) != upper(payment_sessions.currency) "
+        "OR EXISTS (SELECT 1 FROM payment_events pe JOIN payments p2 ON p2.id = pe.payment_id "
+        "WHERE p2.order_id = p.order_id AND pe.status = 'paid')))"
+    )
+    session_params = (
+        now,
+        now,
+        session_id,
+        bar_id,
+        row["provider_session_id"],
+        row["amount_cents"],
+        row["currency"],
+    )
+    order_update = (
+        "UPDATE orders SET payment_status = 'paid', updated_at = ? "
+        "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid' "
+        "AND EXISTS (SELECT 1 FROM payment_sessions WHERE id = ? AND bar_id = ? "
+        "AND status = 'succeeded')"
+    )
+    order_params = (now, order_id, bar_id, session_id, bar_id)
+    ledger_update = (
+        "UPDATE payments SET status = 'paid', updated_at = ? "
+        "WHERE order_id = ? AND bar_id = ? AND status = 'unpaid' "
+        "AND EXISTS (SELECT 1 FROM payment_sessions WHERE id = ? AND bar_id = ? "
+        "AND status = 'succeeded')"
+    )
+    ledger_params = (now, order_id, bar_id, session_id, bar_id)
+    ledger_event = (
+        "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+        "provider_event_id, created_at) "
+        "SELECT ?, p.bar_id, p.id, 'paid', 'system', NULL, ? FROM payments p "
+        "WHERE p.order_id = ? AND p.bar_id = ? AND p.status = 'paid' "
+        "AND EXISTS (SELECT 1 FROM payment_sessions WHERE id = ? AND bar_id = ? "
+        "AND status = 'succeeded') "
+        "AND NOT EXISTS (SELECT 1 FROM payment_events pe WHERE pe.payment_id = p.id "
+        "AND pe.status = 'paid')"
+    )
+    ledger_event_params = (uuid4().hex, now, order_id, bar_id, session_id, bar_id)
+    await db.batch(
+        [
+            (session_update, session_params),
+            (order_update, order_params),
+            (ledger_update, ledger_params),
+            (ledger_event, ledger_event_params),
+        ]
+    )
+    session = await db.fetch_one(
+        "SELECT status FROM payment_sessions WHERE id = ? AND bar_id = ?",
+        (session_id, bar_id),
+    )
+    order = await db.fetch_one(
+        "SELECT payment_status FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, bar_id),
+    )
+    return bool(
+        session is not None
+        and session["status"] == "succeeded"
+        and order is not None
+        and order["payment_status"] == "paid"
+    )
+
+
+async def reconcile_processing_sessions(
+    db: Database,
+    provider: PaymentProvider | None,
+    *,
+    now: str | None = None,
+    reconcile_minutes: int | None = None,
+    limit: int = MAINTENANCE_BATCH_LIMIT,
+) -> dict[str, int]:
+    """Reconcile stale ``processing`` payment sessions via provider status queries."""
+    counts = {
+        "checked": 0,
+        "succeeded": 0,
+        "failed": 0,
+        "expired": 0,
+        "processing": 0,
+        "review": 0,
+        "skipped": 0,
+    }
+    minutes = (
+        DEFAULT_PAYMENTS_RECONCILE_MINUTES
+        if reconcile_minutes is None
+        else reconcile_minutes
+    )
+    if (
+        not isinstance(minutes, int)
+        or isinstance(minutes, bool)
+        or minutes < 1
+        or minutes > MAX_PAYMENTS_RECONCILE_MINUTES
+    ):
+        raise PaymentConfigError("Invalid PAYMENTS_RECONCILE_MINUTES")
+    if limit <= 0:
+        return counts
+    now_str = now or utc_now()
+    cutoff = _format_timestamp(_parse_timestamp(now_str) - timedelta(minutes=minutes))
+    rows = await db.fetch_all(
+        "SELECT id, bar_id, order_id, provider, provider_session_id, amount_cents, "
+        "currency, status, updated_at FROM payment_sessions WHERE status = 'processing' "
+        "AND updated_at <= ? ORDER BY updated_at ASC, rowid ASC LIMIT ?",
+        (cutoff, limit),
+    )
+    for row in rows:
+        counts["checked"] += 1
+        provider_session_id = row["provider_session_id"]
+        if (
+            provider is None
+            or not provider.is_configured()
+            or provider.name != row["provider"]
+            or not provider_session_id
+            or not str(provider_session_id).strip()
+        ):
+            if await _record_reconcile_review(
+                db,
+                row,
+                reason="provider_ambiguity",
+                detail="provider unavailable or session mismatch",
+                now=now_str,
+            ):
+                counts["review"] += 1
+            continue
+        try:
+            result = provider.retrieve_session(provider_session_id)
+        except Exception as exc:
+            if await _record_reconcile_review(
+                db,
+                row,
+                reason="provider_ambiguity",
+                detail=f"retrieve failed: {_expire_error_code(exc)}",
+                now=now_str,
+            ):
+                counts["review"] += 1
+            continue
+        if not isinstance(result, dict):
+            if await _record_reconcile_review(
+                db,
+                row,
+                reason="provider_ambiguity",
+                detail="retrieve returned invalid session",
+                now=now_str,
+            ):
+                counts["review"] += 1
+            continue
+        amount_cents = result.get("amount_cents")
+        currency = result.get("currency")
+        normalized_currency = (
+            currency.strip().upper() if isinstance(currency, str) else None
+        )
+        if (
+            not isinstance(amount_cents, int)
+            or isinstance(amount_cents, bool)
+            or not normalized_currency
+        ):
+            if await _record_reconcile_review(
+                db,
+                row,
+                reason="provider_ambiguity",
+                detail="retrieve missing amount or currency",
+                now=now_str,
+            ):
+                counts["review"] += 1
+            continue
+        if (
+            amount_cents != row["amount_cents"]
+            or normalized_currency != str(row["currency"]).strip().upper()
+        ):
+            detail = (
+                f"amount/currency mismatch: provider={amount_cents} {normalized_currency} "
+                f"expected={row['amount_cents']} {row['currency']}"
+            )
+            if await _record_reconcile_review(
+                db,
+                row,
+                reason="amount_currency_mismatch",
+                detail=detail,
+                now=now_str,
+            ):
+                counts["review"] += 1
+            continue
+        mapping = map_provider_session_status(result)
+        if mapping == "processing":
+            counts["processing"] += 1
+            continue
+        if mapping == "ambiguous":
+            detail = (
+                f"unmapped status={result.get('status')} "
+                f"payment_status={result.get('payment_status')} "
+                f"payment_intent_status={result.get('payment_intent_status')}"
+            )
+            if await _record_reconcile_review(
+                db,
+                row,
+                reason="provider_ambiguity",
+                detail=detail,
+                now=now_str,
+            ):
+                counts["review"] += 1
+            continue
+        if mapping == "success":
+            applied = await _apply_reconciled_success(db, row, now=now_str)
+            if applied:
+                counts["succeeded"] += 1
+            else:
+                ledger = await db.fetch_one(
+                    "SELECT id FROM payments WHERE order_id = ? AND bar_id = ?",
+                    (row["order_id"], row["bar_id"]),
+                )
+                reason = "ledger_conflict" if ledger is not None else "late_settlement"
+                if await _record_reconcile_review(
+                    db,
+                    row,
+                    reason=reason,
+                    detail="settlement guard rejected reconcile success",
+                    now=now_str,
+                ):
+                    counts["review"] += 1
+                else:
+                    counts["skipped"] += 1
+            continue
+        target_status = "failed" if mapping == "failed" else "expired"
+        updated = await db.execute(
+            "UPDATE payment_sessions SET status = ?, updated_at = ? "
+            "WHERE id = ? AND bar_id = ? AND status = 'processing' "
+            "AND provider_session_id = ? AND amount_cents = ? AND upper(currency) = upper(?)",
+            (
+                target_status,
+                now_str,
+                row["id"],
+                row["bar_id"],
+                provider_session_id,
+                row["amount_cents"],
+                row["currency"],
+            ),
+        )
+        if updated > 0:
+            counts[target_status] += 1
+        else:
+            counts["skipped"] += 1
+    return counts
+
+
+async def run_payment_maintenance(
+    db: Database,
+    provider: PaymentProvider | None,
+    *,
+    now: str | None = None,
+    reconcile_minutes: int | None = None,
+    limit: int = MAINTENANCE_BATCH_LIMIT,
+) -> dict[str, Any]:
+    """Run one bounded reconciliation + expire-retry maintenance pass."""
+    return {
+        "reconcile": await reconcile_processing_sessions(
+            db,
+            provider,
+            now=now,
+            reconcile_minutes=reconcile_minutes,
+            limit=limit,
+        ),
+        "expire": await retry_pending_expires(db, provider, now=now, limit=limit),
+    }
+
+
+async def run_scheduled_payments(
+    env: object,
+    *,
+    db: Database | None = None,
+    now: str | None = None,
+) -> dict[str, Any]:
+    """Worker Cron Trigger entrypoint helper; fails closed when unconfigured."""
+    provider = resolve_payment_provider(env=env)
+    if provider is None or not provider.is_configured():
+        return {"skipped": "provider_unavailable"}
+    try:
+        minutes = resolve_payments_reconcile_minutes(env=env)
+    except PaymentConfigError:
+        return {"skipped": "invalid_reconcile_minutes"}
+    target_db = db
+    if target_db is None:
+        binding = getattr(env, "DB", None)
+        if binding is None:
+            return {"skipped": "database_unavailable"}
+        from db import D1Database
+
+        target_db = D1Database(binding)
+    return await run_payment_maintenance(
+        target_db, provider, now=now, reconcile_minutes=minutes
+    )

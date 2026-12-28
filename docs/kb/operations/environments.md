@@ -80,8 +80,13 @@ own gates (make check, repro gate, e2e, review loop, alignment) still ran before
 opened. Permanent fix: set the `AGENT_PUSH_TOKEN` secret; `open-pr.sh` then pushes/opens PRs
 as that token's identity and the runs start automatically.
 | `SESSION_SECRET` | Worker secret | needed before auth specs ship | session signing |
-| `PAYMENT_PROVIDER` | Worker var/env | unset by default | issue #282 provider name; only `stub` resolves and only with `HOMEBAR_LOCAL_DB` set (local dev/test/e2e). Anything else/missing fails closed (`payments_configured: false`) |
-| `PAYMENT_PROVIDER_SECRET` | Worker secret/env | unset by default | issue #282 provider credential read from Worker binding then process env; never committed, logged, returned, or shown in provider `repr`; required for the local stub |
+| `PAYMENT_PROVIDER` | Worker var/env | unset by default | Provider name: `stub`, `stripe`, or `disabled`/unset. `stub` resolves only with `HOMEBAR_LOCAL_DB` set + non-empty `PAYMENT_PROVIDER_SECRET` (local dev/test/e2e, no outbound calls); `stripe` requires `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and a valid canonical-origin `PUBLIC_BASE_URL`. Anything else/missing/invalid fails closed (`payments_configured: false`) |
+| `PAYMENT_PROVIDER_SECRET` | Worker secret/env | unset by default | Shipped #282 credential for the local/test `stub` provider; read from Worker binding then process env; never committed, logged, returned, or shown in provider `repr`; never used for `stripe` |
+| `STRIPE_SECRET_KEY` | Worker secret/env | unset by default | Stripe server-side REST API key required when `PAYMENT_PROVIDER=stripe`; read from Worker binding then process env; never committed, logged, returned, or shown in provider `repr` |
+| `STRIPE_WEBHOOK_SECRET` | Worker secret/env | unset by default | Stripe webhook signing secret required when `PAYMENT_PROVIDER=stripe`; never logged or returned |
+| `PAYMENTS_KILL_SWITCH` | Worker var/env | unset (off) | Set to `1` (or any non-falsy value; `0`/`false`/`off`/`no`/unset are off and unknown values fail closed active) to block new checkout sessions; `payments_configured` is false, so enabling payments returns 409, while webhook/reconcile provider resolution still works |
+| `PAYMENTS_RECONCILE_MINUTES` | Worker var/env | `15` | Positive integer (1–1440) reconciliation cutoff window: only `processing` sessions whose `updated_at` is at least this many minutes old are reconciled; invalid values fail closed (the scheduled pass is skipped). Does not change the fixed `wrangler.jsonc` `*/15 * * * *` Cron Trigger or the expire-retry cadence (governed by exponential backoff and the 24h/attempt cap via `expire_next_attempt_at`) |
+| `PUBLIC_BASE_URL` | Worker var/env | unset by default | Canonical origin (`https://app.example`, no path/query/fragment/credentials) required when `PAYMENT_PROVIDER=stripe`; used for Checkout `success_url`/`cancel_url`, never derived from the `Host` header |
 | `AGENT` | variable | set: `deepseek` | default agent harness (`deepseek` \| `claude` \| `opencode` \| `codex`) |
 | `AGENT_MODEL` | variable | unset | default model override |
 | `AGENT_BUILD`, `AGENT_FIX`, `AGENT_CONFLICT`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`, `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX`, `AGENT_PROD`, `AGENT_SECURITY`, `AGENT_USER_SIM` | variables | set: `AGENT_REVIEW=opencode` with `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode` with `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` | per-role harness overrides (fall back to `AGENT`); matching `AGENT_MODEL_<ROLE>` for models. `AGENT_CONFLICT` falls back to `AGENT_FIX` → `AGENT`; `AGENT_PROD` falls back to `AGENT_UX` → `AGENT`; `AGENT_USER_SIM` falls back to `AGENT_UX` → `AGENT`; `AGENT_SECURITY` falls back to `AGENT_IDEAS` → `AGENT`; e.g. `AGENT_BUILD=codex` (default model `deepseek-chat`). OpenCode read mode is enforced via a private `OPENCODE_CONFIG` V2 `permissions` deny list (shell/edit/webfetch/websearch/subagent/external_directory/question) with no `--auto`, and review/alignment work with pre-fetched PR/diff/issue context and no `GH_TOKEN`/`GITHUB_TOKEN`/`PUSH_TOKEN` (see decision 0013). |
@@ -174,12 +179,22 @@ as that token's identity and the runs start automatically.
 - Dev ports: FastAPI **8100**, Vite **5173**, Playwright Vite **4173** (8000 may be taken by
   other local tools).
 - Local DB: `homebar.db` (ignored) for `make api-dev`; `/tmp/homebar-e2e.db` for e2e.
-- Payment provider seam (issue #282): production/default has `PAYMENT_PROVIDER` and
-  `PAYMENT_PROVIDER_SECRET` unset, so `GET /api/admin/bar` reports
-  `payments_configured: false` and `PATCH {"payments_enabled": true}` returns 409. Only
-  `PAYMENT_PROVIDER=stub` with a non-empty `PAYMENT_PROVIDER_SECRET` and
-  `HOMEBAR_LOCAL_DB` set resolves the local/test stub; it makes no outbound provider calls
-  and moves no real money. Never commit or print provider secrets.
+- Payment provider seam (issue #282, extended by ADR 0025 #331): production/default has
+  the provider env vars unset, so `GET /api/admin/bar` reports `payments_configured: false`
+  and `PATCH {"payments_enabled": true}` returns 409. Only `PAYMENT_PROVIDER=stub` with a
+  non-empty `PAYMENT_PROVIDER_SECRET` and `HOMEBAR_LOCAL_DB` set resolves the local/test
+  stub; `PAYMENT_PROVIDER=stripe` resolves only when `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET`, and a valid `PUBLIC_BASE_URL` are set. `PAYMENTS_KILL_SWITCH=1`
+  forces `payments_configured: false` and blocks new checkout creation; clear it to
+  restore. The `stub` provider makes no outbound provider calls and moves no real money;
+  the `stripe` adapter uses stdlib HTTPS/REST with redirects rejected and tests inject a
+  transport so CI never calls Stripe. `src/worker.py` exposes a Cloudflare Cron Trigger
+  `scheduled` handler (`wrangler.jsonc` `triggers.crons` = `*/15 * * * *`, fixed every 15
+  minutes) that runs bounded processing reconciliation and `provider_expire_pending`
+  retries, failing closed when the provider or config is invalid. `PAYMENTS_RECONCILE_MINUTES`
+  is only the reconciliation cutoff window; expire-retry pacing comes from the persisted
+  exponential backoff/`expire_next_attempt_at` state and its 8-attempt/24-hour cap. Never
+  commit or print provider secrets.
 - Local ops dashboard **Agent Ops**: `make dashboard` → http://127.0.0.1:4310 (reads GitHub
   via `gh`; Backlog buttons mutate only groom/approve/decline via `POST /api/action`; see
   [agent-dashboard.md](agent-dashboard.md)).

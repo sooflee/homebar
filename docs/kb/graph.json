@@ -1716,6 +1716,13 @@
       "url": "https://github.com/sooflee/opentap/issues/330"
     },
     {
+      "id": "issue:331",
+      "type": "issue",
+      "label": "Extend provider seam for Stripe, kill switch, and reconcile/expire helpers (ADR 0025 slice 2)",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/331"
+    },
+    {
       "id": "issue:332",
       "type": "issue",
       "label": "Order snapshots, acceptance gating, and legacy zero-total/cancelled fixups (ADR 0025 slice 3)",
@@ -1750,13 +1757,16 @@
     {
       "id": "cap:payments-config",
       "type": "capability",
-      "label": "Fail-closed payment provider config seam and admin payments_enabled gate (local stub only, no live charges)",
+      "label": "Fail-closed payment provider config seam (local stub + Stripe REST adapter, kill switch, reconcile/expire maintenance) and admin payments_enabled gate (no live charges)",
       "status": "done",
       "paths": [
         "src/payments.py",
         "src/routes_admin.py",
+        "src/worker.py",
+        "wrangler.jsonc",
         "tests/test_payments.py",
-        "tests/test_admin_bar.py"
+        "tests/test_admin_bar.py",
+        "docs/kb/operations/environments.md"
       ]
     },
     {
@@ -4111,6 +4121,26 @@
       "from": "constraint:no-live-payments",
       "to": "cap:payment-review-api",
       "rel": "constrains"
+    },
+    {
+      "from": "issue:331",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:331",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:331",
+      "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:payments-config",
+      "to": "issue:331",
+      "rel": "tracked_by"
     }
   ]
 }

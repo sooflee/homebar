@@ -54,12 +54,14 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
 - **`src/menu.py`** — menu queries and serializers shared by public and staff routes:
   `fetch_public_menu` (bar, categories, drinks) plus category/drink fetch + validation helpers
   (`is_valid_image_url`); Worker-safe (no `sqlite3`/`local_db`).
-- **`src/payments.py`** — payment state machine, provider config seam (fail-closed, local stub
-  only), and pure Stripe webhook verification/parsing helpers (`verify_stripe_signature`,
+- **`src/payments.py`** — payment state machine, fail-closed provider config seam
+  (`stub` local/test provider and stdlib HTTPS/REST `StripeProvider` adapter with injectable
+  transport, kill switch, canonical `PUBLIC_BASE_URL`), reconciliation/expire maintenance
+  helpers, and pure Stripe webhook verification/parsing helpers (`verify_stripe_signature`,
   `parse_stripe_event`, `verify_and_parse_stripe_event`): stdlib HMAC-SHA256 over raw request
   bytes, timestamp tolerance, payload size cap, event allowlist validation, and redacted errors.
-  Verification/parsing only in this slice; the public webhook route and payment persistence are
-  owned by dependency issues (#280, #281). Worker-safe (no `sqlite3`/`local_db`).
+  Verification/parsing and maintenance only in this slice; checkout/webhook routes are later
+  slices. Worker-safe (no `sqlite3`/`local_db`).
 - **`src/security_headers.py`** — pure ASGI middleware installed in `create_app()` after error
   logging (outermost), setting/replacing the canonical security headers (`Content-Security-Policy`
   with `frame-ancestors 'none'`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`,
@@ -80,7 +82,10 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
 - **`src/db.py`** — `Database` protocol + `D1Database` (JsProxy → Python via `to_py()`).
 - **`src/local_db.py`** — `LocalDatabase` SQLite adapter; imported lazily for local dev/tests
   only (Pyodide on Workers has no `sqlite3`).
-- **`src/worker.py`** — Workers entrypoint: `Default = asgi.entrypoint(app)`.
+- **`src/worker.py`** — Workers entrypoint: ASGI app via `workers.asgi.entrypoint(app)` plus a
+  `scheduled` Cron Trigger handler (`wrangler.jsonc` `triggers.crons` = `*/15 * * * *`) that
+  calls `run_scheduled_payments` for bounded payment reconciliation/expire retries, failing
+  closed without provider calls when config is unavailable or invalid.
 - **`frontend/`** — React 19 + Vite + TypeScript SPA with `react-router-dom`; `/api` proxy to
   `127.0.0.1:8100` in dev. Root `ErrorBoundary.tsx` renders a recovery screen for uncaught
   render errors and `errorReporting.ts` posts bounded, token-redacted reports with the app

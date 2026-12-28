@@ -30,7 +30,16 @@ RACE_SQL = (
 @pytest.fixture(autouse=True)
 def session_secret_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", SECRET)
-    for name in ("PAYMENT_PROVIDER", "PAYMENT_PROVIDER_SECRET", "HOMEBAR_LOCAL_DB"):
+    for name in (
+        "PAYMENT_PROVIDER",
+        "PAYMENT_PROVIDER_SECRET",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "PAYMENTS_KILL_SWITCH",
+        "PAYMENTS_RECONCILE_MINUTES",
+        "PUBLIC_BASE_URL",
+        "HOMEBAR_LOCAL_DB",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -460,7 +469,16 @@ def test_admin_bar_responses_never_include_provider_secret(
         _patch_bar(client, token, {"payments_enabled": "not-a-bool"}),
         _patch_bar(client, token, {"name": "  "}),
     ]
-    for name in ("PAYMENT_PROVIDER", "PAYMENT_PROVIDER_SECRET", "HOMEBAR_LOCAL_DB"):
+    for name in (
+        "PAYMENT_PROVIDER",
+        "PAYMENT_PROVIDER_SECRET",
+        "STRIPE_SECRET_KEY",
+        "STRIPE_WEBHOOK_SECRET",
+        "PAYMENTS_KILL_SWITCH",
+        "PAYMENTS_RECONCILE_MINUTES",
+        "PUBLIC_BASE_URL",
+        "HOMEBAR_LOCAL_DB",
+    ):
         monkeypatch.delenv(name, raising=False)
     responses.append(_patch_bar(client, token, {"payments_enabled": True}))
     assert responses[-1].status_code == 409
@@ -478,9 +496,18 @@ def test_disabled_payments_never_call_provider_checkout(
     calls: list[tuple[str, int, str]] = []
 
     def record_checkout(
-        self, *, order_id: str, total_cents: int, currency: str
-    ) -> str:
-        calls.append((order_id, total_cents, currency))
+        self,
+        *,
+        order_id: str,
+        payment_session_id: str,
+        amount_cents: int,
+        currency: str,
+        idempotency_key: str,
+        success_url: str,
+        cancel_url: str,
+        metadata: dict[str, str],
+    ) -> dict:
+        calls.append((order_id, amount_cents, currency))
         raise AssertionError("create_checkout must not be called while payments are disabled")
 
     monkeypatch.setattr(StubPaymentProvider, "create_checkout", record_checkout)
@@ -607,3 +634,53 @@ def test_admin_bar_exposes_persisted_price_exponent_mode(
     patched = _patch_bar(client, token, {"tagline": "Updated"})
     assert patched.status_code == 200
     assert patched.json()["price_exponent_mode"] == "minor_units"
+
+
+def test_admin_accepts_configured_stripe_provider_without_leaking_secrets(
+    client: TestClient,
+    db: LocalDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    secret_key = "sk_test_stripe_secret_probe_123"
+    webhook_secret = "whsec_stripe_secret_probe_456"
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stripe")
+    monkeypatch.setenv("STRIPE_SECRET_KEY", secret_key)
+    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", webhook_secret)
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://bars.example")
+    signup, token = _signup(client)
+    bar_id = signup["bar"]["id"]
+
+    assert _get_bar(client, token).json()["payments_configured"] is True
+    enabled = _patch_bar(client, token, {"payments_enabled": True})
+    assert enabled.status_code == 200
+    assert enabled.json()["payments_enabled"] is True
+    assert enabled.json()["payments_configured"] is True
+    assert _bar_row(db, bar_id)["payments_enabled"] == 1
+    for response in (enabled, _get_bar(client, token)):
+        assert secret_key not in response.text
+        assert webhook_secret not in response.text
+    for record in caplog.records:
+        assert secret_key not in record.getMessage()
+        assert webhook_secret not in record.getMessage()
+
+
+def test_kill_switch_blocks_enabling_payments_until_cleared(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_stub_provider(monkeypatch)
+    signup, token = _signup(client)
+    bar_id = signup["bar"]["id"]
+    monkeypatch.setenv("PAYMENTS_KILL_SWITCH", "1")
+
+    assert _get_bar(client, token).json()["payments_configured"] is False
+    blocked = _patch_bar(client, token, {"payments_enabled": True})
+    assert blocked.status_code == 409
+    assert blocked.json() == {"detail": "Payments provider is not configured"}
+    assert _bar_row(db, bar_id)["payments_enabled"] == 0
+
+    monkeypatch.setenv("PAYMENTS_KILL_SWITCH", "0")
+    assert _get_bar(client, token).json()["payments_configured"] is True
+    enabled = _patch_bar(client, token, {"payments_enabled": True})
+    assert enabled.status_code == 200
+    assert _bar_row(db, bar_id)["payments_enabled"] == 1
