@@ -75,9 +75,9 @@ Transitions are validated server-side; invalid transitions return 409. `served` 
 
 ## Payments (designed now, wired later)
 
-The Phase 3 guest payments design is proposed in
-[ADR 0025](kb/decisions/0025-phase-3-payments-design.md) (pending human owner acceptance;
-the #281 ledger migration and #282 stub provider seam are already shipped, while no Stripe
+The Phase 3 guest payments design is accepted in
+[ADR 0025](kb/decisions/0025-phase-3-payments-design.md) (owner-accepted 2026-12-28; the
+#281 ledger migration and #282 stub provider seam are already shipped, while no Stripe
 live integration, new Phase 3 payment-session migration, or secrets exist yet).
 
 - `orders.payment_status`: `not_required` (payments disabled — current default),
@@ -98,7 +98,7 @@ live integration, new Phase 3 payment-session migration, or secrets exist yet).
   acceptable regardless of the current bar flag). Currency support is an explicit
   table-driven 0/2-decimal allowlist; unsupported currencies are rejected with 422. `paid`
   is terminal — refunds are out of scope for Phase 3.
-- Proposed additive schema (not migrated on top of shipped #281 `payments`/`payment_events`):
+- Accepted additive schema (follow-up slices, not migrated on top of shipped #281 `payments`/`payment_events`):
   `payment_sessions` (including `provider_expire_pending` and expire retry columns),
   `payment_webhook_events`, `payment_review_events`, and `price_reentry_events` tables plus
   `orders.currency`, persisted `price_exponent_mode`, and price-reentry/menu-version fields;

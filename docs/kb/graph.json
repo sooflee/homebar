@@ -1747,8 +1747,8 @@
     {
       "id": "decision:0025-phase-3-payments-design",
       "type": "decision",
-      "label": "Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void (proposed)",
-      "status": "proposed",
+      "label": "Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void",
+      "status": "accepted",
       "doc": "docs/kb/decisions/0025-phase-3-payments-design.md"
     }
   ],
