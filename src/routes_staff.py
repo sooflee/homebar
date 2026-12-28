@@ -261,7 +261,7 @@ async def list_staff_orders(
         placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
         sql = (
             f"SELECT {ORDER_COLUMNS} FROM orders WHERE bar_id = ? "
-            f"AND status IN ({placeholders}) ORDER BY created_at ASC, id ASC"
+            f"AND status IN ({placeholders}) ORDER BY created_at ASC, rowid ASC"
         )
         params: list[Any] = [session["bar_id"], *ACTIVE_STATUSES]
         if limit is not None:
@@ -273,7 +273,7 @@ async def list_staff_orders(
         if status != "all":
             sql += " AND status = ?"
             params.append(status)
-        sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
         params.append(limit if limit is not None else 50)
     orders = await db.fetch_all(sql, tuple(params))
     return JSONResponse({"orders": await _orders_json(db, orders)})
