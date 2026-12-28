@@ -1120,8 +1120,8 @@ Exact names (only documented here; this ticket adds none):
 
 ## Rollout & human gates
 
-- **Human acceptance gate:** the owner accepts ADR 0025 in a comment on issue #280 before
-  any implementation spec; follow-up implementation issues must reference ADR 0025.
+- **Human acceptance gate (complete):** the owner accepted ADR 0025 in a comment on issue
+  #280 on 2026-12-28; follow-up implementation issues must reference ADR 0025.
 - **No live charges until explicitly approved:** owner alone sets production
   `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET`, validates against Stripe test mode, and
   then enables `payments_enabled` / clears `PAYMENTS_KILL_SWITCH` (the rollout gate). The

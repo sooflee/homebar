@@ -107,8 +107,8 @@ live integration, new Phase 3 payment-session migration, or secrets exist yet).
 - Provider configuration is fail-closed via `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
   `PAYMENT_PROVIDER`, `PAYMENT_PROVIDER_SECRET`, `PAYMENTS_KILL_SWITCH`, and `PUBLIC_BASE_URL`.
   CI, pytest, and e2e use only the network-free `stub` provider (`StubPaymentProvider`,
-  gated by `HOMEBAR_LOCAL_DB`). No live money moves until the owner accepts ADR 0025,
-  validates Stripe test mode, and explicitly enables payments.
+  gated by `HOMEBAR_LOCAL_DB`). No live money moves until the owner validates Stripe test
+  mode and explicitly approves/enables live mode.
 - MVP UI shows prices and totals; if `payments_enabled` is off, no pay button.
 
 ## Data model (see `migrations/0001_initial.sql`)
