@@ -114,7 +114,7 @@ def test_graph_tracks_phase3_issue_dependencies_and_goals() -> None:
 
     for issue in range(280, 288):
         node = nodes[f"issue:{issue}"]
-        assert node["status"] == "open"
+        assert node["status"] == ("done" if issue == 280 else "open")
         assert node["url"] == f"https://github.com/sooflee/homebar/issues/{issue}"
         assert node["label"]
         assert ("issue:288", f"issue:{issue}", "depends_on") in edges
