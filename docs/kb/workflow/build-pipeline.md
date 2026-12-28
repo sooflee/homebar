@@ -26,7 +26,7 @@ runner or process tree with GitHub tokens. The workflow is split into jobs:
 | `verify_revision` | `contents: read`; **no GitHub token env** | Download revised workspace + harness + issue context, run `verify-with-fix.sh` again |
 | `update_review` | `contents: write`, `issues: write`, `pull-requests: write` | Apply final verified workspace, run `open-pr.sh` update, run review round 2 |
 | `alignment` | `contents: read`, `issues: write`, `pull-requests: write` | Run `alignment-check.sh` from trusted harness (using `AGENT_ALIGNMENT` harness vars), mark issue done |
-| `mark_ready` | `contents: read`, `pull-requests: write`; `AGENT_PUSH_TOKEN` (fallback `github.token`) on its step | Mark the draft PR ready for review once the build/review loop has finished so standalone CI/Review/Alignment run once on the final head; writer PAT ensures `ready_for_review` workflows trigger |
+| `mark_ready` | `contents: read`, `pull-requests: write`; `AGENT_PUSH_TOKEN` on its step | `if: always()` — mark a draft PR ready once the build/review loop finishes or is cancelled so standalone CI/Review/Alignment run once on the final head; fails loudly if a PR is draft without the writer PAT |
 | `notify_failure` | `actions: read`, `contents: read`, `issues: write` | On any stage failure (`if: always() && contains(needs.*.result, 'failure')`): add `agent:needs-human`, fetch fresh harness from `tarball/$GITHUB_SHA`, upsert deduped failure comment |
 | `nudge` | `actions: write` | Always nudge the Scheduler to free the WIP slot |
 
@@ -83,10 +83,11 @@ modules, and `alignment` runs `gh auth setup-git` before fetching `origin/main`.
      them in the PR body (plus full-size links)
    - PR body: `Closes #N`, agent summary, verification (make check, repro gate log collapsed,
      Playwright e2e), UI validation paragraph + screenshots
-   - creates the PR as a **draft** (or converts an existing ready PR back to draft before
-     pushing), copies `lane:*` labels from the issue, adds `risk:<level>`; draft keeps
+   - with `AGENT_PUSH_TOKEN`, creates the PR as a **draft** (or converts an existing ready PR
+     back to draft before pushing) and copies `lane:*` labels/`risk:<level>`; draft keeps
      standalone CI/Review/Alignment/Fix checks from running on intermediate
-     publish/revision pushes
+     publish/revision pushes. Without the PAT, keeps the legacy non-draft behavior (workflows
+     are already held in `action_required` for GITHUB_TOKEN-created PRs)
    - removes `agent:running`.
 7. **Review round 1** (`publish`, token-bearing) — `review-loop.sh review 1` runs a
    fresh-context reviewer (`review-check.sh` → `.github/agent/review-prompt.md`) using the

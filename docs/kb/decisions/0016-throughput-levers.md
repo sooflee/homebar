@@ -30,7 +30,8 @@ cache, heavy models for light JSON roles, and conservative scanner cadence.
      workflows.
    - **Lighter review/alignment models:** repo vars `AGENT_REVIEW=opencode`,
      `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`; `AGENT_ALIGNMENT=opencode`,
-     `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash` (build/fix stay on the strong model).
+     `AGENT_MODEL_ALIGNMENT=deepseek/deepseek-flash`; `build.yml` inline review rounds and
+     alignment use the same role vars (implement/revision and fix stay on the strong model).
    - **Merge gate event filter:** PR label/unlabel events only trigger the gate for relevant
      labels (`risk:low`, `goal:aligned`, `agent:reviewed`, `needs-*`, `automerge`) to cut
      redundant runs.

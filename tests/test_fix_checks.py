@@ -437,6 +437,19 @@ def test_draft_pr_skips_fix_without_force(tmp_path: Path) -> None:
     assert not (tmp_path / "gh.log").exists()
 
 
+def test_force_overrides_draft_skip(tmp_path: Path) -> None:
+    ctx = _setup_repo(tmp_path)
+    pr_json = ctx["pr_json"]
+    data = json.loads(pr_json.read_text(encoding="utf-8"))
+    data["isDraft"] = True
+    pr_json.write_text(json.dumps(data), encoding="utf-8")
+    proc = _run_stage(ctx, tmp_path, "prepare", {"FORCE": "1"})
+    assert proc.returncode == 0, proc.stderr
+    assert _outputs(tmp_path / "prepare.out")["should_fix"] == "true"
+    assert _outputs(tmp_path / "prepare.out")["attempt"] == "1"
+    assert (tmp_path / "fix-context.md").is_file()
+
+
 def test_stale_fix_run_skips_when_branch_head_moved(tmp_path: Path) -> None:
     ctx = _setup_repo(tmp_path)
     stages = _run_pipeline(ctx, tmp_path, prepare_extra={"FAILED_SHA": "0" * 40})

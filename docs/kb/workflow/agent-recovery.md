@@ -12,7 +12,7 @@ and leaves one deduped recovery comment.
 
 | Piece | Path | Role |
 |---|---|---|
-| Workflow | `.github/workflows/recover.yml` | Triggers on `workflow_run` completion of CI, Review, Goal alignment, Conflict repair, Fix checks; hourly cron (`17 * * * *`); manual `workflow_dispatch`; concurrency group `recover-stale` (`cancel-in-progress: true` so stale queued runs are cancelled) |
+| Workflow | `.github/workflows/recover.yml` | Triggers on `workflow_run` completion of CI, Review, Goal alignment, Conflict repair, Fix checks; hourly cron (`17 * * * *`); manual `workflow_dispatch`; concurrency group `recover-stale` (`cancel-in-progress: false`: one active recovery finishes while newer queued runs replace pending ones) |
 | Script | `.github/scripts/recover_stale.py` | stdlib + `gh` CLI; lists open PRs labeled `agent:needs-human`, evaluates recoverability, removes the label from the PR and its linked issue, posts one deduped comment; `--dry-run` prints the plan without mutating |
 | Tests | `tests/test_recover_stale.py` | Fake `gh` executable in `PATH`: recoverable/blocked/issue-untouched/dedupe/dry-run/error fail-closed cases |
 

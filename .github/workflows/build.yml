@@ -971,9 +971,7 @@ jobs:
 
   mark_ready:
     needs: [publish, alignment]
-    if: >-
-      always() && !cancelled() &&
-      (needs.publish.result == 'success' || needs.publish.result == 'failure')
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -981,9 +979,8 @@ jobs:
     steps:
       - name: Mark PR ready for review
         env:
-          # Use the writer PAT so the ready_for_review event triggers standalone workflows;
-          # fall back to github.token when the optional secret is unset.
-          GH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
+          PUSH_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}
           PR_BRANCH: agent/issue-${{ github.event.issue.number || inputs.issue_number }}
         run: |
           pr_number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$PR_BRANCH" --state open --json number -q '.[0].number // ""')"
@@ -993,7 +990,12 @@ jobs:
           fi
           is_draft="$(gh pr view "$pr_number" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)"
           if [ "$is_draft" = "true" ]; then
-            gh pr ready "$pr_number" --repo "$GITHUB_REPOSITORY"
+            if [ -z "${PUSH_TOKEN:-}" ]; then
+              echo "mark-ready: PR #$pr_number is draft but AGENT_PUSH_TOKEN is unset; cannot trigger standalone workflows" >&2
+              exit 1
+            fi
+            # Use the writer PAT so the ready_for_review event triggers standalone workflows.
+            GH_TOKEN="$PUSH_TOKEN" gh pr ready "$pr_number" --repo "$GITHUB_REPOSITORY"
             echo "mark-ready: PR #$pr_number is ready for review"
           else
             echo "mark-ready: PR #$pr_number is already ready"
