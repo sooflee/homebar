@@ -52,7 +52,7 @@ export default function StaffLoginPage() {
   return (
     <main className="staff-login">
       <nav className="staff-login-links" aria-label="Staff sign-in links">
-        <Link to="/">Back to Homebar</Link>
+        <Link to="/">Back to Opentap</Link>
         <Link to="/login">Host log in</Link>
       </nav>
       <p className="kicker">Staff</p>

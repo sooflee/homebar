@@ -43,7 +43,7 @@ def fetch_digest(
         headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/json",
-            "User-Agent": "Homebar-Error-Monitor/1.0 (+https://github.com/sooflee/homebar)",
+            "User-Agent": "Opentap-Error-Monitor/1.0 (+https://github.com/sooflee/opentap)",
         },
     )
     try:
@@ -297,7 +297,7 @@ def _closed_issue_has_new_errors(
 
 def main() -> int:
     dry_run = os.environ.get("DRY_RUN") == "1" or "--dry-run" in sys.argv
-    repo = os.environ.get("GITHUB_REPOSITORY", "sooflee/homebar")
+    repo = os.environ.get("GITHUB_REPOSITORY", "sooflee/opentap")
     token = os.environ.get("ERROR_MONITOR_TOKEN", "").strip()
     if not token:
         print("error-monitor: ERROR_MONITOR_TOKEN is not set", file=sys.stderr)

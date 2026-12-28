@@ -10,7 +10,7 @@
 
 ## Context
 
-G5 made Homebar payments-ready without moving money: `bars.payments_enabled = 0`,
+G5 made Opentap payments-ready without moving money: `bars.payments_enabled = 0`,
 `orders.payment_status = 'not_required'`, and integer-cent `price_cents` / `total_cents` are
 already stored and displayed. The MVP non-goal forbids provider calls or secrets while
 payments are off.
@@ -628,10 +628,10 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   - Unknown/unsupported event types are **never persisted** and always return 2xx no-op
     (even if their object matches a session); see parser reconciliation below.
   - For the supported event types above, an already-terminal payment no-op or
-    amount/currency mismatch that matches a Homebar payment/order → record the event with
+    amount/currency mismatch that matches an Opentap payment/order → record the event with
     `outcome = 'ignored'` (or `needs_review` for a late settlement success/conflict) and
     mutate nothing.
-- **Event → payment lookup:** resolve the Homebar payment solely by
+- **Event → payment lookup:** resolve the Opentap payment solely by
   `payment_sessions.provider_session_id = event.data.object.id` (bar-scoped). If
   `metadata.payment_session_id`/`metadata.order_id` is present and disagrees with that matched row,
   the event is still persisted under the matched session's `bar_id`/`order_id` with no state
@@ -639,7 +639,7 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   captured) and `outcome = 'ignored'` for non-success events. Only a provider object id that
   maps to no session/order is an unmatched event (below).
 - **Unmatched events:** an unknown/unsupported event type (after valid signature) or a
-  supported event whose provider object id maps to no Homebar session/order (e.g. another
+  supported event whose provider object id maps to no Opentap session/order (e.g. another
   Stripe account object) returns 2xx without persisting any row — there is no trusted
   `bar_id`/session to persist against, and an ignorable event must never become a 5xx.
   `payment_webhook_events.bar_id` stays `NOT NULL`. Supported events only persist when the
@@ -1136,7 +1136,7 @@ Exact names (only documented here; this ticket adds none):
 - Refunds (including paid-order cancellation), tips, tabs, partial/split payments,
   subscriptions, saved cards, customer accounts.
 - Stripe Connect / per-bar payouts, Stripe Terminal hardware readers, multiple providers.
-- Storing card data or PII in Homebar.
+- Storing card data or PII in Opentap.
 - Editing `docs/GOALS.md` or `goal:*` nodes in `docs/kb/graph.json`.
 
 ## Consequences
@@ -1174,7 +1174,7 @@ Follow-up specs must include fail-before/pass-after coverage for at least:
   and 2xx no-op for unknown/unmatched valid-signature events; tests assert bodies/secrets
   are never logged.
 - **Webhook auth/unmatched:** a valid-signature event of a known or unknown type whose
-  provider session/order maps to no Homebar row returns 2xx and creates zero
+  provider session/order maps to no Opentap row returns 2xx and creates zero
   `payment_webhook_events`/`payment_review_events` rows; malformed-signature/JSON still
   returns 400; metadata-mismatch settlement persists event + review with no mutation.
 - **Payment-review authz:** `GET/PATCH /api/admin/payment-reviews` reject unauthenticated

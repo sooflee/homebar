@@ -231,7 +231,7 @@ def _setup_repo(tmp_path: Path) -> dict[str, object]:
 
     gitconfig = tmp_path / "gitconfig"
     gitconfig.write_text(
-        f'[url "{remote}"]\n\tinsteadOf = https://github.com/sooflee/homebar.git\n',
+        f'[url "{remote}"]\n\tinsteadOf = https://github.com/sooflee/opentap.git\n',
         encoding="utf-8",
     )
     pr_json = tmp_path / "pr.json"
@@ -308,7 +308,7 @@ def _stage_env(
         **ctx["env"],
         "PATH": f"{ctx['bin']}:{os.environ['PATH']}",
         "GIT_CONFIG_GLOBAL": str(ctx["gitconfig"]),
-        "GITHUB_REPOSITORY": "sooflee/homebar",
+        "GITHUB_REPOSITORY": "sooflee/opentap",
         "GH_LOG": str(tmp_path / "gh.log"),
         "STUB_PR_JSON": str(ctx["pr_json"]),
         "STUB_ISSUE_JSON": str(ctx["issue_json"]),

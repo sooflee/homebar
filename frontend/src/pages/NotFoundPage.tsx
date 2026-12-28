@@ -10,7 +10,7 @@ export default function NotFoundPage() {
     <main className="not-found">
       <h1>Page not found</h1>
       <p>
-        That page does not exist. <Link to="/">Back to Homebar</Link>
+        That page does not exist. <Link to="/">Back to Opentap</Link>
       </p>
     </main>
   )

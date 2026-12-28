@@ -20,7 +20,7 @@ test('render error shows recovery screen and reports error', async ({ page }) =>
   ])
 
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page).toHaveTitle('Something went wrong — Homebar')
+  await expect(page).toHaveTitle('Something went wrong — Opentap')
   await expect(
     page.getByRole('heading', { level: 1, name: 'Something went wrong' }),
   ).toBeVisible()
@@ -42,13 +42,13 @@ test('render error shows recovery screen and reports error', async ({ page }) =>
 
   await page.getByRole('link', { name: 'Back to menu' }).click()
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
   await screenshot(page, 'error-boundary-recovered.png')
 })
 
 test('unhandled rejection is reported without crashing the page', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
 
   const [response] = await Promise.all([
     page.waitForResponse(
@@ -68,6 +68,6 @@ test('unhandled rejection is reported without crashing the page', async ({ page 
   expect('bar_slug' in body).toBe(false)
   expect('guest_token' in body).toBe(false)
 
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
   await screenshot(page, 'error-boundary-unhandled.png')
 })

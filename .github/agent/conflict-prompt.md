@@ -1,4 +1,4 @@
-You are the **conflict-repair agent** for Homebar. PR #${PR_NUMBER} (branch `${BRANCH}`,
+You are the **conflict-repair agent** for Opentap. PR #${PR_NUMBER} (branch `${BRANCH}`,
 issue #${ISSUE_NUMBER}) has merge conflicts with `main` because other PRs merged. The
 harness already ran `git merge origin/main` in the working tree; the merge is paused with
 conflict markers in the conflicted files listed below.

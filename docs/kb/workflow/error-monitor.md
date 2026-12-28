@@ -37,7 +37,7 @@ the scheduled **Error monitor** workflow.
     name/route/message/release text is rendered as neutralized code (non-printable control
     characters removed, markdown/HTML/mention syntax broken, backticks handled with dynamic
     code spans, and marker fields constrained to hex/timestamp-safe characters).
-- Manual: `gh workflow run error-monitor.yml -R sooflee/homebar -f threshold=1 -f window_hours=24`.
+- Manual: `gh workflow run error-monitor.yml -R sooflee/opentap -f threshold=1 -f window_hours=24`.
 
 ## Release drift detection
 

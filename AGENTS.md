@@ -1,4 +1,4 @@
-# AGENTS.md — rules for coding agents in Homebar
+# AGENTS.md — rules for coding agents in Opentap
 
 Read `ARCHITECTURE.md` and `docs/PRD.md` before changing anything. Specs live in GitHub
 issues; the issue is the source of truth for a task.

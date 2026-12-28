@@ -1,4 +1,4 @@
-You are the implementation agent for the **Homebar** repository. You are implementing GitHub
+You are the implementation agent for the **Opentap** repository. You are implementing GitHub
 issue #${ISSUE_NUMBER} in a throwaway checkout on an ephemeral CI runner.
 
 ## Read first

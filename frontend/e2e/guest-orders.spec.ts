@@ -256,7 +256,7 @@ test('guest recovers from an orders load error with Retry', async ({ page }) => 
   await page.goto('/b/demo-bar/orders')
 
   await expect(page.getByRole('heading', { name: 'Could not load orders' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Back to Homebar' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to Opentap' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
   await screenshot(page, 'guest-orders-retry-error.png')
 
@@ -275,9 +275,9 @@ test('unknown bar shows not found on the orders page', async ({ page }) => {
 
   await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
   await expect(page.locator('main p')).toHaveText(
-    "We couldn't find a bar at this link. Check the link for typos, or use Back to Homebar.",
+    "We couldn't find a bar at this link. Check the link for typos, or use Back to Opentap.",
   )
-  const backLink = page.getByRole('link', { name: 'Back to Homebar' })
+  const backLink = page.getByRole('link', { name: 'Back to Opentap' })
   await expect(backLink).toBeVisible()
   await expect(backLink).toHaveAttribute('href', '/')
   await screenshot(page, 'guest-orders-not-found.png')

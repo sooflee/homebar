@@ -23,13 +23,13 @@ const menuPayload = {
 }
 
 afterEach(() => {
-  document.title = 'Homebar'
+  document.title = 'Opentap'
   localStorage.clear()
 })
 
 describe('usePageTitle', () => {
   it('formats titles with an em dash suffix', () => {
-    expect(formatPageTitle('Order queue')).toBe('Order queue — Homebar')
+    expect(formatPageTitle('Order queue')).toBe('Order queue — Opentap')
   })
 
   it('usePageTitle sets and updates document.title', () => {
@@ -39,21 +39,21 @@ describe('usePageTitle', () => {
     }
 
     const { rerender } = render(<Probe title="Staff sign in" />)
-    expect(document.title).toBe('Staff sign in — Homebar')
+    expect(document.title).toBe('Staff sign in — Opentap')
 
     rerender(<Probe title="Order queue" />)
-    expect(document.title).toBe('Order queue — Homebar')
+    expect(document.title).toBe('Order queue — Opentap')
   })
 
   it('landing, not-found, staff login, and host auth pages set page-specific titles', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
 
     const cases = [
-      { element: <LandingPage />, title: 'Home bar ordering — Homebar' },
-      { element: <NotFoundPage />, title: 'Page not found — Homebar' },
-      { element: <StaffLoginPage />, title: 'Staff sign in — Homebar' },
-      { element: <LoginPage />, title: 'Log in — Homebar' },
-      { element: <SignupPage />, title: 'Create your bar — Homebar' },
+      { element: <LandingPage />, title: 'Restaurant ordering — Opentap' },
+      { element: <NotFoundPage />, title: 'Page not found — Opentap' },
+      { element: <StaffLoginPage />, title: 'Staff sign in — Opentap' },
+      { element: <LoginPage />, title: 'Log in — Opentap' },
+      { element: <SignupPage />, title: 'Create your bar — Opentap' },
     ]
 
     for (const { element, title } of cases) {
@@ -79,9 +79,9 @@ describe('usePageTitle', () => {
       </MemoryRouter>,
     )
 
-    expect(document.title).toBe('Loading menu — Homebar')
+    expect(document.title).toBe('Loading menu — Opentap')
     await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
-    await waitFor(() => expect(document.title).toBe('The Home Bar menu — Homebar'))
+    await waitFor(() => expect(document.title).toBe('The Home Bar menu — Opentap'))
 
     cleanup()
     vi.stubGlobal(
@@ -100,7 +100,7 @@ describe('usePageTitle', () => {
     )
 
     await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
-    await waitFor(() => expect(document.title).toBe('Bar not found — Homebar'))
+    await waitFor(() => expect(document.title).toBe('Bar not found — Opentap'))
   })
 
   it('guest orders page title reflects ready and not-found states', async () => {
@@ -130,9 +130,9 @@ describe('usePageTitle', () => {
       </MemoryRouter>,
     )
 
-    expect(document.title).toBe('Loading orders — Homebar')
+    expect(document.title).toBe('Loading orders — Opentap')
     await screen.findByRole('heading', { level: 1, name: 'Your orders' })
-    await waitFor(() => expect(document.title).toBe('Your orders — Homebar'))
+    await waitFor(() => expect(document.title).toBe('Your orders — Opentap'))
 
     cleanup()
     vi.stubGlobal(
@@ -153,6 +153,6 @@ describe('usePageTitle', () => {
     )
 
     await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
-    await waitFor(() => expect(document.title).toBe('Bar not found — Homebar'))
+    await waitFor(() => expect(document.title).toBe('Bar not found — Opentap'))
   })
 })

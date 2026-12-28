@@ -16,7 +16,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github" / "scripts" / "recover_stale.py"
-REPO = "sooflee/homebar"
+REPO = "sooflee/opentap"
 HEAD_SHA = "abcdef1234567890abcdef1234567890abcdef12"
 MARKER = "<!-- homebar-agent:recovered -->"
 REQUIRED_CHECKS = ("api", "web", "e2e", "review", "alignment")

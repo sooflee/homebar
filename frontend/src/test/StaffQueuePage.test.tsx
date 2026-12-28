@@ -424,7 +424,7 @@ describe('StaffQueuePage auth loading and timeout', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Checking sign-in…' }),
     ).toBeTruthy()
-    expect(document.title).toBe('Checking sign-in — Homebar')
+    expect(document.title).toBe('Checking sign-in — Opentap')
     expect(screen.getByText('Loading queue…')).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Order queue' })).toBeNull()
     const link = screen.getByRole('link', { name: 'Staff sign in' })
@@ -458,7 +458,7 @@ describe('StaffQueuePage auth loading and timeout', () => {
     })
 
     expect(screen.getByRole('heading', { level: 1, name: 'Order queue' })).toBeTruthy()
-    expect(document.title).toBe('Order queue — Homebar')
+    expect(document.title).toBe('Order queue — Opentap')
     expect(screen.getByRole('alert').textContent).toBe('Could not load queue')
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
     expect(calls.some((call) => call.url === '/api/staff/orders')).toBe(false)
@@ -499,7 +499,7 @@ describe('StaffQueuePage auth loading and timeout', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
     ).toBeTruthy()
-    expect(document.title).toBe('Staff sign in required — Homebar')
+    expect(document.title).toBe('Staff sign in required — Opentap')
     expect(screen.getByRole('alert').textContent).toBe('Not signed in')
     expect(screen.getByRole('link', { name: 'Staff sign in' }).getAttribute('href')).toBe(
       '/staff',
@@ -531,7 +531,7 @@ describe('StaffQueuePage auth loading and timeout', () => {
     })
 
     expect(screen.getByRole('heading', { level: 1, name: 'Order queue' })).toBeTruthy()
-    expect(document.title).toBe('Order queue — Homebar')
+    expect(document.title).toBe('Order queue — Opentap')
     expect(screen.getByText('No active orders')).toBeTruthy()
     expect(readyCalls.filter((call) => call.url === '/api/staff/me')).toHaveLength(2)
     expect(
