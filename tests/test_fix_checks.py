@@ -84,6 +84,9 @@ printf 'fixed\\n' > fix.txt
 
 MAKE_STUB = """#!/usr/bin/env bash
 set -euo pipefail
+if [[ -n "${STUB_MAKE_ENV_LOG:-}" ]]; then
+  env | sort > "$STUB_MAKE_ENV_LOG"
+fi
 if [[ -n "${STUB_MAKE_COUNT_FILE:-}" ]]; then
   printf 'x\\n' >> "$STUB_MAKE_COUNT_FILE"
 fi
@@ -187,6 +190,16 @@ def _setup_repo(tmp_path: Path) -> dict[str, object]:
             "ISSUE_NUMBER",
             "BRANCH",
             "ATTEMPT",
+            "FIX_CONTEXT_FILE",
+            "FIX_SUMMARY_FILE",
+            "FIX_AGENT_RC_FILE",
+            "FIX_AGENT_STDERR_FILE",
+            "FIX_CHECK_LOG",
+            "FIX_CHECK_TAIL_FILE",
+            "FIX_VERIFY_RC_FILE",
+            "FIX_VERIFY_REASON_FILE",
+            "FIX_VERIFY_BASE_SHA",
+            "FIX_VERIFY_BASE_FILE",
         }
     }
     base_env.update(
@@ -490,6 +503,46 @@ def test_staged_fix_pipeline_runs_tokenless_agent_then_publishes(tmp_path: Path)
     assert "Auto-fix attempt 1" in log
     assert "stub fixer summary" in log
     assert "pushed" in log
+
+
+def test_verify_does_not_leak_harness_env_into_make_check(tmp_path: Path) -> None:
+    ctx = _setup_repo(tmp_path)
+    env_log = tmp_path / "make-env.log"
+    verify = _run_stage(
+        ctx,
+        tmp_path,
+        "verify",
+        extra={
+            "STUB_MAKE_ENV_LOG": str(env_log),
+            "FIX_VERIFY_BASE_SHA": str(ctx["branch_sha"]),
+            "FIX_CONTEXT_FILE": str(tmp_path / "fix-context.md"),
+            "FIX_SUMMARY_FILE": str(tmp_path / "fix-summary.txt"),
+            "FIX_AGENT_RC_FILE": str(tmp_path / "fix-rc"),
+            "FIX_AGENT_STDERR_FILE": str(tmp_path / "fix-stderr.log"),
+        },
+    )
+    assert verify.returncode == 0, verify.stderr
+    harness_keys = {
+        "BRANCH",
+        "PR_NUMBER",
+        "ATTEMPT",
+        "FIX_VERIFY_BASE_SHA",
+        "FIX_VERIFY_BASE_FILE",
+        "FIX_VERIFY_RC_FILE",
+        "FIX_VERIFY_REASON_FILE",
+        "FIX_CHECK_LOG",
+        "FIX_CHECK_TAIL_FILE",
+        "FIX_CONTEXT_FILE",
+        "FIX_SUMMARY_FILE",
+        "FIX_AGENT_RC_FILE",
+        "FIX_AGENT_STDERR_FILE",
+    }
+    leaked = sorted(
+        line.split("=", 1)[0]
+        for line in env_log.read_text(encoding="utf-8").splitlines()
+        if line.split("=", 1)[0] in harness_keys
+    )
+    assert leaked == [], f"verify leaked harness env into make check: {leaked}"
 
 
 def test_fix_checks_rebases_and_publishes_when_branch_moves_concurrently(
