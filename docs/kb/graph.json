@@ -1843,6 +1843,96 @@
         "tests/test_price_reentry.py",
         "tests/test_admin_bar.py"
       ]
+    },
+    {
+      "id": "goal:restaurant-table-ordering",
+      "type": "goal",
+      "goal_id": "G9",
+      "label": "Restaurant table QR ordering",
+      "status": "in_progress",
+      "doc": "docs/GOALS.md"
+    },
+    {
+      "id": "cap:table-qr-ordering",
+      "type": "capability",
+      "label": "Restaurant table QR ordering",
+      "status": "in_progress",
+      "paths": [
+        "migrations/",
+        "src/routes_admin.py",
+        "src/routes_public.py",
+        "frontend/src/"
+      ]
+    },
+    {
+      "id": "issue:347",
+      "type": "issue",
+      "label": "[epic] Opentap Phase 3 — restaurant table QR ordering",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/347"
+    },
+    {
+      "id": "issue:348",
+      "type": "issue",
+      "label": "[feature] Opentap table data model and admin table management",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/348"
+    },
+    {
+      "id": "issue:349",
+      "type": "issue",
+      "label": "[feature] Per-table QR token and QR code generation/printing",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/349"
+    },
+    {
+      "id": "issue:350",
+      "type": "issue",
+      "label": "[feature] Public table QR landing route and table-scoped guest ordering",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/350"
+    },
+    {
+      "id": "issue:351",
+      "type": "issue",
+      "label": "[feature] Restaurant menu items (food + drinks) and Opentap menu copy",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/351"
+    },
+    {
+      "id": "issue:352",
+      "type": "issue",
+      "label": "[feature] Staff table view, table filter, and table session close/clear",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/352"
+    },
+    {
+      "id": "issue:353",
+      "type": "issue",
+      "label": "[feature] Admin tables and QR management UI",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/353"
+    },
+    {
+      "id": "issue:354",
+      "type": "issue",
+      "label": "[feature] Table QR ordering Playwright e2e + accessibility coverage",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/354"
+    },
+    {
+      "id": "issue:355",
+      "type": "issue",
+      "label": "[security] Table QR token lifecycle, rotation, and table-order access isolation",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/355"
+    },
+    {
+      "id": "issue:356",
+      "type": "issue",
+      "label": "[ops] Table order compatibility with existing payment/acceptance flows and docs",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/356"
     }
   ],
   "edges": [
@@ -4270,6 +4360,221 @@
       "from": "constraint:no-live-payments",
       "to": "cap:price-reentry",
       "rel": "constrains"
+    },
+    {
+      "from": "goal:restaurant-table-ordering",
+      "to": "cap:table-qr-ordering",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "issue:347",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:347",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:table-qr-ordering",
+      "rel": "constrains"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "issue:347",
+      "to": "issue:348",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:348",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "issue:349",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:349",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:350",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "issue:351",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:351",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "issue:352",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:352",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "issue:353",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:353",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "issue:354",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:354",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "issue:355",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:355",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:347",
+      "to": "issue:356",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:356",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:349",
+      "to": "issue:348",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:350",
+      "to": "issue:348",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:350",
+      "to": "issue:349",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:351",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:352",
+      "to": "issue:348",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:352",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:353",
+      "to": "issue:348",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:353",
+      "to": "issue:349",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:354",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:354",
+      "to": "issue:351",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:354",
+      "to": "issue:352",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:354",
+      "to": "issue:353",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:355",
+      "to": "issue:349",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:355",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:356",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:356",
+      "to": "issue:351",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:356",
+      "to": "issue:352",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:356",
+      "to": "issue:355",
+      "rel": "depends_on"
     }
   ]
 }

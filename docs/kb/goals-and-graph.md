@@ -9,7 +9,7 @@ built today.
 ## 1. `docs/GOALS.md` — human-owned goals (the "what and why")
 
 - **Owner:** Benson (human). Only humans edit the Goals section or goal nodes.
-- Contains: north star, current phase, numbered goals **G1–G8** with success signals and
+- Contains: north star, current phase, numbered goals **G1–G9** with success signals and
   tracked issues, the Phase 2 definition of done, the phase roadmap, explicit **non-goals**
   for the MVP, and the goal-change process.
 - Current goals in one line each:
@@ -22,12 +22,14 @@ built today.
   - **G7** Quality, docs, operability (CI, deploy, KB, runbook)
   - **G8** Party-proof reliability & observability (Phase 2: live smoke, full golden path,
     error monitoring, analytics/funnel, feedback loop, accessibility closure, perf budgets)
+  - **G9** Restaurant table QR ordering (Phase 3: tables, per-table QR tokens/print cards,
+    `/t/{qr_token}` table-scoped ordering, staff table view/close, admin QR UI, isolation)
 
 ## 2. `docs/kb/graph.json` — the knowledge graph (the "how it connects")
 
 Machine-readable JSON snapshot that agents (and the alignment checker) traverse:
 
-- **Node types** (id prefix): `goal:*` (G1–G8), `cap:*` capabilities (features/workflow
+- **Node types** (id prefix): `goal:*` (G1–G9), `cap:*` capabilities (features/workflow
   abilities), `issue:*` GitHub issues (open/closed slices), `comp:*` code components/paths,
   `decision:*` decision records, `constraint:*` hard rules (no live payments, bar isolation,
   Worker safety, small PRs, human-owned goals).
