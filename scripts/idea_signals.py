@@ -293,7 +293,7 @@ def main() -> int:
     parser.add_argument("--root", default=str(ROOT), help="Repository root (default: repo root)")
     parser.add_argument(
         "--repo",
-        default=os.environ.get("GITHUB_REPOSITORY", "sooflee/homebar"),
+        default=os.environ.get("GITHUB_REPOSITORY", "sooflee/opentap"),
         help="GitHub repository owner/name for gh lookups",
     )
     parser.add_argument(

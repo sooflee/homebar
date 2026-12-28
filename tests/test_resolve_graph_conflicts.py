@@ -36,7 +36,7 @@ def _issue(node_id: int, label: str | None = None) -> dict:
         "type": "issue",
         "label": label or f"Issue {node_id}",
         "status": "in_progress",
-        "url": f"https://github.com/sooflee/homebar/issues/{node_id}",
+        "url": f"https://github.com/sooflee/opentap/issues/{node_id}",
     }
 
 

@@ -38,7 +38,7 @@ test('deployed release matches the last approved deploy', async ({ request }) =>
 
 test('landing page renders and reaches the API', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
   await expect(page.getByText(/Checking API|API and database are reachable/)).toHaveCount(0)
   await expect(page.getByLabel('Bar link or slug')).toBeVisible()
   await screenshot(page, 'live-landing.png')

@@ -2,7 +2,7 @@
 
 **Status:** Current (MVP scope; see `docs/PRD.md` for the full requirements)
 
-Homebar is an online drink-ordering app for home bars. A host (admin) runs a bar; guests
+Opentap is an online drink-ordering app for home bars. A host (admin) runs a bar; guests
 scan a QR code or open `/b/{slug}` on their phone, browse the menu, build a cart and submit an
 order without an account. Bartenders/servers work the live order queue from a shift-code
 session and keep the menu up to date. A few friends can each run their own bar from the same
@@ -57,7 +57,7 @@ local time.
 
 ## Layout
 
-Homebar is mobile-first for guests and staff. Below `1024px` the main screens (landing, guest
+Opentap is mobile-first for guests and staff. Below `1024px` the main screens (landing, guest
 menu and orders, staff queue, menu manager, and admin screens) use the narrow single-column
 mobile layout. At `@media (min-width: 1024px)` every main shell widens to a centered
 `max-width: 72rem` (~1152px at 1440px, filling 1024px) and the content-heavy screens use

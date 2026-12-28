@@ -30,7 +30,7 @@ function renderLandingWithRoutes() {
 }
 
 describe('LandingPage', () => {
-  it('renders Homebar heading, bar-link form, and no technical health status when healthy', async () => {
+  it('renders Opentap heading, bar-link form, and no technical health status when healthy', async () => {
     const json = vi.fn().mockResolvedValue({ status: 'ok', database: true })
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -41,7 +41,7 @@ describe('LandingPage', () => {
 
     renderLanding()
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Homebar' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Opentap' })).toBeTruthy()
     expect(screen.getByLabelText('Bar link or slug')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open menu' })).toBeTruthy()
     expect(screen.queryByText('Checking API…')).toBeNull()
@@ -131,6 +131,6 @@ describe('LandingPage', () => {
     fireEvent.submit(form)
 
     expect(screen.queryByTestId('location')).toBeNull()
-    expect(screen.getByRole('heading', { level: 1, name: 'Homebar' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Opentap' })).toBeTruthy()
   })
 })

@@ -1,4 +1,4 @@
-"""Password hashing and signed-cookie admin sessions for Homebar.
+"""Password hashing and signed-cookie admin sessions for Opentap.
 
 Stdlib crypto only (Pyodide/Workers-safe): PBKDF2-HMAC-SHA256 password hashes and
 HMAC-SHA256 signed session tokens. Never import sqlite3/local_db here.

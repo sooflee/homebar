@@ -3,7 +3,7 @@
 Usage: python3 scripts/verify_d1_backup.py <backup.sql>
 
 Executes the dump into a fresh in-memory SQLite database, checks
-``PRAGMA integrity_check`` and confirms the core Homebar tables exist.
+``PRAGMA integrity_check`` and confirms the core Opentap tables exist.
 Stdlib-only; never touches the network or production D1.
 """
 

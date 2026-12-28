@@ -21,14 +21,14 @@ function stubFetchResult(result: Response | Error) {
 }
 
 describe('StaffLoginPage navigation', () => {
-  it('links back to Homebar', () => {
+  it('links back to Opentap', () => {
     render(
       <MemoryRouter>
         <StaffLoginPage />
       </MemoryRouter>,
     )
 
-    const link = screen.getByRole('link', { name: 'Back to Homebar' })
+    const link = screen.getByRole('link', { name: 'Back to Opentap' })
     expect(link.getAttribute('href')).toBe('/')
   })
 

@@ -66,7 +66,7 @@ test('prod-guest-readonly', async ({ page }, testInfo) => {
   try {
     await s.step('GET / landing page and check how to enter a bar code', async () => {
       const response = await page.goto('/')
-      await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
       await expect(page.getByLabel('Bar link or slug')).toBeVisible()
       await s.shot('landing')
       return `status=${response?.status() ?? 'none'} ${JSON.stringify(await pageDigest(page))} || ${await axeSummary(page)}`

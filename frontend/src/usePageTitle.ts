@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 
 export function formatPageTitle(page: string): string {
-  return `${page} — Homebar`
+  return `${page} — Opentap`
 }
 
 export function usePageTitle(page: string): void {

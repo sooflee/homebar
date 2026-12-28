@@ -93,7 +93,7 @@ def test_render_markdown_includes_gap_ledger_and_offline_notes(tmp_path: Path) -
     src = tmp_path / "src"
     src.mkdir()
     (src / "app.py").write_text("x = 1\n# TODO: wire funnel events\n", encoding="utf-8")
-    report = signals.render_markdown(tmp_path, "sooflee/homebar", use_github=False)
+    report = signals.render_markdown(tmp_path, "sooflee/opentap", use_github=False)
     assert "### Goal / capability gap audit" in report
     assert "cap:analytics-funnel" in report
     assert "Privacy-friendly analytics" in report

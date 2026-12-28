@@ -3,7 +3,7 @@
 **Status:** Current (goal alignment gate live on PRs; see
 [workflow/goal-alignment.md](workflow/goal-alignment.md))
 
-Two files define **where Homebar is going** — everything else in the KB describes how it is
+Two files define **where Opentap is going** — everything else in the KB describes how it is
 built today.
 
 ## 1. `docs/GOALS.md` — human-owned goals (the "what and why")

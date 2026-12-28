@@ -103,7 +103,7 @@ instructed to do this.
 ## 3. Dry-run locally
 
 ```sh
-GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
+GITHUB_REPOSITORY=sooflee/opentap python3 .github/scripts/scheduler.py --dry-run
 ```
 
 Prints WIP, open PRs, candidates, per-issue DISPATCH / BLOCKED / WAIT decisions — no

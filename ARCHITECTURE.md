@@ -1,6 +1,6 @@
 # Architecture
 
-Homebar is a React SPA on Cloudflare Pages plus a fastapi API on a Cloudflare Worker backed
+Opentap is a React SPA on Cloudflare Pages plus a fastapi API on a Cloudflare Worker backed
 by a D1 (SQLite-compatible) database. Both live behind one public origin,
 `https://homebar-8d5.pages.dev`. Local development and tests run the same FastAPI app on
 uvicorn against a local SQLite file.

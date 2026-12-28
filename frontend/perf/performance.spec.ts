@@ -21,7 +21,7 @@ async function measureLcp(page: Page, url: string, heading: string): Promise<num
 }
 
 test('landing page LCP stays within budget', async ({ page }) => {
-  const lcp = await measureLcp(page, '/', 'Homebar')
+  const lcp = await measureLcp(page, '/', 'Opentap')
   await screenshot(page, 'perf-landing.png')
   expect(lcp, `landing LCP ${lcp}ms exceeds budget ${LCP_BUDGET_MS}ms`).toBeGreaterThan(0)
   expect(lcp, `landing LCP ${lcp}ms exceeds budget ${LCP_BUDGET_MS}ms`).toBeLessThanOrEqual(

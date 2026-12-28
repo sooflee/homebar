@@ -1,4 +1,4 @@
-# Homebar
+# Opentap
 
 Online drink ordering for home bars.
 
@@ -14,7 +14,7 @@ can pay for drinks (Stripe / tap-to-pay) in a later milestone.
   proxy Function forwards to the FastAPI Worker at https://homebar.priceguess.workers.dev)
 - **Stack:** FastAPI (Cloudflare Python Worker) + D1 (SQLite) + React/Vite (TypeScript) served
   from Cloudflare Pages with a Pages Function for SPA fallback and API proxying
-- **Repo:** `sooflee/homebar` (public)
+- **Repo:** `sooflee/opentap` (public)
 - **Runbook:** [docs/RUNBOOK.md](docs/RUNBOOK.md) — local dev, checks, deployment,
   troubleshooting, and the agent workflow
 
@@ -162,7 +162,7 @@ CI runner for building (`AGENT_MODE=write`).
 Set the secret before using the pipeline:
 
 ```sh
-gh secret set DEEPSEEK_API_KEY -R sooflee/homebar
+gh secret set DEEPSEEK_API_KEY -R sooflee/opentap
 ```
 
 Labels: `idea`, `groom`, `spec:ready-for-review`, `spec:approved`, `lane:*`, `risk:*`,

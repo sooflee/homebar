@@ -714,10 +714,10 @@ describe('GuestMenu', () => {
     )
 
     await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
-    const link = screen.getByRole('link', { name: 'Back to Homebar' })
+    const link = screen.getByRole('link', { name: 'Back to Opentap' })
     expect(link.getAttribute('href')).toBe('/')
     expect(link.closest('p')?.textContent).toBe(
-      "We couldn't find a bar at this link. Check the link for typos, or use Back to Homebar.",
+      "We couldn't find a bar at this link. Check the link for typos, or use Back to Opentap.",
     )
   })
 

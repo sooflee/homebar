@@ -23,7 +23,7 @@ function normalizeSlug(value: string): string {
 }
 
 export default function LandingPage() {
-  usePageTitle('Home bar ordering')
+  usePageTitle('Restaurant ordering')
   const navigate = useNavigate()
   const [error, setError] = useState(false)
   const [slug, setSlug] = useState('')
@@ -45,11 +45,11 @@ export default function LandingPage() {
 
   return (
     <main className="landing">
-      <p className="kicker">Home bar ordering</p>
-      <h1>Homebar</h1>
+      <p className="kicker">Restaurant ordering</p>
+      <h1>Opentap</h1>
       <p className="lede">
-        Scan, order, sip. Guests order drinks from their phone; the bartender runs the
-        queue and keeps the menu current.
+        Scan, order, enjoy. Guests order food and drinks from their phone; the team runs
+        the queue and keeps the menu current.
       </p>
       <form className="guest-entry" onSubmit={handleSubmit}>
         <p className="guest-entry-copy">

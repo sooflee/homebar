@@ -67,7 +67,7 @@ def test_docs_enabled_with_local_db_env(monkeypatch, tmp_path) -> None:
 
         schema = test_client.get("/api/openapi.json")
         assert schema.status_code == 200
-        assert schema.json()["info"]["title"] == "Homebar API"
+        assert schema.json()["info"]["title"] == "Opentap API"
         _assert_security_headers(schema.headers)
 
 

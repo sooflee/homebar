@@ -185,7 +185,7 @@ def _setup(
             "AGENT": "claude",
             "ANTHROPIC_API_KEY": "dummy",
             "GH_TOKEN": "dummy",
-            "GITHUB_REPOSITORY": "sooflee/homebar",
+            "GITHUB_REPOSITORY": "sooflee/opentap",
             "ISSUE_ASSIGNEE": "sooflee",
             "USER_SIM_ARTIFACT_DIR": str(tmp_path / "artifacts"),
             "MAX_SCENARIOS": "5",
@@ -719,7 +719,7 @@ class FakePage {
   async evaluate() {
     return {
       url: '/b/demo-bar',
-      title: 'Homebar',
+      title: 'Opentap',
       lang: 'en',
       headings: ['h1: The Home Bar'],
       buttons: [],

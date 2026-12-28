@@ -2,10 +2,10 @@ import { expect, test } from '@playwright/test'
 
 import { screenshot } from './helpers'
 
-test('landing page shows Homebar and reaches the API', async ({ page }) => {
+test('landing page shows Opentap and reaches the API', async ({ page }) => {
   const healthResponse = page.waitForResponse('**/api/health')
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
   await expect(page.getByLabel('Bar link or slug')).toBeVisible()
   await expect(page.getByLabel('Bar link or slug')).toHaveAttribute(
     'placeholder',
@@ -27,7 +27,7 @@ test('landing page shows a plain-language message when the bar service is unreac
 }) => {
   await page.route('**/api/health', (route) => route.abort())
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
   await expect(page.getByRole('status')).toHaveText(
     "We can't reach the bar service right now. Try again in a moment.",
   )
