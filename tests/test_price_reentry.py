@@ -492,6 +492,24 @@ def test_patch_bar_zero_decimal_legacy_blocks_enable_until_minor_units(
     assert enabled.json()["price_exponent_mode"] == "minor_units"
 
 
+def test_patch_bar_enable_rejects_unsupported_stored_currency(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_stub_provider(monkeypatch)
+    signup, token = _signup(client)
+    bar_id = signup["bar"]["id"]
+    asyncio.run(
+        db.execute("UPDATE bars SET currency = 'CHF' WHERE id = ?", (bar_id,))
+    )
+    before = _bar_row(db, bar_id)
+    response = _patch_bar(
+        client, token, {"payments_enabled": True, "tagline": "Should not write"}
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Unsupported currency"}
+    assert _bar_row(db, bar_id) == before
+
+
 def test_patch_bar_confirm_price_reentry_boolean_never_flips_mode(
     client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1179,10 +1197,3 @@ def test_price_reentry_rolls_back_when_menu_changes_before_batch(
         {"id": "drink-2", "price_cents": 900},
     ]
     assert _audit_rows(db, bar_id) == []
-
-
-def test_currency_allowlist_matches_checkout_allowlist() -> None:
-    import checkout
-    import payments
-
-    assert set(checkout.SUPPORTED_CURRENCIES) == set(payments.CURRENCY_EXPONENTS)

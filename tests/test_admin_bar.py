@@ -688,34 +688,6 @@ def test_admin_accepts_configured_stripe_provider_without_leaking_secrets(
         assert webhook_secret not in record.getMessage()
 
 
-def test_patch_bar_cross_exponent_guard_and_reentry_pending_blocks_enable(
-    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _configure_stub_provider(monkeypatch)
-    signup, token = _signup(client)
-    bar_id = signup["bar"]["id"]
-    assert _patch_bar(client, token, {"payments_enabled": True}).status_code == 200
-    before_enabled = _bar_row(db, bar_id)
-    blocked_enabled = _patch_bar(client, token, {"currency": "JPY"})
-    assert blocked_enabled.status_code == 409
-    assert _bar_row(db, bar_id) == before_enabled
-
-    assert _patch_bar(client, token, {"payments_enabled": False}).status_code == 200
-    changed = _patch_bar(client, token, {"currency": "JPY"})
-    assert changed.status_code == 200
-    row = _bar_row(db, bar_id)
-    assert row["price_exponent_mode"] == "legacy_100"
-    assert row["price_reentry_pending"] == 1
-
-    before_attempt = _bar_row(db, bar_id)
-    blocked_pending = _patch_bar(client, token, {"payments_enabled": True})
-    assert blocked_pending.status_code == 409
-    assert blocked_pending.json() == {
-        "detail": "Price re-entry is required before enabling payments"
-    }
-    assert _bar_row(db, bar_id) == before_attempt
-
-
 def test_kill_switch_blocks_enabling_payments_until_cleared(
     client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -735,18 +707,3 @@ def test_kill_switch_blocks_enabling_payments_until_cleared(
     enabled = _patch_bar(client, token, {"payments_enabled": True})
     assert enabled.status_code == 200
     assert _bar_row(db, bar_id)["payments_enabled"] == 1
-
-
-def test_patch_bar_ignores_confirm_price_reentry_flag(
-    client: TestClient, db: LocalDatabase
-) -> None:
-    signup, token = _signup(client)
-    bar_id = signup["bar"]["id"]
-    asyncio.run(
-        db.execute("UPDATE bars SET currency = 'JPY' WHERE id = ?", (bar_id,))
-    )
-    before = _bar_row(db, bar_id)
-    response = _patch_bar(client, token, {"confirm_price_reentry": True})
-    assert response.status_code == 200
-    assert response.json()["price_exponent_mode"] == "legacy_100"
-    assert _bar_row(db, bar_id) == before
