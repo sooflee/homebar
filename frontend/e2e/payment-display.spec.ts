@@ -88,7 +88,7 @@ test('payments flag off: guest order stays not_required with no pay controls or 
   await screenshot(page, 'payments-flag-off-cart.png')
 
   await dialog.getByRole('button', { name: 'Place order' }).click()
-  const success = page.getByRole('status')
+  const success = page.getByRole('status', { name: 'Order confirmation' })
   await expect(success.getByRole('heading', { name: 'Order placed' })).toBeVisible()
   await expect(success).toContainText('Total: $12.00')
   await screenshot(page, 'payments-flag-off-order-placed.png')

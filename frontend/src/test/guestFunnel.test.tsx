@@ -105,7 +105,7 @@ describe('guest funnel events', () => {
     expect(funnelCalls[1]).toEqual({ event: 'cart_opened', bar_slug: 'demo-bar' })
 
     fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
-    const status = await screen.findByRole('status')
+    const status = await screen.findByRole('status', { name: 'Order confirmation' })
     expect(status.textContent).toContain('Order placed')
     await waitFor(() => {
       expect(funnelCalls).toHaveLength(3)
@@ -133,7 +133,7 @@ describe('guest funnel events', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
     fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
 
-    const status = await screen.findByRole('status')
+    const status = await screen.findByRole('status', { name: 'Order confirmation' })
     expect(status.textContent).toContain('Order placed')
     await waitFor(() => {
       expect(funnelCalls).toHaveLength(3)

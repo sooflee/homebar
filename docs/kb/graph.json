@@ -103,7 +103,8 @@
         "frontend/src/orderStatus.ts",
         "tests/test_orders.py",
         "tests/test_db.py",
-        "frontend/e2e/guest-order.spec.ts"
+        "frontend/e2e/guest-order.spec.ts",
+        "frontend/e2e/guest-cart-announcements.spec.ts"
       ]
     },
     {

@@ -212,7 +212,7 @@ describe('GuestMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
     fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
 
-    const status = await screen.findByRole('status')
+    const status = await screen.findByRole('status', { name: 'Order confirmation' })
     expect(status.textContent).toContain('Status: Pending')
     expect(status.querySelector('.order-success-guest')).toBeNull()
     expect(status.querySelector('.order-success-items')).toBeNull()
@@ -222,7 +222,9 @@ describe('GuestMenu', () => {
 
     fireEvent.click(within(status).getByRole('button', { name: 'Back to menu' }))
     await waitFor(() => {
-      expect(screen.queryByRole('status')).toBeNull()
+      expect(
+        screen.queryByRole('status', { name: 'Order confirmation' }),
+      ).toBeNull()
     })
   })
 
@@ -292,7 +294,7 @@ describe('GuestMenu', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
 
-    const status = await screen.findByRole('status')
+    const status = await screen.findByRole('status', { name: 'Order confirmation' })
     expect(status.textContent).toContain('Guest: Riley')
     expect(status.textContent).toContain('Status: Pending')
     expect(status.textContent).toContain('Total: $36.00')
@@ -368,7 +370,7 @@ describe('GuestMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
     fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
 
-    const status = await screen.findByRole('status')
+    const status = await screen.findByRole('status', { name: 'Order confirmation' })
     expect(status.textContent).toContain('Status: Pending')
     expect(status.querySelector('.order-success-guest')).toBeNull()
     expect(status.querySelector('.order-success-note')).toBeNull()
@@ -439,7 +441,7 @@ describe('GuestMenu', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
 
-    await screen.findByRole('status')
+    await screen.findByRole('status', { name: 'Order confirmation' })
     expect(bodies).toHaveLength(1)
     expect(bodies[0].items).toEqual([
       { drink_id: 'drink-negroni', quantity: 1, note: 'no ice' },
@@ -605,7 +607,7 @@ describe('GuestMenu', () => {
     fireEvent.click(cartButton)
     fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
 
-    await screen.findByRole('status')
+    await screen.findByRole('status', { name: 'Order confirmation' })
     expect(screen.queryByRole('dialog')).toBeNull()
     const disabledCart = screen.getByRole('button', { name: 'Cart' }) as HTMLButtonElement
     expect(disabledCart.disabled).toBe(true)
@@ -651,7 +653,7 @@ describe('GuestMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
     fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
 
-    const status = await screen.findByRole('status')
+    const status = await screen.findByRole('status', { name: 'Order confirmation' })
     const payment = status.querySelector('.order-success-payment')
     expect(payment?.textContent).toBe('Payment: Unpaid')
   })
@@ -692,7 +694,7 @@ describe('GuestMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
     fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
 
-    const status = await screen.findByRole('status')
+    const status = await screen.findByRole('status', { name: 'Order confirmation' })
     expect(status.querySelector('.order-success-payment')).toBeNull()
     expect(status.textContent).not.toContain('Payment:')
   })
@@ -872,5 +874,181 @@ describe('GuestMenu', () => {
     expect(
       (screen.getByRole('button', { name: 'Place order' }) as HTMLButtonElement).disabled,
     ).toBe(true)
+  })
+
+  it('has a persistent empty cart live region with polite atomic announcements', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => menuPayload,
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    const live = screen.getByRole('status', { name: 'Cart updates' })
+    expect(live.classList.contains('cart-live-region')).toBe(true)
+    expect(live.getAttribute('aria-live')).toBe('polite')
+    expect(live.getAttribute('aria-atomic')).toBe('true')
+    expect(live.textContent).toBe('')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    expect(screen.getByRole('dialog', { name: 'Your cart' })).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Cart updates' })).toBe(live)
+    expect(live.textContent).toBe('Negroni added. Cart: 1 item, $12.00.')
+  })
+
+  it('announces added drinks with total cart item count and formatted total', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => menuPayload,
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    const live = screen.getByRole('status', { name: 'Cart updates' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    expect(live.textContent).toBe('Negroni added. Cart: 1 item, $12.00.')
+    fireEvent.click(screen.getByRole('button', { name: 'Add Margarita' }))
+    expect(live.textContent).toBe('Margarita added. Cart: 2 items, $23.00.')
+
+    unmount()
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Sparkling Water' }))
+    expect(screen.getByRole('status', { name: 'Cart updates' }).textContent).toBe(
+      'Sparkling Water added. Cart: 1 item, Free.',
+    )
+  })
+
+  it('announces the quantity cap instead of claiming a drink was added again', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => menuPayload,
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    const live = screen.getByRole('status', { name: 'Cart updates' })
+    const addNegroni = screen.getByRole('button', { name: 'Add Negroni' })
+    for (let i = 0; i < 99; i += 1) {
+      fireEvent.click(addNegroni)
+    }
+    expect(live.textContent).toBe('Negroni added. Cart: 99 items, $1,188.00.')
+    fireEvent.click(addNegroni)
+    expect(live.textContent).toBe('Negroni quantity 99. Cart: 99 items, $1,188.00.')
+  })
+
+  it('announces stepper quantity changes and removals in the cart', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => menuPayload,
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    const live = screen.getByRole('status', { name: 'Cart updates' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Margarita' }))
+    expect(live.textContent).toBe('Margarita added. Cart: 2 items, $23.00.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (2)' }))
+    expect(live.textContent).toBe('Margarita added. Cart: 2 items, $23.00.')
+    fireEvent.change(screen.getByLabelText('Note for Negroni (optional)'), {
+      target: { value: 'no ice' },
+    })
+    fireEvent.change(screen.getByLabelText('Name (optional)'), {
+      target: { value: 'Riley' },
+    })
+    fireEvent.change(screen.getByLabelText('Order note (optional)'), {
+      target: { value: 'For the patio' },
+    })
+    expect(live.textContent).toBe('Margarita added. Cart: 2 items, $23.00.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Negroni' }))
+    expect(live.textContent).toBe('Negroni quantity 2. Cart: 3 items, $35.00.')
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease Margarita' }))
+    expect(live.textContent).toBe('Margarita removed. Cart: 2 items, $24.00.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(live.textContent).toBe('Margarita removed. Cart: 2 items, $24.00.')
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (2)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease Negroni' }))
+    expect(live.textContent).toBe('Negroni quantity 1. Cart: 1 item, $12.00.')
+    fireEvent.click(screen.getByRole('button', { name: 'Decrease Negroni' }))
+    expect(live.textContent).toBe('Negroni removed. Cart is empty.')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('resets cart announcements after an order is placed while keeping the order confirmation status', async () => {
+    const mockFetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/bars/demo-bar') {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => menuPayload,
+        })
+      }
+      if (url === '/api/bars/demo-bar/orders') {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: async () => ({ id: 'order-1', status: 'pending', total_cents: 1200 }),
+        })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
+    const live = screen.getByRole('status', { name: 'Cart updates' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add Negroni' }))
+    expect(live.textContent).toBe('Negroni added. Cart: 1 item, $12.00.')
+    fireEvent.click(screen.getByRole('button', { name: 'Cart (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Place order' }))
+
+    const confirmation = await screen.findByRole('status', {
+      name: 'Order confirmation',
+    })
+    expect(confirmation.getAttribute('role')).toBe('status')
+    expect(confirmation.textContent).toContain('Order placed')
+    expect(live.textContent).toBe('')
   })
 })
