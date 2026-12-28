@@ -2,10 +2,11 @@
 
 **Status:** Accepted (owner-accepted 2026-12-28; issue #280)
 
-> Accepted design. Follow-up implementation issues must reference ADR 0025; no Stripe live
-> provider integration, new Phase 3 payment-session migration, secrets, or live charges
-> exist until follow-up slices ship and the human owner approves live mode. The shipped
-> #281 ledger, #282 stub provider seam, and #286 comp/void basics are documented below.
+> Accepted design. Follow-up implementation issues must reference ADR 0025 and add the
+> accepted migrations and test-mode provider slices; Stripe live provider integration,
+> production secrets, and live charges remain blocked until the owner validates Stripe test
+> mode and explicitly approves live mode. The shipped #281 ledger, #282 stub provider seam,
+> and #286 comp/void basics are documented below.
 
 ## Context
 
