@@ -1,4 +1,4 @@
--- 0001_initial.sql — Opentap MVP schema.
+-- 0001_initial.sql — Homebar MVP schema.
 -- Conventions:
 --   * IDs are application-generated text (UUID4 hex / prefixed ULIDs).
 --   * Timestamps are UTC ISO-8601 strings, e.g. 2026-12-21T15:04:05Z.

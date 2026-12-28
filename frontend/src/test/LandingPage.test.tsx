@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import LandingPage from '../pages/LandingPage'
 
-const SERVICE_MESSAGE = "We can't reach the bar service right now. Try again in a moment."
+const SERVICE_MESSAGE = "We can't reach the restaurant service right now. Try again in a moment."
 
 function LocationProbe() {
   const location = useLocation()
@@ -42,7 +42,7 @@ describe('LandingPage', () => {
     renderLanding()
 
     expect(screen.getByRole('heading', { level: 1, name: 'Opentap' })).toBeTruthy()
-    expect(screen.getByLabelText('Bar link or slug')).toBeTruthy()
+    expect(screen.getByLabelText('Restaurant link or slug')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open menu' })).toBeTruthy()
     expect(screen.queryByText('Checking API…')).toBeNull()
     expect(screen.queryByText('API and database are reachable.')).toBeNull()
@@ -84,7 +84,7 @@ describe('LandingPage', () => {
 
     renderLandingWithRoutes()
 
-    fireEvent.change(screen.getByLabelText('Bar link or slug'), {
+    fireEvent.change(screen.getByLabelText('Restaurant link or slug'), {
       target: { value: 'http://127.0.0.1:4173/b/demo-bar' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
@@ -107,14 +107,14 @@ describe('LandingPage', () => {
 
     for (const value of inputs) {
       renderLandingWithRoutes()
-      fireEvent.change(screen.getByLabelText('Bar link or slug'), { target: { value } })
+      fireEvent.change(screen.getByLabelText('Restaurant link or slug'), { target: { value } })
       fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
       expect(screen.getByTestId('location').textContent).toBe('/b/demo-bar')
       cleanup()
     }
 
     renderLandingWithRoutes()
-    fireEvent.change(screen.getByLabelText('Bar link or slug'), {
+    fireEvent.change(screen.getByLabelText('Restaurant link or slug'), {
       target: { value: 'https://' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
@@ -127,7 +127,7 @@ describe('LandingPage', () => {
     renderLandingWithRoutes()
 
     const form = screen.getByRole('button', { name: 'Open menu' }).closest('form')!
-    fireEvent.change(screen.getByLabelText('Bar link or slug'), { target: { value: '   ' } })
+    fireEvent.change(screen.getByLabelText('Restaurant link or slug'), { target: { value: '   ' } })
     fireEvent.submit(form)
 
     expect(screen.queryByTestId('location')).toBeNull()

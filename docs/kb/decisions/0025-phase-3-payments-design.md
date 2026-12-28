@@ -628,7 +628,7 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   - Unknown/unsupported event types are **never persisted** and always return 2xx no-op
     (even if their object matches a session); see parser reconciliation below.
   - For the supported event types above, an already-terminal payment no-op or
-    amount/currency mismatch that matches a Opentap payment/order → record the event with
+    amount/currency mismatch that matches an Opentap payment/order → record the event with
     `outcome = 'ignored'` (or `needs_review` for a late settlement success/conflict) and
     mutate nothing.
 - **Event → payment lookup:** resolve the Opentap payment solely by

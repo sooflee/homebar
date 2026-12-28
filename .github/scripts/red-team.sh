@@ -156,7 +156,7 @@ from urllib.parse import urlsplit
 ROOT = Path(sys.argv[1]).resolve()
 TARGET = sys.argv[2]
 EVIDENCE_DIR = Path(sys.argv[3])
-REPO = os.environ.get("GITHUB_REPOSITORY", "sooflee/opentap")
+REPO = os.environ.get("GITHUB_REPOSITORY", "sooflee/homebar")
 DRY_RUN = os.environ.get("RED_TEAM_DRY_RUN") == "1"
 
 

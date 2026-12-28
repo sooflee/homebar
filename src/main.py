@@ -1,4 +1,4 @@
-"""FastAPI application for Opentap.
+"""FastAPI application for Homebar.
 
 The same app object runs in two places:
 
@@ -54,7 +54,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     local_dev = bool(os.environ.get("HOMEBAR_LOCAL_DB"))
     app = FastAPI(
-        title="Opentap API",
+        title="Homebar API",
         version="0.1.0",
         docs_url="/api/docs" if local_dev else None,
         openapi_url="/api/openapi.json" if local_dev else None,

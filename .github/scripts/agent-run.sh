@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Interchangeable agent CLI adapter for Opentap workflows.
+# Interchangeable agent CLI adapter for Homebar workflows.
 #
 # Usage:
 #   .github/scripts/agent-run.sh <prompt-file | -> [extra args passed to the CLI]

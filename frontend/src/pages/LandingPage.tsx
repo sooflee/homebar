@@ -53,10 +53,10 @@ export default function LandingPage() {
       </p>
       <form className="guest-entry" onSubmit={handleSubmit}>
         <p className="guest-entry-copy">
-          Have a link or QR code from your host? Paste the bar link or enter its slug to
-          open the menu.
+          Have a link or QR code from your restaurant? Paste the restaurant link or enter
+          its slug to open the menu.
         </p>
-        <label htmlFor="bar-slug">Bar link or slug</label>
+        <label htmlFor="bar-slug">Restaurant link or slug</label>
         <input
           id="bar-slug"
           type="text"
@@ -75,7 +75,7 @@ export default function LandingPage() {
       </form>
       {error && (
         <p className="status" role="status">
-          We can't reach the bar service right now. Try again in a moment.
+          We can't reach the restaurant service right now. Try again in a moment.
         </p>
       )}
       <nav className="host-links" aria-label="Get started">

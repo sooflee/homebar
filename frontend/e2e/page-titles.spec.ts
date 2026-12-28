@@ -24,7 +24,7 @@ test('landing, guest menu, orders, and not-found pages have descriptive titles',
   await expect(page).toHaveTitle('Restaurant ordering — Opentap')
   await screenshot(page, 'page-title-landing.png')
 
-  await page.getByLabel('Bar link or slug').fill('demo-bar')
+  await page.getByLabel('Restaurant link or slug').fill('demo-bar')
   await page.getByRole('button', { name: 'Open menu' }).click()
   await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
   await expect(page).toHaveTitle('The Home Bar menu — Opentap')
