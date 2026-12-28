@@ -79,7 +79,7 @@ Opentap is a small home-bar ordering app (React SPA on Cloudflare Pages → Page
   takeover; `med` = missing hardening with realistic abuse path (CSRF, XSS, unbounded
   public write, missing rate limit on auth, dangerous workflow injection); `low` = defense
   in depth/cleanup with minimal direct impact.
-- Goal ids: map to G1–G8 (G4 for bar isolation, G7/G8 for hardening/observability).
+- Goal ids: map to G1–G9 (G4 for bar isolation, G7/G8 for hardening/observability).
 - Cap: at most ${MAX_FINDINGS} findings; fewer is better; zero is fine.
 - Do not run network/exploit commands, do not contact production, do not write files.
 

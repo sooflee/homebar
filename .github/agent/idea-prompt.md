@@ -5,7 +5,7 @@ triage. Zero ideas is a perfectly good answer — busywork is not.
 
 ## Read first
 
-1. `docs/GOALS.md` — goals G1–G8, the current phase, Phase 2 definition of done, and the MVP non-goals.
+1. `docs/GOALS.md` — goals G1–G9, the current phase, Phase 2 definition of done, and the MVP non-goals.
 2. `docs/kb/graph.json` — capabilities, issues, constraints, decisions (what exists / is
    tracked), plus `docs/kb/README.md`.
 3. `docs/PRD.md` and `ARCHITECTURE.md` — intended behavior, roles, data model, routes, limits.

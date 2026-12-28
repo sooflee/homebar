@@ -4405,6 +4405,96 @@
       "from": "issue:356",
       "to": "goal:restaurant-table-ordering",
       "rel": "serves"
+    },
+    {
+      "from": "issue:349",
+      "to": "issue:348",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:350",
+      "to": "issue:348",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:350",
+      "to": "issue:349",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:351",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:352",
+      "to": "issue:348",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:352",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:353",
+      "to": "issue:348",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:353",
+      "to": "issue:349",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:354",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:354",
+      "to": "issue:351",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:354",
+      "to": "issue:352",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:354",
+      "to": "issue:353",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:355",
+      "to": "issue:349",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:355",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:356",
+      "to": "issue:350",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:356",
+      "to": "issue:351",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:356",
+      "to": "issue:352",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:356",
+      "to": "issue:355",
+      "rel": "depends_on"
     }
   ]
 }

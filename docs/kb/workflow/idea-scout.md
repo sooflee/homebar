@@ -23,7 +23,7 @@ never opens PRs, and never approves anything — it feeds the top of the funnel.
 
 ## What the Scout reads
 
-1. `docs/GOALS.md` (G1–G8, current phase, Phase 2 definition of done, non-goals)
+1. `docs/GOALS.md` (G1–G9, current phase, Phase 2 definition of done, non-goals)
 2. `docs/kb/graph.json` + KB index
 3. `docs/PRD.md`, `ARCHITECTURE.md`
 4. `docs/inbox/` — human notes/sketches dropped for it (one Markdown file each)
