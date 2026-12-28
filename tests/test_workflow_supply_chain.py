@@ -110,7 +110,7 @@ def test_workflow_actions_pinned_to_full_sha() -> None:
                 r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}", ref
             ), f"{path.name}: unpinned uses: {raw.strip()}"
             assert re.fullmatch(
-                r"v\d+", comment
+                r"v\d+(?:\.\d+)*", comment
             ), f"{path.name}: missing '# vN' comment on uses: {raw.strip()}"
             repo, sha = ref.rsplit("@", 1)
             key = (repo, comment)
