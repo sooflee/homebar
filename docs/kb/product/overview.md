@@ -79,8 +79,10 @@ Staff and admins can mark an `unpaid` order as `comped` or `void` via
 trimmed and ≤200 chars). The endpoint is bar-scoped, accepts bartender/server shift sessions
 and admin sessions, rejects every other payment transition with 409, and appends one audit
 row to `payment_action_events` per successful transition (actor role, action, from/to status,
-bounded reason, timestamp). `paid` transitions, refunds, `paid → void`, and provider calls
-remain out of scope; the staff/admin comp/void UI is a follow-up.
+bounded reason, timestamp). When a #281 `payments` ledger row exists for the order, the same
+atomic batch updates its status and appends the matching `payment_events` row. `paid`
+transitions, refunds, `paid → void`, and provider calls remain out of scope; the staff/admin
+comp/void UI is a follow-up.
 
 Shared frontend display helpers live in `frontend/src/money.ts`: `formatMoney` renders integer
 cents + currency as `$12.50` (or `Free` for 0; `formatMoneyAmount` formats the exact amount

@@ -29,6 +29,8 @@ ALLOWED_PAYMENT_TRANSITIONS = {
     "void": frozenset(),
 }
 
+PAYMENT_ACTIONS = {"comp": "comped", "void": "void"}
+
 _PAYMENT_COLUMNS = (
     "id, bar_id, order_id, amount_cents, currency, status, provider, "
     "provider_payment_id, provider_checkout_session_id, idempotency_key, "
@@ -167,6 +169,126 @@ async def create_payment(
     if payment is None:
         raise HTTPException(status_code=404, detail="Payment not found")
     return payment
+
+
+async def record_order_payment_action(
+    db: Database,
+    bar_id: str,
+    order_id: str,
+    action: str,
+    *,
+    actor_role: str,
+    reason: str = "",
+    now: str | None = None,
+) -> dict[str, Any]:
+    """Atomically comp/void an unpaid order and mirror any existing payment ledger row.
+
+    The audit INSERT is the guarded claim (unique event id); the order and ledger
+    updates require that exact claim row, so a concurrent transition cannot produce a
+    false audit entry. Raises 409 if the order was not unpaid or already had an action.
+    """
+    target = PAYMENT_ACTIONS.get(action)
+    source = "unpaid"
+    if target is None or target not in ALLOWED_PAYMENT_TRANSITIONS.get(source, frozenset()):
+        raise HTTPException(status_code=409, detail="Invalid payment transition")
+    timestamp = now or utc_now()
+    event_id = uuid4().hex
+    payment_event_id = uuid4().hex
+    await db.batch(
+        [
+            (
+                "INSERT INTO payment_action_events (id, bar_id, order_id, action, "
+                "from_status, to_status, actor_role, reason, created_at) "
+                "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? "
+                "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
+                "AND payment_status = ?) "
+                "AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?) "
+                "AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND bar_id = ? "
+                "AND status != ?)",
+                (
+                    event_id,
+                    bar_id,
+                    order_id,
+                    action,
+                    source,
+                    target,
+                    actor_role,
+                    reason,
+                    timestamp,
+                    order_id,
+                    bar_id,
+                    source,
+                    order_id,
+                    order_id,
+                    bar_id,
+                    source,
+                ),
+            ),
+            (
+                "UPDATE orders SET payment_status = ?, updated_at = ? "
+                "WHERE id = ? AND bar_id = ? AND payment_status = ? "
+                "AND EXISTS (SELECT 1 FROM payment_action_events WHERE id = ? "
+                "AND bar_id = ? AND order_id = ?)",
+                (
+                    target,
+                    timestamp,
+                    order_id,
+                    bar_id,
+                    source,
+                    event_id,
+                    bar_id,
+                    order_id,
+                ),
+            ),
+            (
+                "UPDATE payments SET status = ?, updated_at = ? "
+                "WHERE order_id = ? AND bar_id = ? AND status = ? "
+                "AND EXISTS (SELECT 1 FROM payment_action_events WHERE id = ? "
+                "AND bar_id = ? AND order_id = ?)",
+                (
+                    target,
+                    timestamp,
+                    order_id,
+                    bar_id,
+                    source,
+                    event_id,
+                    bar_id,
+                    order_id,
+                ),
+            ),
+            (
+                "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+                "provider_event_id, created_at) "
+                "SELECT ?, p.bar_id, p.id, ?, ?, NULL, ? FROM payments p "
+                "WHERE p.order_id = ? AND p.bar_id = ? AND p.status = ? "
+                "AND EXISTS (SELECT 1 FROM payment_action_events WHERE id = ? "
+                "AND bar_id = ? AND order_id = ?) "
+                "AND NOT EXISTS (SELECT 1 FROM payment_events pe WHERE pe.payment_id = p.id "
+                "AND pe.status = ?)",
+                (
+                    payment_event_id,
+                    target,
+                    actor_role,
+                    timestamp,
+                    order_id,
+                    bar_id,
+                    target,
+                    event_id,
+                    bar_id,
+                    order_id,
+                    target,
+                ),
+            ),
+        ]
+    )
+    event = await db.fetch_one(
+        "SELECT id, bar_id, order_id, action, from_status, to_status, actor_role, reason, "
+        "created_at FROM payment_action_events WHERE id = ? AND bar_id = ?",
+        (event_id, bar_id),
+    )
+    if event is None:
+        raise HTTPException(status_code=409, detail="Invalid payment transition")
+    return event
 
 
 async def transition_payment(

@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr
 
@@ -40,7 +40,11 @@ from menu import (
     fetch_drinks,
     is_valid_image_url,
 )
-from payments import fetch_payment_for_order
+from payments import (
+    ALLOWED_PAYMENT_TRANSITIONS,
+    PAYMENT_ACTIONS,
+    record_order_payment_action,
+)
 from routes_public import (
     FeedbackCreate,
     OrderCreate,
@@ -192,9 +196,6 @@ class OrderStatusUpdate(BaseModel):
 
 
 PaymentAction = Literal["comp", "void"]
-PAYMENT_TRANSITIONS: dict[str, dict[str, str]] = {
-    "unpaid": {"comp": "comped", "void": "void"},
-}
 
 
 class PaymentActionRequest(BaseModel):
@@ -329,94 +330,24 @@ async def update_staff_order_payment(
     )
     if order is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
-    target = PAYMENT_TRANSITIONS.get(order["payment_status"], {}).get(payload.action)
-    if target is None:
+    target = PAYMENT_ACTIONS.get(payload.action)
+    if target is None or target not in ALLOWED_PAYMENT_TRANSITIONS.get(
+        order["payment_status"], frozenset()
+    ):
         return JSONResponse({"detail": "Invalid payment transition"}, status_code=409)
 
-    timestamp = utc_now()
-    event_id = uuid4().hex
-    payment = await fetch_payment_for_order(db, session["bar_id"], order_id)
-    statements: list[tuple[str, tuple[Any, ...]]] = [
-        (
-            "UPDATE orders SET payment_status = ?, updated_at = ? "
-            "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid' "
-            "AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?)",
-            (target, timestamp, order_id, session["bar_id"], order_id),
-        ),
-        (
-            "INSERT INTO payment_action_events (id, bar_id, order_id, action, from_status, "
-            "to_status, actor_role, reason, created_at) "
-            "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? "
-            "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
-            "AND payment_status = ? AND updated_at = ?) "
-            "AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?)",
-            (
-                event_id,
-                session["bar_id"],
-                order_id,
-                payload.action,
-                order["payment_status"],
-                target,
-                session["role"],
-                payload.reason,
-                timestamp,
-                order_id,
-                session["bar_id"],
-                target,
-                timestamp,
-                order_id,
-            ),
-        ),
-    ]
-    if payment is not None:
-        payment_event_id = uuid4().hex
-        statements.extend(
-            [
-                (
-                    "UPDATE payments SET status = ?, updated_at = ? "
-                    "WHERE id = ? AND bar_id = ? AND status = ? "
-                    "AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
-                    "AND payment_status = ?)",
-                    (
-                        target,
-                        timestamp,
-                        payment["id"],
-                        session["bar_id"],
-                        payment["status"],
-                        order_id,
-                        session["bar_id"],
-                        target,
-                    ),
-                ),
-                (
-                    "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
-                    "provider_event_id, created_at) "
-                    "SELECT ?, ?, ?, ?, ?, NULL, ? "
-                    "WHERE EXISTS (SELECT 1 FROM payments WHERE id = ? AND bar_id = ? "
-                    "AND status = ?) "
-                    "AND NOT EXISTS (SELECT 1 FROM payment_events "
-                    "WHERE payment_id = ? AND status = ?)",
-                    (
-                        payment_event_id,
-                        session["bar_id"],
-                        payment["id"],
-                        target,
-                        session["role"],
-                        timestamp,
-                        payment["id"],
-                        session["bar_id"],
-                        target,
-                        payment["id"],
-                        target,
-                    ),
-                ),
-            ]
+    try:
+        await record_order_payment_action(
+            db,
+            session["bar_id"],
+            order_id,
+            payload.action,
+            actor_role=session["role"],
+            reason=payload.reason,
         )
-    # Order + audit + existing payment-ledger rows commit atomically; the guarded inserts
-    # only apply when the conditional order UPDATE won the race.
-    await db.batch(statements)
-    event = await db.fetch_one("SELECT id FROM payment_action_events WHERE id = ?", (event_id,))
-    if event is None:
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
         still_exists = await db.fetch_one(
             "SELECT id FROM orders WHERE id = ? AND bar_id = ?",
             (order_id, session["bar_id"]),

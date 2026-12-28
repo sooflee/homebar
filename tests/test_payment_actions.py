@@ -545,7 +545,10 @@ class _FailingAuditDb:
     async def batch(self, statements) -> None:
         items = list(statements)
         if any("INSERT INTO payment_action_events" in sql for sql, _ in items):
-            raise RuntimeError("audit insert failed")
+            await self._inner.execute_many(
+                [*items, ("INSERT INTO payment_action_events (id) VALUES (?)", ("bad",))]
+            )
+            raise AssertionError("failing batch did not raise")
         await self._inner.batch(items)
 
 
@@ -682,3 +685,112 @@ def test_payment_action_does_not_overwrite_concurrent_payment_change(
     assert missing.status_code == 404
     assert missing.json() == {"detail": "Order not found"}
     assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_action_events"))["n"] == 1
+
+
+def test_payment_action_reconciles_ledger_created_after_order_read(
+    db: LocalDatabase,
+) -> None:
+    from payments import create_payment
+
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-RACE-LEDGER")
+    _insert_order(db, "order-race-ledger", "bar-1", payment_status="unpaid", total_cents=900)
+
+    async def rival_create(inner: LocalDatabase, order_id: str) -> None:
+        await create_payment(
+            inner,
+            "bar-1",
+            order_id,
+            idempotency_key="rival-key",
+            now="2026-12-21T00:00:01Z",
+        )
+
+    class _ToggleRacingDb(_RacingDb):
+        def __init__(self, inner, order_id):
+            super().__init__(inner, lambda _db, _oid: None)
+            self._target_order = order_id
+
+        async def fetch_one(self, sql: str, params=()):
+            row = await self._inner.fetch_one(sql, params)
+            if (
+                sql.startswith("SELECT id, bar_id, payment_status FROM orders")
+                and params[0] == self._target_order
+            ):
+                await rival_create(self._inner, self._target_order)
+                self._target_order = ""
+            return row
+
+    client = _client(_ToggleRacingDb(db, "order-race-ledger"))
+    login = client.post("/api/staff/session", json={"code": "BAR1-CODE-RACE-LEDGER"})
+    assert login.status_code == 200
+    response = client.post(
+        "/api/staff/orders/order-race-ledger/payment", json={"action": "comp"}
+    )
+    assert response.status_code == 200
+    assert response.json()["payment_status"] == "comped"
+    ledger = asyncio.run(
+        db.fetch_one(
+            "SELECT id, status FROM payments WHERE order_id = ?", ("order-race-ledger",)
+        )
+    )
+    assert ledger is not None and ledger["status"] == "comped"
+    statuses = [
+        row["status"]
+        for row in asyncio.run(
+            db.fetch_all(
+                "SELECT status FROM payment_events WHERE payment_id = ? ORDER BY rowid",
+                (ledger["id"],),
+            )
+        )
+    ]
+    assert statuses == ["unpaid", "comped"]
+
+
+def test_payment_action_rejects_same_second_ledger_transition(
+    db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import routes_staff
+    from payments import create_payment, transition_payment
+
+    fixed = "2026-12-21T00:00:00Z"
+    monkeypatch.setattr(routes_staff, "utc_now", lambda: fixed)
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-RACE-TX")
+    _insert_order(db, "order-race-tx", "bar-1", payment_status="unpaid", total_cents=800)
+    payment = asyncio.run(
+        create_payment(db, "bar-1", "order-race-tx", idempotency_key="tx-key", now=fixed)
+    )
+
+    async def rival_transition(inner: LocalDatabase, order_id: str) -> None:
+        await transition_payment(
+            inner, "bar-1", payment["id"], "comped", actor_role="system", now=fixed
+        )
+
+    class _TransitionRaceDb(_RacingDb):
+        def __init__(self, inner, order_id):
+            super().__init__(inner, lambda _db, _oid: None)
+            self._target_order = order_id
+
+        async def fetch_one(self, sql: str, params=()):
+            row = await self._inner.fetch_one(sql, params)
+            if (
+                sql.startswith("SELECT id, bar_id, payment_status FROM orders")
+                and params[0] == self._target_order
+            ):
+                await rival_transition(self._inner, self._target_order)
+                self._target_order = ""
+            return row
+
+    client = _client(_TransitionRaceDb(db, "order-race-tx"))
+    login = client.post("/api/staff/session", json={"code": "BAR1-CODE-RACE-TX"})
+    assert login.status_code == 200
+    response = client.post(
+        "/api/staff/orders/order-race-tx/payment", json={"action": "comp"}
+    )
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Invalid payment transition"}
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_action_events"))["n"] == 0
+    ledger = asyncio.run(
+        db.fetch_one("SELECT status FROM payments WHERE id = ?", (payment["id"],))
+    )
+    assert ledger is not None and ledger["status"] == "comped"

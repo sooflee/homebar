@@ -49,10 +49,13 @@ tables only used once the corresponding specs ship)
   PII, or backfill; the migration is additive and existing orders/`not_required` behavior is
   unchanged.
 - **Payment actions (issue #286):** staff/admin `POST /api/staff/orders/{id}/payment`
-  (`{action: "comp"|"void", reason?}`) accepts only `unpaid → comped` and `unpaid → void`;
-  every other transition returns 409 without writes, and the conditional order update +
-  `payment_action_events` insert are one atomic batch (no `order_events` write). No payment
-  provider is called and `paid → void`/refunds are out of scope.
+  (`{action: "comp"|"void", reason?}`) accepts only `unpaid → comped` and `unpaid → void`
+  via `src/payments.py`'s `record_order_payment_action`; every other transition returns 409
+  without writes. One atomic batch claims a unique `payment_action_events` row (guarded by
+  the order being `unpaid` and having no prior action), updates the order using that exact
+  claim id, and — when a #281 `payments` row exists — mirrors the status and appends the
+  matching `payment_events` row (no `order_events` write). No payment provider is called and
+  `paid → void`/refunds are out of scope.
 - **Error retention/digest:** `error_store.prune_error_table` runs best-effort on each error
   insert (30-day age cutoff + newest 1000 rows per table); `GET /api/internal/error-digest`
   groups `client_errors`/`server_errors` by fingerprint for the Error monitor workflow.
