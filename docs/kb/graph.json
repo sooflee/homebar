@@ -1716,6 +1716,13 @@
       "url": "https://github.com/sooflee/homebar/issues/330"
     },
     {
+      "id": "issue:332",
+      "type": "issue",
+      "label": "Order snapshots, acceptance gating, and legacy zero-total/cancelled fixups (ADR 0025 slice 3)",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/332"
+    },
+    {
       "id": "decision:0024-phase-2-exit-review",
       "type": "decision",
       "label": "Phase 2 exit review",
@@ -4011,6 +4018,36 @@
       "from": "decision:0025-phase-3-payments-design",
       "to": "comp:database",
       "rel": "affects"
+    },
+    {
+      "from": "issue:332",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:332",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:332",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:332",
+      "to": "issue:281",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:332",
+      "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:payments-persistence",
+      "to": "issue:332",
+      "rel": "tracked_by"
     }
   ]
 }

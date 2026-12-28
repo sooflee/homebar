@@ -18,6 +18,7 @@ from payments import (
     PAYMENT_TO_ORDER_STATUS,
     StubPaymentProvider,
     create_payment,
+    fetch_order_payment_states,
     fetch_payment,
     fetch_payment_events,
     fetch_payment_for_order,
@@ -130,6 +131,37 @@ def _insert_event(
             "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
             "provider_event_id, created_at) VALUES (?, ?, ?, ?, 'system', ?, ?)",
             (event_id, bar_id, payment_id, status, provider_event_id, NOW),
+        )
+    )
+
+
+def _insert_session(
+    db: LocalDatabase,
+    session_id: str,
+    bar_id: str,
+    order_id: str,
+    *,
+    status: str = "open",
+    checkout_url: str | None = "https://checkout.example/session",
+    expires_at: str | None = "2099-01-01T00:00:00Z",
+    created_at: str = NOW,
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO payment_sessions (id, bar_id, order_id, provider, amount_cents, "
+            "currency, status, create_claim_token, checkout_url, expires_at, created_at, "
+            "updated_at) VALUES (?, ?, ?, 'stub', 2400, 'USD', ?, ?, ?, ?, ?, ?)",
+            (
+                session_id,
+                bar_id,
+                order_id,
+                status,
+                f"claim-{session_id}",
+                checkout_url,
+                expires_at,
+                created_at,
+                created_at,
+            ),
         )
     )
 
@@ -395,6 +427,288 @@ def test_create_payment_respects_payments_enabled_and_order_scope(db: LocalDatab
     assert _count(db, "payments") == 0
     assert _count(db, "payment_events") == 0
     assert _order(db, "order-off")["payment_status"] == "not_required"
+
+
+def test_fetch_order_payment_states_priority_tie_break_and_link_exposure(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_bar(db, "bar-2", "other-bar")
+    for order_id in (
+        "order-active",
+        "order-processing",
+        "order-succeeded",
+        "order-terminals",
+        "order-other-bar",
+    ):
+        _insert_order(db, order_id, "bar-1" if order_id != "order-other-bar" else "bar-2")
+
+    # Active sessions win over succeeded even when succeeded is newer.
+    _insert_session(
+        db,
+        "s-active",
+        "bar-1",
+        "order-active",
+        status="open",
+        checkout_url="https://checkout.example/active",
+        expires_at="2099-01-01T00:00:00Z",
+        created_at="2026-12-27T11:00:00Z",
+    )
+    _insert_session(
+        db,
+        "s-active-succ",
+        "bar-1",
+        "order-active",
+        status="succeeded",
+        created_at="2026-12-27T12:00:00Z",
+    )
+    # Only `open` exposes checkout_url; processing keeps the state without the link.
+    _insert_session(
+        db,
+        "s-processing",
+        "bar-1",
+        "order-processing",
+        status="processing",
+        checkout_url="https://checkout.example/processing",
+        created_at=NOW,
+    )
+    # Succeeded wins over terminal attempts even when a terminal row is newer.
+    _insert_session(
+        db,
+        "s-succ",
+        "bar-1",
+        "order-succeeded",
+        status="succeeded",
+        created_at="2026-12-27T10:00:00Z",
+    )
+    _insert_session(
+        db,
+        "s-late-failed",
+        "bar-1",
+        "order-succeeded",
+        status="failed",
+        created_at="2026-12-27T12:00:00Z",
+    )
+    # Newest terminal wins; same created_at breaks ties by newest rowid.
+    _insert_session(
+        db,
+        "s-old",
+        "bar-1",
+        "order-terminals",
+        status="failed",
+        created_at="2026-12-27T09:00:00Z",
+    )
+    _insert_session(
+        db,
+        "s-tie-a",
+        "bar-1",
+        "order-terminals",
+        status="expired",
+        created_at="2026-12-27T10:00:00Z",
+    )
+    _insert_session(
+        db,
+        "s-tie-b",
+        "bar-1",
+        "order-terminals",
+        status="cancelled",
+        created_at="2026-12-27T10:00:00Z",
+    )
+    # Same order id in another bar must not be visible.
+    _insert_session(db, "s-other", "bar-2", "order-other-bar", status="open")
+
+    states = asyncio.run(
+        fetch_order_payment_states(
+            db,
+            "bar-1",
+            [
+                "order-active",
+                "order-processing",
+                "order-succeeded",
+                "order-terminals",
+                "order-other-bar",
+            ],
+            now="2026-12-27T12:00:01Z",
+        )
+    )
+    assert states["order-active"] == {
+        "payment_state": "open",
+        "checkout_url": "https://checkout.example/active",
+        "expires_at": "2099-01-01T00:00:00Z",
+    }
+    assert states["order-processing"] == {
+        "payment_state": "processing",
+        "checkout_url": None,
+        "expires_at": None,
+    }
+    assert states["order-succeeded"] == {
+        "payment_state": "succeeded",
+        "checkout_url": None,
+        "expires_at": None,
+    }
+    assert states["order-terminals"] == {
+        "payment_state": "cancelled",
+        "checkout_url": None,
+        "expires_at": None,
+    }
+    assert "order-other-bar" not in states
+
+    # An open session is only active while expires_at is strictly in the future.
+    expired = asyncio.run(
+        fetch_order_payment_states(
+            db, "bar-1", ["order-active"], now="2099-01-01T00:00:00Z"
+        )
+    )
+    assert expired["order-active"] == {
+        "payment_state": "open",
+        "checkout_url": None,
+        "expires_at": None,
+    }
+
+
+def test_create_payment_rejects_cancelled_and_served_orders(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    for status in ("cancelled", "served"):
+        order_id = f"order-{status}"
+        _insert_order(db, order_id, "bar-1", total_cents=2400, status=status)
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(
+                create_payment(db, "bar-1", order_id, idempotency_key=f"key-{status}")
+            )
+        _assert_error(exc, 409, "Order is not payable")
+
+    assert _count(db, "payments") == 0
+    assert _count(db, "payment_events") == 0
+    for status in ("cancelled", "served"):
+        row = _order(db, f"order-{status}")
+        assert row["status"] == status
+        assert row["payment_status"] == "unpaid"
+        assert row["updated_at"] == NOW
+
+
+def test_create_payment_rejects_order_cancelled_after_read(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_order(db, "order-race", "bar-1", total_cents=2400)
+
+    class _CancelAfterReadDb:
+        def __init__(self, inner: LocalDatabase) -> None:
+            self._inner = inner
+            self._raced = False
+
+        async def fetch_one(self, sql, params=()):
+            row = await self._inner.fetch_one(sql, params)
+            if (
+                not self._raced
+                and sql.startswith(
+                    "SELECT id, bar_id, total_cents, payment_status, status FROM orders"
+                )
+            ):
+                self._raced = True
+                await self._inner.execute(
+                    "UPDATE orders SET status = 'cancelled' WHERE id = 'order-race'"
+                )
+            return row
+
+        async def fetch_all(self, sql, params=()):
+            return await self._inner.fetch_all(sql, params)
+
+        async def execute(self, sql, params=()):
+            return await self._inner.execute(sql, params)
+
+        async def execute_many(self, statements) -> None:
+            await self._inner.execute_many(statements)
+
+        async def batch(self, statements) -> None:
+            await self._inner.batch(statements)
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            create_payment(
+                _CancelAfterReadDb(db),
+                "bar-1",
+                "order-race",
+                idempotency_key="race-key",
+            )
+        )
+    _assert_error(exc, 409, "Order is not unpaid")
+    assert _count(db, "payments") == 0
+    assert _count(db, "payment_events") == 0
+    row = _order(db, "order-race")
+    assert row["status"] == "cancelled"
+    assert row["payment_status"] == "unpaid"
+
+
+def test_create_payment_normalizes_legacy_zero_total_orders(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_order(db, "order-free", "bar-1", total_cents=0)
+    _insert_order(db, "order-free-ledger", "bar-1", total_cents=0)
+    _insert_payment(
+        db,
+        "pay-free",
+        "bar-1",
+        "order-free-ledger",
+        amount_cents=0,
+        idempotency_key="legacy-key",
+    )
+    _insert_event(db, "pe-free", "bar-1", "pay-free", "unpaid")
+    moved_at = "2026-12-27T12:05:00Z"
+
+    # Without a ledger row: order settles to paid, no ledger row/event is created.
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            create_payment(db, "bar-1", "order-free", idempotency_key="key-free", now=moved_at)
+        )
+    _assert_error(exc, 409, "Order is not unpaid")
+    assert _order(db, "order-free")["payment_status"] == "paid"
+    assert _order(db, "order-free")["updated_at"] == moved_at
+    assert _count(db, "payments") == 1
+    assert _count(db, "payment_events") == 1
+
+    # Repeat is idempotent: no further writes.
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            create_payment(db, "bar-1", "order-free", idempotency_key="key-free", now=moved_at)
+        )
+    _assert_error(exc, 409, "Order is not unpaid")
+    assert _order(db, "order-free")["payment_status"] == "paid"
+    assert _order(db, "order-free")["updated_at"] == moved_at
+    assert _count(db, "payments") == 1
+    assert _count(db, "payment_events") == 1
+
+    # Existing #281 ledger row: mirror paid and append exactly one paid event.
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            create_payment(
+                db, "bar-1", "order-free-ledger", idempotency_key="key-ledger", now=moved_at
+            )
+        )
+    _assert_error(exc, 409, "Order is not unpaid")
+    assert _order(db, "order-free-ledger")["payment_status"] == "paid"
+    assert _order(db, "order-free-ledger")["updated_at"] == moved_at
+    ledger = asyncio.run(fetch_payment(db, "bar-1", "pay-free"))
+    assert ledger is not None and ledger["status"] == "paid"
+    events = asyncio.run(fetch_payment_events(db, "bar-1", "pay-free"))
+    assert [event["status"] for event in events] == ["unpaid", "paid"]
+    assert events[1]["actor_role"] == "system"
+
+    # Repeating with the same key returns the settled ledger row.
+    repeat = asyncio.run(
+        create_payment(
+            db, "bar-1", "order-free-ledger", idempotency_key="legacy-key", now=moved_at
+        )
+    )
+    assert repeat["status"] == "paid"
+    # A new key on the already-settled order is rejected without extra events.
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            create_payment(
+                db, "bar-1", "order-free-ledger", idempotency_key="key-ledger-2", now=moved_at
+            )
+        )
+    _assert_error(exc, 409, "Payment already exists")
+    events = asyncio.run(fetch_payment_events(db, "bar-1", "pay-free"))
+    assert [event["status"] for event in events] == ["unpaid", "paid"]
+    assert _order(db, "order-free-ledger")["updated_at"] == moved_at
 
 
 def test_transition_payment_updates_order_and_appends_event(db: LocalDatabase) -> None:

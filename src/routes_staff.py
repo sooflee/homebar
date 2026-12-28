@@ -45,6 +45,8 @@ from menu import (
 from payments import (
     ALLOWED_PAYMENT_TRANSITIONS,
     PAYMENT_ACTIONS,
+    fetch_order_payment_states,
+    normalize_legacy_zero_total_order,
     record_order_payment_action,
 )
 from routes_public import (
@@ -184,7 +186,11 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "cancelled": frozenset(),
 }
 ORDER_COLUMNS = (
-    "id, guest_name, status, payment_status, total_cents, note, created_at, updated_at"
+    "id, guest_name, status, payment_status, total_cents, note, "
+    "COALESCE(currency, (SELECT b.currency FROM bars b WHERE b.id = orders.bar_id)) "
+    "AS currency, "
+    "COALESCE(price_exponent_mode, 'legacy_100') AS price_exponent_mode, "
+    "created_at, updated_at"
 )
 
 
@@ -206,7 +212,9 @@ class PaymentActionRequest(BaseModel):
     reason: TrimmedItemNote = ""
 
 
-async def _orders_json(db: DbSession, orders: list[dict[str, Any]]) -> list[dict[str, Any]]:
+async def _orders_json(
+    db: DbSession, orders: list[dict[str, Any]], bar_id: str
+) -> list[dict[str, Any]]:
     if not orders:
         return []
     order_ids = [order["id"] for order in orders]
@@ -233,6 +241,8 @@ async def _orders_json(db: DbSession, orders: list[dict[str, Any]]) -> list[dict
                 "note": row["note"],
             }
         )
+    payment_states = await fetch_order_payment_states(db, bar_id, order_ids)
+    default_state = {"payment_state": None, "checkout_url": None, "expires_at": None}
     return [
         {
             "id": order["id"],
@@ -240,6 +250,11 @@ async def _orders_json(db: DbSession, orders: list[dict[str, Any]]) -> list[dict
             "status": order["status"],
             "payment_status": order["payment_status"],
             "total_cents": order["total_cents"],
+            "currency": order["currency"],
+            "price_exponent_mode": order["price_exponent_mode"] or "legacy_100",
+            "payment_state": payment_states.get(order["id"], default_state)["payment_state"],
+            "checkout_url": payment_states.get(order["id"], default_state)["checkout_url"],
+            "expires_at": payment_states.get(order["id"], default_state)["expires_at"],
             "note": order["note"],
             "created_at": order["created_at"],
             "updated_at": order["updated_at"],
@@ -276,7 +291,23 @@ async def list_staff_orders(
         sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
         params.append(limit if limit is not None else 50)
     orders = await db.fetch_all(sql, tuple(params))
-    return JSONResponse({"orders": await _orders_json(db, orders)})
+    return JSONResponse({"orders": await _orders_json(db, orders, session["bar_id"])})
+
+
+def _order_payment_guard_detail(
+    order: dict[str, Any], target: str
+) -> str | None:
+    if target == "accepted" and order["payment_status"] == "unpaid":
+        return "Order must be paid before acceptance"
+    if target == "cancelled":
+        if order["payment_status"] == "unpaid":
+            return (
+                "Unpaid orders must be voided via POST /api/staff/orders/"
+                f"{order['id']}/payment with action void"
+            )
+        if order["payment_status"] == "paid" and order["total_cents"] > 0:
+            return "Paid orders cannot be cancelled"
+    return None
 
 
 @router.patch("/orders/{order_id}", dependencies=[Depends(reject_non_utf8_json)])
@@ -285,28 +316,50 @@ async def update_staff_order(
 ) -> JSONResponse:
     session = await require_staff_session(request, db)
     order = await db.fetch_one(
-        "SELECT id, bar_id, status FROM orders WHERE id = ? AND bar_id = ?",
+        "SELECT id, bar_id, status, payment_status, total_cents FROM orders "
+        "WHERE id = ? AND bar_id = ?",
         (order_id, session["bar_id"]),
     )
     if order is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
     if payload.status not in ALLOWED_TRANSITIONS[order["status"]]:
         return JSONResponse({"detail": "Invalid status transition"}, status_code=409)
+    if (
+        order["payment_status"] == "unpaid"
+        and order["total_cents"] == 0
+        and await normalize_legacy_zero_total_order(db, session["bar_id"], order_id)
+    ):
+        order = {**order, "payment_status": "paid"}
+    guard_detail = _order_payment_guard_detail(order, payload.status)
+    if guard_detail is not None:
+        return JSONResponse({"detail": guard_detail}, status_code=409)
 
     timestamp = utc_now()
+    guard_sql = ""
+    if payload.status == "accepted":
+        guard_sql = " AND payment_status != 'unpaid'"
+    elif payload.status == "cancelled":
+        guard_sql = (
+            " AND payment_status != 'unpaid' "
+            "AND NOT (payment_status = 'paid' AND total_cents > 0)"
+        )
     changed = await db.execute(
         "UPDATE orders SET status = ?, updated_at = ? "
-        "WHERE id = ? AND bar_id = ? AND status = ?",
+        f"WHERE id = ? AND bar_id = ? AND status = ?{guard_sql}",
         (payload.status, timestamp, order_id, session["bar_id"], order["status"]),
     )
     if changed == 0:
         still_exists = await db.fetch_one(
-            "SELECT id FROM orders WHERE id = ? AND bar_id = ?",
+            "SELECT id, payment_status, total_cents FROM orders "
+            "WHERE id = ? AND bar_id = ?",
             (order_id, session["bar_id"]),
         )
         if still_exists is None:
             return JSONResponse({"detail": "Order not found"}, status_code=404)
-        return JSONResponse({"detail": "Invalid status transition"}, status_code=409)
+        detail = _order_payment_guard_detail(still_exists, payload.status)
+        return JSONResponse(
+            {"detail": detail or "Invalid status transition"}, status_code=409
+        )
     await db.execute(
         "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
         "VALUES (?, ?, ?, ?, ?)",
@@ -317,7 +370,7 @@ async def update_staff_order(
         (order_id, session["bar_id"]),
     )
     assert updated is not None
-    return JSONResponse((await _orders_json(db, [updated]))[0])
+    return JSONResponse((await _orders_json(db, [updated], session["bar_id"]))[0])
 
 
 @router.post(
@@ -363,7 +416,7 @@ async def update_staff_order_payment(
         (order_id, session["bar_id"]),
     )
     assert updated is not None
-    return JSONResponse((await _orders_json(db, [updated]))[0])
+    return JSONResponse((await _orders_json(db, [updated], session["bar_id"]))[0])
 
 
 @router.post("/orders", dependencies=[Depends(reject_non_utf8_json)])
