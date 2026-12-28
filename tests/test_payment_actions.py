@@ -579,10 +579,10 @@ def test_payment_action_rolls_back_order_when_audit_insert_fails(
 def test_payment_action_does_not_duplicate_audit_row_on_same_action_race(
     db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import routes_staff
+    import payments
 
     fixed = "2026-12-21T00:00:00Z"
-    monkeypatch.setattr(routes_staff, "utc_now", lambda: fixed)
+    monkeypatch.setattr(payments, "utc_now", lambda: fixed)
     _insert_bar(db, "bar-1", "my-bar")
     _insert_shift_code(db, "bar-1", "BAR1-CODE-0008")
     _insert_order(db, "order-same-action", "bar-1", payment_status="unpaid")
@@ -794,3 +794,64 @@ def test_payment_action_rejects_same_second_ledger_transition(
         db.fetch_one("SELECT status FROM payments WHERE id = ?", (payment["id"],))
     )
     assert ledger is not None and ledger["status"] == "comped"
+
+
+def test_create_payment_rejects_race_with_committed_payment_action(
+    db: LocalDatabase,
+) -> None:
+    from fastapi import HTTPException
+
+    from payments import create_payment, record_order_payment_action
+
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1)
+    _insert_order(db, "order-create-race", "bar-1", payment_status="unpaid", total_cents=700)
+
+    class _ActionRaceDb:
+        def __init__(self, inner: LocalDatabase) -> None:
+            self._inner = inner
+            self._raced = False
+
+        async def fetch_one(self, sql: str, params=()):
+            row = await self._inner.fetch_one(sql, params)
+            if (
+                not self._raced
+                and sql.startswith("SELECT id, bar_id, total_cents, payment_status FROM orders")
+            ):
+                self._raced = True
+                await record_order_payment_action(
+                    self._inner,
+                    "bar-1",
+                    "order-create-race",
+                    "comp",
+                    actor_role="bartender",
+                    now=NOW,
+                )
+            return row
+
+        async def fetch_all(self, sql: str, params=()):
+            return await self._inner.fetch_all(sql, params)
+
+        async def execute(self, sql: str, params=()):
+            return await self._inner.execute(sql, params)
+
+        async def execute_many(self, statements) -> None:
+            await self._inner.execute_many(statements)
+
+        async def batch(self, statements) -> None:
+            await self._inner.batch(statements)
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(
+            create_payment(
+                _ActionRaceDb(db), "bar-1", "order-create-race", idempotency_key="race-key"
+            )
+        )
+    assert excinfo.value.status_code == 409
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payments"))["n"] == 0
+    assert asyncio.run(db.fetch_one("SELECT COUNT(*) AS n FROM payment_events"))["n"] == 0
+    order = asyncio.run(
+        db.fetch_one(
+            "SELECT payment_status FROM orders WHERE id = 'order-create-race'"
+        )
+    )
+    assert order is not None and order["payment_status"] == "comped"

@@ -125,7 +125,11 @@ async def create_payment(
                     "INSERT INTO payments (id, bar_id, order_id, amount_cents, currency, "
                     "status, provider, provider_payment_id, provider_checkout_session_id, "
                     "idempotency_key, created_at, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, 'unpaid', ?, ?, ?, ?, ?, ?)",
+                    "SELECT ?, ?, ?, ?, ?, 'unpaid', ?, ?, ?, ?, ?, ? "
+                    "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
+                    "AND payment_status = 'unpaid') "
+                    "AND NOT EXISTS (SELECT 1 FROM payment_action_events "
+                    "WHERE order_id = ? AND bar_id = ?)",
                     (
                         payment_id,
                         bar_id,
@@ -138,12 +142,26 @@ async def create_payment(
                         idempotency_key,
                         timestamp,
                         timestamp,
+                        order_id,
+                        bar_id,
+                        order_id,
+                        bar_id,
                     ),
                 ),
                 (
                     "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
-                    "provider_event_id, created_at) VALUES (?, ?, ?, 'unpaid', ?, NULL, ?)",
-                    (event_id, bar_id, payment_id, actor_role, timestamp),
+                    "provider_event_id, created_at) "
+                    "SELECT ?, ?, ?, 'unpaid', ?, NULL, ? "
+                    "WHERE EXISTS (SELECT 1 FROM payments WHERE id = ? AND bar_id = ?)",
+                    (
+                        event_id,
+                        bar_id,
+                        payment_id,
+                        actor_role,
+                        timestamp,
+                        payment_id,
+                        bar_id,
+                    ),
                 ),
             ]
         )
@@ -167,7 +185,7 @@ async def create_payment(
         raise
     payment = await fetch_payment(db, bar_id, payment_id)
     if payment is None:
-        raise HTTPException(status_code=404, detail="Payment not found")
+        raise HTTPException(status_code=409, detail="Order is not unpaid")
     return payment
 
 
