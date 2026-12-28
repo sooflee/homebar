@@ -24,12 +24,12 @@ tables only used once the corresponding specs ship)
 | `payments` | One payment record per order (issue #281; no guest PII/secrets) | `id`, `bar_id` (CASCADE), `order_id` (unique, CASCADE), `amount_cents` (>= 0), `currency` (3 chars), `status` (`unpaid`\|`paid`\|`comped`\|`void`), `provider`, `provider_payment_id`, `provider_checkout_session_id`, `idempotency_key` (unique per bar), timestamps |
 | `payment_events` | Payment state audit trail (issue #281) | `id`, `bar_id` (CASCADE), `payment_id` (CASCADE), `status`, `actor_role` (default `system`), `provider_event_id` (unique per bar), `created_at`; unique `(payment_id, status)` |
 
-## Planned Phase 3 payment schema (ADR 0025 — proposed, not migrated)
+## Planned Phase 3 payment schema (ADR 0025 — accepted, not migrated)
 
 The Phase 3 design in
-[ADR 0025](../decisions/0025-phase-3-payments-design.md) proposes, on top of the shipped #281
-`payments`/`payment_events` tables (which stay authoritative and are not recreated), but
-does **not** yet migrate:
+[ADR 0025](../decisions/0025-phase-3-payments-design.md) (accepted 2026-12-28) specifies,
+on top of the shipped #281 `payments`/`payment_events` tables (which stay authoritative and
+are not recreated), the following schema, which is **not yet migrated**:
 
 - `payment_sessions` — `id`, `bar_id`, `order_id`, `provider` (`stripe|stub`),
   `provider_session_id` (unique), `provider_payment_intent_id`, `amount_cents`,

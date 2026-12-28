@@ -1,11 +1,12 @@
 # 0025 — Phase 3 guest payments design: Stripe Checkout, schema, webhooks, comp/void
 
-**Status:** Proposed (pending human owner acceptance; issue #280)
+**Status:** Accepted (owner-accepted 2026-12-28; issue #280)
 
-> Proposed design for review. No Stripe live provider integration, new Phase 3
-> payment-session migration, secrets, or live charges exist until the human owner accepts
-> this ADR in a comment on issue #280 and follow-up implementation issues reference ADR
-> 0025. The shipped #281 ledger and #282 stub provider seam are documented below.
+> Accepted design. Follow-up implementation issues must reference ADR 0025 and add the
+> accepted migrations and test-mode provider slices; Stripe live provider integration,
+> production secrets, and live charges remain blocked until the owner validates Stripe test
+> mode and explicitly approves live mode. The shipped #281 ledger, #282 stub provider seam,
+> and #286 comp/void basics are documented below.
 
 ## Context
 
@@ -170,9 +171,9 @@ active `payment_sessions` cancellation/provider expiry, the PATCH cancel → pay
 redirect, legacy cancelled-unpaid recovery, and `payment_review_events` mirroring. Existing
 #286 tests stay valid and new tests cover the added guards/races.
 
-## Proposed schema
+## Planned schema (accepted, not yet migrated)
 
-Proposed and **not migrated in this ticket** — a follow-up implementation spec adds an
+Accepted by the owner and **not migrated yet** — follow-up implementation specs add an
 append-only migration on top of the shipped #281 base above. Tables and indexes use
 `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`, but SQLite `ALTER TABLE ...
 ADD COLUMN` is not idempotent and
@@ -282,7 +283,7 @@ CREATE TABLE IF NOT EXISTS price_reentry_events (
 CREATE INDEX IF NOT EXISTS idx_price_reentry_events_bar
   ON price_reentry_events(bar_id, created_at);
 
--- Proposed snapshots (from bars at order creation).
+-- Planned snapshots (from bars at order creation).
 -- Run exactly once via tracked migrations (see note above), then backfill existing rows.
 ALTER TABLE bars ADD COLUMN price_exponent_mode TEXT NOT NULL DEFAULT 'legacy_100'
   CHECK (price_exponent_mode IN ('legacy_100', 'minor_units'));
@@ -1120,8 +1121,8 @@ Exact names (only documented here; this ticket adds none):
 
 ## Rollout & human gates
 
-- **Human acceptance gate:** the owner accepts ADR 0025 in a comment on issue #280 before
-  any implementation spec; follow-up implementation issues must reference ADR 0025.
+- **Human acceptance gate (complete):** the owner accepted ADR 0025 in a comment on issue
+  #280 on 2026-12-28; follow-up implementation issues must reference ADR 0025.
 - **No live charges until explicitly approved:** owner alone sets production
   `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET`, validates against Stripe test mode, and
   then enables `payments_enabled` / clears `PAYMENTS_KILL_SWITCH` (the rollout gate). The
@@ -1148,7 +1149,7 @@ Exact names (only documented here; this ticket adds none):
   `payment_review_events`, `price_reentry_events`); existing behavior while
   `payments_enabled = 0` is unchanged.
 - Refunds and per-bar payouts remain explicit follow-ups requiring owner decisions.
-- The graph records this as a **proposed** decision linked to `cap:stripe-payments`
+- The graph records this as an **accepted** decision linked to `cap:stripe-payments`
   (`later_phase`); it does not change any goal node.
 
 ## Test plan requirements
