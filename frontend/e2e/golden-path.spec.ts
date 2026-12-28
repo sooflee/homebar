@@ -123,7 +123,7 @@ test('golden path: single-bar party rehearsal from signup and menu to served and
     const dialog = guestPage.getByRole('dialog', { name: 'Your cart' })
     await dialog.getByLabel('Name (optional)').fill(guestName)
     await dialog.getByRole('button', { name: 'Place order' }).click()
-    const success = guestPage.getByRole('status')
+    const success = guestPage.getByRole('status', { name: 'Order confirmation' })
     await expect(success.getByRole('heading', { name: 'Order placed' })).toBeVisible()
     await expect(success).toContainText('Total: $19.00')
     await screenshot(guestPage, 'golden-path-order-placed.png')

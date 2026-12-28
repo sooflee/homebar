@@ -154,7 +154,7 @@ test('guest orders drinks on mobile', async ({ page }, testInfo) => {
   await s.step('enter a name and place the order', async () => {
     await page.getByLabel('Name (optional)').fill('Riley')
     await page.getByRole('button', { name: 'Place order' }).click()
-    const success = page.getByRole('status')
+    const success = page.getByRole('status', { name: 'Order confirmation' })
     await expect(success.getByRole('heading', { name: 'Order placed' })).toBeVisible()
     await s.shot('order-placed')
     return JSON.stringify(await pageDigest(page))
@@ -338,7 +338,9 @@ test('guest orders a round for friends', async ({ page }, testInfo) => {
     await page.getByLabel('Name (optional)').fill("Riley's crew")
     await page.getByLabel('Order note (optional)').fill('No ice on the Negroni')
     await page.getByRole('button', { name: 'Place order' }).click()
-    await expect(page.getByRole('status').getByRole('heading', { name: 'Order placed' })).toBeVisible()
+    await expect(
+      page.getByRole('status', { name: 'Order confirmation' }).getByRole('heading', { name: 'Order placed' }),
+    ).toBeVisible()
     await s.shot('round-placed')
     return `${JSON.stringify(await pageDigest(page))} || ${await axeSummary(page)}`
   })

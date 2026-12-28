@@ -46,7 +46,7 @@ test('guest funnel events are captured across menu, cart, order, and My orders',
     waitForFunnel(),
     page.getByRole('button', { name: 'Place order' }).click(),
   ])
-  const success = page.getByRole('status')
+  const success = page.getByRole('status', { name: 'Order confirmation' })
   await expect(success).toContainText('Order placed')
   expect(orderResponse.status()).toBe(202)
   expect(orderResponse.request().postDataJSON()).toEqual({

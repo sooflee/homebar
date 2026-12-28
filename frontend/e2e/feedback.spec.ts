@@ -21,7 +21,9 @@ test('guest can send feedback from the menu and see the entry point on orders', 
   await expect(send).toBeEnabled()
   await send.click()
 
-  await expect(page.getByRole('status')).toHaveText('Thanks — your feedback was sent.')
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText(
+    'Thanks — your feedback was sent.',
+  )
   await screenshot(page, 'feedback-guest-sent.png')
 
   await page.getByRole('button', { name: 'Close' }).click()
@@ -48,7 +50,9 @@ test('staff can send feedback from the queue page', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'Send', exact: true }).click()
 
-  await expect(page.getByRole('status')).toHaveText('Thanks — your feedback was sent.')
+  await expect(page.getByRole('dialog').getByRole('status')).toHaveText(
+    'Thanks — your feedback was sent.',
+  )
   await screenshot(page, 'feedback-staff-sent.png')
 })
 
