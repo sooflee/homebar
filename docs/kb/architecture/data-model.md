@@ -101,11 +101,12 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
 
 ### Remaining Phase 3 slices (not wired yet)
 
-Checkout-session endpoints, webhook route/state writes, admin payment-review UI,
-mixed-version NULL-backfill maintenance, and the price-reentry endpoint remain later
-slices; they are out of scope for #330/#335. The Stripe provider adapter and reconcile/
-expire maintenance helpers landed in #331 (`src/payments.py`, `src/worker.py` Cron
-`scheduled` entrypoint), with no checkout/webhook route wired yet.
+The staff walk-up checkout-session endpoint and shared checkout helper shipped in issue #333
+(`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`).
+The Stripe provider adapter and reconcile/expire maintenance helpers landed in #331
+(`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint). The guest checkout
+endpoint (#283), webhook route/state writes, admin payment-review UI, mixed-version
+NULL-backfill maintenance, and the price-reentry endpoint remain later slices.
 
 ## Conventions
 
@@ -164,6 +165,37 @@ expire maintenance helpers landed in #331 (`src/payments.py`, `src/worker.py` Cr
   order from `pending|accepted|preparing` and appends one `order_events` `cancelled` row
   (accepting already-`cancelled` orders as the legacy recovery path without duplicating the
   event). No payment provider is called and `paid → void`/refunds are out of scope.
+- **Staff walk-up checkout sessions (issue #333, ADR 0025 slice 4):**
+  `POST /api/staff/orders/{order_id}/checkout-session` in `src/routes_staff.py` accepts an
+  active bartender/server or admin session, is bar-scoped (cross-bar/unknown 404), requires
+  no `guest_token`, and ignores client amounts/currencies. It delegates to the shared
+  Worker-safe helper `src/checkout.py::create_or_reuse_checkout_session`, which derives
+  `amount_cents`/`currency` from the immutable order snapshot (`orders.total_cents`,
+  `COALESCE(orders.currency, bars.currency)`), enforces the supported-currency allowlist
+  (422), fails closed on `payments_enabled = 0` (409), kill switch (503), and
+  missing/misconfigured provider (503), and returns
+  `{payment_session_id, provider, checkout_url, expires_at, amount_cents, currency}`.
+  Provider calls use the existing seam: the shipped string-returning stub signature or the
+  ADR extended dict contract (`provider_session_id`/`checkout_url`/`expires_at`,
+  `idempotency_key`, `success_url`/`cancel_url`, metadata with `order_id` and
+  `payment_session_id`). Each attempt inserts a `payment_sessions` row as `creating` with
+  idempotency key `checkout:{order_id}:{payment_session_id}` plus the order's single #281
+  `payments`/`payment_events` ledger row from the order snapshot via
+  `payments.ensure_order_payment_ledger_statements` (`order:{order_id}`) in one guarded
+  atomic batch. Open unexpired sessions are reused without a provider call; stale open rows
+  are expired and replaced via a guarded claim; fresh `creating` rows return 202 +
+  `Retry-After`, and stale (>60s) leases are conditionally claimed and re-driven with the
+  same idempotency key. Provider response writes are lease-owned, record
+  `provider_session_id`/`checkout_url`/`expires_at`, transition to `open` only while the
+  order is still payable, or cancel + arm `provider_expire_pending` when the order/bar
+  became cancelled, disabled, paid/comped/void, or staff comp/void raced the create; a
+  `processing` session returns 409. Definitive provider rejections mark the attempt
+  `failed`, while timeouts/ambiguous/transient or bookkeeping failures keep the `creating`
+  lease for retry. Rate limiting moved to `error_store.allow_checkout_write`, sharing the
+  `order_rate_limits` hashed buckets with two scopes: 10 requests/60s per checkout identity
+  (staff session/guest token) and 120 requests/60s per client IP, returning 429 +
+  `Retry-After` before any provider call or payment-row insert.
+
 - **Payment provider config seam (issues #282/#331):** no schema change; `bars.payments_enabled`
   (existing `0/1` check constraint) becomes writable only through `PATCH /api/admin/bar`.
   Provider configuration is env/binding-only (`PAYMENT_PROVIDER`,

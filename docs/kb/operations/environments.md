@@ -167,7 +167,7 @@ as that token's identity and the runs start automatically.
   groom slot). Config: `groom_wip_limit: 2`, `auto_groom_ideas: true`,
   `spec_review_buffer: 5` in `docs/kb/concurrency.json`.
 - Scheduler labels: `priority:p0`, `priority:p1` (optional), `agent:queued`, `blocked:conflict`
-  (scheduler-managed); config `docs/kb/concurrency.json` (`wip_limit` 5, `groom_wip_limit` 3,
+  (scheduler-managed); config `docs/kb/concurrency.json` (`wip_limit` 8, `groom_wip_limit` 3,
   `spec_review_buffer` 5, `serialize_paths`, `hot_path_groups`, 
   `shared_overlap_paths`). Dry-run: `GITHUB_REPOSITORY=sooflee/opentap python3
   .github/scripts/scheduler.py --dry-run`.

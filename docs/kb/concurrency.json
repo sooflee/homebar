@@ -1,5 +1,5 @@
 {
-  "wip_limit": 5,
+  "wip_limit": 8,
   "groom_wip_limit": 3,
   "auto_groom_ideas": true,
   "spec_review_buffer": 5,
@@ -24,7 +24,7 @@
   "shared_overlap_paths": [
     "docs/kb/"
   ],
-  "notes": "wip_limit = max concurrent agent builds (running + queued; raised 3 -> 5). groom_wip_limit = max concurrent auto-grooms (raised 2 -> 3). auto_groom_ideas: scheduler pre-grooms raw `idea` issues into specs (spec:ready-for-review) while fewer than spec_review_buffer (raised 3 -> 5) await human review. Approved issues (spec:approved) without a spec are auto-groomed first (up to groom_wip_limit); inherited approval is cleared so the finished spec returns for human confirmation. serialize_paths are hot/exclusive paths: a candidate waits only when an open PR or an in-flight/planned build touches the SAME hot path (or a file in the same hot_path_groups entry; e.g. package.json <-> package-lock.json, App/main/routes <-> App.css, pyproject <-> uv.lock). Hot paths are never exempt as shared_overlap_paths. shared_overlap_paths (docs/kb/) may be edited concurrently. Everything else conflicts on real path overlap with open PR files or other in-flight/planned builds. Specs list predicted files in the `Touches:` header and `In scope` backticked paths; capability paths from docs/kb/graph.json are added automatically.",
+  "notes": "wip_limit = max concurrent agent builds (running + queued; raised 3 -> 5 -> 8). groom_wip_limit = max concurrent auto-grooms (raised 2 -> 3). auto_groom_ideas: scheduler pre-grooms raw `idea` issues into specs (spec:ready-for-review) while fewer than spec_review_buffer (raised 3 -> 5) await human review. Approved issues (spec:approved) without a spec are auto-groomed first (up to groom_wip_limit); inherited approval is cleared so the finished spec returns for human confirmation. serialize_paths are hot/exclusive paths: a candidate waits only when an open PR or an in-flight/planned build touches the SAME hot path (or a file in the same hot_path_groups entry; e.g. package.json <-> package-lock.json, App/main/routes <-> App.css, pyproject <-> uv.lock). Hot paths are never exempt as shared_overlap_paths. shared_overlap_paths (docs/kb/) may be edited concurrently. Everything else conflicts on real path overlap with open PR files or other in-flight/planned builds. Specs list predicted files in the `Touches:` header and `In scope` backticked paths; capability paths from docs/kb/graph.json are added automatically.",
   "hot_path_groups": [
     [
       "pyproject.toml",

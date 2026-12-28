@@ -33,7 +33,7 @@ something breaks.
 - **Auto-groom**: raw ideas become `spec:ready-for-review` while fewer than 5 specs await
   review (`groom_wip_limit` 2). Approved-but-un-specced issues are auto-groomed **and the
   inherited `spec:approved` is cleared** — specs always come back for your confirmation.
-- **Scheduler**: dispatches builds within WIP 5, file-conflict locks, per-hot-path/group exclusivity,
+- **Scheduler**: dispatches builds within WIP 8, file-conflict locks, per-hot-path/group exclusivity,
   `depends_on` order (`blocked:dependency`), priorities (`priority:p0` > `p1` > default).
 - **Build spec**: implements the approved spec, runs `make check`, the **repro gate** (new
   tests fail on `main`, pass on the branch), **Playwright user validation + screenshots**
@@ -248,7 +248,7 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
   the `Nudge scheduler` step at the end of every build/groom run). `docs/kb/` edits never
   block each other; only hot paths / real source overlaps do. To force a re-plan immediately:
   `gh workflow run scheduler.yml -R sooflee/opentap`.
-- **Config** (`docs/kb/concurrency.json`): `wip_limit` (5 builds), `groom_wip_limit` (3),
+- **Config** (`docs/kb/concurrency.json`): `wip_limit` (8 builds), `groom_wip_limit` (3),
   `auto_groom_ideas` (true), `spec_review_buffer` (5), `serialize_paths` (hot files),
   `hot_path_groups` (coupled hot files e.g. package.json↔lock, App/main/routes↔App.css,
   pyproject↔uv.lock), `shared_overlap_paths` (docs/kb/). Hot paths conflict only with builds/
