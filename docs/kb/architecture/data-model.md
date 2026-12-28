@@ -37,8 +37,10 @@ does **not** yet migrate:
   `idempotency_key` (unique), `checkout_url`, `expires_at`, `paid_at`, timestamps.
 - `payment_webhook_events` — `id`, `bar_id` (`NOT NULL`; unmatched/foreign webhook events
   are acknowledged 2xx without persisting), `payment_session_id`, `order_id`,
-  `provider_event_id` (unique for webhook dedupe), `event_type`, `amount_cents`,
-  `currency`, `outcome` (`received|processed|ignored|needs_review`; `received` is the
+  `provider_event_id` (unique for webhook dedupe), `event_type`, `payment_status`
+  (Stripe Checkout Session payment_status for normalized transition replay), `amount_cents`,
+  `currency`, `transition_applied` (0/1 per-event proof marker set atomically with the guarded
+  transition), `outcome` (`received|processed|ignored|needs_review`; `received` is the
   retry-safe pending state finalized after the atomic batch), `created_at`.
 - Existing `payments` (`unpaid|paid|comped|void`) and `payment_events` (status transition
   log) are updated in the same atomic webhook/comp-void batch when a `payments` row exists;

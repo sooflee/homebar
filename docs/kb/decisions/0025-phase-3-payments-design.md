@@ -54,8 +54,10 @@ Constraints from the existing architecture:
    unchanged: new orders are created `payment_status = 'not_required'`, there is no checkout
    endpoint call from the UI and no pay button, and the backend makes no provider calls.
 
-4. **The webhook is the source of truth.** Success/cancel redirect URLs are UX only; order
-   payment state changes only when a verified Stripe webhook is processed.
+4. **Verified provider confirmation is the source of truth.** Success/cancel redirect URLs
+   are UX only; order payment state changes only on a verified signed Stripe webhook (or the
+   equivalent server-side provider status query in the bounded processing-reconciliation
+   path), never from client-reported state.
 
 ## Reconciliation with shipped #281 schema
 
@@ -123,6 +125,7 @@ CREATE TABLE IF NOT EXISTS payment_webhook_events (
   payment_status TEXT,                         -- Stripe session.payment_status (normalized transition input)
   amount_cents INTEGER,
   currency TEXT,
+  transition_applied INTEGER NOT NULL DEFAULT 0 CHECK (transition_applied IN (0, 1)),
   outcome TEXT NOT NULL CHECK (outcome IN
     ('received', 'processed', 'ignored', 'needs_review')), -- received = pending outcome finalize
   created_at TEXT NOT NULL
@@ -360,37 +363,49 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   tests for both adapters (existing callers ignore the return value). Webhook handling then
   runs **one** `batch_changes` per event:
   1. `INSERT INTO payment_webhook_events (..., provider_event_id, event_type, payment_status,
-     outcome='received') ... ON CONFLICT(provider_event_id) DO NOTHING` (never `INSERT OR
-     IGNORE`, which would also swallow NOT NULL/CHECK violations) with a fresh event id.
-     Persist the normalized `payment_status` from the Checkout Session so
+     transition_applied=0, outcome='received') ... ON CONFLICT(provider_event_id) DO NOTHING`
+     (never `INSERT OR IGNORE`, which would also swallow NOT NULL/CHECK violations) with a
+     fresh event id. Persist the normalized `payment_status` from the Checkout Session so
      `checkout.session.completed` with `paid` vs `unpaid` is unambiguous on replay. An insert
      count of 0 means this provider event already exists: if its stored `outcome` is final
      (`processed`/`ignored`/`needs_review`), return 2xx no-op; if it is still `received`
      (prior delivery crashed before outcome finalize), skip all mutation statements and
-     finalize that row from its stored `event_type` + `payment_status` and whether the
-     payment_sessions/orders state already matches that normalized transition (settlement
-     success with session `succeeded` + order `paid` → `processed`, proving the crashed batch
-     won; a non-applied event → `needs_review`/`ignored` per step 3). Tests cover a crash
-     between the batch and outcome update for both `completed` variants (`paid` and
-     `unpaid`). The initial batch was atomic so mutations either all committed with the
-     `received` row or none did; replay never re-applies them and never misclassifies a
-     committed transition as `ignored`. Guards below also make concurrent duplicates
-     no-ops.
-  2. Conditional payment update uses the **transition-source set** in SQL, not one stale
-     pre-read status: `open→processing`, `open|processing→succeeded`, `open|processing→failed`,
+     finalize from the stored row: `transition_applied = 1` proves this event's guarded batch
+     won → `processed`; `transition_applied = 0` proves no mutation committed (the marker and
+     mutations share one atomic batch) → classify as `needs_review` for an unapplied
+     settlement-success event or `ignored` for a non-applied non-success event per step 3.
+     Never infer "processed" from final payment/order status alone (a duplicate lost-race
+     settlement or a processing event superseded by a later success would be misclassified).
+     Tests cover crash replay between the batch and outcome update for both `completed`
+     variants (`paid` and `unpaid`), a duplicate/lost-race settlement event, and a
+     `processing` event superseded by a later `async_payment_succeeded`. Guards below also
+     make concurrent duplicates no-ops.
+  2. Conditional updates use the **transition-source set** in SQL, not one stale pre-read
+     status: `open→processing`, `open|processing→succeeded`, `open|processing→failed`,
      `open→expired`, with `amount_cents = ? AND upper(currency) = ?` (normalize Stripe's
      lowercase currency) AND `EXISTS (SELECT 1 FROM orders WHERE id = payment_sessions.order_id AND
-     bar_id = ? AND payment_status = 'unpaid')` for settlement/processing transitions; the
-     update is guarded by `EXISTS (SELECT 1 FROM payment_webhook_events WHERE id = new_event_id)`
-     and `NOT EXISTS (SELECT 1 FROM payment_webhook_events WHERE provider_event_id = ? AND id !=
-     new_event_id)`. Conditional `UPDATE orders ... WHERE id = ? AND bar_id = ? AND
-     payment_status = 'unpaid'` is guarded by `EXISTS (SELECT 1 FROM payment_sessions WHERE id = ?
-     AND status = 'succeeded')`. When an existing #281 `payments` row exists for the order,
-     the **same batch** also conditionally updates `payments.status` (`unpaid -> paid` on
-     settlement success; `unpaid -> comped/void` on staff actions) and appends the matching
-     #281 `payment_events` status row (guarded by the same event/session/order predicates);
-     if that ledger update conflicts, the settlement is `needs_review`, never a partial
-     `payment_sessions` success. A mismatch skips mutations.
+     bar_id = ? AND payment_status = 'unpaid')` for settlement/processing transitions, plus
+     `NOT EXISTS (SELECT 1 FROM payment_webhook_events WHERE provider_event_id = ? AND id !=
+     new_event_id)`. First mark the event applied only if its guard matches the pre-update
+     row: `UPDATE payment_webhook_events SET transition_applied = 1 WHERE id = new_event_id
+     AND outcome = 'received' AND EXISTS (SELECT 1 FROM payment_sessions ... source-set
+     predicates above ...)`. For settlement success the guard also requires a
+     ledger-compatible #281 row: `NOT EXISTS (SELECT 1 FROM payments p WHERE
+     p.order_id = payment_sessions.order_id AND p.bar_id = payment_sessions.bar_id AND
+     (p.status != 'unpaid' OR EXISTS (SELECT 1 FROM payment_events pe JOIN payments p2 ON
+     p2.id = pe.payment_id WHERE p2.order_id = p.order_id AND pe.status = 'paid')))`.
+     Every mutation statement in the same batch is gated on `EXISTS (SELECT 1 FROM
+     payment_webhook_events WHERE id = new_event_id AND transition_applied = 1)` and the same
+     predicates: `UPDATE payment_sessions SET status = ...`; conditional `UPDATE orders ...
+     WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'` gated on the succeeded
+     session; and when an existing #281 `payments` row exists for the order, a conditional
+     `UPDATE payments SET status = 'paid' WHERE order_id = ? AND bar_id = ? AND status =
+     'unpaid'` plus matching #281 `payment_events` insert (`SELECT ... FROM payments WHERE
+     ... status = 'paid' AND NOT EXISTS` the status row), both marker-gated. Because the
+     ledger-compatibility predicate is part of the marker guard, a conflicting ledger leaves
+     `transition_applied = 0` and no session/order/ledger partial write commits; settlement
+     outcome is `needs_review` after commit. Tests include a pre-existing non-`unpaid` or
+     conflicting ledger row. A mismatch skips mutations.
   3. After the batch returns, compute the outcome from **this batch's change counts and
      event type** (never final row status alone): `insert_count == 0` duplicate final →
      2xx no-op; for a new event, settlement success (`completed` with `payment_status='paid'`
@@ -529,9 +544,12 @@ Exact names (only documented here; this ticket adds none):
   `INSERT INTO payment_action_events (id = fresh action_event_id, ...) SELECT ... WHERE
   EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'
   [AND for void: status IN ('pending','accepted','preparing')])
-  AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?)` — this unique id
-  is the proof marker for this request; every later statement is gated on
-  `EXISTS (SELECT 1 FROM payment_action_events WHERE id = action_event_id)`;
+  AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?)
+  AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = ? AND p.bar_id = ? AND
+  (p.status != 'unpaid' OR EXISTS (SELECT 1 FROM payment_events pe WHERE pe.payment_id =
+  p.id AND pe.status = <target>)))` — this unique id is the proof marker for this request;
+  every later statement is gated on `EXISTS (SELECT 1 FROM payment_action_events WHERE id =
+  action_event_id)`;
   (b) `UPDATE orders SET payment_status = <target>, updated_at = ? WHERE id = ? AND bar_id = ?
   AND payment_status = 'unpaid' [AND for void: status IN ('pending','accepted','preparing')]
   AND EXISTS (... action_event_id)`; (c) void's order cancel (`UPDATE orders SET status =
