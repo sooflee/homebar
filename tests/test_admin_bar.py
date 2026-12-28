@@ -5,11 +5,13 @@ import json
 import time
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from auth import SESSION_COOKIE, sign_session
 from local_db import LocalDatabase
 from main import create_app
+from payments import StubPaymentProvider, create_payment
 
 SECRET = "test-session-secret"
 SIGNUP = {
@@ -28,6 +30,16 @@ RACE_SQL = (
 @pytest.fixture(autouse=True)
 def session_secret_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", SECRET)
+    for name in ("PAYMENT_PROVIDER", "PAYMENT_PROVIDER_SECRET", "HOMEBAR_LOCAL_DB"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _configure_stub_provider(
+    monkeypatch: pytest.MonkeyPatch, *, secret: str = "test-stub-provider-secret"
+) -> None:
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", "/tmp/homebar-test.db")
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stub")
+    monkeypatch.setenv("PAYMENT_PROVIDER_SECRET", secret)
 
 
 def _signup(client: TestClient, **overrides) -> tuple[dict, str]:
@@ -84,11 +96,14 @@ def test_get_admin_bar_returns_session_bar_without_private_fields(
     signup, token = _signup(client)
     response = _get_bar(client, token)
     assert response.status_code == 200
-    assert response.json() == signup["bar"]
+    assert response.json() == {**signup["bar"], "payments_configured": False}
     assert set(response.json()) == {
-        "id", "slug", "name", "tagline", "currency", "payments_enabled"
+        "id", "slug", "name", "tagline", "currency", "payments_enabled",
+        "payments_configured",
     }
+    assert "payments_configured" not in signup["bar"]
     assert isinstance(response.json()["payments_enabled"], bool)
+    assert isinstance(response.json()["payments_configured"], bool)
     assert "password_hash" not in response.text
     assert signup["user"]["email"] not in response.text
 
@@ -100,7 +115,11 @@ def test_admin_bar_requires_admin_session(client: TestClient, db: LocalDatabase)
 
     def check_invalid(headers: dict[str, str]) -> None:
         get = client.get("/api/admin/bar", headers=headers)
-        patch = client.patch("/api/admin/bar", json={"name": "Hacked"}, headers=headers)
+        patch = client.patch(
+            "/api/admin/bar",
+            json={"name": "Hacked", "payments_enabled": True},
+            headers=headers,
+        )
         for response in (get, patch):
             assert response.status_code == 401
             assert response.json() == {"detail": "Not authenticated"}
@@ -118,6 +137,9 @@ def test_admin_bar_requires_admin_session(client: TestClient, db: LocalDatabase)
                                              "exp": now + 60}, SECRET)))
     check_invalid(_headers(sign_session({"sub": user["id"], "bar_id": "other-bar",
                                          "role": "admin", "iat": now, "exp": now + 60}, SECRET)))
+    unchanged = _bar_row(db, bar["id"])
+    assert unchanged["name"] == "My Bar"
+    assert unchanged["payments_enabled"] == 0
     asyncio.run(db.execute("DELETE FROM users WHERE id = ?", (user["id"],)))
     check_invalid(_headers(token))
 
@@ -145,7 +167,7 @@ def test_patch_bar_updates_fields_and_public_menu_reflects_slug_change(
     assert response.status_code == 200
     assert response.json() == {"id": bar_id, "slug": "new-bar", "name": "New Bar",
                                "tagline": "Cocktails", "currency": "EUR",
-                               "payments_enabled": False}
+                               "payments_enabled": False, "payments_configured": False}
     row = _bar_row(db, bar_id)
     assert (row["name"], row["tagline"], row["slug"], row["currency"]) == (
         "New Bar", "Cocktails", "new-bar", "EUR"
@@ -165,19 +187,30 @@ def test_patch_bar_partial_update_and_ignores_uneditable_fields(
     initial, bar_id = signup["bar"], signup["bar"]["id"]
     partial = _patch_bar(client, token, {"tagline": "  Happy hour  "})
     assert partial.status_code == 200
-    assert partial.json() == {**initial, "tagline": "Happy hour"}
+    assert partial.json() == {
+        **initial, "tagline": "Happy hour", "payments_configured": False
+    }
     assert _bar_row(db, bar_id)["name"] == "My Bar" and _bar_row(db, bar_id)["slug"] == "my-bar"
-    ignored = _patch_bar(client, token, {"id": "hacked", "payments_enabled": True})
+    ignored = _patch_bar(client, token, {"id": "hacked"})
     assert ignored.status_code == 200
-    assert ignored.json() == {**initial, "tagline": "Happy hour"}
+    assert ignored.json() == {
+        **initial, "tagline": "Happy hour", "payments_configured": False
+    }
+    gated = _patch_bar(client, token, {"id": "hacked", "payments_enabled": True})
+    assert gated.status_code == 409
+    assert gated.json() == {"detail": "Payments provider is not configured"}
     row = _bar_row(db, bar_id)
-    assert row["id"] == bar_id and row["payments_enabled"] == 0
+    assert row["id"] == bar_id and row["payments_enabled"] == 0 and row["name"] == "My Bar"
     before_empty = row["updated_at"]
     empty = _patch_bar(client, token, {})
-    assert empty.status_code == 200 and empty.json() == {**initial, "tagline": "Happy hour"}
+    assert empty.status_code == 200 and empty.json() == {
+        **initial, "tagline": "Happy hour", "payments_configured": False
+    }
     assert _bar_row(db, bar_id)["updated_at"] == before_empty
     own_slug = _patch_bar(client, token, {"slug": "my-bar"})
-    assert own_slug.status_code == 200 and own_slug.json() == {**initial, "tagline": "Happy hour"}
+    assert own_slug.status_code == 200 and own_slug.json() == {
+        **initial, "tagline": "Happy hour", "payments_configured": False
+    }
 
 
 BAD_NAME = "Bar name must be 1-80 characters"
@@ -247,7 +280,9 @@ def test_patch_bar_is_scoped_to_session_bar(client: TestClient, db: LocalDatabas
     assert response.status_code == 200
     assert _get_bar(client, token_a).json()["name"] == "A Updated"
     assert _get_bar(client, token_a).json()["slug"] == "bar-a"
-    assert _get_bar(client, token_b).json() == signup_b["bar"]
+    assert _get_bar(client, token_b).json() == {
+        **signup_b["bar"], "payments_configured": False
+    }
     assert _bar_row(db, signup_b["bar"]["id"])["name"] == "Bar B"
     assert client.get("/api/bars/bar-a").json()["bar"]["name"] == "A Updated"
     assert client.get("/api/bars/bar-b").json()["bar"]["name"] == "Bar B"
@@ -287,3 +322,198 @@ def test_patch_bar_padded_reserved_slug_is_reserved(
     assert response.status_code == 422
     assert response.json() == {"detail": "Slug is reserved"}
     assert _bar_row(db, signup["bar"]["id"]) == before
+
+
+def test_admin_bar_reports_payments_configured_false_without_provider(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    signup, token = _signup(client)
+    response = _get_bar(client, token)
+    assert response.status_code == 200
+    assert response.json()["payments_configured"] is False
+    assert response.json()["payments_enabled"] is False
+    assert _bar_row(db, signup["bar"]["id"])["payments_enabled"] == 0
+
+
+def test_patch_payments_enabled_fails_closed_without_provider(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    signup, token = _signup(client)
+    before = _bar_row(db, signup["bar"]["id"])
+    response = _patch_bar(client, token, {"payments_enabled": True})
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Payments provider is not configured"}
+    assert _bar_row(db, signup["bar"]["id"]) == before
+
+    disabled = _patch_bar(client, token, {"payments_enabled": False})
+    assert disabled.status_code == 200
+    assert disabled.json()["payments_enabled"] is False
+    assert disabled.json()["payments_configured"] is False
+    assert _bar_row(db, signup["bar"]["id"])["payments_enabled"] == 0
+
+
+@pytest.mark.parametrize("value", [0, 1, "true", "false", None, [], {}, 1.0])
+def test_patch_payments_enabled_requires_boolean(
+    client: TestClient, db: LocalDatabase, value: object
+) -> None:
+    signup, token = _signup(client)
+    before = _bar_row(db, signup["bar"]["id"])
+    response = _patch_bar(client, token, {"payments_enabled": value})
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Payments enabled must be a boolean"}
+    assert _bar_row(db, signup["bar"]["id"]) == before
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "detail"),
+    [
+        ({"name": "Changed", "payments_enabled": True}, 409,
+         "Payments provider is not configured"),
+        ({"name": "Changed", "tagline": "Tag", "payments_enabled": True}, 409,
+         "Payments provider is not configured"),
+        ({"name": "Changed", "payments_enabled": "yes"}, 422,
+         "Payments enabled must be a boolean"),
+    ],
+)
+def test_patch_payments_enabled_failure_writes_nothing(
+    client: TestClient,
+    db: LocalDatabase,
+    body: dict,
+    status: int,
+    detail: str,
+) -> None:
+    signup, token = _signup(client)
+    before = _bar_row(db, signup["bar"]["id"])
+    response = _patch_bar(client, token, body)
+    assert response.status_code == status
+    assert response.json() == {"detail": detail}
+    assert _bar_row(db, signup["bar"]["id"]) == before
+
+
+def test_admin_can_enable_and_disable_payments_with_local_stub_provider(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_stub_provider(monkeypatch)
+    signup, token = _signup(client)
+    bar_id = signup["bar"]["id"]
+    asyncio.run(db.execute(
+        "UPDATE bars SET updated_at = '2000-01-01T00:00:00Z' WHERE id = ?", (bar_id,)
+    ))
+    assert _get_bar(client, token).json()["payments_configured"] is True
+
+    enabled = _patch_bar(client, token, {"payments_enabled": True})
+    assert enabled.status_code == 200
+    assert enabled.json() == {
+        **signup["bar"], "payments_enabled": True, "payments_configured": True
+    }
+    row = _bar_row(db, bar_id)
+    assert row["payments_enabled"] == 1
+    assert row["updated_at"] != "2000-01-01T00:00:00Z"
+    assert row["updated_at"].endswith("Z")
+    public = client.get("/api/bars/my-bar").json()["bar"]
+    assert public["payments_enabled"] is True
+    assert "payments_configured" not in public
+
+    disabled = _patch_bar(client, token, {"payments_enabled": False})
+    assert disabled.status_code == 200
+    assert disabled.json() == {
+        **signup["bar"], "payments_enabled": False, "payments_configured": True
+    }
+    assert _bar_row(db, bar_id)["payments_enabled"] == 0
+    assert client.get("/api/bars/my-bar").json()["bar"]["payments_enabled"] is False
+
+
+def test_payments_toggle_is_scoped_to_session_bar(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_stub_provider(monkeypatch)
+    signup_a, token_a = _signup(client)
+    signup_b, token_b = _signup(
+        client, email="other@example.com", bar_name="Bar B", slug="bar-b"
+    )
+    response = _patch_bar(client, token_a, {"payments_enabled": True})
+    assert response.status_code == 200
+    assert _bar_row(db, signup_a["bar"]["id"])["payments_enabled"] == 1
+    assert _bar_row(db, signup_b["bar"]["id"])["payments_enabled"] == 0
+    other = _get_bar(client, token_b)
+    assert other.status_code == 200
+    assert other.json()["payments_enabled"] is False
+    assert other.json()["payments_configured"] is True
+    assert client.get("/api/bars/bar-b").json()["bar"]["payments_enabled"] is False
+    assert client.get("/api/bars/my-bar").json()["bar"]["payments_enabled"] is True
+
+
+def test_admin_bar_responses_never_include_provider_secret(
+    client: TestClient,
+    db: LocalDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    secret = "sk_test_homebar_secret_redaction_probe_9f3a"
+    _configure_stub_provider(monkeypatch, secret=secret)
+    _, token = _signup(client)
+    responses = [
+        _get_bar(client, token),
+        _patch_bar(client, token, {"payments_enabled": True}),
+        _patch_bar(client, token, {"payments_enabled": "not-a-bool"}),
+        _patch_bar(client, token, {"name": "  "}),
+    ]
+    for name in ("PAYMENT_PROVIDER", "PAYMENT_PROVIDER_SECRET", "HOMEBAR_LOCAL_DB"):
+        monkeypatch.delenv(name, raising=False)
+    responses.append(_patch_bar(client, token, {"payments_enabled": True}))
+    assert responses[-1].status_code == 409
+    for response in responses:
+        assert secret not in response.text
+        assert "PAYMENT_PROVIDER" not in response.text
+    for record in caplog.records:
+        assert secret not in record.getMessage()
+        assert "PAYMENT_PROVIDER" not in record.getMessage()
+
+
+def test_disabled_payments_never_call_provider_checkout(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, int, str]] = []
+
+    def record_checkout(
+        self, *, order_id: str, total_cents: int, currency: str
+    ) -> str:
+        calls.append((order_id, total_cents, currency))
+        raise AssertionError("create_checkout must not be called while payments are disabled")
+
+    monkeypatch.setattr(StubPaymentProvider, "create_checkout", record_checkout)
+    _configure_stub_provider(monkeypatch)
+    signup, token = _signup(client)
+    bar_id = signup["bar"]["id"]
+    now = "2026-01-01T00:00:00Z"
+    asyncio.run(db.execute(
+        "INSERT INTO categories (id, bar_id, name, sort_order, created_at, updated_at) "
+        "VALUES ('cat-1', ?, 'Classics', 0, ?, ?)",
+        (bar_id, now, now),
+    ))
+    asyncio.run(db.execute(
+        "INSERT INTO drinks (id, bar_id, category_id, name, description, price_cents, "
+        "image_url, is_available, sort_order, created_at, updated_at) "
+        "VALUES ('drink-1', ?, 'cat-1', 'Negroni', '', 1200, '', 1, 0, ?, ?)",
+        (bar_id, now, now),
+    ))
+
+    assert _get_bar(client, token).json()["payments_enabled"] is False
+    assert _patch_bar(client, token, {"payments_enabled": False}).status_code == 200
+    assert client.get("/api/bars/my-bar").status_code == 200
+    order = client.post(
+        "/api/bars/my-bar/orders",
+        json={
+            "guest_token": "guest-token-1",
+            "items": [{"drink_id": "drink-1", "quantity": 1}],
+        },
+    )
+    assert order.status_code == 201
+    assert order.json()["payment_status"] == "not_required"
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            create_payment(db, bar_id, order.json()["id"], idempotency_key="key-1")
+        )
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "Payments are disabled"
+    assert calls == []

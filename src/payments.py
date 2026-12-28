@@ -1,19 +1,26 @@
-"""Server-side payment state machine and bar-scoped persistence helpers.
+"""Server-side payment state machine, provider configuration seam, and persistence helpers.
 
-Worker-safe: uses only the ``Database`` protocol (never ``sqlite3``/``local_db``) and
-raises FastAPI ``HTTPException`` so future routes can propagate them directly. No payment
-provider calls, checkout sessions, or secrets live here.
+Worker-safe: uses only the ``Database`` protocol and stdlib/FastAPI (never ``sqlite3`` or
+``local_db``) and raises FastAPI ``HTTPException`` so future routes can propagate them
+directly. Provider configuration is resolved fail-closed from Worker bindings/process env;
+secrets are never logged, returned, or exposed in provider ``repr``. Only the local/test
+stub provider exists in this slice: no live charges, SDKs, or outbound provider calls.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import os
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 from uuid import uuid4
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from auth import utc_now
 from db import Database
+
+PAYMENT_PROVIDER_ENV = "PAYMENT_PROVIDER"
+PAYMENT_PROVIDER_SECRET_ENV = "PAYMENT_PROVIDER_SECRET"
 
 PAYMENT_STATUSES = frozenset({"unpaid", "paid", "comped", "void"})
 PAYMENT_TO_ORDER_STATUS = {
@@ -34,6 +41,61 @@ _PAYMENT_COLUMNS = (
     "provider_payment_id, provider_checkout_session_id, idempotency_key, "
     "created_at, updated_at"
 )
+
+
+class PaymentProvider(Protocol):
+    name: str
+
+    def is_configured(self) -> bool: ...
+
+    def create_checkout(
+        self, *, order_id: str, total_cents: int, currency: str
+    ) -> str: ...
+
+
+@dataclass
+class StubPaymentProvider:
+    """Local/test-only provider; returns deterministic checkout URLs with no I/O."""
+
+    secret: str = field(default="", repr=False)
+    name: str = "stub"
+
+    def is_configured(self) -> bool:
+        return bool(self.secret)
+
+    def create_checkout(self, *, order_id: str, total_cents: int, currency: str) -> str:
+        return f"stub://checkout/{order_id}?total_cents={total_cents}&currency={currency}"
+
+
+def _env_setting(request: Request, name: str) -> str | None:
+    env = request.scope.get("env")
+    value = getattr(env, name, None) if env is not None else None
+    if not value:
+        value = os.environ.get(name)
+    if not value:
+        return None
+    text = str(value)
+    return text if text.strip() else None
+
+
+def resolve_payment_provider(request: Request) -> PaymentProvider | None:
+    """Resolve the configured provider, failing closed to ``None`` when incomplete."""
+    name = (_env_setting(request, PAYMENT_PROVIDER_ENV) or "").strip().lower()
+    if name != "stub":
+        return None
+    if not _env_setting(request, "HOMEBAR_LOCAL_DB"):
+        return None
+    secret = _env_setting(request, PAYMENT_PROVIDER_SECRET_ENV)
+    if not secret:
+        return None
+    provider = StubPaymentProvider(secret=secret)
+    return provider if provider.is_configured() else None
+
+
+def payments_configured(request: Request) -> bool:
+    provider = resolve_payment_provider(request)
+    return provider is not None and provider.is_configured()
+
 
 
 async def fetch_payment(db: Database, bar_id: str, payment_id: str) -> dict[str, Any] | None:
