@@ -154,7 +154,14 @@ Notes:
   implementation migration backfills existing rows. Slice 1 must also update **every**
   direct order-insert path — including `scripts/seed_demo.py` demo orders and test
   fixtures — or provide a safe fallback/backfill so no order created after the migration can
-  remain `currency IS NULL`; tests cover seeded and legacy order snapshots.
+  remain `currency IS NULL`; tests cover seeded and legacy order snapshots. **Mixed-version
+  deploy window:** D1 migrations apply before the new Worker deploys, so the old Worker can
+  insert orders with `currency IS NULL` after the one-time backfill. Read paths and payment
+  calculations therefore use `COALESCE(orders.currency, bars.currency)` (never return/format
+  NULL or 500), and an idempotent follow-up backfill (scheduled reconcile/on-access guarded
+  update after the Worker deploy) fills remaining NULL rows; a test inserts an order with
+  the old NULL shape during the window and asserts the bar's currency is used and later
+  backfilled.
 - `idx_payment_sessions_one_active` prevents two concurrent open Checkout Sessions for one order;
   `idx_payment_sessions_one_succeeded` guarantees at most one succeeded payment per order.
 - `payment_webhook_events.provider_event_id` is `UNIQUE` so Stripe retries are deduplicated.
@@ -286,11 +293,16 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   `PAYMENTS_RECONCILE_MINUTES` and retries `provider_expire_pending` sessions; there is no
   long-running process, and existing guest/staff polling may also invoke the same bounded
   reconcile opportunistically if the scheduled pass has not run recently.
-- **Checkout rate limit:** both guest and staff walk-up checkout-session endpoints reuse the
-  existing hashed-client/bar public-event throttle (`error_store.allow_public_event_write`,
-  scope `payment`, event `checkout`, 10 requests / 60 seconds per client per bar, with the
-  guest-token/IP key and staff-session/bar key) and return 429 + `Retry-After` before any
-  provider call or payment-row insert; tests cover the 429 bound.
+- **Checkout rate limit:** both guest and staff walk-up checkout-session endpoints enforce
+  **two independent** hashed buckets per request (mirroring `allow_guest_order`'s dual
+  buckets, calling `allow_public_event_write` once for each scope rather than one combined
+  key): (a) guest endpoint — per-`guest_token` bucket (hashed token + bar, scope `payment`,
+  event `checkout`) and per-IP bucket (hashed client IP + bar, scope `payment_ip`, event
+  `checkout`), both 10 requests / 60 seconds; (b) staff endpoint — per staff
+  session + bar bucket and per-IP bucket, same 10 / 60 seconds. Rotating a client-generated
+  `guest_token` therefore cannot bypass the per-IP cap. Violations return 429 + `Retry-After`
+  before any provider call or payment-row insert; tests cover the per-guest-token cap and
+  the per-IP cap while rotating guest tokens.
 
 ### Order response fields (payment state + currency)
 
@@ -394,32 +406,46 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      p.order_id = payment_sessions.order_id AND p.bar_id = payment_sessions.bar_id AND
      (p.status != 'unpaid' OR EXISTS (SELECT 1 FROM payment_events pe JOIN payments p2 ON
      p2.id = pe.payment_id WHERE p2.order_id = p.order_id AND pe.status = 'paid')))`.
-     Every mutation statement in the same batch is gated on `EXISTS (SELECT 1 FROM
-     payment_webhook_events WHERE id = new_event_id AND transition_applied = 1)` and the same
-     predicates: `UPDATE payment_sessions SET status = ...`; conditional `UPDATE orders ...
-     WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'` gated on the succeeded
-     session; and when an existing #281 `payments` row exists for the order, a conditional
-     `UPDATE payments SET status = 'paid' WHERE order_id = ? AND bar_id = ? AND status =
-     'unpaid'` plus matching #281 `payment_events` insert (`SELECT ... FROM payments WHERE
-     ... status = 'paid' AND NOT EXISTS` the status row), both marker-gated. Because the
-     ledger-compatibility predicate is part of the marker guard, a conflicting ledger leaves
-     `transition_applied = 0` and no session/order/ledger partial write commits; settlement
-     outcome is `needs_review` after commit. Tests include a pre-existing non-`unpaid` or
-     conflicting ledger row. A mismatch skips mutations.
+     Per-statement predicates differ: the **marker UPDATE and the `payment_sessions`
+     UPDATE** use the pre-update source-status set plus amount/currency/order-unpaid and
+     duplicate/ledger predicates; **subsequent `orders` and #281 ledger statements do not
+     re-check the old source status** (the session is already `succeeded`). Instead they are
+     gated on `EXISTS (SELECT 1 FROM payment_webhook_events WHERE id = new_event_id AND
+     transition_applied = 1)`, `amount_cents = ? AND upper(currency) = ?` where applicable,
+     the order still being `unpaid`, and (for settlement success) `EXISTS (SELECT 1 FROM
+     payment_sessions WHERE id = payment_session_id AND status = 'succeeded')`. Concretely:
+     `UPDATE payment_sessions SET status = ... ...
+     WHERE id = ? AND status IN (<source set>) AND <amount/currency/order/ledger guards>`;
+     `UPDATE orders SET payment_status = 'paid' ... WHERE id = ? AND bar_id = ? AND
+     payment_status = 'unpaid' AND EXISTS (succeeded session + marker)`; when an existing
+     #281 `payments` row exists, `UPDATE payments SET status = 'paid' WHERE order_id = ? AND
+     bar_id = ? AND status = 'unpaid' AND <marker + succeeded session>` plus matching #281
+     `payment_events` insert (`SELECT ... FROM payments WHERE ... status = 'paid' AND
+     NOT EXISTS` the status row, marker-gated). Because the ledger-compatibility predicate is
+     part of the marker guard, a conflicting ledger leaves `transition_applied = 0` and no
+     session/order/ledger partial write commits; settlement outcome is `needs_review` after
+     commit. Tests include a pre-existing non-`unpaid` or conflicting ledger row. A mismatch
+     skips mutations.
   3. After the batch returns, compute the outcome from **this batch's change counts and
-     event type** (never final row status alone): `insert_count == 0` duplicate final →
-     2xx no-op; for a new event, settlement success (`completed` with `payment_status='paid'`
-     or `async_payment_succeeded`) with `order_count == 1 && payment_count == 1` →
-     `processed`; settlement success with no winning updates on a not-already-`succeeded`+
-     `paid` payment/order (comped/void/cancelled/expired/failed/mismatch/lost race) →
-     `needs_review`; settlement success duplicate on already `succeeded`+`paid` →
-     `ignored`; non-settlement transitions (`completed` `payment_status='unpaid'` →
-     `processing`, `async_payment_failed`, `expired`) with `payment_count == 1` (and no
-     order update required) → `processed`, else `ignored`. Persist with
+     event type** (never final row status alone): define counts as `insert_count` (event
+     insert), `marker_count` (`transition_applied` update), `session_count`
+     (`payment_sessions` update), `order_count` (`orders` update), and `ledger_count`
+     (combined #281 `payments` update + `payment_events` insert, only when a payments row
+     exists). `insert_count == 0` duplicate final → 2xx no-op; for a new event, settlement
+     success (`completed` with `payment_status='paid'` or `async_payment_succeeded`) with
+     `marker_count == 1 && session_count == 1 && order_count == 1` and (if a payments row
+     exists) `ledger_count == 2` → `processed`; settlement success with no winning updates
+     on a not-already-`succeeded`+`paid` payment/order (comped/void/cancelled/expired/
+     failed/mismatch/lost race/conflicting ledger) → `needs_review`; settlement success
+     duplicate on already `succeeded`+`paid` → `ignored`; non-settlement transitions
+     (`completed` `payment_status='unpaid'` → `processing`, `async_payment_failed`,
+     `expired`) with `marker_count == 1 && session_count == 1` (and no order/ledger update
+     required) → `processed`, else `ignored`. Persist with
      `UPDATE payment_webhook_events SET outcome = ? WHERE id = ? AND outcome = 'received'`
      (idempotent; a crash before this update leaves `received`, which the next Stripe
-     retry finalizes as above — never a second mutation or wrong final outcome). Duplicate
-     `provider_event_id` unique failures are a 2xx no-op; no 5xx/retry loop.
+     retry finalizes from `transition_applied` as above — never a second mutation or wrong
+     final outcome). Duplicate `provider_event_id` unique failures are a 2xx no-op; no
+     5xx/retry loop.
 
 ### Admin toggle / kill switch
 
@@ -469,11 +495,16 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     codes, and assert Stripe `unit_amount`/`amount` equals `total_cents` for allowed codes
     (no implicit ×100 for exponent-0 currencies).
 - In the implementation follow-up, frontend `formatMoney` must become currency-exponent
-  aware (using `Intl.NumberFormat` / minor-unit exponents) instead of hard-coding `/100`.
+  aware (using `Intl.NumberFormat` / minor-unit exponents) instead of hard-coding `/100`,
+  and `money.ts` must expose a matching minor-unit parser/input formatter for admin entry.
   `frontend/src/pages/GuestOrdersPage.tsx` currently defines a duplicate hard-coded `/100`
   `formatPrice`; that slice removes it and reuses the shared exponent-aware helper for order
   and item totals, with a JPY test asserting `¥500` renders for `500` (and `money.test.ts`
-  covers zero-decimal formatting).
+  covers zero-decimal formatting). `frontend/src/MenuManager.tsx` still hydrates price
+  inputs with `drink.price_cents / 100` and saves with `Math.round(priceValue * 100)` — it
+  must use the shared exponent-aware input parser/formatter instead, with tests covering
+  JPY and KRW menu drink price create and edit (entering `500` persists `price_cents = 500`
+  and rehydrates as `500`, not `5` or `50000`).
 
 ## Idempotency & webhook security
 

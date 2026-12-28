@@ -54,7 +54,7 @@ Every dependency must be closed (merged and verified) before go-live gates can b
   live-mode rollout, naming the target release SHA and the test-mode evidence. Agents never
   flip live mode or process real charges.
 - [ ] **Exit review:** record the Phase 3 **exit review** ADR in `docs/kb/decisions/` using
-  the next free number (currently after 0023; do not pre-allocate it now). The human updates
+  the next free number (currently after 0025; do not pre-allocate it now). The human updates
   `docs/GOALS.md` and `docs/kb/graph.json` (`cap:stripe-payments` and G5 status/scope), run
   `make graph-check` (must print `Graph check OK`), and close #288 with linked evidence/PRs.
 
