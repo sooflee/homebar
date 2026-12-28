@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  currencyExponent,
   formatMoney,
   formatMoneyAmount,
   formatMoneyInput,
+  formatPaymentState,
   normalizeMoneyMode,
   parseMoneyToMinorUnits,
+  paymentStateLabel,
   paymentStatusLabel,
 } from '../money'
 
@@ -72,5 +75,22 @@ describe('paymentStatusLabel', () => {
 
   it('falls back to raw unknown status', () => {
     expect(paymentStatusLabel('refunded')).toBe('Payment: refunded')
+  })
+})
+
+describe('currencyExponent and payment state labels', () => {
+  it('resolves allowlisted exponents and rejects unsupported currencies', () => {
+    expect(currencyExponent('jpy')).toBe(0)
+    expect(currencyExponent('KRW')).toBe(0)
+    expect(currencyExponent('USD')).toBe(2)
+    expect(currencyExponent('CHF')).toBeNull()
+  })
+
+  it('formats payment session states for staff/admin views', () => {
+    expect(formatPaymentState('open')).toBe('Open')
+    expect(formatPaymentState('processing')).toBe('Processing')
+    expect(formatPaymentState('cancelled')).toBe('Cancelled')
+    expect(paymentStateLabel('processing')).toBe('Payment state: Processing')
+    expect(paymentStateLabel('unexpected')).toBe('Payment state: unexpected')
   })
 })

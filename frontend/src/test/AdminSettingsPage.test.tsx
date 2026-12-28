@@ -133,3 +133,33 @@ describe('AdminSettingsPage slug help and change warning', () => {
     expect(screen.getByText('/b/party-bar')).toBeTruthy()
   })
 })
+
+describe('AdminSettingsPage currency exponent warnings', () => {
+  it('warns when a currency edit crosses exponent groups and links to payments', async () => {
+    mockFetch()
+    renderPage()
+
+    const currencyInput = await screen.findByLabelText('Currency')
+    fireEvent.change(currencyInput, { target: { value: 'jpy' } })
+
+    const warning = document.getElementById('settings-currency-change')
+    expect(warning?.getAttribute('aria-live')).toBe('polite')
+    expect(warning?.textContent).toContain('USD to JPY crosses currency exponent groups')
+    expect(warning?.textContent).toContain('re-enter all menu prices')
+    expect(warning?.querySelector('a')?.getAttribute('href')).toBe('/admin/payments')
+
+    fireEvent.change(currencyInput, { target: { value: 'EUR' } })
+    expect(document.getElementById('settings-currency-change')).toBeNull()
+  })
+
+  it('warns when the edited currency is unsupported', async () => {
+    mockFetch()
+    renderPage()
+
+    const currencyInput = await screen.findByLabelText('Currency')
+    fireEvent.change(currencyInput, { target: { value: 'CHF' } })
+
+    expect(screen.getByText(/CHF is not supported for payments/)).toBeTruthy()
+    expect(document.getElementById('settings-currency-change')).toBeNull()
+  })
+})

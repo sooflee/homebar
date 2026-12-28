@@ -211,7 +211,10 @@
         "frontend/src/pages/StaffQueuePage.tsx",
         "frontend/e2e/admin-shift-codes.spec.ts",
         "frontend/e2e/admin-settings.spec.ts",
-        "frontend/e2e/menu-manager.spec.ts"
+        "frontend/e2e/menu-manager.spec.ts",
+        "frontend/src/pages/AdminBillingPage.tsx",
+        "frontend/src/pages/AdminBillingPage.css",
+        "frontend/e2e/admin-payments.spec.ts"
       ]
     },
     {
@@ -253,7 +256,12 @@
         "frontend/e2e/payment-display.spec.ts",
         "frontend/e2e/guest-payment-status.spec.ts",
         "frontend/e2e/money-mode.spec.ts",
-        "docs/kb/product/overview.md"
+        "docs/kb/product/overview.md",
+        "frontend/src/PayLink.tsx",
+        "frontend/src/PayLink.css",
+        "frontend/src/pages/AdminOrdersPage.css",
+        "frontend/src/pages/StaffQueuePage.css",
+        "frontend/e2e/admin-payments.spec.ts"
       ]
     },
     {
@@ -929,7 +937,8 @@
         "frontend/src/pages/AdminSettingsPage.tsx",
         "frontend/src/pages/AdminSettingsPage.css",
         "frontend/src/pages/AdminPage.tsx",
-        "frontend/e2e/admin-settings.spec.ts"
+        "frontend/e2e/admin-settings.spec.ts",
+        "frontend/src/test/AdminSettingsPage.test.tsx"
       ]
     },
     {
@@ -1730,13 +1739,6 @@
       "url": "https://github.com/sooflee/opentap/issues/335"
     },
     {
-      "id": "issue:337",
-      "type": "issue",
-      "label": "Staff comp/void extensions: void cancel, session expiry, legacy recovery, and review races (ADR 0025 slice 6)",
-      "status": "open",
-      "url": "https://github.com/sooflee/opentap/issues/337"
-    },
-    {
       "id": "decision:0024-phase-2-exit-review",
       "type": "decision",
       "label": "Phase 2 exit review",
@@ -1797,7 +1799,12 @@
       "paths": [
         "src/routes_admin.py",
         "src/payments.py",
-        "tests/test_admin_payment_reviews.py"
+        "tests/test_admin_payment_reviews.py",
+        "frontend/src/pages/AdminBillingPage.tsx",
+        "frontend/src/pages/AdminBillingPage.css",
+        "frontend/src/test/AdminPaymentsPage.test.tsx",
+        "frontend/e2e/admin-payments.spec.ts",
+        "docs/kb/operations/phase3-payments-readiness.md"
       ]
     },
     {
@@ -1848,7 +1855,11 @@
         "src/payments.py",
         "src/routes_admin.py",
         "tests/test_price_reentry.py",
-        "tests/test_admin_bar.py"
+        "tests/test_admin_bar.py",
+        "frontend/src/pages/AdminBillingPage.tsx",
+        "frontend/src/pages/AdminBillingPage.css",
+        "frontend/src/test/AdminPaymentsPage.test.tsx",
+        "frontend/e2e/admin-payments.spec.ts"
       ]
     },
     {
@@ -1942,6 +1953,20 @@
       "label": "[ops] Table order compatibility with existing payment/acceptance flows and docs",
       "status": "open",
       "url": "https://github.com/sooflee/opentap/issues/356"
+    },
+    {
+      "id": "issue:337",
+      "type": "issue",
+      "label": "Staff comp/void extensions: void cancel, session expiry, legacy recovery, and review races (ADR 0025 slice 6)",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/337"
+    },
+    {
+      "id": "issue:339",
+      "type": "issue",
+      "label": "Admin payments settings, price-reentry/review UI, and ops digest (ADR 0025 slice 7)",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/339"
     }
   ],
   "edges": [
@@ -4621,6 +4646,21 @@
       "rel": "tracked_by"
     },
     {
+      "from": "cap:payment-display",
+      "to": "issue:339",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:payment-review-api",
+      "to": "issue:339",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:price-reentry",
+      "to": "issue:339",
+      "rel": "tracked_by"
+    },
+    {
       "from": "issue:337",
       "to": "goal:payments-ready",
       "rel": "serves"
@@ -4638,6 +4678,31 @@
     {
       "from": "issue:337",
       "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:339",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:339",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:339",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:339",
+      "to": "issue:335",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:339",
+      "to": "issue:338",
       "rel": "depends_on"
     }
   ]

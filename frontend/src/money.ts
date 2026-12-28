@@ -27,18 +27,20 @@ export function normalizeMoneyMode(value: unknown): MoneyMode {
   return value === 'minor_units' ? 'minor_units' : 'legacy_100'
 }
 
-function resolveExponent(currency: string, mode: MoneyMode): number {
-  if (mode !== 'minor_units') return 2
+export function currencyExponent(currency: string): number | null {
   const code = typeof currency === 'string' ? currency.toUpperCase() : ''
   return Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS, code)
     ? CURRENCY_EXPONENTS[code]
-    : 2
+    : null
+}
+
+function resolveExponent(currency: string, mode: MoneyMode): number {
+  if (mode !== 'minor_units') return 2
+  return currencyExponent(currency) ?? 2
 }
 
 function isAllowlisted(currency: string, mode: MoneyMode): boolean {
-  if (mode !== 'minor_units') return false
-  const code = typeof currency === 'string' ? currency.toUpperCase() : ''
-  return Object.prototype.hasOwnProperty.call(CURRENCY_EXPONENTS, code)
+  return mode === 'minor_units' && currencyExponent(currency) !== null
 }
 
 export function formatMoneyAmount(
@@ -131,5 +133,25 @@ export function paymentStatusLabel(status: string): string {
     ? PAYMENT_STATUS_LABELS[status as PaymentStatus]
     : status
   return `Payment: ${label}`
+}
+
+const PAYMENT_STATE_LABELS: Record<string, string> = {
+  creating: 'Creating',
+  open: 'Open',
+  processing: 'Processing',
+  succeeded: 'Succeeded',
+  failed: 'Failed',
+  expired: 'Expired',
+  cancelled: 'Cancelled',
+}
+
+export function formatPaymentState(state: string): string {
+  return Object.prototype.hasOwnProperty.call(PAYMENT_STATE_LABELS, state)
+    ? PAYMENT_STATE_LABELS[state]
+    : state
+}
+
+export function paymentStateLabel(state: string): string {
+  return `Payment state: ${formatPaymentState(state)}`
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
+import { currencyExponent } from '../money'
 import { usePageTitle } from '../usePageTitle'
 import './AdminSettingsPage.css'
 
@@ -29,6 +30,25 @@ async function fetchBar(): Promise<Bar | null> {
     throw new Error('Could not load bar settings')
   }
   return (await response.json()) as Bar
+}
+
+function currencyWarning(
+  saved: string,
+  edited: string,
+): 'unsupported' | 'cross-exponent' | null {
+  const code = edited.trim().toUpperCase()
+  if (!/^[A-Z]{3}$/.test(code) || code === saved.toUpperCase()) {
+    return null
+  }
+  const newExponent = currencyExponent(code)
+  if (newExponent === null) {
+    return 'unsupported'
+  }
+  const savedExponent = currencyExponent(saved)
+  if (savedExponent !== null && savedExponent !== newExponent) {
+    return 'cross-exponent'
+  }
+  return null
 }
 
 export default function AdminSettingsPage() {
@@ -202,6 +222,24 @@ export default function AdminSettingsPage() {
                 value={currency}
                 onChange={(event) => edit(setCurrency, event.target.value)}
               />
+              {currencyWarning(bar.currency, currency) === 'unsupported' && (
+                <p className="currency-change-warning" aria-live="polite">
+                  {currency.trim().toUpperCase()} is not supported for payments. Choose JPY,
+                  KRW, USD, EUR, GBP, CAD, AUD, or NZD.
+                </p>
+              )}
+              {currencyWarning(bar.currency, currency) === 'cross-exponent' && (
+                <p
+                  id="settings-currency-change"
+                  className="currency-change-warning"
+                  aria-live="polite"
+                >
+                  Changing from {bar.currency} to {currency.trim().toUpperCase()} crosses
+                  currency exponent groups. After saving, you must re-enter all menu prices
+                  before enabling payments.{' '}
+                  <Link to="/admin/payments">Go to payments</Link>
+                </p>
+              )}
             </div>
             {feedback?.kind === 'error' && <p role="alert">{feedback.message}</p>}
             {feedback?.kind === 'success' && <p role="status">Settings saved.</p>}
