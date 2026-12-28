@@ -1,6 +1,6 @@
-# Homebar — Goals
+# Opentap — Goals
 
-> **Owner:** Benson (human). This file is the source of truth for what Homebar is trying to
+> **Owner:** Benson (human). This file is the source of truth for what Opentap is trying to
 > achieve and what it deliberately is *not* doing yet. Agents read it together with
 > `docs/kb/graph.json` before building and every PR is checked against both
 > (`Alignment check` workflow). **Only humans edit the Goals section or goal nodes** —
@@ -8,10 +8,11 @@
 
 ## North star
 
-A host can run a real home-bar night on Homebar: guests scan a QR code and order drinks from
-their phones, bartenders/servers serve them from a live queue and keep the menu current, and a
-few friends can each run their own bar on the same deployment — free today, ready for guest
-payments later — while an agentic workflow ships small, verified PRs that stay on goal.
+A restaurant can run real table service on Opentap: guests scan a table QR code to order food
+and drinks from their phones, staff manage tables and serve from a live queue, and hosts keep
+the menu current — free today, ready for guest payments later — while an agentic workflow
+ships small, verified PRs that stay on goal. Existing bar/home-bar ordering remains supported
+while Opentap grows into restaurant table ordering.
 
 ## Current phase
 
@@ -29,9 +30,12 @@ coverage, error/feedback loops, privacy-friendly analytics/funnel, accessibility
 (axe + WebKit parity), performance budgets, and human-free low-risk merges. All Phase 2
 definition-of-done items are verified in the exit review below.
 
-**Phase 3 — Guest payments (current).** Stripe/tap-to-pay behind `payments_enabled` (G5):
-order payment states, webhooks, and staff comp/void flows. Spec next; no real money moves
-until a human approves the Phase 3 design and enables payments.
+**Phase 3 — Guest payments + Opentap restaurant table QR ordering (current).**
+Stripe/tap-to-pay behind `payments_enabled` (G5): order payment states, webhooks, and staff
+comp/void flows (ADR 0025 accepted; no real money moves until a human approves live mode).
+Alongside that, Opentap adds restaurant table QR ordering (tables, per-table QR codes,
+table-scoped guest orders, staff/admin table tools, food/drink menu items; epic #347 and
+#348–#356).
 
 ## Goals
 
@@ -161,8 +165,9 @@ Phase 2 is complete when all of these are true on `main` and production:
 2. **Phase 2 — Party-proof hardening (complete; exit review 0024):** G8
    reliability/observability — G8 features shipped (#41–#43, #52–#56), 1-day live-smoke
    window green, debrief loop triaged, low-risk auto-merge audited.
-3. **Phase 3 — Guest payments (current):** Stripe/tap-to-pay behind `payments_enabled`
-   (G5), order payment states, webhooks, staff comp/void flows.
+3. **Phase 3 — Guest payments + restaurant table QR ordering (current):** Stripe/tap-to-pay
+   behind `payments_enabled` (G5), order payment states, webhooks, staff comp/void flows,
+   plus Opentap restaurant table QR ordering (#347–#356).
 
 ## Non-goals (MVP)
 
