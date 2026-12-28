@@ -207,11 +207,28 @@
         "frontend/src/pages/AdminShiftCodesPage.css",
         "frontend/src/pages/AdminSettingsPage.tsx",
         "frontend/src/pages/AdminSettingsPage.css",
+        "frontend/src/pages/AdminTablesPage.tsx",
+        "frontend/src/pages/AdminTablesPage.css",
         "frontend/src/MenuManager.tsx",
         "frontend/src/pages/StaffQueuePage.tsx",
         "frontend/e2e/admin-shift-codes.spec.ts",
         "frontend/e2e/admin-settings.spec.ts",
+        "frontend/e2e/admin-tables.spec.ts",
         "frontend/e2e/menu-manager.spec.ts"
+      ]
+    },
+    {
+      "id": "cap:admin-tables-qr",
+      "type": "capability",
+      "label": "Admin tables and table QR management UI (list/create/edit/deactivate tables; preview, generate, download, print, and confirm-before-rotate QR codes)",
+      "status": "done",
+      "paths": [
+        "frontend/src/pages/AdminTablesPage.tsx",
+        "frontend/src/pages/AdminTablesPage.css",
+        "frontend/src/pages/AdminPage.tsx",
+        "frontend/src/test/AdminTablesPage.test.tsx",
+        "frontend/e2e/admin-tables.spec.ts",
+        "docs/kb/product/overview.md"
       ]
     },
     {
@@ -1568,6 +1585,8 @@
         "frontend/src/pages/AdminOrdersPage.css",
         "frontend/src/pages/AdminSettingsPage.css",
         "frontend/src/pages/AdminShiftCodesPage.css",
+        "frontend/src/pages/AdminTablesPage.css",
+        "frontend/src/pages/AdminTablesPage.tsx",
         "frontend/e2e/desktop-layout.spec.ts",
         "docs/kb/product/overview.md"
       ]
@@ -1730,6 +1749,13 @@
       "url": "https://github.com/sooflee/opentap/issues/335"
     },
     {
+      "id": "issue:353",
+      "type": "issue",
+      "label": "Admin tables and QR management UI",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/opentap/issues/353"
+    },
+    {
       "id": "decision:0024-phase-2-exit-review",
       "type": "decision",
       "label": "Phase 2 exit review",
@@ -1874,6 +1900,31 @@
       "from": "goal:host-control",
       "to": "cap:admin-subpage-navigation",
       "rel": "requires"
+    },
+    {
+      "from": "goal:host-control",
+      "to": "cap:admin-tables-qr",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:admin-tables-qr",
+      "to": "issue:353",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:admin-tables-qr",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:admin-tables-qr",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "issue:353",
+      "to": "goal:host-control",
+      "rel": "serves"
     },
     {
       "from": "goal:multi-bar-isolation",

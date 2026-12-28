@@ -152,6 +152,31 @@ test('admin screens use desktop layout at 1024 and 1440', async ({ page }) => {
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
 
+  await page.route('**/api/admin/tables**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (url.pathname === '/api/admin/tables' && request.method() === 'GET') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          tables: [
+            {
+              id: 'tbl-desktop',
+              label: 'Table 1',
+              number: '1',
+              qr_token: 'token-desktop',
+              is_active: true,
+              created_at: '2026-12-21T12:00:00Z',
+              updated_at: '2026-12-21T12:00:00Z',
+            },
+          ],
+        }),
+      })
+    }
+    return route.fulfill({ status: 404, body: 'Not found' })
+  })
+
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport)
 
@@ -189,6 +214,14 @@ test('admin screens use desktop layout at 1024 and 1440', async ({ page }) => {
     await assertWideMain(page, '.admin-shift-codes', viewport.width)
     await assertSideBySide(page, '.shift-code-form', '.shift-code-list')
     await screenshot(page, `desktop-admin-shift-codes-${viewport.width}.png`)
+
+    await page.goto('/admin/tables')
+    await expect(page.getByRole('heading', { name: 'Tables' })).toBeVisible()
+    await expect(page.locator('.table-form')).toBeVisible()
+    await expect(page.locator('.table-list')).toBeVisible()
+    await assertWideMain(page, '.admin-tables', viewport.width)
+    await assertSideBySide(page, '.table-form', '.table-list')
+    await screenshot(page, `desktop-admin-tables-${viewport.width}.png`)
 
     await page.goto('/admin/orders')
     await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()

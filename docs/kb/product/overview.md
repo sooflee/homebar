@@ -15,11 +15,12 @@ deployment — bars are isolated by slug and staff sessions.
 |---|---|---|
 | Guest | none (`guest_token` in localStorage) | view menu, place orders, track own orders |
 | Server / Bartender | shift code → staff session cookie | order queue + status transitions, place orders for guests, manage categories/drinks/availability |
-| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, order history, (later) payments |
+| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, tables and table QR codes, shift codes, order history, (later) payments |
 
 ## Flow
 
-1. Host signs up, gets a bar slug, adds menu and creates shift codes.
+1. Host signs up, gets a bar slug, adds menu, adds restaurant tables and their QR codes, and
+   creates shift codes.
 2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. If a drink becomes
    unavailable while it is in a guest's cart, `POST /api/bars/{slug}/orders` returns `409`
    with a named `detail` (`<Name> is not available`, or `<A> and <B> are not available` for
@@ -56,6 +57,22 @@ selected local days; the API accepts both bare `YYYY-MM-DD` UTC days and
 items" disclosure to reveal items, notes, and timestamps, which are displayed in the browser's
 local time.
 
+Admins manage restaurant tables at `/admin/tables` (linked from the admin dashboard's
+"Admin sections" navigation). The page lists each table with Active/Inactive and QR
+active/QR disabled state, creates and edits tables with a required label (up to 40 characters)
+and optional table number (up to 20 characters), and deactivates tables after confirmation.
+Table CRUD uses the admin-only, bar-scoped endpoints `GET/POST /api/admin/tables`,
+`PATCH /api/admin/tables/{id}`, and `DELETE /api/admin/tables/{id}` (deactivate). Each active
+table shows its public guest link `/t/{qr_token}` and serves its QR card through
+`GET /api/admin/tables/{id}/qr.svg` (preview) and `GET /api/admin/tables/{id}/qr.png`
+(download). An active table without a token shows QR not generated and can generate its first
+QR code via `POST /api/admin/tables/{id}/qr/rotate`. An accessible QR dialog previews the
+code, offers download and print (a print-friendly scan card with the table label), and
+rotates the token via `POST /api/admin/tables/{id}/qr/rotate` only after confirmation that
+old printed codes stop working immediately; rotate success and error feedback appear inside
+the dialog, and a late response does not reopen a dialog the admin already closed. Inactive
+tables show QR disabled and cannot preview, print, or rotate.
+
 ## Layout
 
 Opentap is mobile-first for guests and staff. Below `1024px` the main screens (landing, guest
@@ -64,8 +81,8 @@ mobile layout. At `@media (min-width: 1024px)` every main shell widens to a cent
 `max-width: 72rem` (~1152px at 1440px, filling 1024px) and the content-heavy screens use
 two-column grids: guest menu categories, guest order cards, staff queue cards, menu manager
 categories/drinks (with a two-column drink list), admin dashboard sections vs guest QR/share,
-admin settings form vs guest link, shift-code form vs list, and admin order rows. Auth forms
-and dialogs stay narrow and centered by design. Desktop layout assertions and screenshots
+admin settings form vs guest link, shift-code form vs list, admin tables form vs table list,
+and admin order rows. Auth forms and dialogs stay narrow and centered by design. Desktop layout assertions and screenshots
 live in `frontend/e2e/desktop-layout.spec.ts`.
 
 ## Payments

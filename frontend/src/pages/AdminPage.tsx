@@ -137,6 +137,7 @@ export default function AdminPage() {
         <Link to="/staff/queue">Order queue</Link>
         <Link to="/admin/orders">Order history</Link>
         <Link to="/admin/shift-codes">Shift codes</Link>
+        <Link to="/admin/tables">Tables</Link>
       </nav>
       <section className="admin-guest-share" aria-label="Guest menu link">
         <h2>Guest menu link</h2>
