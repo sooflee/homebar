@@ -1,8 +1,9 @@
 # Data model
 
 **Status:** Current (schema in `migrations/0001_initial.sql` plus append-only migrations such
-as `202612211600_issue-43_client_errors.sql`, `202612271800_issue-281_payments.sql`, and
-`202612281200_issue-330_phase3_payment_schema.sql`; some tables only used once the
+as `202612211600_issue-43_client_errors.sql`, `202612271800_issue-281_payments.sql`,
+`202612281200_issue-330_phase3_payment_schema.sql`, and
+`202612281400_issue-352_staff_table_sessions.sql`; some tables only used once the
 corresponding specs ship)
 
 ## Tables
@@ -17,6 +18,10 @@ corresponding specs ship)
 | `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, timestamps |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
+| `tables` | Bar-scoped restaurant tables (issue #352; aligned with the #348 table schema) | `id`, `bar_id` (CASCADE), `label`/`number` (nullable; unique per bar when set), `qr_token` (unique), `is_active` (0/1), timestamps |
+| `table_sessions` | One row per table visit (issue #352; partial unique index enforces one `open` row per bar/table) | `id`, `bar_id` (CASCADE), `table_id` (CASCADE), `guest_session_token` (unique), `status` (`open`\|`closed`), `opened_at`, `closed_at`, `closed_by_role`, `closed_by_actor_id` |
+| `table_session_events` | Table session close audit trail (issue #352; unique per session+action) | `id`, `bar_id` (CASCADE), `table_id`, `table_session_id` (CASCADE), `action` (`opened`\|`closed`), `actor_role`, `actor_id` (shift-code id; `NULL` for admin), `created_at` |
+| `order_table_links` | Order-to-table/visit link (issue #352; keeps the table migration idempotent without `ALTER TABLE orders`) | `order_id` (PK, CASCADE), `bar_id` (CASCADE), `table_id` (SET NULL), `table_session_id` (SET NULL), `created_at` |
 | `payment_action_events` | Payment comp/void audit trail (issue #286; never stores guest tokens or names) | `id`, `bar_id` (CASCADE), `order_id` (CASCADE), `action` (`comp`\|`void`), `from_status`, `to_status`, `actor_role` (`bartender`\|`server`\|`admin`), `reason` (trimmed, 0–200 chars), `created_at` |
 | `client_errors` | Bounded frontend error reports (issues #43/#75; pruned to 30 days / newest 1000 by `error_store.prune_error_table`) | `id`, `bar_id` (SET NULL), `route` (pathname only), `error_name`, `error_message` (token-redacted), `release`, `created_at` |
 | `feedback` | In-app guest/staff feedback (issue #41; no PII or guest token stored) | `id`, `bar_id` (CASCADE), `source` (`guest`\|`staff`), `kind` (`bug`\|`idea`), `message` (trimmed, 1–500 chars), `created_at` |
@@ -115,6 +120,26 @@ reconcile/expire maintenance Cron entrypoint remain later slices; they are out o
 - **Money:** integer cents; `0` is a valid price (shown as "Free"). Currency code on `bars`.
 - **Booleans:** stored as SQLite integers `0/1`; API converts to JSON booleans.
 - **Bar isolation:** every bar-scoped query filters by `bar_id` from the session/URL.
+- **Staff table view, filter, and session close (issue #352):** Staff order JSON (list,
+  detail `GET /api/staff/orders/{order_id}`, status/payment responses) includes read-only
+  `table_id`, `table_label`, and `table_number` when the order has a table; no-table/walk-up
+  orders keep their existing shape and are never changed by table actions. Orders list
+  accepts an optional bar-scoped `table_id` filter (`none` selects walk-up/unassigned
+  orders; foreign or unknown ids return an empty list; ids are bounded to 100 chars).
+  `GET /api/staff/tables` lists the session's bar tables with `active_order_count` and the
+  current open session (`{id, status, opened_at}`, never guest tokens or QR tokens).
+  `POST /api/staff/tables/{table_id}/close-session` accepts any staff or admin session,
+  is bar-scoped (unknown/cross-bar 404), and rejects tables with active non-terminal orders
+  (`pending|accepted|preparing|ready`) with 409 plus `active_order_ids`. A table with no open
+  session returns 409 (`No open table session`) without inserting anything. On success it
+  closes the current open `table_sessions` row with a guarded `UPDATE ... status = 'open'`,
+  appends a `table_session_events` `closed` audit row, and rotates to a new open session
+  with a fresh `guest_session_token` so the same QR can start a new visit. Concurrent closes
+  are safe: a request whose guarded UPDATE affects 0 rows reuses the already-closed session
+  audit and current rotated session, and partial unique indexes enforce one open session per
+  `(bar_id, table_id)` and one event per `(table_session_id, action)`. Historical orders keep
+  their `order_table_links` `table_id`/`table_session_id` links (no order rows deleted or
+  rewritten). Seeded demo data attaches `order-preparing` to Table 1 with an open session.
 - **Order snapshots:** `order_items` copies `drink_name` and `unit_price_cents` at order time;
   later menu edits/prices never change past orders. Totals computed server-side. Every order
   creation path (guest, staff walk-up, seeded) snapshots `orders.currency` from `bars.currency`

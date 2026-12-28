@@ -3,6 +3,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1224,3 +1226,482 @@ def test_staff_session_and_me_expose_persisted_price_exponent_mode(
     me = client.get("/api/staff/me")
     assert me.status_code == 200
     assert me.json()["bar"]["price_exponent_mode"] == "minor_units"
+
+
+def _insert_table(
+    db: LocalDatabase,
+    table_id: str,
+    bar_id: str,
+    *,
+    label: str = "Table 1",
+    number: str | None = None,
+    qr_token: str | None = None,
+    is_active: int = 1,
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO tables (id, bar_id, label, number, qr_token, is_active, "
+            "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (table_id, bar_id, label, number, qr_token or f"qr-{table_id}", is_active, NOW, NOW),
+        )
+    )
+
+
+def _insert_table_session(
+    db: LocalDatabase,
+    session_id: str,
+    table_id: str,
+    bar_id: str,
+    *,
+    token: str | None = None,
+    status: str = "open",
+    opened_at: str = NOW,
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO table_sessions (id, bar_id, table_id, guest_session_token, "
+            "status, opened_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (session_id, bar_id, table_id, token or f"token-{session_id}", status, opened_at),
+        )
+    )
+
+
+def _insert_table_order(
+    db: LocalDatabase,
+    order_id: str,
+    bar_id: str,
+    *,
+    table_id: str | None = None,
+    table_session_id: str | None = None,
+    status: str = "pending",
+    guest_name: str = "Guest",
+    created_at: str = NOW,
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
+            "total_cents, note, created_at, updated_at) "
+            "VALUES (?, ?, 'token', ?, ?, 'not_required', 0, '', ?, ?)",
+            (order_id, bar_id, guest_name, status, created_at, created_at),
+        )
+    )
+    if table_id is not None or table_session_id is not None:
+        asyncio.run(
+            db.execute(
+                "INSERT INTO order_table_links (order_id, bar_id, table_id, "
+                "table_session_id, created_at) VALUES (?, ?, ?, ?, ?)",
+                (order_id, bar_id, table_id, table_session_id, created_at),
+            )
+        )
+
+
+def test_staff_order_table_metadata_list_detail_and_walkup_unchanged(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_bar(db, "bar-2", "other-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-TBL1")
+    _insert_table(db, "table-1", "bar-1", label="Window 1", number="7")
+    _insert_table(db, "table-2", "bar-2", label="Other Table", number="9")
+    _insert_table_session(db, "session-1", "table-1", "bar-1")
+    _insert_table_order(
+        db,
+        "order-table",
+        "bar-1",
+        table_id="table-1",
+        table_session_id="session-1",
+        guest_name="Table Guest",
+    )
+    _insert_table_order(db, "order-walkup", "bar-1", guest_name="Walk-up Guest")
+    _insert_table_order(db, "order-other-bar", "bar-2", table_id="table-2")
+
+    staff = _staff_client(db, "BAR1-CODE-TBL1")
+    listed = staff.get("/api/staff/orders").json()["orders"]
+    by_id = {order["id"]: order for order in listed}
+    assert set(by_id) == {"order-table", "order-walkup"}
+    assert by_id["order-table"]["table_id"] == "table-1"
+    assert by_id["order-table"]["table_label"] == "Window 1"
+    assert by_id["order-table"]["table_number"] == "7"
+    assert "table_id" not in by_id["order-walkup"]
+    assert "table_label" not in by_id["order-walkup"]
+    assert "table_number" not in by_id["order-walkup"]
+    assert "qr_token" not in " ".join(listed[0])
+    assert "session-1" not in str(listed)
+
+    detail = staff.get("/api/staff/orders/order-table")
+    assert detail.status_code == 200
+    assert detail.json()["table_label"] == "Window 1"
+    assert detail.json()["table_number"] == "7"
+    walkup_detail = staff.get("/api/staff/orders/order-walkup")
+    assert walkup_detail.status_code == 200
+    assert "table_id" not in walkup_detail.json()
+    assert staff.get("/api/staff/orders/missing-order").status_code == 404
+    assert staff.get("/api/staff/orders/order-other-bar").status_code == 404
+
+    patched = staff.patch("/api/staff/orders/order-table", json={"status": "accepted"})
+    assert patched.status_code == 200
+    assert patched.json()["table_id"] == "table-1"
+    assert patched.json()["table_label"] == "Window 1"
+    assert staff.get("/api/staff/orders/order-table").json()["status"] == "accepted"
+
+
+def test_staff_order_table_filter_is_bar_scoped_and_supports_unassigned(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_bar(db, "bar-2", "other-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-TBL2")
+    _insert_table(db, "table-1", "bar-1", label="Table 1")
+    _insert_table(db, "table-2", "bar-2", label="Table 2")
+    _insert_table_order(db, "order-t1", "bar-1", table_id="table-1")
+    _insert_table_order(db, "order-walkup", "bar-1")
+    _insert_table_order(db, "order-t1-done", "bar-1", table_id="table-1", status="served")
+    _insert_table_order(db, "order-other", "bar-2", table_id="table-2")
+
+    staff = _staff_client(db, "BAR1-CODE-TBL2")
+    table_one = staff.get("/api/staff/orders", params={"table_id": "table-1"}).json()["orders"]
+    assert [order["id"] for order in table_one] == ["order-t1"]
+    assert table_one[0]["table_label"] == "Table 1"
+
+    done = staff.get(
+        "/api/staff/orders", params={"table_id": "table-1", "status": "all"}
+    ).json()["orders"]
+    assert {order["id"] for order in done} == {"order-t1", "order-t1-done"}
+
+    walkup = staff.get("/api/staff/orders", params={"table_id": "none"}).json()["orders"]
+    assert [order["id"] for order in walkup] == ["order-walkup"]
+    assert staff.get("/api/staff/orders", params={"table_id": "table-2"}).json() == {
+        "orders": []
+    }
+    assert staff.get("/api/staff/orders", params={"table_id": "missing"}).json() == {
+        "orders": []
+    }
+    assert staff.get("/api/staff/orders", params={"table_id": ""}).status_code == 422
+    assert (
+        staff.get("/api/staff/orders", params={"table_id": "x" * 101}).status_code == 422
+    )
+
+    anonymous = _client(db)
+    assert anonymous.get("/api/staff/orders", params={"table_id": "table-1"}).status_code == 401
+    assert anonymous.get("/api/staff/tables").status_code == 401
+    assert (
+        anonymous.post("/api/staff/tables/table-1/close-session").status_code == 401
+    )
+
+
+def test_close_table_session_guards_active_orders_and_rotates_audited_session(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_bar(db, "bar-2", "other-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-CLOSE", "server")
+    _insert_table(db, "table-1", "bar-1", label="Table 1", number="1")
+    _insert_table(db, "table-2", "bar-2", label="Table 2", number="2")
+    _insert_table_session(db, "session-1", "table-1", "bar-1", token="old-token")
+    _insert_table_session(db, "session-other", "table-2", "bar-2")
+    _insert_table_order(
+        db,
+        "order-active",
+        "bar-1",
+        table_id="table-1",
+        table_session_id="session-1",
+        status="preparing",
+        guest_name="Active Guest",
+    )
+    _insert_table_order(
+        db,
+        "order-served",
+        "bar-1",
+        table_id="table-1",
+        table_session_id="session-1",
+        status="served",
+        guest_name="Served Guest",
+    )
+    _insert_table_order(db, "order-walkup", "bar-1", guest_name="Walk-up Guest")
+
+    staff = _staff_client(db, "BAR1-CODE-CLOSE")
+    listed = staff.get("/api/staff/tables")
+    assert listed.status_code == 200
+    tables = listed.json()["tables"]
+    assert [table["id"] for table in tables] == ["table-1"]
+    table = tables[0]
+    assert table["label"] == "Table 1"
+    assert table["number"] == "1"
+    assert table["is_active"] is True
+    assert table["active_order_count"] == 1
+    assert table["session"] == {
+        "id": "session-1",
+        "status": "open",
+        "opened_at": NOW,
+    }
+    assert "old-token" not in listed.text
+    assert "session-other" not in listed.text
+
+    assert staff.post("/api/staff/tables/table-2/close-session").status_code == 404
+    assert staff.post("/api/staff/tables/missing/close-session").status_code == 404
+
+    blocked = staff.post("/api/staff/tables/table-1/close-session")
+    assert blocked.status_code == 409
+    assert blocked.json() == {
+        "detail": "Table has active orders",
+        "active_order_ids": ["order-active"],
+    }
+    still_open = asyncio.run(
+        db.fetch_one("SELECT status, closed_at FROM table_sessions WHERE id = 'session-1'")
+    )
+    assert still_open == {"status": "open", "closed_at": None}
+
+    asyncio.run(db.execute("UPDATE orders SET status = 'served' WHERE id = 'order-active'"))
+    closed = staff.post("/api/staff/tables/table-1/close-session")
+    assert closed.status_code == 200
+    body = closed.json()
+    assert body["closed_session_id"] == "session-1"
+    assert body["closed_session"]["status"] == "closed"
+    assert body["closed_session"]["closed_by_role"] == "server"
+    assert body["closed_session"]["closed_at"] == body["table"]["session"]["opened_at"]
+    new_session_id = body["table"]["session"]["id"]
+    assert UUID4_HEX.match(new_session_id)
+    assert new_session_id != "session-1"
+    assert body["table"]["active_order_count"] == 0
+
+    old = asyncio.run(
+        db.fetch_one(
+            "SELECT status, guest_session_token, closed_at, closed_by_role, "
+            "closed_by_actor_id FROM table_sessions WHERE id = 'session-1'"
+        )
+    )
+    assert old is not None
+    assert old["status"] == "closed"
+    assert old["guest_session_token"] == "old-token"
+    assert TIMESTAMP_Z.match(old["closed_at"])
+    assert old["closed_by_role"] == "server"
+    assert old["closed_by_actor_id"] == "shift-bar-1-server"
+
+    new = asyncio.run(
+        db.fetch_one(
+            "SELECT status, guest_session_token, opened_at FROM table_sessions WHERE id = ?",
+            (new_session_id,),
+        )
+    )
+    assert new is not None
+    assert new["status"] == "open"
+    assert UUID4_HEX.match(new["guest_session_token"])
+    assert new["guest_session_token"] != "old-token"
+    assert new["opened_at"] == old["closed_at"]
+
+    event = asyncio.run(
+        db.fetch_one(
+            "SELECT bar_id, table_id, table_session_id, action, actor_role, actor_id "
+            "FROM table_session_events"
+        )
+    )
+    assert event == {
+        "bar_id": "bar-1",
+        "table_id": "table-1",
+        "table_session_id": "session-1",
+        "action": "closed",
+        "actor_role": "server",
+        "actor_id": "shift-bar-1-server",
+    }
+
+    orders = asyncio.run(
+        db.fetch_all(
+            "SELECT o.id, o.status, otl.table_id, otl.table_session_id "
+            "FROM orders o LEFT JOIN order_table_links otl ON otl.order_id = o.id "
+            "ORDER BY o.id"
+        )
+    )
+    assert [
+        (row["id"], row["status"], row["table_id"], row["table_session_id"])
+        for row in orders
+    ] == [
+        ("order-active", "served", "table-1", "session-1"),
+        ("order-served", "served", "table-1", "session-1"),
+        ("order-walkup", "pending", None, None),
+    ]
+
+    after = staff.get("/api/staff/tables").json()["tables"][0]
+    assert after["active_order_count"] == 0
+    assert after["session"]["id"] == new_session_id
+
+    again = staff.post("/api/staff/tables/table-1/close-session")
+    assert again.status_code == 200
+    assert again.json()["closed_session_id"] == new_session_id
+
+
+def test_admin_session_can_close_table_session_with_admin_audit_role(
+    db: LocalDatabase,
+) -> None:
+    admin = _client(db)
+    signup = admin.post(
+        "/api/auth/signup",
+        json={
+            "email": "host@example.com",
+            "password": "correct horse",
+            "bar_name": "My Bar",
+            "slug": "my-bar",
+        },
+    )
+    assert signup.status_code == 201
+    bar_id = signup.json()["bar"]["id"]
+    _insert_table(db, "table-admin", bar_id, label="Patio 4", number="4")
+    _insert_table_session(db, "session-admin", "table-admin", bar_id)
+
+    response = admin.post("/api/staff/tables/table-admin/close-session")
+    assert response.status_code == 200
+    assert response.json()["closed_session"]["closed_by_role"] == "admin"
+    session_row = asyncio.run(
+        db.fetch_one(
+            "SELECT closed_by_role, closed_by_actor_id FROM table_sessions "
+            "WHERE id = 'session-admin'"
+        )
+    )
+    assert session_row == {"closed_by_role": "admin", "closed_by_actor_id": None}
+    event = asyncio.run(
+        db.fetch_one("SELECT actor_role, actor_id FROM table_session_events")
+    )
+    assert event == {"actor_role": "admin", "actor_id": None}
+
+
+def test_close_table_session_without_open_session_is_409_and_inserts_nothing(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-NOSESSION")
+    _insert_table(db, "table-empty", "bar-1", label="Table 3", is_active=0)
+
+    staff = _staff_client(db, "BAR1-CODE-NOSESSION")
+    response = staff.post("/api/staff/tables/table-empty/close-session")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "No open table session"}
+    assert asyncio.run(db.fetch_all("SELECT id FROM table_sessions")) == []
+    assert asyncio.run(db.fetch_all("SELECT id FROM table_session_events")) == []
+
+
+def test_table_sessions_enforce_one_open_per_table(db: LocalDatabase) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_table(db, "table-1", "bar-1", label="Table 1")
+    _insert_table_session(db, "session-1", "table-1", "bar-1")
+    with pytest.raises(sqlite3.IntegrityError):
+        _insert_table_session(db, "session-2", "table-1", "bar-1")
+
+
+def test_staff_table_migration_is_idempotent() -> None:
+    migrations = Path(__file__).resolve().parents[1] / "migrations"
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.execute("PRAGMA foreign_keys = ON")
+        for path in sorted(migrations.glob("*.sql")):
+            conn.executescript(path.read_text(encoding="utf-8"))
+        conn.executescript(
+            (migrations / "202612281400_issue-352_staff_table_sessions.sql").read_text(
+                encoding="utf-8"
+            )
+        )
+        tables = {
+            row[0]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        assert {
+            "tables",
+            "table_sessions",
+            "table_session_events",
+            "order_table_links",
+        } <= tables
+    finally:
+        conn.close()
+
+
+class _ConcurrentCloseDb:
+    """Wrap the DB so the first session close UPDATE races another close."""
+
+    def __init__(self, inner: LocalDatabase, *, rotated: bool) -> None:
+        self._inner = inner
+        self._rotated = rotated
+        self._fired = False
+
+    async def execute(self, sql: str, params: tuple[object, ...] = ()) -> int:
+        if not self._fired and sql.startswith("UPDATE table_sessions SET status = 'closed'"):
+            self._fired = True
+            await self._inner.execute(
+                "UPDATE table_sessions SET status = 'closed', closed_at = ?, "
+                "closed_by_role = 'bartender', closed_by_actor_id = 'shift-other' "
+                "WHERE id = 'session-1'",
+                ("2026-12-21T00:05:00Z",),
+            )
+            if self._rotated:
+                await self._inner.execute(
+                    "INSERT INTO table_sessions (id, bar_id, table_id, guest_session_token, "
+                    "status, opened_at) VALUES ('session-winner', 'bar-1', 'table-1', "
+                    "'winner-token', 'open', ?)",
+                    ("2026-12-21T00:05:00Z",),
+                )
+                await self._inner.execute(
+                    "INSERT INTO table_session_events (id, bar_id, table_id, "
+                    "table_session_id, action, actor_role, actor_id, created_at) "
+                    "VALUES ('event-winner', 'bar-1', 'table-1', 'session-1', 'closed', "
+                    "'bartender', 'shift-other', ?)",
+                    ("2026-12-21T00:05:00Z",),
+                )
+        return await self._inner.execute(sql, params)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._inner, name)
+
+
+@pytest.mark.parametrize("winner_rotated", [True, False])
+def test_close_table_session_race_reuses_single_rotation(
+    db: LocalDatabase, winner_rotated: bool
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-RACE")
+    _insert_table(db, "table-1", "bar-1", label="Table 1", number="1")
+    _insert_table_session(db, "session-1", "table-1", "bar-1", token="old-token")
+
+    app = create_app()
+    app.state.db = _ConcurrentCloseDb(db, rotated=winner_rotated)
+    with TestClient(app) as client:
+        login = client.post("/api/staff/session", json={"code": "BAR1-CODE-RACE"})
+        assert login.status_code == 200
+        response = client.post("/api/staff/tables/table-1/close-session")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["closed_session_id"] == "session-1"
+    assert body["closed_session"]["closed_at"] == "2026-12-21T00:05:00Z"
+    assert body["closed_session"]["closed_by_role"] == "bartender"
+    assert body["table"]["session"]["status"] == "open"
+    if winner_rotated:
+        assert body["table"]["session"]["id"] == "session-winner"
+    else:
+        assert body["table"]["session"]["id"] != "session-1"
+    open_rows = asyncio.run(
+        db.fetch_all(
+            "SELECT id FROM table_sessions WHERE bar_id = 'bar-1' "
+            "AND table_id = 'table-1' AND status = 'open'"
+        )
+    )
+    assert len(open_rows) == 1
+    assert open_rows[0]["id"] == body["table"]["session"]["id"]
+    old = asyncio.run(
+        db.fetch_one(
+            "SELECT status, closed_by_role, closed_by_actor_id FROM table_sessions "
+            "WHERE id = 'session-1'"
+        )
+    )
+    assert old == {
+        "status": "closed",
+        "closed_by_role": "bartender",
+        "closed_by_actor_id": "shift-other",
+    }
+    events = asyncio.run(
+        db.fetch_all(
+            "SELECT id, actor_role, actor_id FROM table_session_events "
+            "WHERE table_session_id = 'session-1' AND action = 'closed'"
+        )
+    )
+    assert len(events) == 1
+    assert events[0]["actor_role"] == "bartender"
+    assert events[0]["actor_id"] == "shift-other"
+    if winner_rotated:
+        assert events[0]["id"] == "event-winner"

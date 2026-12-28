@@ -35,10 +35,32 @@ type Order = {
   created_at: string
   updated_at: string
   items: OrderItem[]
+  table_id?: string | null
+  table_label?: string | null
+  table_number?: string | null
 }
 
 type OrdersResponse = {
   orders: Order[]
+}
+
+type StaffTableSession = {
+  id: string
+  status: string
+  opened_at: string
+}
+
+type StaffTable = {
+  id: string
+  label: string
+  number: string | null
+  is_active: boolean
+  active_order_count: number
+  session: StaffTableSession | null
+}
+
+type TablesResponse = {
+  tables: StaffTable[]
 }
 
 type QueueState =
@@ -115,6 +137,27 @@ type OrderAccessibleName = { heading: string; headingDetail: string; labelSuffix
 
 function baseDisplayName(order: Order): string {
   return order.guest_name.trim() || 'Guest'
+}
+
+function tableDisplayName(table: {
+  id: string
+  label?: string | null
+  number?: string | null
+}): string {
+  const label = (table.label ?? '').trim()
+  if (label) return label
+  const number = (table.number ?? '').trim()
+  if (number) return `Table ${number}`
+  return `Table ${table.id.slice(0, 6)}`
+}
+
+function orderTableLabel(order: Order): string {
+  if (!order.table_id) return ''
+  return tableDisplayName({
+    id: order.table_id,
+    label: order.table_label,
+    number: order.table_number,
+  })
 }
 
 function orderAccessibleNames(orders: Order[]): Map<string, OrderAccessibleName> {
@@ -469,6 +512,10 @@ export default function StaffQueuePage() {
   )
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
+  const [tables, setTables] = useState<StaffTable[]>([])
+  const [tableFilter, setTableFilter] = useState('all')
+  const [closingTableId, setClosingTableId] = useState<string | null>(null)
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [createdMessage, setCreatedMessage] = useState<string | null>(null)
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null)
@@ -495,6 +542,25 @@ export default function StaffQueuePage() {
   function handleUnauthorized() {
     stopPolling()
     setState({ kind: 'signed-out' })
+  }
+
+  async function fetchTables(signal?: AbortSignal) {
+    try {
+      const res = await fetch('/api/staff/tables', signal ? { signal } : undefined)
+      if (!aliveRef.current) return
+      if (res.status === 401) {
+        handleUnauthorized()
+        return
+      }
+      if (!res.ok) return
+      const data = (await res.json()) as Partial<TablesResponse>
+      if (!aliveRef.current) return
+      if (Array.isArray(data.tables)) {
+        setTables(data.tables)
+      }
+    } catch {
+      // Table sessions are optional for legacy bars without tables configured.
+    }
   }
 
   useEffect(() => {
@@ -590,6 +656,7 @@ export default function StaffQueuePage() {
           role: me.role ?? 'bartender',
           orders: data.orders,
         })
+        void fetchTables(controller.signal)
         intervalRef.current = setInterval(() => {
           void refresh()
         }, POLL_MS)
@@ -619,6 +686,51 @@ export default function StaffQueuePage() {
     setCreatedOrderId(null)
     createdOrderIdRef.current = null
     revealedOrderRef.current = null
+  }
+
+  async function handleCloseSession(table: StaffTable, name: string) {
+    if (closingTableId !== null) return
+    if (!window.confirm(`Close table session for ${name}?`)) return
+    setActionError(null)
+    setSessionNotice(null)
+    setClosingTableId(table.id)
+    try {
+      const res = await fetch(
+        `/api/staff/tables/${encodeURIComponent(table.id)}/close-session`,
+        { method: 'POST' },
+      )
+      if (!aliveRef.current) return
+      if (res.status === 401) {
+        handleUnauthorized()
+        return
+      }
+      if (!res.ok) {
+        let detail = ''
+        try {
+          const data = (await res.json()) as { detail?: unknown }
+          if (typeof data.detail === 'string' && data.detail.trim() !== '') {
+            detail = data.detail
+          }
+        } catch {
+          // Non-JSON error body falls back to the generic message.
+        }
+        if (aliveRef.current) setActionError(detail || 'Could not close table session')
+        return
+      }
+      const data = (await res.json()) as { table?: StaffTable }
+      if (!aliveRef.current) return
+      if (data.table && typeof data.table.id === 'string') {
+        const updated = data.table
+        setTables((current) =>
+          current.map((item) => (item.id === updated.id ? updated : item)),
+        )
+      }
+      setSessionNotice(`Session closed for ${name}`)
+    } catch {
+      if (aliveRef.current) setActionError('Could not close table session')
+    } finally {
+      if (aliveRef.current) setClosingTableId(null)
+    }
   }
 
   async function handleOrderCreated(created: Order | null) {
@@ -781,7 +893,28 @@ export default function StaffQueuePage() {
     )
   }
 
-  const orderNames = orderAccessibleNames(state.orders)
+  const orderTableCounts = new Map<string, number>()
+  for (const order of state.orders) {
+    if (order.table_id) {
+      orderTableCounts.set(order.table_id, (orderTableCounts.get(order.table_id) ?? 0) + 1)
+    }
+  }
+  const tableOptions = new Map<string, string>()
+  for (const table of tables) {
+    tableOptions.set(table.id, tableDisplayName(table))
+  }
+  for (const order of state.orders) {
+    if (order.table_id && !tableOptions.has(order.table_id)) {
+      tableOptions.set(order.table_id, orderTableLabel(order))
+    }
+  }
+  const visibleOrders =
+    tableFilter === 'all'
+      ? state.orders
+      : tableFilter === 'unassigned'
+        ? state.orders.filter((order) => !order.table_id)
+        : state.orders.filter((order) => order.table_id === tableFilter)
+  const orderNames = orderAccessibleNames(visibleOrders)
 
   return (
     <main className="staff-queue">
@@ -837,16 +970,72 @@ export default function StaffQueuePage() {
           {createdMessage}
         </p>
       )}
+      {sessionNotice && (
+        <p className="queue-status-message" role="status">
+          {sessionNotice}
+        </p>
+      )}
       {actionError && (
         <p className="queue-alert" role="alert">
           {actionError}
         </p>
       )}
-      {state.orders.length === 0 ? (
+      {tableOptions.size > 0 && (
+        <div className="queue-filter">
+          <label htmlFor="table-filter">Filter by table</label>
+          <select
+            id="table-filter"
+            value={tableFilter}
+            onChange={(event) => setTableFilter(event.target.value)}
+          >
+            <option value="all">All orders</option>
+            <option value="unassigned">Walk-up / unassigned</option>
+            {Array.from(tableOptions, ([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {tables.length > 0 && (
+        <section className="table-sessions" aria-labelledby="table-sessions-heading">
+          <h2 id="table-sessions-heading">Table sessions</h2>
+          <ul className="table-session-list">
+            {tables.map((table) => {
+              const name = tableDisplayName(table)
+              const activeCount = orderTableCounts.get(table.id) ?? 0
+              const busy = closingTableId === table.id
+              const closable = Boolean(table.session) && activeCount === 0 && !busy
+              return (
+                <li key={table.id} className="table-session-row">
+                  <div className="table-session-info">
+                    <span className="table-session-name">{name}</span>
+                    <span className="table-session-meta">
+                      {table.session ? 'Session open' : 'No open session'}
+                      {activeCount > 0 ? ` · ${activeCount} active` : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="table-session-close"
+                    aria-label={`Close session for ${name}`}
+                    disabled={!closable}
+                    onClick={() => void handleCloseSession(table, name)}
+                  >
+                    Close session
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+      {visibleOrders.length === 0 ? (
         <p className="queue-empty">No active orders</p>
       ) : (
         <ul className="queue-list">
-          {state.orders.map((order) => {
+          {visibleOrders.map((order) => {
             const actions = ACTIONS[order.status] ?? []
             const busy = busyIds.has(order.id)
             const isNew = order.id === createdOrderId
@@ -869,6 +1058,15 @@ export default function StaffQueuePage() {
               >
                 <div className="queue-card-header">
                   <div>
+                    <span
+                      className={
+                        order.table_id
+                          ? 'queue-table-label'
+                          : 'queue-table-label queue-table-label-walkup'
+                      }
+                    >
+                      {order.table_id ? orderTableLabel(order) : 'Walk-up'}
+                    </span>
                     <h2 tabIndex={-1}>
                       {names.heading}
                       {names.headingDetail && (

@@ -34,6 +34,21 @@ DEMO_SHIFT_CODE = "DEMO-2345-6789"
 DEMO_REVOKED_CODE = "REVOKED-2345"
 DEMO_GUEST_TOKEN = "demo-guest-token"
 
+# (id, label, qr_token, is_active) — deterministic restaurant tables for table e2e/a11y.
+DEMO_TABLES = [
+    ("table-demo-1", "Table 1", "demo-table-1-token", 1),
+    ("table-demo-2", "Table 2", "demo-table-2-token", 1),
+    ("table-demo-3", "Table 3", "demo-table-3-token", 0),
+]
+# (id, table_id, guest_session_token) — one open visit session per active demo table.
+DEMO_TABLE_SESSIONS = [
+    ("session-demo-1", "table-demo-1", "demo-session-1-token"),
+    ("session-demo-2", "table-demo-2", "demo-session-2-token"),
+]
+DEMO_TABLE_FOR_ORDER = {
+    "order-preparing": ("table-demo-1", "session-demo-1"),
+}
+
 HISTORY_SLUG = "history-bar"
 HISTORY_BAR_ID = "history-bar"
 HISTORY_GUEST_TOKEN = "history-guest-token"
@@ -186,6 +201,22 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
             ),
         ),
     ]
+    for table_id, label, qr_token, is_active in DEMO_TABLES:
+        statements.append(
+            (
+                "INSERT INTO tables (id, bar_id, label, qr_token, is_active, "
+                "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (table_id, DEMO_BAR_ID, label, qr_token, is_active, NOW, NOW),
+            )
+        )
+    for session_id, table_id, session_token in DEMO_TABLE_SESSIONS:
+        statements.append(
+            (
+                "INSERT INTO table_sessions (id, bar_id, table_id, guest_session_token, "
+                "status, opened_at) VALUES (?, ?, ?, ?, 'open', ?)",
+                (session_id, DEMO_BAR_ID, table_id, session_token, NOW),
+            )
+        )
     for category_id, name, sort_order in CATEGORIES:
         statements.append(
             (
@@ -254,6 +285,14 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
                 "INSERT INTO order_items (id, order_id, drink_id, drink_name, "
                 "unit_price_cents, quantity, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (item_id, order_id, drink_id, drink_name, unit_price_cents, quantity, note),
+            )
+        )
+    for order_id, (table_id, session_id) in DEMO_TABLE_FOR_ORDER.items():
+        statements.append(
+            (
+                "INSERT INTO order_table_links (order_id, bar_id, table_id, "
+                "table_session_id, created_at) VALUES (?, ?, ?, ?, ?)",
+                (order_id, DEMO_BAR_ID, table_id, session_id, NOW),
             )
         )
     for event_id, order_id, status, actor_role, created_at in ORDER_EVENTS:
