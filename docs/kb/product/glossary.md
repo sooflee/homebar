@@ -2,7 +2,7 @@
 
 | Term | Meaning |
 |---|---|
-| **Bar** | A host's home bar; owns a menu, orders, staff shift codes, and one admin. Identified publicly by `slug`. |
+| **Bar** | A tenant bar/restaurant; owns a menu, orders, staff shift codes, and one admin. Identified publicly by `slug`. |
 | **Slug** | URL-safe unique bar identifier used in `/b/{slug}` (e.g. `demo-bar`). Reserved words blocked. |
 | **Guest token** | Client-generated UUID kept in the guest's `localStorage`, sent with order requests to prove ownership of an order. |
 | **Admin / host** | The bar owner; logs in with email + password, manages bar settings, staff codes, menu, history. |
@@ -22,7 +22,7 @@
 | **Demo bar** | Seeded local bar (`demo-bar`, "The Home Bar") from `scripts/seed_demo.py` used by Playwright tests and screenshots. |
 | **`SHOT_DIR`** | Env var pointing to where Playwright's `screenshot()` helper writes PNGs during the build workflow (`/tmp/ui-shots`). |
 | **`pr-assets` branch** | Orphan branch holding PR screenshots under `issue-<N>/<file>.png` (uploaded by the build harness, never merged to main). |
-| **Agent runner** | `.github/scripts/agent-run.sh` — interchangeable adapter (`AGENT=deepseek` now, `claude` later, `opencode` optional). |
+| **Agent runner** | `.github/scripts/agent-run.sh` — interchangeable adapter for `deepseek` (default), `claude`, `opencode`, and `codex`, with per-role repo variables/overrides (decision 0013). |
 | **Build workflow** | `.github/workflows/build.yml` — implements an approved spec and opens a PR. |
 | **KB** | This knowledge base under `docs/kb/`. |
 | **Goal** | A numbered objective `G1`–`G9` in `docs/GOALS.md` (human-owned), with success signals and tracked issues. |
@@ -33,7 +33,7 @@
 | **Human question** | The single precise question written by the alignment agent asking a human to confirm/define the goal. |
 | **Scheduler** | `.github/scripts/scheduler.py` + `Scheduler` workflow — the only dispatcher of builds; enforces WIP limit, conflict locks, hot paths, priority. |
 | **WIP limit** | Max concurrent builds (`agent:running` + `agent:queued`), currently 8 (`docs/kb/concurrency.json`; raised from 3 → 5 → 8 for throughput). |
-| **Hot / serialized path** | File in `serialize_paths` (`src/main.py`, `App.tsx`, `pyproject.toml`, `.github/`, …) — builds touching it run exclusively and are blocked while an open PR edits it. |
+| **Hot / serialized path** | File in `serialize_paths` (`src/main.py`, `App.tsx`, `pyproject.toml`, `.github/`, …). A build conflicts only with an open PR or in-flight/planned build touching the same hot path or a coupled file in `hot_path_groups`; unrelated hot paths can run in parallel. |
 | **`blocked:conflict`** | Scheduler label: this spec is waiting because its predicted paths overlap an open PR or another build. |
 | **`agent:queued`** | Scheduler dispatched the build; runner has not started it yet. |
 | **`priority:p0` / `priority:p1`** | Optional scheduling priority labels (p0 before p1 before default, then issue number). |

@@ -1,17 +1,25 @@
 # Phase 3 payments — production readiness and exit review
 
-**Status:** ADR 0025 accepted (#280 closed) / live mode blocked by #283 checkout API and
-remaining ADR follow-up slices (issue #288, serves G5 + G7); coding for
-#281/#282/#284/#285/#286/#287 has merged (graph issue nodes remain open while their
-capability nodes are done).
+**Status:** ADR 0025 accepted (#280 closed) / live mode blocked by #283 guest checkout API
+and remaining ADR follow-up slices (issue #288, serves G5 + G7); coding for
+#281/#282/#284/#285/#286/#287 and ADR follow-ups #330/#331/#332/#333/#335/#336/#338 has
+merged (for the #281–#287 tracking nodes, graph issue nodes remain open while their
+capability nodes are done; ADR follow-up graph nodes vary).
 
 ## Status
 
 Phase 3 guest payments are **not live**. ADR 0025 (#280) is owner-accepted and #283
 (guest checkout payment API) remains open; merged work covers #281
-ledger/state machine, #282 stub provider seam/admin toggle, #284 payment UI, #285 webhook
+ledger/state machine, #282 stub provider seam/admin toggle, #284 payment-status display, #285 webhook
 verification core, #286 comp/void actions, and #287 e2e/flag-off work (their graph issue
-nodes stay `open` per the tracking convention while capability nodes are `done`). Real
+nodes stay `open` per the tracking convention while capability nodes are `done`). ADR 0025
+follow-ups also shipped: #330 Phase 3 schema migration + local migration tracking/triggers,
+#331 Stripe adapter/kill switch/reconcile+expire helpers, #332 order snapshots/acceptance
+gating/legacy fixups, #333 staff walk-up checkout-session endpoint + shared helper, #335
+admin payment-review API, #336 frontend exponent-aware money mode, and #338 admin
+price-reentry endpoint/currency guards. Remaining slices: #283 guest checkout, #334 public
+webhook route + atomic state writes, #337 comp/void extensions, and #339 admin payment
+settings/price-reentry/review UI + ops digest. Real
 payments remain an
 MVP non-goal until the human owner explicitly approves Phase 3 and live mode. The production
 defaults stay:
@@ -34,24 +42,39 @@ Every dependency must be closed (merged and verified) before go-live gates can b
 - #282 — provider config seam + admin toggle — **merged** (`cap:payments-config` done;
   extended by ADR follow-up)
 - #283 — guest checkout API — **open** (remaining implementation slice)
-- #284 — guest pay/status UI — **merged** (`cap:payment-display` done)
+- #284 — guest payment-status display — **merged** (`cap:payment-display` done)
 - #285 — verified webhook — **merged** (verification core; route/state-write slice follows
   ADR 0025)
 - #286 — staff comp/void actions — **merged** (`cap:payment-actions` done; extensions per
   ADR 0025)
 - #287 — payment e2e + flag-off regression — **merged**
 
+ADR 0025 follow-up slices:
+
+- #330 — Phase 3 payment schema migration + migration tracking/triggers — **merged**
+- #331 — Stripe adapter, kill switch, reconcile/expire helpers — **merged**
+- #332 — order snapshots, acceptance gating, legacy zero-total/cancelled fixups — **merged**
+- #333 — staff walk-up checkout-session endpoint + shared helper — **merged**
+- #335 — admin payment-review API — **merged**
+- #336 — frontend exponent-aware money-mode migration — **merged**
+- #338 — admin price-reentry endpoint + currency-exponent guards — **merged**
+- #283 — guest checkout API — **open**
+- #334 — public webhook route + atomic state writes — **open**
+- #337 — staff comp/void extensions — **open**
+- #339 — admin payment settings/price-reentry/review UI + ops digest — **open**
+
 ## Go-live gates
 
-- [ ] **Dependency gate:** #280–#287 are closed and the Phase 3 design ADR is recorded under
-  `docs/kb/decisions/` and marked Accepted.
+- [ ] **Dependency gate:** #280–#287 and the ADR 0025 follow-ups (#330–#339) are closed
+  and the Phase 3 design ADR is recorded under `docs/kb/decisions/` and marked Accepted.
 - [ ] **Database + provider config:** payments migration applied to production D1 with
   `make db-migrate-remote` and verified with read-only evidence. Provider secrets/bindings
   are configured outside the repo (Cloudflare dashboard/secrets, **test mode first**) and
   are never committed, printed, or pasted into issues.
-- [ ] **Webhook verification:** the webhook endpoint (#285) is verified against test-mode
-  events. Record sanitized evidence in an issue comment covering **signature** verification
-  and **replay/idempotency** outcome, with no secrets or PII.
+- [ ] **Webhook verification:** the public webhook endpoint (#334, using the #285 signature
+  verification core) is verified against test-mode events. Record sanitized evidence in an
+  issue comment covering **signature** verification and **replay/idempotency** outcome, with
+  no secrets or PII.
 - [ ] **Kill-switch rehearsal:** rehearse both levers: (a) admin `payments_enabled = 0`
   hides pay UI and stops provider calls, keeping `not_required` orders and both
   `frontend/e2e/golden-path.spec.ts` + #287 flag-off regression green; (b) set
@@ -78,7 +101,7 @@ secrets or PII):
 - Date (UTC):
 - Human approver:
 - Target release SHA:
-- Dependency PRs: #280, #281, #282, #283, #284, #285, #286, #287
+- Dependency PRs: #280, #281, #282, #283, #284, #285, #286, #287, #330, #331, #332, #333, #334, #335, #336, #337, #338, #339
 - Design ADR path (`docs/kb/decisions/…`, status Accepted):
 - Migration verification (read-only evidence from production D1):
 - Provider config in test mode (yes/no; no secret values):
@@ -113,5 +136,5 @@ sanitized evidence in #288, and do not proceed to live-mode approval.
 
 This runbook is documentation and tracking only. Never include here: provider code, SDKs, or
 keys; real charges; migrations or backend/frontend changes; agent edits to `docs/GOALS.md`
-or goal nodes/edges in `docs/kb/graph.json`; or Phase 3 implementation work (#280–#287).
+or goal nodes/edges in `docs/kb/graph.json`; or Phase 3 implementation work (#280–#287, #330–#339).
 Never commit secrets, print env values, or paste real provider payloads/PII into issues.

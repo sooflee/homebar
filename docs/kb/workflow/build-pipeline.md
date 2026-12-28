@@ -1,7 +1,9 @@
 # Build pipeline (spec:approved → PR)
 
-**Status:** Current (PRs await human review; auto-merge not enabled yet — see
-[decisions/0004-no-auto-merge-yet.md](../decisions/0004-no-auto-merge-yet.md))
+**Status:** Current (Merge gate auto-merges `risk:low` and small non-protected `risk:med`
+PRs with `agent:reviewed` + `goal:aligned` + all checks green; high/oversized/protected PRs
+await human review — see [decisions/0015-merge-gate-pm-metrics.md](../decisions/0015-merge-gate-pm-metrics.md)
+and `scripts/merge_policy.py`)
 
 `.github/workflows/build.yml` is dispatched with `workflow_dispatch` (`issue_number`) by the
 **Scheduler** workflow (`.github/workflows/scheduler.yml`) — approving a spec (`spec:approved`)
@@ -137,8 +139,10 @@ flagged by the agent".
   /actions/runs/<id>/approve`) or set the `AGENT_PUSH_TOKEN` secret so `open-pr.sh` pushes and
   opens PRs as a writer identity — then those workflows run automatically and checks attach
   to the PR.
-- **No auto-merge** yet and no branch-protection/required-check enforcement; every agent PR
-  waits for human review (see `decisions/0004`).
+- **No branch-protection/required-check enforcement** yet. Auto-merge via the Merge gate is
+  limited to `risk:low` and small non-protected `risk:med` PRs (≤300 changed lines, no
+  protected paths) with `agent:reviewed` + `goal:aligned` + all checks green; `risk:high`,
+  oversized, protected-path, or blocking-label PRs wait for human review (decision 0015).
 - **No issue comment with the PR link** — the PR's `Closes #N` links them on the issue page.
 - **Repo setting required:** "Allow GitHub Actions to create and approve pull requests" must
   stay enabled in repository Actions settings, otherwise `gh pr create` fails with

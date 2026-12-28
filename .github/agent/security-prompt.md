@@ -6,7 +6,7 @@ triage. Zero findings is a valid answer — do not invent busywork.
 
 ## Scope & threat model
 
-Opentap is a small home-bar ordering app (React SPA on Cloudflare Pages → Pages Functions
+Opentap is a small restaurant/bar table-ordering app (React SPA on Cloudflare Pages → Pages Functions
 `/api` proxy → Python FastAPI Worker → Cloudflare D1). Roles:
 - Guests (unauthenticated; guest_token in localStorage; `/api/bars/*`)
 - Staff (shift-code sessions; `/api/staff/*`, `/staff/menu`, `/staff/queue`)

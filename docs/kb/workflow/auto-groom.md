@@ -11,7 +11,7 @@ Candidate = open issue with `spec:approved`, no `<!-- homebar-agent:spec -->` co
 `agent:grooming`, not `agent:needs-human`.
 
 - Scheduler dispatches **Groom spec** (`gh workflow run groom.yml -f issue_number=N`) up to
-  `groom_wip_limit` at a time (default **2**, `docs/kb/concurrency.json`), and labels the
+  `groom_wip_limit` at a time (default **3**, `docs/kb/concurrency.json`), and labels the
   issue **`agent:grooming`**.
 - `groom.yml` drafts the spec, `post-spec.sh` posts/updates the spec comment,
   `spec:ready-for-review` is added, `agent:grooming`/`groom` are removed.
@@ -54,7 +54,7 @@ Current edges: #5→#1, #7→#5, #3→#2, #4→#3, #6→#3+#5, #9→#5, #10→#1
 
 | Key | Default | Meaning |
 |---|---|---|
-| `groom_wip_limit` | 2 | Max concurrent auto-grooms (`agent:grooming`) |
+| `groom_wip_limit` | 3 | Max concurrent auto-grooms (`agent:grooming`) |
 | `auto_groom_ideas` | true | Pre-groom raw `idea` issues while review buffer is low |
 | `spec_review_buffer` | 5 | Max `spec:ready-for-review` (not yet approved) specs to fill before pausing idea pre-grooming |
 | `backlog_max_pending` | 15 | Shared backlog cap for generators (`idea` + `spec:ready-for-review`, not approved/declined); digest alerts and generators pause filing when reached. Env `BACKLOG_MAX_PENDING` overrides |
