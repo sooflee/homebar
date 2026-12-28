@@ -128,6 +128,30 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   `frontend/e2e/admin-settings.spec.ts`. A dedicated payments toggle UI (with
   confirmation/warning copy) is deferred to a follow-up issue.
 
+## Admin payment reviews (issue #335)
+
+- Endpoints: `GET /api/admin/payment-reviews?status=open|resolved|ignored` (status optional;
+  omitted returns all of the bar's review rows newest-first by `created_at DESC, rowid DESC`;
+  an unknown status returns 422) returns `{"payment_reviews": [...]}`, and `PATCH
+  /api/admin/payment-reviews/{review_id}` with
+  `{"resolution_status": "resolved"|"ignored"}` returns the updated review object (other,
+  missing, or non-string values return 422
+  `{"detail": "resolution_status must be resolved or ignored"}`). Both depend on
+  `_require_admin` and `user["bar_id"]`: missing, tampered, expired, staff/non-admin,
+  wrong-bar, or deleted-user sessions return 401 `{"detail": "Not authenticated"}`; unset
+  `SESSION_SECRET` fails closed with 500; unknown or cross-bar review ids return 404
+  `{"detail": "Payment review not found"}` without writes. Staff have no access.
+- Review JSON fields: `id`, `order_id`, `payment_session_id`, `source`, `reason`, `detail`
+  (bounded to 500 chars), `provider_event_id`, `resolution_status`, `created_at`, and
+  `resolved_at` — no `bar_id`, guest tokens/names, or secrets.
+- Resolve/ignore is idempotent and auditable: the first resolution sets `resolved_at` (UTC
+  `Z`); repeating the same PATCH is a no-op returning the unchanged row, and switching
+  resolved↔ignored preserves the original `resolved_at`. `record_payment_review_event` in
+  `src/payments.py` mirrors needs-review outcomes with `INSERT ... ON CONFLICT DO NOTHING`
+  against the schema's partial unique dedupe indexes, so webhook/reconcile replay after an
+  admin resolution/ignore never reopens or duplicates an alert. Every query filters by the
+  session `bar_id`.
+
 ## Payment provider seam (issue #282, fail closed)
 
 - `src/payments.py` (Worker-safe: stdlib + `FastAPI Request`, no `sqlite3`/`local_db`)
@@ -236,7 +260,8 @@ the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
 
 ## Authorization rules
 
-- Admin-only: bar settings (`GET/PATCH /api/admin/bar`), shift codes, order history.
+- Admin-only: bar settings (`GET/PATCH /api/admin/bar`), shift codes, order history,
+  payment reviews (`GET/PATCH /api/admin/payment-reviews`).
 - Any staff session or admin: staff queue, status transitions, menu CRUD, availability.
 - No session: public menu `GET /api/bars/{slug}`, create order, guest order reads (with token).
 - Every bar-scoped query filters by the session's `bar_id`; cross-bar access looks like 404.

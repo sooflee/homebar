@@ -192,6 +192,26 @@ _PAYMENT_COLUMNS = (
     "created_at, updated_at"
 )
 
+PAYMENT_REVIEW_SOURCES = frozenset({"webhook", "reconcile", "comp_void", "expire"})
+PAYMENT_REVIEW_REASONS = frozenset(
+    {
+        "metadata_mismatch",
+        "amount_currency_mismatch",
+        "settlement_race",
+        "late_settlement",
+        "expire_failure",
+        "provider_ambiguity",
+        "ledger_conflict",
+    }
+)
+PAYMENT_REVIEW_RESOLUTION_STATUSES = frozenset({"open", "resolved", "ignored"})
+PAYMENT_REVIEW_ACTIONS = frozenset({"resolved", "ignored"})
+PAYMENT_REVIEW_DETAIL_MAX = 500
+_PAYMENT_REVIEW_COLUMNS = (
+    "id, order_id, payment_session_id, source, reason, provider_event_id, detail, "
+    "resolution_status, created_at, resolved_at"
+)
+
 
 class PaymentProvider(Protocol):
     name: str
@@ -323,6 +343,108 @@ async def fetch_order_payment_states(
                 "expires_at": expires_at if active else None,
             }
     return states
+
+
+async def fetch_payment_reviews(
+    db: Database, bar_id: str, *, status: str | None = None
+) -> list[dict[str, Any]]:
+    """Return a bar's review queue newest-first, optionally filtered by status."""
+    if status is not None and status not in PAYMENT_REVIEW_RESOLUTION_STATUSES:
+        raise ValueError("Invalid payment review status")
+    where = "bar_id = ?"
+    params: list[Any] = [bar_id]
+    if status is not None:
+        where += " AND resolution_status = ?"
+        params.append(status)
+    return await db.fetch_all(
+        f"SELECT {_PAYMENT_REVIEW_COLUMNS} FROM payment_review_events "
+        f"WHERE {where} ORDER BY created_at DESC, rowid DESC",
+        tuple(params),
+    )
+
+
+async def fetch_payment_review(
+    db: Database, bar_id: str, review_id: str
+) -> dict[str, Any] | None:
+    """Return a bar's review row, or ``None`` when missing/owned by another bar."""
+    return await db.fetch_one(
+        f"SELECT {_PAYMENT_REVIEW_COLUMNS} FROM payment_review_events "
+        "WHERE id = ? AND bar_id = ?",
+        (review_id, bar_id),
+    )
+
+
+async def resolve_payment_review(
+    db: Database,
+    bar_id: str,
+    review_id: str,
+    resolution_status: str,
+    *,
+    now: str | None = None,
+) -> dict[str, Any] | None:
+    """Mark a bar's review row resolved/ignored idempotently, preserving resolved_at.
+
+    Returns ``None`` for a missing or other-bar review id. Repeating the same
+    resolution is a no-op returning the unchanged row.
+    """
+    if resolution_status not in PAYMENT_REVIEW_ACTIONS:
+        raise ValueError("Invalid payment review resolution")
+    review = await fetch_payment_review(db, bar_id, review_id)
+    if review is None:
+        return None
+    if review["resolution_status"] == resolution_status:
+        return review
+    timestamp = now or utc_now()
+    await db.execute(
+        "UPDATE payment_review_events SET resolution_status = ?, "
+        "resolved_at = COALESCE(resolved_at, ?) "
+        "WHERE id = ? AND bar_id = ? AND resolution_status != ?",
+        (resolution_status, timestamp, review_id, bar_id, resolution_status),
+    )
+    return await fetch_payment_review(db, bar_id, review_id)
+
+
+async def record_payment_review_event(
+    db: Database,
+    bar_id: str,
+    *,
+    source: str,
+    reason: str,
+    order_id: str | None = None,
+    payment_session_id: str | None = None,
+    provider_event_id: str | None = None,
+    detail: str = "",
+    now: str | None = None,
+) -> bool:
+    """Mirror a needs-review outcome idempotently; replay after resolution is a no-op.
+
+    ``INSERT ... ON CONFLICT DO NOTHING`` relies on the schema's partial unique dedupe
+    indexes (which ignore ``resolution_status``), so a duplicate event can never reopen a
+    resolved alert or fail an atomic batch. Returns whether a new row was inserted.
+    """
+    if source not in PAYMENT_REVIEW_SOURCES:
+        raise ValueError("Invalid payment review source")
+    if reason not in PAYMENT_REVIEW_REASONS:
+        raise ValueError("Invalid payment review reason")
+    bounded_detail = (detail if isinstance(detail, str) else "")[:PAYMENT_REVIEW_DETAIL_MAX]
+    inserted = await db.execute(
+        "INSERT INTO payment_review_events (id, bar_id, order_id, payment_session_id, "
+        "source, reason, provider_event_id, detail, resolution_status, created_at, "
+        "resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, NULL) "
+        "ON CONFLICT DO NOTHING",
+        (
+            uuid4().hex,
+            bar_id,
+            order_id,
+            payment_session_id,
+            source,
+            reason,
+            provider_event_id or None,
+            bounded_detail,
+            now or utc_now(),
+        ),
+    )
+    return inserted > 0
 
 
 async def normalize_legacy_zero_total_order(

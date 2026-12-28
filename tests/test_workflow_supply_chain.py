@@ -394,7 +394,7 @@ def test_privileged_secrets_scoped_to_needed_steps() -> None:
         "Run task-based user simulation and file findings",
     }
     assert env_for("groom.yml").get("GH_TOKEN") == {
-        "Draft spec with agent",
+        "Write issue context",
         "Post spec comment and update labels",
         "Mark issue needs human (on failure)",
         "Nudge scheduler",

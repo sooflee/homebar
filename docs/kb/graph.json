@@ -1723,6 +1723,13 @@
       "url": "https://github.com/sooflee/homebar/issues/332"
     },
     {
+      "id": "issue:335",
+      "type": "issue",
+      "label": "Admin payment-review API (ADR 0025 slice 5b)",
+      "status": "open",
+      "url": "https://github.com/sooflee/homebar/issues/335"
+    },
+    {
       "id": "decision:0024-phase-2-exit-review",
       "type": "decision",
       "label": "Phase 2 exit review",
@@ -1773,6 +1780,17 @@
         "migrations/202612281200_issue-330_phase3_payment_schema.sql",
         "src/local_db.py",
         "tests/test_payment_schema.py"
+      ]
+    },
+    {
+      "id": "cap:payment-review-api",
+      "type": "capability",
+      "label": "Admin-only bar-scoped payment-review work queue API with replay-safe mirroring",
+      "status": "done",
+      "paths": [
+        "src/routes_admin.py",
+        "src/payments.py",
+        "tests/test_admin_payment_reviews.py"
       ]
     },
     {
@@ -4048,6 +4066,51 @@
       "from": "cap:payments-persistence",
       "to": "issue:332",
       "rel": "tracked_by"
+    },
+    {
+      "from": "cap:stripe-payments",
+      "to": "cap:payment-review-api",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:335",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:335",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:335",
+      "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:payment-review-api",
+      "to": "issue:335",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:payment-review-api",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payment-review-api",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:payment-review-api",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:payment-review-api",
+      "rel": "constrains"
     }
   ]
 }
