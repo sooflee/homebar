@@ -25,6 +25,8 @@ type Order = {
   total_cents: number
   currency?: string | null
   price_exponent_mode?: MoneyMode | null
+  table_id?: string | null
+  table_label?: string | null
   note: string
   created_at: string
   updated_at: string
@@ -427,6 +429,9 @@ export default function AdminOrdersPage() {
                         </li>
                       ))}
                     </ul>
+                    {order.table_label && (
+                      <p className="order-table">Table {order.table_label}</p>
+                    )}
                     {order.note !== '' && <p className="order-note">Note: {order.note}</p>}
                     <dl className="order-times">
                       <div>

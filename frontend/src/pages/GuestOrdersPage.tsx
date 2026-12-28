@@ -11,6 +11,7 @@ import { usePageTitle } from '../usePageTitle'
 import './GuestOrdersPage.css'
 
 type Bar = {
+  slug?: string
   name: string
   currency: string
   payments_enabled: boolean
@@ -40,6 +41,8 @@ type Order = {
   total_cents: number
   currency?: string | null
   price_exponent_mode?: MoneyMode | null
+  table_id?: string | null
+  table_label?: string | null
   note: string
   created_at: string
   updated_at: string
@@ -57,9 +60,11 @@ type OrdersState =
   | { status: 'error' }
   | {
       status: 'ready'
+      barSlug: string
       barName: string
       currency: string
       paymentsEnabled: boolean
+      tableLabel: string | null
       orders: Order[]
     }
 
@@ -106,15 +111,20 @@ function OrderCard({
   order,
   currency,
   slug,
+  tableToken,
   paymentsEnabled,
 }: {
   order: Order
   currency: string
   slug: string
+  tableToken?: string
   paymentsEnabled: boolean
 }) {
   const orderCurrency = order.currency || currency
   const orderMode = normalizeMoneyMode(order.price_exponent_mode)
+  const menuBase = tableToken
+    ? `/t/${encodeURIComponent(tableToken)}`
+    : `/b/${encodeURIComponent(slug)}`
   return (
     <li className="order-card">
       <div className="order-card-header">
@@ -123,6 +133,7 @@ function OrderCard({
           {statusLabel(order.status)}
         </span>
       </div>
+      {order.table_label && <p className="order-table">Table {order.table_label}</p>}
       <ul className="order-items">
         {order.items.map((item) => (
           <li key={item.id} className="order-item">
@@ -149,7 +160,7 @@ function OrderCard({
       )}
       <div className="order-card-actions">
         <Link
-          to={`/b/${encodeURIComponent(slug)}?reorder=${encodeURIComponent(order.id)}`}
+          to={`${menuBase}?reorder=${encodeURIComponent(order.id)}`}
           className="order-again-link"
           aria-label={`Order again: ${describeOrder(order)} placed ${formatTime(order.created_at)}`}
         >
@@ -176,14 +187,18 @@ function OrderCard({
 export const path = '/b/:slug/orders'
 
 export default function GuestOrdersPage() {
-  const { slug = '' } = useParams()
+  const { slug = '', qrToken } = useParams()
+  const tableToken = qrToken || undefined
+  const tableMode = Boolean(tableToken)
   const [state, setState] = useState<OrdersState>({ status: 'loading' })
   const [loadAttempt, setLoadAttempt] = useState(0)
   usePageTitle(
     state.status === 'loading'
       ? 'Loading orders'
       : state.status === 'not-found'
-        ? 'Bar not found'
+        ? tableMode
+          ? 'Table unavailable'
+          : 'Bar not found'
         : state.status === 'error'
           ? 'Could not load orders'
           : 'Your orders',
@@ -197,8 +212,14 @@ export default function GuestOrdersPage() {
     let lastOrders: Order[] = []
 
     const token = getGuestToken()
-    const barUrl = `/api/bars/${encodeURIComponent(slug)}`
-    const ordersUrl = `/api/bars/${encodeURIComponent(slug)}/orders?guest_token=${encodeURIComponent(token)}`
+    const encodedSlug = encodeURIComponent(slug)
+    const encodedTable = encodeURIComponent(tableToken ?? '')
+    const barUrl = tableMode
+      ? `/api/bars/_tables/${encodedTable}`
+      : `/api/bars/${encodedSlug}`
+    const ordersUrl = tableMode
+      ? `/api/bars/_tables/${encodedTable}/orders?guest_token=${encodeURIComponent(token)}`
+      : `/api/bars/${encodedSlug}/orders?guest_token=${encodeURIComponent(token)}`
 
     function clearTimer() {
       if (timer !== undefined) {
@@ -252,7 +273,12 @@ export default function GuestOrdersPage() {
       try {
         const [barRes, ordersRes] = await Promise.all([fetch(barUrl), fetch(ordersUrl)])
         if (cancelled) return
-        if (barRes.status === 404 || ordersRes.status === 404) {
+        if (
+          barRes.status === 404 ||
+          (tableMode && barRes.status === 410) ||
+          ordersRes.status === 404 ||
+          (tableMode && ordersRes.status === 410)
+        ) {
           setState({ status: 'not-found' })
           return
         }
@@ -260,20 +286,26 @@ export default function GuestOrdersPage() {
           setState({ status: 'error' })
           return
         }
-        const menu = (await barRes.json()) as { bar: Bar }
+        const menu = (await barRes.json()) as {
+          bar: Bar
+          table?: { id: string; label: string } | null
+        }
         const data = (await ordersRes.json()) as OrdersResponse
         if (cancelled) return
         lastOrders = data.orders
-        if (trackedOrdersSlug.current !== slug) {
-          trackedOrdersSlug.current = slug
-          trackFunnelEvent('orders_viewed', slug)
+        const barSlug = menu.bar?.slug || slug
+        if (trackedOrdersSlug.current !== barSlug) {
+          trackedOrdersSlug.current = barSlug
+          trackFunnelEvent('orders_viewed', barSlug)
         }
         setAnnouncement('')
         setState({
           status: 'ready',
+          barSlug,
           barName: menu.bar.name,
           currency: menu.bar.currency,
           paymentsEnabled: Boolean(menu.bar.payments_enabled),
+          tableLabel: menu.table?.label ?? null,
           orders: data.orders,
         })
         if (hasActiveOrders(lastOrders)) schedulePoll()
@@ -289,7 +321,7 @@ export default function GuestOrdersPage() {
       cancelled = true
       clearTimer()
     }
-  }, [slug, loadAttempt])
+  }, [slug, tableToken, tableMode, loadAttempt])
 
   if (state.status === 'loading') {
     return (
@@ -301,10 +333,19 @@ export default function GuestOrdersPage() {
   if (state.status === 'not-found') {
     return (
       <main className="orders-error">
-        <h1>Bar not found</h1>
+        <h1>{tableMode ? 'Table unavailable' : 'Bar not found'}</h1>
         <p>
-          We couldn&apos;t find a bar at this link. Check the link for typos, or use{' '}
-          <Link to="/">Back to Opentap</Link>.
+          {tableMode ? (
+            <>
+              This table link is invalid or no longer active. Scan the QR code on your
+              table again, or use <Link to="/">Back to Opentap</Link>.
+            </>
+          ) : (
+            <>
+              We couldn&apos;t find a bar at this link. Check the link for typos, or use{' '}
+              <Link to="/">Back to Opentap</Link>.
+            </>
+          )}
         </p>
       </main>
     )
@@ -345,12 +386,24 @@ export default function GuestOrdersPage() {
         <div>
           <h1>Your orders</h1>
           {state.barName && <p className="orders-bar-name">{state.barName}</p>}
+          {state.tableLabel && (
+            <p className="orders-table">Table {state.tableLabel}</p>
+          )}
         </div>
         <div className="feedback-header-group">
-          <Link to={`/b/${encodeURIComponent(slug)}`} className="orders-back-link">
+          <Link
+            to={
+              tableMode
+                ? `/t/${encodeURIComponent(tableToken ?? '')}`
+                : `/b/${encodeURIComponent(state.barSlug)}`
+            }
+            className="orders-back-link"
+          >
             Back to menu
           </Link>
-          <FeedbackForm endpoint={`/api/bars/${encodeURIComponent(slug)}/feedback`} />
+          <FeedbackForm
+            endpoint={`/api/bars/${encodeURIComponent(state.barSlug)}/feedback`}
+          />
         </div>
       </header>
       {hasActiveOrders(state.orders) && (
@@ -367,7 +420,8 @@ export default function GuestOrdersPage() {
               key={order.id}
               order={order}
               currency={state.currency}
-              slug={slug}
+              slug={state.barSlug}
+              tableToken={tableToken}
               paymentsEnabled={state.paymentsEnabled}
             />
           ))}

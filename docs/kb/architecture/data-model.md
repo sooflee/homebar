@@ -14,7 +14,8 @@ corresponding specs ship)
 | `shift_codes` | Staff shift credentials | `id`, `bar_id`, `code_hash` (unique), `label`, `role` (`bartender`\|`server`), `created_by`, `expires_at`, `revoked_at` |
 | `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
 | `drinks` | Menu items | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, timestamps |
-| `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, timestamps |
+| `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, `table_id` (optional, SET NULL; issue #350), timestamps |
+| `tables` | Dining tables with per-table QR tokens (issue #350) | `id`, `bar_id` (CASCADE), `label`, `qr_token` (unique), `is_active` (0/1), timestamps |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
 | `payment_action_events` | Payment comp/void audit trail (issue #286; never stores guest tokens or names) | `id`, `bar_id` (CASCADE), `order_id` (CASCADE), `action` (`comp`\|`void`), `from_status`, `to_status`, `actor_role` (`bartender`\|`server`\|`admin`), `reason` (trimmed, 0–200 chars), `created_at` |
@@ -219,3 +220,19 @@ reconcile/expire maintenance Cron entrypoint remain later slices; they are out o
   `execute_many`, `batch`; `?` placeholders; dict rows. `batch(statements)` runs atomic
   multi-statement writes: D1's `batch()` / `LocalDatabase.execute_many` (one transaction;
   any failure rolls the whole batch back).
+
+## Table QR ordering (issue #350)
+
+`migrations/202612281400_issue-350_tables.sql` adds `tables` (`id`, `bar_id`, `label`,
+`qr_token` unique, `is_active`, timestamps) and a nullable `orders.table_id` (`SET NULL`) with
+`idx_orders_table`. Public routes resolve a table's `qr_token` server-side under the
+underscored `/_tables` namespace (bar slugs cannot contain `_`, so a bar slug named `tables`
+is never shadowed): `GET /api/bars/_tables/{qr_token}` returns the bar menu plus
+`table: {id, label}` (404 unknown, 410 inactive); `POST /api/bars/_tables/{qr_token}/orders`
+derives `bar_id` and `table_id` from the token and ignores client-supplied
+`bar_id`/`table_id` fields; `GET /api/bars/_tables/{qr_token}/orders[/{order_id}]`
+lists/fetches only that table's orders matching `guest_token`. Guest, staff, and admin order
+payloads include `table_id` and `table_label` (both `null` for existing bar-slug/walk-up
+orders). The guest UI reuses `GuestMenu`/`GuestOrdersPage` at `/t/{qr_token}` and
+`/t/{qr_token}/orders`, showing the table label and an unavailable state with a recovery link
+for invalid/inactive QR tokens.

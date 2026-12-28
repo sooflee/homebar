@@ -88,6 +88,30 @@
       ]
     },
     {
+      "id": "cap:table-qr-ordering",
+      "type": "capability",
+      "label": "Public table QR landing route and table-scoped guest ordering",
+      "status": "done",
+      "paths": [
+        "migrations/202612281400_issue-350_tables.sql",
+        "src/menu.py",
+        "src/routes_public.py",
+        "src/routes_staff.py",
+        "src/routes_admin.py",
+        "scripts/seed_demo.py",
+        "frontend/src/GuestMenu.tsx",
+        "frontend/src/pages/TableOrderPage.tsx",
+        "frontend/src/pages/TableOrdersPage.tsx",
+        "frontend/src/pages/GuestOrdersPage.tsx",
+        "frontend/src/pages/AdminOrdersPage.tsx",
+        "tests/test_table_orders.py",
+        "tests/test_guest_orders.py",
+        "tests/test_staff_queue.py",
+        "tests/test_admin_orders.py",
+        "frontend/e2e/table-ordering.spec.ts"
+      ]
+    },
+    {
       "id": "cap:guest-cart",
       "type": "capability",
       "label": "Guest cart, reorder prefill, unavailable-item recovery, and order submission",
@@ -1817,6 +1841,13 @@
       "label": "Staff walk-up checkout-session endpoint (ADR 0025 slice 4)",
       "status": "in_progress",
       "url": "https://github.com/sooflee/opentap/issues/333"
+    },
+    {
+      "id": "issue:350",
+      "type": "issue",
+      "label": "Public table QR landing route and table-scoped guest ordering",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/opentap/issues/350"
     }
   ],
   "edges": [
@@ -4168,6 +4199,56 @@
     {
       "from": "issue:333",
       "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "goal:party-ready-ordering",
+      "to": "cap:table-qr-ordering",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "issue:350",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:table-qr-ordering",
+      "rel": "constrains"
+    },
+    {
+      "from": "issue:350",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:350",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:350",
+      "to": "goal:payments-ready",
       "rel": "serves"
     }
   ]

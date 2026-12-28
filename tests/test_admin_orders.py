@@ -199,6 +199,8 @@ def test_list_orders_bar_scoped_newest_first_with_items_and_totals(
         "total_cents",
         "currency",
         "price_exponent_mode",
+        "table_id",
+        "table_label",
         "payment_state",
         "checkout_url",
         "expires_at",
@@ -429,6 +431,8 @@ def test_list_orders_same_second_ties_use_reverse_insertion_order(
         "total_cents",
         "currency",
         "price_exponent_mode",
+        "table_id",
+        "table_label",
         "payment_state",
         "checkout_url",
         "expires_at",
@@ -444,3 +448,38 @@ def test_list_orders_same_second_ties_use_reverse_insertion_order(
     second = client.get("/api/admin/orders?limit=1&offset=1", headers=_auth(token))
     assert [o["id"] for o in first.json()["orders"]] == ["order-a"]
     assert [o["id"] for o in second.json()["orders"]] == ["order-z"]
+
+
+def test_list_orders_includes_table_metadata(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_id, token = _signup(client)
+    _insert_drink(db, "drink-negroni", bar_id, "Negroni")
+    asyncio.run(
+        db.execute(
+            "INSERT INTO tables (id, bar_id, label, qr_token, is_active, created_at, "
+            "updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+            (
+                "table-1",
+                bar_id,
+                "4",
+                "qr-admin-table",
+                "2026-12-21T00:00:00Z",
+                "2026-12-21T00:00:00Z",
+            ),
+        )
+    )
+    created = client.post(
+        "/api/bars/_tables/qr-admin-table/orders",
+        json={
+            "guest_token": "guest-1",
+            "items": [{"drink_id": "drink-negroni", "quantity": 1}],
+        },
+    )
+    assert created.status_code == 201
+    response = client.get("/api/admin/orders", headers=_auth(token))
+    assert response.status_code == 200
+    orders = response.json()["orders"]
+    assert [order["id"] for order in orders] == [created.json()["id"]]
+    assert orders[0]["table_id"] == "table-1"
+    assert orders[0]["table_label"] == "4"

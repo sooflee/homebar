@@ -194,6 +194,7 @@ ORDER_COLUMNS = (
     "COALESCE(currency, (SELECT b.currency FROM bars b WHERE b.id = orders.bar_id)) "
     "AS currency, "
     "COALESCE(price_exponent_mode, 'legacy_100') AS price_exponent_mode, "
+    "table_id, (SELECT t.label FROM tables t WHERE t.id = orders.table_id) AS table_label, "
     "created_at, updated_at"
 )
 
@@ -256,6 +257,8 @@ async def _orders_json(
             "total_cents": order["total_cents"],
             "currency": order["currency"],
             "price_exponent_mode": order["price_exponent_mode"] or "legacy_100",
+            "table_id": order.get("table_id"),
+            "table_label": order.get("table_label"),
             "payment_state": payment_states.get(order["id"], default_state)["payment_state"],
             "checkout_url": payment_states.get(order["id"], default_state)["checkout_url"],
             "expires_at": payment_states.get(order["id"], default_state)["expires_at"],

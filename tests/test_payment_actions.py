@@ -23,6 +23,8 @@ ORDER_KEYS = {
     "total_cents",
     "currency",
     "price_exponent_mode",
+    "table_id",
+    "table_label",
     "payment_state",
     "checkout_url",
     "expires_at",
