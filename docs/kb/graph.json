@@ -396,7 +396,7 @@
     {
       "id": "cap:ci-cd",
       "type": "capability",
-      "label": "CI (api, web, e2e) and Cloudflare deploy",
+      "label": "CI (api, web, e2e, e2e-webkit) and Cloudflare deploy",
       "status": "current",
       "paths": [
         ".github/workflows/ci.yml",
