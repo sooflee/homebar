@@ -89,24 +89,33 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 ## Admin bar settings (implemented)
 
 - Endpoints: `GET /api/admin/bar` (200) and `PATCH /api/admin/bar` (200) return the session
-  bar as `{id, slug, name, tagline, currency, payments_enabled}` (boolean), reusing the same
-  `bar_json` serializer as auth responses. Both require an admin session cookie: missing,
+  bar as `{id, slug, name, tagline, currency, payments_enabled, payments_configured}`
+  (booleans), where `bar_json` provides the public/auth fields and the admin-only
+  `_admin_bar_json` helper in `src/routes_admin.py` adds the provider readiness flag.
+  Auth signup/login/me `bar_json` responses and public menu responses do **not** include
+  `payments_configured`. Both admin endpoints require an admin session cookie: missing,
   tampered, expired, wrong-role, wrong-bar, or deleted-user sessions return 401
   `{"detail": "Not authenticated"}`; unset `SESSION_SECRET` fails closed with 500
   `{"detail": "SESSION_SECRET is not configured"}`.
-- `PATCH` accepts any subset of `name`, `tagline`, `slug`, `currency` (unknown fields such as
-  `id` or read-only `payments_enabled` are ignored; `{}` returns the current bar without a
-  write; explicit `null` is 422). Validation runs before any write: `name` trimmed 1–80
-  chars; `tagline` trimmed ≤120 chars (empty allowed); `slug` trimmed via `normalize_slug`
-  (leading/trailing whitespace removed), reserved slugs → 422 `Slug is reserved`, otherwise
-  `is_valid_slug` → 422 `Invalid slug`; `currency` trimmed
-  and uppercased to 3 uppercase letters (`" eur "` → `"EUR"`). Strings must be UTF-8
-  encodable.
+- `PATCH` accepts any subset of `name`, `tagline`, `slug`, `currency`, and
+  `payments_enabled` (unknown fields such as `id` are ignored; `{}` returns the current bar
+  without a write; explicit `null` is 422). Validation runs before any write: `name` trimmed
+  1–80 chars; `tagline` trimmed ≤120 chars (empty allowed); `slug` trimmed via
+  `normalize_slug` (leading/trailing whitespace removed), reserved slugs → 422
+  `Slug is reserved`, otherwise `is_valid_slug` → 422 `Invalid slug`; `currency` trimmed
+  and uppercased to 3 uppercase letters (`" eur "` → `"EUR"`); strings must be UTF-8
+  encodable. `payments_enabled` must be a JSON boolean (`isinstance(value, bool)`);
+  otherwise 422 `{"detail": "Payments enabled must be a boolean"}` and nothing is written.
+  Enabling (`true`) when no provider is configured returns 409
+  `{"detail": "Payments provider is not configured"}` and writes nothing (including other
+  valid fields in the same request); disabling (`false`) is always allowed. The gated
+  `UPDATE bars SET name = ?, tagline = ?, slug = ?, currency = ?, payments_enabled = ?,
+  updated_at = ? WHERE id = ?` is scoped to the session `bar_id` and stores `0`/`1` with a
+  refreshed UTC `updated_at`.
 - Slug uniqueness excludes the caller's own bar: a slug owned by another bar returns 409
   `{"detail": "Slug is already taken"}` without writing (including a concurrent takeover
-  race during the `UPDATE`, detected by re-querying). Successful updates write one `UPDATE`
-  scoped to the session `bar_id` with a refreshed UTC `updated_at`; public menu lookups by
-  slug reflect the new name/tagline/currency, and the old slug returns 404.
+  race during the `UPDATE`, detected by re-querying). Public menu lookups by slug reflect
+  the new name/tagline/currency/payments flag, and the old slug returns 404.
 - UI (issue #37): auto-routed `frontend/src/pages/AdminSettingsPage.tsx` (`/admin/settings`,
   styles in `AdminSettingsPage.css`, linked from `/admin`) fetches `GET /api/admin/bar` on
   mount (401 → `/login?next=%2Fadmin%2Fsettings`, other errors show `role="alert"` + Retry),
@@ -114,7 +123,30 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   link) via `PATCH /api/admin/bar`, renders server `detail` errors inline in `role="alert"`
   (including 409 slug conflicts) while preserving typed values, and updates the displayed
   guest link `/b/<slug>` after a saved slug change. Covered by
-  `frontend/e2e/admin-settings.spec.ts`.
+  `frontend/e2e/admin-settings.spec.ts`. A dedicated payments toggle UI (with
+  confirmation/warning copy) is deferred to a follow-up issue.
+
+## Payment provider seam (issue #282, fail closed)
+
+- `src/payments.py` (Worker-safe: stdlib + `FastAPI Request`, no `sqlite3`/`local_db`)
+  defines a `PaymentProvider` `Protocol` (`name`, `is_configured()`,
+  `create_checkout(*, order_id, total_cents, currency) -> str`) and a local/test
+  `StubPaymentProvider` dataclass (`name = "stub"`, `secret` stored with
+  `field(default="", repr=False)` so `repr()` never exposes it). The stub's
+  `create_checkout` returns a deterministic `stub://checkout/...` string with no network,
+  filesystem, or logging side effects.
+- Settings `PAYMENT_PROVIDER` and `PAYMENT_PROVIDER_SECRET` resolve from the Worker env
+  binding (`request.scope["env"]`) first, then `os.environ`; empty/missing/whitespace values
+  are unset. `resolve_payment_provider(request)` normalizes the provider name
+  (strip + lowercase) and returns a stub only when the name is `stub`, `HOMEBAR_LOCAL_DB` is
+  set (local dev/test/e2e only; production Workers never set it), and a non-empty secret is
+  present; everything else returns `None`. `payments_configured(request)` is true only when
+  that provider's `is_configured()` is true.
+- Fail-closed guarantees: no secret appears in API responses, error `detail`, logs, or
+  provider `repr`; there is no checkout call site and no outbound provider I/O in this slice
+  (no live charges). With `payments_enabled = 0`, guest orders still get
+  `payment_status = "not_required"` and no provider call happens. Real Stripe/tap-to-pay
+  adapters remain Phase 3 work (#280) and production stays fail-closed until one exists.
 
 ## Staff sessions (implemented)
 

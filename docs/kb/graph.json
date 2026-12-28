@@ -103,7 +103,8 @@
         "frontend/src/orderStatus.ts",
         "tests/test_orders.py",
         "tests/test_db.py",
-        "frontend/e2e/guest-order.spec.ts"
+        "frontend/e2e/guest-order.spec.ts",
+        "frontend/e2e/guest-cart-announcements.spec.ts"
       ]
     },
     {
@@ -1707,6 +1708,18 @@
         "migrations/202612271800_issue-281_payments.sql",
         "src/payments.py",
         "tests/test_payments.py"
+      ]
+    },
+    {
+      "id": "cap:payments-config",
+      "type": "capability",
+      "label": "Fail-closed payment provider config seam and admin payments_enabled gate (local stub only, no live charges)",
+      "status": "done",
+      "paths": [
+        "src/payments.py",
+        "src/routes_admin.py",
+        "tests/test_payments.py",
+        "tests/test_admin_bar.py"
       ]
     },
     {
@@ -3846,6 +3859,36 @@
     {
       "from": "constraint:bar-isolation",
       "to": "cap:payments-persistence",
+      "rel": "constrains"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:payments-config",
+      "rel": "requires"
+    },
+    {
+      "from": "cap:payments-config",
+      "to": "issue:282",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:282",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:payments-config",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:payments-config",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:payments-config",
       "rel": "constrains"
     },
     {

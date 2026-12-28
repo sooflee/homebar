@@ -353,7 +353,7 @@ describe('guest reorder', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Place order' }))
 
-    await screen.findByRole('status')
+    await screen.findByRole('status', { name: 'Order confirmation' })
     expect(postBodies).toHaveLength(1)
     expect(postBodies[0].items).toEqual([
       { drink_id: 'drink-negroni', quantity: 2, note: 'extra orange' },
@@ -403,7 +403,12 @@ describe('guest reorder', () => {
     renderMenu('/b/demo-bar?reorder=order-unavailable')
 
     await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
-    const notice = await screen.findByRole('status')
+    const notice = await waitFor(() => {
+      const element = document.querySelector('.reorder-notice')
+      expect(element).toBeTruthy()
+      return element as HTMLElement
+    })
+    expect(notice.getAttribute('role')).toBe('status')
     expect(notice.textContent).toBe('Unavailable items skipped: House Lager, Gone Drink')
     expect(screen.queryByRole('dialog')).toBeNull()
     const cartButton = screen.getByRole('button', { name: 'Cart' }) as HTMLButtonElement
@@ -419,7 +424,12 @@ describe('guest reorder', () => {
     renderMenu('/b/demo-bar?reorder=not-my-order')
 
     await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
-    const notice = await screen.findByRole('status')
+    const notice = await waitFor(() => {
+      const element = document.querySelector('.reorder-notice')
+      expect(element).toBeTruthy()
+      return element as HTMLElement
+    })
+    expect(notice.getAttribute('role')).toBe('status')
     expect(notice.textContent).toBe('Could not load that order.')
     expect(screen.queryByRole('dialog')).toBeNull()
     const cartButton = screen.getByRole('button', { name: 'Cart' }) as HTMLButtonElement
@@ -436,7 +446,12 @@ describe('guest reorder', () => {
     renderMenu('/b/demo-bar?reorder=order-bad')
 
     await screen.findByRole('heading', { level: 1, name: 'The Home Bar' })
-    const notice = await screen.findByRole('status')
+    const notice = await waitFor(() => {
+      const element = document.querySelector('.reorder-notice')
+      expect(element).toBeTruthy()
+      return element as HTMLElement
+    })
+    expect(notice.getAttribute('role')).toBe('status')
     expect(notice.textContent).toBe('Could not load that order.')
     expect(screen.queryByRole('dialog')).toBeNull()
   })
