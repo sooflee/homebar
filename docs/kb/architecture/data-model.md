@@ -44,7 +44,7 @@ does **not** yet migrate:
   atomically with the guarded transition), `outcome`
   (`received|processed|ignored|needs_review`; `received` is the retry-safe pending state
   finalized after the atomic batch), `created_at`.
-- `payment_review_events` — canonical owner work queue for needs-review outcomes: `id`,
+- `payment_review_events` — canonical admin work queue for needs-review outcomes: `id`,
   `bar_id` (CASCADE), `order_id`/`payment_session_id` (SET NULL), `source`
   (`webhook|reconcile|comp_void|expire`), `reason`, `provider_event_id`, bounded `detail`,
   `resolution_status` (`open|resolved|ignored`), timestamps; partial unique open-row dedupe

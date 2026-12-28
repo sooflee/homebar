@@ -98,12 +98,19 @@ migrations are additive and keep their contracts/backward compatibility:
   `reason`, `provider_event_id`, bounded `detail` (no PII/secrets), and `resolution_status`.
   It is written in the same atomic batch where possible (webhook finalize/transition,
   reconcile, expire failure), or immediately after the re-read for a comp/void race that
-  matched 0 rows; the partial unique open-row index prevents duplicate open alerts. Webhook
-  rows keep `payment_webhook_events.outcome = 'needs_review'` for dedupe replay and also
-  mirror into `payment_review_events`; all `open` rows are queryable by staff/admin via
-  bar-scoped `GET /api/admin/payment-reviews?status=open` (with `PATCH .../{id}` to mark
-  `resolved`/`ignored`, admin-only) and surfaced in the admin UI/ops digest so captured funds
-  or stuck sessions are never log-only.
+  matched 0 rows. The partial unique open-row index includes `provider_event_id`, `order_id`,
+  and `payment_session_id` so distinct orders/sessions with the same `source`+`reason` never
+  collapse, while retries of the same incident dedupe; every mirror insert uses
+  `INSERT ... ON CONFLICT DO NOTHING` so a duplicate alert can never fail an atomic batch.
+  Tests cover two distinct orders in one bar producing the same `source`+`reason` and
+  asserting two open review rows. Webhook rows keep `payment_webhook_events.outcome =
+  'needs_review'` for dedupe replay and also mirror into `payment_review_events`; all `open`
+  rows are queryable/resolvable **admin-only** via the existing admin-session dependency
+  (`_require_admin`, bar-scoped to `user["bar_id"]`; cross-bar 404) at
+  `GET /api/admin/payment-reviews?status=open` and `PATCH /api/admin/payment-reviews/{id}`
+  (`{resolution_status: "resolved"|"ignored"}`), surfaced in the admin UI/ops digest so
+  captured funds or stuck sessions are never log-only. No staff access or staff review route
+  is added.
 - Staff action metadata (reason/action) stays in #286's `payment_action_events` audit table;
   it does not reuse or collide with #281 `payment_events`.
 
@@ -184,7 +191,11 @@ CREATE TABLE IF NOT EXISTS payment_review_events (
   resolved_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_review_events_dedupe
-  ON payment_review_events(bar_id, source, reason, COALESCE(provider_event_id, ''))
+  ON payment_review_events(
+    bar_id, source, reason,
+    COALESCE(provider_event_id, ''), COALESCE(order_id, ''),
+    COALESCE(payment_session_id, '')
+  )
   WHERE resolution_status = 'open';
 CREATE INDEX IF NOT EXISTS idx_payment_review_events_open
   ON payment_review_events(bar_id, resolution_status, created_at);
@@ -268,7 +279,12 @@ When `payments_enabled = 1`:
 - `processing` is entered only by `checkout.session.completed` with
   `session.payment_status = 'unpaid'`; the order stays `unpaid` until
   `async_payment_succeeded` or `async_payment_failed`.
-- Terminal states (`succeeded`, `failed`, `expired`, `cancelled`) are immutable.
+- Terminal states (`succeeded`, `failed`, `expired`, `cancelled`) never transition or
+  settle. Exception: a `cancelled` row still permits bookkeeping-only updates to
+  `provider_session_id`/`checkout_url`/`expires_at`/`updated_at` and the
+  `provider_expire_pending` flag from an in-flight provider create response or expire
+  maintenance; its `status` stays `cancelled` and no `payment_events` status transition is
+  appended for that bookkeeping. A `succeeded` row is never mutated.
 - Already-terminal payments ignore later non-success events: the event is recorded with
   `outcome = 'ignored'` and nothing mutates.
 - **Late settlement success:** any `checkout.session.completed` with
@@ -461,14 +477,18 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      `payment_status` from the Checkout Session so `checkout.session.completed` with `paid`
      vs `unpaid` is unambiguous on replay. An insert count of 0 means this provider event
      already exists: if its stored `outcome` is final (`processed`/`ignored`/`needs_review`),
-     return 2xx no-op; if it is still `received` (prior delivery crashed before outcome
-     finalize), skip all mutation statements and finalize from the stored row:
+     then when it is `needs_review` idempotently ensure the `payment_review_events` mirror
+     row exists (`INSERT ... ON CONFLICT DO NOTHING`) before returning 2xx no-op; if it is
+     still `received` (prior delivery crashed before outcome finalize), skip all mutation
+     statements and finalize from the stored row:
      `transition_applied = 1` proves this event's guarded batch won → `processed`;
      `transition_applied = 0` proves no mutation committed (the marker and mutations share
      one atomic batch) → persist stored `base_outcome` (so a crashed duplicate settled
      success stays `ignored`, a lost-race settlement stays `needs_review`, and a processing
-     event whose marker was set before a later success stays `processed`). Never infer the outcome from final
-     payment/order status alone. Tests cover crash replay between the batch and outcome
+     event whose marker was set before a later success stays `processed`), and write the
+     final outcome + mirror in one atomic batch (below) so a stored final `needs_review` can
+     never lack its mirror; every replay branch idempotently ensures the mirror exists.
+     Never infer the outcome from final payment/order status alone. Tests cover crash replay between the batch and outcome
      update for both `completed` variants (`paid` and `unpaid`), a duplicate settled success
      crash (ignored), a lost-race settlement (needs_review), and a `processing` event
      superseded by a later `async_payment_succeeded` (processed). Guards below also make
@@ -527,12 +547,16 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      duplicate on already `succeeded`+`paid` → `ignored`; non-settlement transitions
      (`completed` `payment_status='unpaid'` → `processing`, `async_payment_failed`,
      `expired`) with `marker_count == 1 && session_count == 1` (and no order/ledger update
-     required) → `processed`, else `ignored`. Persist with `UPDATE payment_webhook_events SET outcome = ? WHERE id = ? AND outcome =
-     'received'` (idempotent; a crash before this update leaves `received`, which the next
-     Stripe retry finalizes from `transition_applied`/`base_outcome` as above — never a
-     second mutation or wrong final outcome; needs_review outcomes also insert the
-     `payment_review_events` mirror). Duplicate `provider_event_id` unique failures are a 2xx
-     no-op; no 5xx/retry loop.
+     required) → `processed`, else `ignored`. Persist the final outcome and review mirror in **one atomic batch**:
+     `UPDATE payment_webhook_events SET outcome = ? WHERE id = ? AND outcome = 'received'`
+     plus, when the outcome is `needs_review`, `INSERT INTO payment_review_events (...) ...
+     ON CONFLICT DO NOTHING` (for webhook settlement mismatch/late-settlement/lost-race/
+     ledger-conflict rows with source `webhook`). A crash before this batch leaves `received`,
+     which the next Stripe retry finalizes + mirrors atomically from
+     `transition_applied`/`base_outcome` as above — never a second mutation or wrong final
+     outcome; a crash after it cannot lose the mirror because both statements share the
+     batch, and any stored final `needs_review` replay re-runs the idempotent mirror insert.
+     Duplicate `provider_event_id` unique failures are a 2xx no-op; no 5xx/retry loop.
 
 ### Admin toggle / kill switch
 
@@ -782,8 +806,9 @@ Exact names (only documented here; this ticket adds none):
 
 - Implementation can proceed in small, independently testable slices using hosted Checkout
   and the mock provider, with no frontend Stripe dependency.
-- `orders` gains a `currency` snapshot and two new tables (`payment_sessions`, `payment_webhook_events`);
-  existing behavior while `payments_enabled = 0` is unchanged.
+- `orders` gains a `currency` snapshot and three new tables (`payment_sessions`,
+  `payment_webhook_events`, `payment_review_events`); existing behavior while
+  `payments_enabled = 0` is unchanged.
 - Refunds and per-bar payouts remain explicit follow-ups requiring owner decisions.
 - The graph records this as a **proposed** decision linked to `cap:stripe-payments`
   (`later_phase`); it does not change any goal node.
@@ -794,14 +819,14 @@ The follow-up work maps onto the existing Phase 3 issues; extend an existing spe
 building if its current slice is narrower than this ADR:
 
 1. **Schema + order currency snapshot** — **#281**: migration for `payment_sessions`,
-   `payment_webhook_events`, `orders.currency` (+ `provider_expire_pending` if not already added),
-   indexes, backfill, and state machine; `LocalDatabase.apply_migrations` tracking in
-   `schema_migrations` with new-DB/reopen/legacy/failed-migration tests so the `ALTER TABLE`
-   runs once locally; update every order-insert path (`scripts/seed_demo.py`, test fixtures)
-   to populate the currency snapshot; extend `src/payments.py` to own the order-snapshot
-   ledger helpers (create/ensure + shared guarded transition) while keeping existing #281
-   APIs/tests compatible; read fallback `COALESCE(orders.currency, bars.currency)` plus
-   post-deploy NULL backfill test.
+   `payment_webhook_events`, `payment_review_events` (all columns/indexes in this ADR),
+   `orders.currency` (+ `provider_expire_pending` if not already added), indexes, backfill,
+   and state machine; `LocalDatabase.apply_migrations` tracking in `schema_migrations` with
+   new-DB/reopen/legacy/failed-migration tests so the `ALTER TABLE` runs once locally; update
+   every order-insert path (`scripts/seed_demo.py`, test fixtures) to populate the currency
+   snapshot; extend `src/payments.py` to own the order-snapshot ledger helpers (create/ensure
+   + shared guarded transition) while keeping existing #281 APIs/tests compatible; read
+   fallback `COALESCE(orders.currency, bars.currency)` plus post-deploy NULL backfill test.
 2. **Provider interface + MockProvider + StripeProvider + config/kill switch + admin
    toggle** — **#282**: provider seam (including signature verification/idempotency/
    mismatch/replay helpers), config validation, `payments_enabled` toggle, and kill switch.
