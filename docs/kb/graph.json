@@ -1172,7 +1172,7 @@
     {
       "id": "decision:0016-throughput-levers",
       "type": "decision",
-      "label": "Throughput: WIP 5 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, flash review/alignment, daily Scout/UX",
+      "label": "Throughput: WIP 8 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, flash review/alignment, daily Scout/UX",
       "status": "accepted",
       "doc": "docs/kb/decisions/0016-throughput-levers.md"
     },
