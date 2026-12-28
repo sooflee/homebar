@@ -1179,3 +1179,10 @@ def test_price_reentry_rolls_back_when_menu_changes_before_batch(
         {"id": "drink-2", "price_cents": 900},
     ]
     assert _audit_rows(db, bar_id) == []
+
+
+def test_currency_allowlist_matches_checkout_allowlist() -> None:
+    import checkout
+    import payments
+
+    assert set(checkout.SUPPORTED_CURRENCIES) == set(payments.CURRENCY_EXPONENTS)

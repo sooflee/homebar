@@ -21,7 +21,9 @@ import payments
 from db import Database
 from error_store import allow_checkout_write, client_ip
 
-SUPPORTED_CURRENCIES = frozenset(payments.CURRENCY_EXPONENTS)
+SUPPORTED_CURRENCIES = frozenset(
+    {"JPY", "KRW", "USD", "EUR", "GBP", "CAD", "AUD", "NZD"}
+)
 CHECKOUT_LEASE_SECONDS = 60
 CHECKOUT_SESSION_TTL_SECONDS = 30 * 60
 ACTIVE_SESSION_STATUSES = ("creating", "open", "processing")
