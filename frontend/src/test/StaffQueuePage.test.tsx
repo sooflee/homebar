@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import StaffQueuePage from '../pages/StaffQueuePage'
@@ -1977,5 +1977,117 @@ describe('StaffQueuePage money modes', () => {
     expect(document.querySelector('.walkup-total')?.textContent).toBe('Total: ¥0')
     fireEvent.change(screen.getByLabelText('Quantity for Sake'), { target: { value: '2' } })
     expect(document.querySelector('.walkup-total')?.textContent).toBe('Total: ¥1,000')
+  })
+})
+
+describe('StaffQueuePage payment fields and checkout link', () => {
+  it('renders payment status/state and creates a walk-up checkout link with QR', async () => {
+    const me = {
+      ...mePayload,
+      bar: { ...mePayload.bar, currency: 'JPY', payments_enabled: true },
+    }
+    const unpaidOrder = createOrder({
+      id: 'order-unpaid',
+      guest_name: 'Walk-up Pay Guest',
+      payment_status: 'unpaid',
+      total_cents: 1500,
+      currency: 'JPY',
+      price_exponent_mode: 'minor_units',
+      table_label: '4',
+      payment_state: null,
+      checkout_url: null,
+    })
+    const processingOrder = createOrder({
+      id: 'order-processing',
+      guest_name: 'Processing Guest',
+      payment_status: 'unpaid',
+      total_cents: 900,
+      payment_state: 'processing',
+    })
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(me)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [unpaidOrder, processingOrder] })
+      }
+      if (url === '/api/staff/orders/order-unpaid/checkout-session' && method === 'POST') {
+        return jsonResponse({
+          payment_session_id: 'session-1',
+          provider: 'stub',
+          checkout_url: 'https://checkout.example/session-1',
+          expires_at: '2099-01-01T00:00:00Z',
+          amount_cents: 1500,
+          currency: 'JPY',
+        })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const card = (await screen.findByText('Walk-up Pay Guest')).closest('li')
+    expect(card?.textContent).toContain('Payment: Unpaid')
+    expect(card?.textContent).toContain('Table 4')
+    expect(card?.querySelector('.queue-total')?.textContent).toContain('¥1,500')
+    const processingCard = screen.getByText('Processing Guest').closest('li')
+    expect(processingCard?.textContent).toContain('Payment state: Processing')
+    expect(
+      within(processingCard as HTMLElement).queryByRole('button', {
+        name: 'Create checkout link',
+      }),
+    ).toBeNull()
+
+    fireEvent.click(
+      within(card as HTMLElement).getByRole('button', { name: 'Create checkout link' }),
+    )
+    const link = await within(card as HTMLElement).findByRole('link', {
+      name: 'Open checkout link',
+    })
+    expect(link.getAttribute('href')).toBe('https://checkout.example/session-1')
+    expect(
+      within(card as HTMLElement).getByRole('img', { name: 'Checkout link QR code' }),
+    ).toBeTruthy()
+    expect(card?.textContent).toContain('Payment state: Open')
+    expect(
+      within(card as HTMLElement).queryByRole('button', { name: 'Create checkout link' }),
+    ).toBeNull()
+    expect(
+      calls.some(
+        (call) =>
+          call.method === 'POST' &&
+          call.url === '/api/staff/orders/order-unpaid/checkout-session',
+      ),
+    ).toBe(true)
+  })
+
+  it('explains when a checkout link is still being created', async () => {
+    const me = {
+      ...mePayload,
+      bar: { ...mePayload.bar, payments_enabled: true },
+    }
+    const unpaidOrder = createOrder({
+      id: 'order-unpaid',
+      guest_name: 'Creating Guest',
+      payment_status: 'unpaid',
+      payment_state: 'creating',
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(me)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [unpaidOrder] })
+      }
+      if (url === '/api/staff/orders/order-unpaid/checkout-session' && method === 'POST') {
+        return jsonResponse({ detail: 'Checkout session is being created' }, 202)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const card = (await screen.findByText('Creating Guest')).closest('li')
+    fireEvent.click(
+      within(card as HTMLElement).getByRole('button', { name: 'Create checkout link' }),
+    )
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Checkout session is being created',
+    )
   })
 })

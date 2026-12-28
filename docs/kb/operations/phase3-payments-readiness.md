@@ -32,6 +32,41 @@ process real charges. This runbook is the single human-followable checklist for 
 #288's done-when gates into evidence, rolling back via the kill switch, and recording the
 Phase 3 exit review.
 
+## Admin payments ops digest
+
+The admin Payments screen (`/admin/payments`, linked from the `/admin` dashboard) is the
+owner-facing surface for payment operations; it renders only bounded, server-whitelisted
+fields and never shows guest details, guest tokens, or provider secrets.
+
+- **Payment settings:** shows `payments_enabled`, whether the provider is configured
+  (`payments_configured`), the current `currency`, persisted `price_exponent_mode`, and
+  `price_reentry_pending`. Warnings flag unsupported currencies, zero-decimal legacy
+  menus, pending price re-entry, and an unconfigured provider. Enable/disable calls
+  `PATCH /api/admin/bar` with `{payments_enabled}` only (never a bare mode flag) and
+  surfaces server 409/422 `detail` messages inline.
+- **Price re-entry:** when required (pending flag or zero-decimal bar still on
+  `legacy_100`) or requested via **Re-enter menu prices**, the form lists every menu item
+  with explicit minor-unit inputs parsed by the shared `{mode}` money helper. Submitting
+  sends the full manifest with the current `base_menu_version` and `base_menu_digest` to
+  `POST /api/admin/bar/price-reentry`. A stale version/digest conflict reloads the bar and
+  menu and requires the admin to review and confirm again; the mode only flips to
+  `minor_units` when the server accepts the full manifest.
+- **Payment reviews:** the queue lists `GET /api/admin/payment-reviews` filtered by
+  `open` / `resolved` / `ignored` (or all), showing source, reason, order/session ids, and
+  bounded detail. Open rows can be **Resolve**d or **Ignore**d via
+  `PATCH /api/admin/payment-reviews/{id}`; a cross-bar/404 response shows an inline error
+  and reloads the queue. Empty states explain when no reviews match. Open reviews are the
+  admin/ops digest for captured-money and stuck-session alerts so those outcomes are never
+  log-only; check `GET /api/admin/payment-reviews?status=open` during operations checks.
+- **Staff queue payment fields:** staff queue cards render each order's snapshotted
+  `currency`, `price_exponent_mode`, `payment_status`, `payment_state`, and table label,
+  and unpaid walk-up orders can create/reuse a hosted Checkout link
+  (`POST /api/staff/orders/{id}/checkout-session`) shown with a QR code; admin order history
+  renders the same payment state and checkout link when present.
+- **Validation:** component/unit tests in `frontend/src/test/AdminPaymentsPage.test.tsx`
+  (mode parsing and 409/422/404 error states) and mobile Playwright coverage with
+  screenshots in `frontend/e2e/admin-payments.spec.ts`.
+
 ## Dependency gate
 
 Every dependency must be closed (merged and verified) before go-live gates can be signed:

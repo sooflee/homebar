@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
-import { formatMoney, normalizeMoneyMode, paymentStatusLabel } from '../money'
+import PayLink from '../PayLink'
+import {
+  formatMoney,
+  normalizeMoneyMode,
+  paymentStateLabel,
+  paymentStatusLabel,
+} from '../money'
 import type { MoneyMode } from '../money'
 import { usePageTitle } from '../usePageTitle'
 import './AdminOrdersPage.css'
@@ -27,6 +33,9 @@ type Order = {
   price_exponent_mode?: MoneyMode | null
   table_id?: string | null
   table_label?: string | null
+  payment_state?: string | null
+  checkout_url?: string | null
+  expires_at?: string | null
   note: string
   created_at: string
   updated_at: string
@@ -431,6 +440,18 @@ export default function AdminOrdersPage() {
                     </ul>
                     {order.table_label && (
                       <p className="order-table">Table {order.table_label}</p>
+                    )}
+                    {order.payment_state && (
+                      <p className="order-payment-state">
+                        {paymentStateLabel(order.payment_state)}
+                      </p>
+                    )}
+                    {order.checkout_url && (
+                      <PayLink
+                        url={order.checkout_url}
+                        expiresAt={order.expires_at}
+                        showQr={false}
+                      />
                     )}
                     {order.note !== '' && <p className="order-note">Note: {order.note}</p>}
                     <dl className="order-times">

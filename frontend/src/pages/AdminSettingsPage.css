@@ -112,7 +112,8 @@
   font-size: 0.85rem;
 }
 
-.settings-form .slug-change-warning {
+.settings-form .slug-change-warning,
+.settings-form .currency-change-warning {
   margin: 0;
   padding: 0.55rem 0.7rem;
   border-radius: 0.5rem;
@@ -120,6 +121,14 @@
   color: #6b4c0a;
   font-size: 0.9rem;
   overflow-wrap: anywhere;
+}
+
+.settings-form .currency-change-warning a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .settings-form input {

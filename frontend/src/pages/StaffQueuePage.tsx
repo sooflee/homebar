@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { usePageTitle } from '../usePageTitle'
+import PayLink from '../PayLink'
 import FeedbackForm from '../FeedbackForm'
-import { formatMoney, formatMoneyAmount, normalizeMoneyMode } from '../money'
+import {
+  formatMoney,
+  formatMoneyAmount,
+  normalizeMoneyMode,
+  paymentStateLabel,
+  paymentStatusLabel,
+} from '../money'
 import type { MoneyMode } from '../money'
 import './StaffQueuePage.css'
 
@@ -11,6 +18,7 @@ type Bar = {
   slug: string
   name: string
   currency: string
+  payments_enabled?: boolean
   price_exponent_mode?: MoneyMode | null
 }
 
@@ -31,6 +39,10 @@ type Order = {
   total_cents: number
   currency?: string | null
   price_exponent_mode?: MoneyMode | null
+  table_label?: string | null
+  payment_state?: string | null
+  checkout_url?: string | null
+  expires_at?: string | null
   note: string
   created_at: string
   updated_at: string
@@ -51,6 +63,7 @@ type QueueState =
       barName: string
       currency: string
       priceExponentMode: MoneyMode
+      paymentsEnabled: boolean
       role: string
       orders: Order[]
     }
@@ -587,6 +600,7 @@ export default function StaffQueuePage() {
           barName: me.bar.name,
           currency: me.bar.currency,
           priceExponentMode: normalizeMoneyMode(me.bar.price_exponent_mode),
+          paymentsEnabled: Boolean(me.bar.payments_enabled),
           role: me.role ?? 'bartender',
           orders: data.orders,
         })
@@ -718,6 +732,76 @@ export default function StaffQueuePage() {
       if (aliveRef.current) {
         setActionError('Could not update order')
       }
+    } finally {
+      setBusy(orderId, false)
+    }
+  }
+
+  async function createCheckoutLink(orderId: string) {
+    if (busyRef.current.has(orderId)) return
+    setActionError(null)
+    setBusy(orderId, true)
+    try {
+      const res = await fetch(
+        `/api/staff/orders/${encodeURIComponent(orderId)}/checkout-session`,
+        { method: 'POST' },
+      )
+      if (!aliveRef.current) return
+      if (res.status === 401) {
+        handleUnauthorized()
+        return
+      }
+      if (res.status === 202) {
+        let detail = ''
+        try {
+          const body = (await res.json()) as { detail?: unknown }
+          if (typeof body.detail === 'string') detail = body.detail
+        } catch {
+          // Non-JSON body falls back to the generic creating message.
+        }
+        setActionError(detail || 'Checkout link is being created — try again shortly.')
+        return
+      }
+      if (!res.ok) {
+        let detail = ''
+        try {
+          const body = (await res.json()) as { detail?: unknown }
+          if (typeof body.detail === 'string') detail = body.detail
+        } catch {
+          // Non-JSON error body falls back to the generic message.
+        }
+        setActionError(detail || 'Could not create checkout link')
+        if (res.status === 409) {
+          await refreshRef.current()
+        }
+        return
+      }
+      const session = (await res.json()) as {
+        checkout_url?: string | null
+        expires_at?: string | null
+      }
+      const checkoutUrl = session.checkout_url
+      if (!aliveRef.current) return
+      if (checkoutUrl) {
+        setState((current) => {
+          if (current.kind !== 'ready') return current
+          return {
+            ...current,
+            orders: current.orders.map((order) =>
+              order.id === orderId
+                ? {
+                    ...order,
+                    checkout_url: checkoutUrl,
+                    expires_at: session.expires_at ?? null,
+                    payment_state: 'open',
+                  }
+                : order,
+            ),
+          }
+        })
+      }
+    } catch {
+      if (aliveRef.current) setActionError('Could not create checkout link')
     } finally {
       setBusy(orderId, false)
     }
@@ -904,9 +988,32 @@ export default function StaffQueuePage() {
                   </ul>
                 )}
                 {order.note && <p className="queue-note">Note: {order.note}</p>}
+                {order.table_label && (
+                  <p className="queue-table">Table {order.table_label}</p>
+                )}
                 <p className="queue-total">
                   Total: {formatMoney(order.total_cents, orderCurrency, { mode: orderMode })}
                 </p>
+                <p className="queue-payment">{paymentStatusLabel(order.payment_status)}</p>
+                {order.payment_state && (
+                  <p className="queue-payment-state">
+                    {paymentStateLabel(order.payment_state)}
+                  </p>
+                )}
+                {order.checkout_url ? (
+                  <PayLink url={order.checkout_url} expiresAt={order.expires_at} />
+                ) : order.payment_status === 'unpaid' &&
+                  state.paymentsEnabled &&
+                  order.payment_state !== 'processing' ? (
+                  <button
+                    type="button"
+                    className="queue-checkout-button"
+                    disabled={busy}
+                    onClick={() => void createCheckoutLink(order.id)}
+                  >
+                    Create checkout link
+                  </button>
+                ) : null}
                 {actions.length > 0 && (
                   <div className="queue-actions">
                     {actions.map((action) => (

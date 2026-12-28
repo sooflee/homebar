@@ -284,6 +284,12 @@
   font-size: 0.9rem;
 }
 
+.order-body .order-payment-state {
+  margin: 0.5rem 0 0.75rem;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
 .order-times {
   display: flex;
   flex-direction: column;

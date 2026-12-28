@@ -271,6 +271,42 @@
   font-variant-numeric: tabular-nums;
 }
 
+.queue-table {
+  margin: 0;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.queue-payment,
+.queue-payment-state {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.queue-checkout-button {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--accent);
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.queue-checkout-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.queue-checkout-button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .queue-actions {
   display: flex;
   flex-wrap: wrap;

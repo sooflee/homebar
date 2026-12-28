@@ -442,3 +442,39 @@ describe('AdminOrdersPage table display', () => {
     expect(screen.queryByText(/^Table /)).toBeNull()
   })
 })
+
+describe('AdminOrdersPage payment state and checkout link', () => {
+  it('renders payment session state and checkout link when present', async () => {
+    const order = createOrder({
+      id: 'order-unpaid',
+      guest_name: 'Unpaid Guest',
+      payment_status: 'unpaid',
+      payment_state: 'open',
+      checkout_url: 'https://checkout.example/session',
+      expires_at: '2099-01-01T00:00:00Z',
+    })
+    installFetch(() => ordersResponse([order], 1))
+    renderPage()
+
+    await screen.findByText('Unpaid Guest')
+    const row = screen.getByText('Unpaid Guest').closest('li')
+    expect(row?.textContent).toContain('Payment: Unpaid')
+    expect(row?.textContent).toContain('Payment state: Open')
+    const link = screen.getByRole('link', { name: 'Open checkout link' })
+    expect(link.getAttribute('href')).toBe('https://checkout.example/session')
+  })
+
+  it('omits payment session fields and checkout link for legacy orders', async () => {
+    installFetch(() =>
+      ordersResponse(
+        [createOrder({ payment_state: null, checkout_url: null, expires_at: null })],
+        1,
+      ),
+    )
+    renderPage()
+
+    await screen.findByText('Recent Guest')
+    expect(screen.queryByText(/Payment state:/)).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Open checkout link' })).toBeNull()
+  })
+})
