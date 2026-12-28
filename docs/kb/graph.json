@@ -1819,6 +1819,13 @@
       "url": "https://github.com/sooflee/opentap/issues/333"
     },
     {
+      "id": "issue:331",
+      "type": "issue",
+      "label": "Extend provider seam for Stripe, kill switch, and reconcile/expire helpers (ADR 0025 slice 2)",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/331"
+    },
+    {
       "id": "issue:338",
       "type": "issue",
       "label": "Admin price-reentry endpoint and currency-exponent guards (ADR 0025 slice 7)",
@@ -4188,6 +4195,26 @@
       "from": "issue:333",
       "to": "goal:staff-operations",
       "rel": "serves"
+    },
+    {
+      "from": "issue:331",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:331",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:331",
+      "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:payments-config",
+      "to": "issue:331",
+      "rel": "tracked_by"
     },
     {
       "from": "issue:338",
