@@ -68,12 +68,20 @@ class ProviderError(RuntimeError):
         self,
         message: str = "Payment provider error",
         *,
-        retryable: bool = True,
+        retryable: bool | None = None,
         status_code: int | None = None,
+        code: str = "",
     ) -> None:
         super().__init__(message)
-        self.retryable = retryable
         self.status_code = status_code
+        self.code = _bounded_code(code or (f"http_{status_code}" if status_code else "error"))
+        if retryable is None:
+            retryable = (
+                status_code is None
+                or status_code in (408, 409, 425, 429)
+                or status_code >= 500
+            )
+        self.retryable = retryable
 
 
 class StripeWebhookError(ValueError):
@@ -260,27 +268,7 @@ class PaymentConfigError(RuntimeError):
     """Invalid payment configuration; callers fail closed."""
 
 
-class PaymentProviderError(RuntimeError):
-    """Sanitized provider failure (never includes secrets or raw responses)."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        status_code: int | None = None,
-        code: str = "",
-        retryable: bool | None = None,
-    ) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = _bounded_code(code or (f"http_{status_code}" if status_code else "error"))
-        if retryable is None:
-            retryable = (
-                status_code is None
-                or status_code in (408, 409, 425, 429)
-                or status_code >= 500
-            )
-        self.retryable = retryable
+PaymentProviderError = ProviderError
 
 
 StripeTransport = Callable[[str, str, dict[str, str], bytes | None], tuple[int, bytes]]
