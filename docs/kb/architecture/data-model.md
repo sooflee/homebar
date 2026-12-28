@@ -48,8 +48,11 @@ does **not** yet migrate:
 - `payment_review_events` — canonical admin work queue for needs-review outcomes: `id`,
   `bar_id` (CASCADE), `order_id`/`payment_session_id` (SET NULL), `source`
   (`webhook|reconcile|comp_void|expire`), `reason`, `provider_event_id`, bounded `detail`,
-  `resolution_status` (`open|resolved|ignored`), timestamps; partial unique open-row dedupe
-  index and bar/status/created index. Queried/resolved via bar-scoped admin
+  `resolution_status` (`open|resolved|ignored`), timestamps; non-partial unique provider-
+  event dedupe index `(bar_id, source, reason, provider_event_id)` and non-partial internal
+  dedupe index on `(bar_id, source, reason, order_id, payment_session_id)` for rows with
+  `provider_event_id IS NULL` (dedupe across resolutions so replay does not reopen alerts),
+  plus the bar/status/created index. Queried/resolved via bar-scoped admin
   `GET/PATCH /api/admin/payment-reviews` and surfaced in admin UI/ops digest.
 - Existing `payments` (`unpaid|paid|comped|void`) and `payment_events` (status transition
   log) are updated in the same atomic webhook/comp-void batch when a `payments` row exists;

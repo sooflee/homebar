@@ -80,14 +80,14 @@ migrations are additive and keep their contracts/backward compatibility:
     `payment_sessions` insert using the deterministic ledger key `order:{order_id}`, and
     reuses it on later attempts. Orders with `payment_status='not_required'` (payments
     disabled) keep no ledger row.
-  - Shipped #281 provides only `create_payment` and `transition_payment`. Follow-up slices
-    extend `transition_payment`/add a shared guarded webhook transition helper, and slice 6
-    adds a **new** `record_order_payment_action` helper for staff comp/void (it does not
-    exist on `main` yet). Each helper performs the `payments` update + `payment_events`
-    insert inside the same atomic batch as `payment_sessions`/`orders` changes, with the
-    marker/change-count guards below; routes and webhook code call these helpers instead of
-    writing `payments`/`payment_events` SQL directly. Existing #281 APIs/tests stay
-    compatible.
+  - Shipped helpers are #281 `create_payment`/`transition_payment` and #286
+    `record_order_payment_action`. Follow-up slices extend `transition_payment` (webhook/
+    settlement guarded helper) and extend the shipped `record_order_payment_action` for the
+    added void/session/review behavior. Each helper performs the `payments` update +
+    `payment_events` insert inside the same atomic batch as `payment_sessions`/`orders`
+    changes, with the marker/change-count guards below; routes and webhook code call these
+    helpers instead of writing `payments`/`payment_events` SQL directly. Existing
+    #281/#286 APIs/tests stay compatible.
   - Tests cover ledger creation using the order currency snapshot after a bar currency edit,
     ledger sync on webhook settlement and staff comp/void, and no ledger row for
     `not_required`/payments-disabled orders.
@@ -150,6 +150,22 @@ parallel settings:
 - The admin toggle/kill-switch and currency-reentry changes in this ADR are extensions of
   the shipped #282 endpoint, not a second toggle implementation.
 
+## Reconciliation with shipped #286 comp/void
+
+Issue #286 is also shipped on `main`: `POST /api/staff/orders/{order_id}/payment`
+(`{action: "comp"|"void", reason?}`) and `record_order_payment_action()` in
+`src/payments.py` plus `migrations/202612271800_issue-286_payment_action_events.sql`
+atomically claim a `payment_action_events` row, set `orders.payment_status`, and mirror an
+existing #281 `payments`/`payment_events` row; it is bar-scoped, accepts
+bartender/server/admin sessions, and currently does not cancel the order on void, cancel
+payment sessions, block PATCH cancel, or handle already-cancelled legacy rows. This ADR
+**extends that same endpoint and helper** (no new `/comp` or `/void` routes, no parallel
+audit table): follow-up work keeps the request/response shape, roles, bar-scoping, and
+atomic claim/audit/ledger semantics, and adds void order cancellation + `order_events`,
+active `payment_sessions` cancellation/provider expiry, the PATCH cancel → payment endpoint
+redirect, legacy cancelled-unpaid recovery, and `payment_review_events` mirroring. Existing
+#286 tests stay valid and new tests cover the added guards/races.
+
 ## Proposed schema
 
 Proposed and **not migrated in this ticket** — a follow-up implementation spec adds an
@@ -207,6 +223,7 @@ CREATE TABLE IF NOT EXISTS payment_webhook_events (
   review_reason TEXT CHECK (review_reason IS NULL OR review_reason IN
     ('metadata_mismatch', 'amount_currency_mismatch', 'settlement_race', 'late_settlement',
      'expire_failure', 'provider_ambiguity', 'ledger_conflict')),
+  CHECK (base_outcome != 'needs_review' OR review_reason IS NOT NULL),
   transition_applied INTEGER NOT NULL DEFAULT 0 CHECK (transition_applied IN (0, 1)),
   outcome TEXT NOT NULL CHECK (outcome IN
     ('received', 'processed', 'ignored', 'needs_review')), -- received = pending outcome finalize
@@ -549,12 +566,19 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      the batch also correctly falls back to needs_review); non-settlement transitions and
      matched no-ops → `ignored` (only marker `transition_applied = 1` upgrades an event to
      `processed`, so a processing event that did apply still replays as processed even if a
-     later success supersedes it). Also compute and persist `review_reason` (NULL unless
-     `base_outcome='needs_review'`) in the same insert from stored event/validation flags:
-     metadata mismatch → `metadata_mismatch`, amount/currency mismatch →
-     `amount_currency_mismatch`, conflicting ledger → `ledger_conflict`, lost race/terminal
-     settlement → `late_settlement` (comp/void race uses `settlement_race`); replay reads
-     this stored field, never recomputing from later state. `INSERT INTO payment_webhook_events
+     later success supersedes it). Also compute and persist `review_reason` in the same
+     insert so every `base_outcome='needs_review'` row has a deterministic non-null reason
+     (constraint above): metadata mismatch → `metadata_mismatch`; amount/currency mismatch →
+     `amount_currency_mismatch`; conflicting #281 ledger → `ledger_conflict`; any other
+     settlement success (valid settlement OR possible lost race/comp-void race) gets the
+     fallback `late_settlement`. If that settlement's marker succeeds (`transition_applied
+     = 1`) the final outcome is `processed` and no mirror is inserted; if the marker stays 0
+     (lost race/comp-void/terminal) replay/finalize uses `late_settlement` and mirrors it.
+     Duplicate already `succeeded`+`paid` with matching metadata/amount/ledger has
+     `base_outcome='ignored'` and `review_reason=NULL`; non-settlement rows are
+     `ignored`/reason NULL. Replay reads this stored field and never recomputes it from
+     later state. The comp/void endpoint's own race mirror uses source `comp_void` reason
+     `settlement_race` per its section. `INSERT INTO payment_webhook_events
      (..., provider_event_id, event_type, payment_status, base_outcome, review_reason,
      transition_applied=0, outcome='received')
      ... ON CONFLICT(provider_event_id) DO NOTHING` (never `INSERT OR IGNORE`, which would
@@ -649,9 +673,12 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
      `UPDATE payment_webhook_events SET outcome = ? WHERE id = ? AND outcome = 'received'`
      plus, when the outcome is `needs_review`, `INSERT INTO payment_review_events (...) ...
      ON CONFLICT DO NOTHING` (for webhook needs_review rows with source `webhook`), using
-     the stored `payment_webhook_events.review_reason` as the mirror `reason` (never
-     recomputed from current state, so replay dedupe is stable across crashes/races). Tests
-     cover crash replay for each review_reason. A crash before this batch leaves `received`,
+     the stored non-null `payment_webhook_events.review_reason` as the mirror `reason`
+     (never recomputed from current state, so replay dedupe is stable across crashes/races;
+     final needs_review rows always have non-null reason, valid processed settlements never
+     insert a mirror). Tests cover crash-after-insert/lost-race replay for each
+     review_reason, a concurrent comp/void race, and a valid settlement finalizing
+     `processed` with no mirror. A crash before this batch leaves `received`,
      which the next Stripe retry finalizes + mirrors atomically from
      `transition_applied`/`base_outcome` as above — never a second mutation or wrong final
      outcome; a crash after it cannot lose the mirror because both statements share the
@@ -704,11 +731,14 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     codes (`BHD`, `IQD`, `JOD`, `KWD`, `LYD`, `OMR`, `TND`), Stripe minor-unit edge cases
     (`MGA`, `MRU`, `ISK`), zero-decimal codes outside the allowlist, and unknown codes.
   - `PATCH /api/admin/bar` rejects changing `currency` while `payments_enabled = 1` unless
-    the new code is in this table; enabling payments also rejects bars with unsupported
-    currency (422). Admin can change currency while payments are disabled, but a change
-    **between exponent groups** (zero-decimal ↔ two-decimal, e.g. JPY ↔ USD) resets
-    `price_exponent_mode` to `legacy_100`/requires re-entry and enabling is blocked (409)
-    because existing stored integer prices are still minor units of the old currency.
+    the new code is in this table, and **always rejects any change between exponent groups
+    (zero-decimal ↔ two-decimal, e.g. JPY ↔ USD) while `payments_enabled = 1` with 409**
+    even if the new code is supported (existing integer prices would otherwise be charged
+    at the wrong exponent); enabling payments rejects bars with unsupported currency (422).
+    Admin can change currency while payments are disabled, but a cross-exponent change
+    resets `price_exponent_mode` to `legacy_100`/requires the full-menu price re-entry
+    below, and enabling remains blocked (409) until that re-entry completes. Tests cover
+    enabled USD↔JPY edits rejected 409 and disable → re-entry → re-enable.
   - **Enforced price re-entry endpoint:** `PATCH /api/admin/bar` cannot flip
     `price_exponent_mode` with a bare boolean flag. Instead admin-only bar-scoped
     `POST /api/admin/bar/price-reentry` accepts `{currency, prices: [{drink_id,
@@ -845,8 +875,8 @@ Exact names (only documented here; this ticket adds none):
 
 ## Staff comp/void rules
 
-- Future endpoints: `POST /api/staff/orders/{order_id}/comp` and
-  `POST /api/staff/orders/{order_id}/void`; both require `payment_status = 'unpaid'`
+- Extend the shipped #286 endpoint `POST /api/staff/orders/{order_id}/payment`
+  (`{action: "comp"|"void", reason?}`); both actions require `payment_status = 'unpaid'`
   (otherwise 409). Run **one** guarded `batch_changes` call: (a) claim insert
   `INSERT INTO payment_action_events (id = fresh action_event_id, ...) SELECT ... WHERE
   EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'
@@ -1037,10 +1067,12 @@ building if its current slice is narrower than this ADR:
    `payment_review_events` mirroring, and the admin-only bar-scoped
    `GET/PATCH /api/admin/payment-reviews` endpoints (`_require_admin`) with replay-after-
    resolution tests.
-6. **Staff comp/void endpoints + queue UI** — **#286**: roles, audit events, provider
-   session cancel/expire (including in-flight creating race), paid-order 409 (zero-total
-   exempt), PATCH cancel → `/void` reconciliation, shared ledger sync helper, plus staff UI
-   controls.
+6. **Staff comp/void extensions + queue UI** — **#286**: extend the shipped
+   `POST /api/staff/orders/{order_id}/payment` endpoint and `record_order_payment_action`
+   helper (roles/audit/ledger sync already shipped) with void order cancellation/audit,
+   provider session cancel/expire (including in-flight creating race), paid-order 409
+   (zero-total exempt), PATCH cancel → payment endpoint reconciliation, legacy
+   cancelled-unpaid recovery, event-backed review mirroring, plus staff UI controls.
 7. **Admin payments settings + payment-review UI + rollout/exit** — **#284** (walk-up
    checkout link/QR and pay UI surfaces, admin payment-review list/resolve/ignore UI) and
    **#288** (owner Stripe test-mode validation, secrets, kill-switch rehearsal, payment-
