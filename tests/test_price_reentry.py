@@ -1028,9 +1028,11 @@ def test_patch_bar_does_not_clobber_concurrent_reentry_state(db: LocalDatabase) 
     with TestClient(app) as client:
         signup, token = _signup(client)
         bar_id = signup["bar"]["id"]
+        # Start on a different currency than the concurrent re-entry target so a stale
+        # write-back would visibly clobber USD over the completed JPY re-entry.
         asyncio.run(
             db.execute(
-                "UPDATE bars SET currency = 'JPY', price_exponent_mode = 'legacy_100', "
+                "UPDATE bars SET currency = 'USD', price_exponent_mode = 'legacy_100', "
                 "price_reentry_pending = 1 WHERE id = ?",
                 (bar_id,),
             )
@@ -1038,13 +1040,73 @@ def test_patch_bar_does_not_clobber_concurrent_reentry_state(db: LocalDatabase) 
         app.state.db = _RacingReentryBarDatabase(db, bar_id)
         response = _patch_bar(client, token, {"tagline": "After re-entry"})
     assert response.status_code == 200
-    assert response.json()["tagline"] == "After re-entry"
+    body = response.json()
+    assert body["tagline"] == "After re-entry"
+    assert body["currency"] == "JPY"
+    assert body["price_exponent_mode"] == "minor_units"
+    assert body["price_reentry_pending"] == 0
+    assert body["price_reentry_at"] == NOW
     row = _bar_row(db, bar_id)
     assert row["tagline"] == "After re-entry"
     assert row["currency"] == "JPY"
     assert row["price_exponent_mode"] == "minor_units"
     assert row["price_reentry_pending"] == 0
     assert row["price_reentry_at"] == NOW
+
+
+class _ConcurrentBarChangeDatabase:
+    """Inject a concurrent currency/pending change right before PATCH's UPDATE."""
+
+    def __init__(self, inner: LocalDatabase, bar_id: str) -> None:
+        self._inner = inner
+        self._bar_id = bar_id
+        self._injected = False
+
+    async def fetch_all(self, sql, params=()):
+        return await self._inner.fetch_all(sql, params)
+
+    async def fetch_one(self, sql, params=()):
+        return await self._inner.fetch_one(sql, params)
+
+    async def execute(self, sql, params=()):
+        if not self._injected and sql.startswith("UPDATE bars SET"):
+            self._injected = True
+            await self._inner.execute(
+                "UPDATE bars SET currency = 'JPY', price_exponent_mode = 'legacy_100', "
+                "price_reentry_pending = 1 WHERE id = ?",
+                (self._bar_id,),
+            )
+        return await self._inner.execute(sql, params)
+
+    async def execute_many(self, statements):
+        return await self._inner.execute_many(statements)
+
+    async def batch(self, statements):
+        return await self._inner.batch(statements)
+
+
+def test_patch_bar_returns_409_when_guarded_state_changed_concurrently(
+    db: LocalDatabase,
+) -> None:
+    app = create_app()
+    app.state.db = db
+    with TestClient(app) as client:
+        signup, token = _signup(client)
+        bar_id = signup["bar"]["id"]
+        before = _bar_row(db, bar_id)
+        app.state.db = _ConcurrentBarChangeDatabase(db, bar_id)
+        response = _patch_bar(
+            client, token, {"tagline": "Should not write", "currency": "GBP"}
+        )
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Bar was modified concurrently; refresh and retry"
+    }
+    row = _bar_row(db, bar_id)
+    assert row["tagline"] == before["tagline"]
+    assert row["currency"] == "JPY"
+    assert row["price_reentry_pending"] == 1
+    assert row["price_exponent_mode"] == "legacy_100"
 
 
 class _RacingMenuDatabase:
