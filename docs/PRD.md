@@ -116,7 +116,8 @@ review UI + ops digest.
   when payment settles (`payment_status=paid` or async success; delayed methods stay
   `processing`/`unpaid`). Staff may comp or void an `unpaid` order (any active staff session
   or admin; audit event recorded; the existing cancel path rejects unpaid orders with 409
-  pointing to void; comp/void also cancel active payments and expire open provider sessions),
+  pointing to void; comp/void also cancels active local `payment_sessions` rows, while
+  expiring the provider Checkout Session remains part of #337),
   zero-total paid orders may still be cancelled normally, and acceptance rejects only orders
   whose stored status is `unpaid` (`paid`, `comped`, and legacy `not_required` remain
   acceptable regardless of the current bar flag). Currency support is an explicit
