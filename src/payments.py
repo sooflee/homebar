@@ -1263,6 +1263,58 @@ async def create_payment(
     return payment
 
 
+async def _mirror_comp_void_settlement_race(
+    db: Database,
+    bar_id: str,
+    order_id: str,
+    *,
+    action: str,
+    now: str,
+) -> bool:
+    """Record a lost comp/void race when a settlement won; idempotent per order/session."""
+    order = await db.fetch_one(
+        "SELECT status, payment_status, total_cents FROM orders "
+        "WHERE id = ? AND bar_id = ?",
+        (order_id, bar_id),
+    )
+    if order is None or order["total_cents"] <= 0:
+        # Zero-total orders can be lazily normalized to paid without any money moving;
+        # that is never a settlement race worth a money-review alert.
+        return False
+    existing_action = await db.fetch_one(
+        "SELECT id FROM payment_action_events WHERE order_id = ? AND bar_id = ? LIMIT 1",
+        (order_id, bar_id),
+    )
+    if existing_action is not None:
+        return False
+    ledger = await db.fetch_one(
+        "SELECT status FROM payments WHERE order_id = ? AND bar_id = ?",
+        (order_id, bar_id),
+    )
+    session = await db.fetch_one(
+        "SELECT id FROM payment_sessions WHERE order_id = ? AND bar_id = ? "
+        "AND status = 'succeeded' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        (order_id, bar_id),
+    )
+    settled = (
+        order["payment_status"] == "paid"
+        or (ledger is not None and ledger["status"] == "paid")
+        or session is not None
+    )
+    if not settled:
+        return False
+    return await record_payment_review_event(
+        db,
+        bar_id,
+        source="comp_void",
+        reason="settlement_race",
+        order_id=order_id,
+        payment_session_id=session["id"] if session is not None else None,
+        detail=f"{action} lost race to settlement",
+        now=now,
+    )
+
+
 async def record_order_payment_action(
     db: Database,
     bar_id: str,
@@ -1275,9 +1327,11 @@ async def record_order_payment_action(
 ) -> dict[str, Any]:
     """Atomically comp/void an unpaid order and mirror any existing payment ledger row.
 
-    The audit INSERT is the guarded claim (unique event id); the order and ledger
-    updates require that exact claim row, so a concurrent transition cannot produce a
-    false audit entry. Raises 409 if the order was not unpaid or already had an action.
+    The audit INSERT is the guarded claim (unique event id); the order, session, and
+    ledger updates require that exact claim row, so a concurrent transition cannot produce
+    a false audit entry. Active payment sessions are cancelled and an open provider session
+    arms bounded expiry retries. Raises 409 if the order was not unpaid, had already had an
+    action, or lost a race (mirroring a settlement race to ``payment_review_events``).
     """
     target = PAYMENT_ACTIONS.get(action)
     source = "unpaid"
@@ -1299,8 +1353,9 @@ async def record_order_payment_action(
             "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? "
             f"AND payment_status = ?{status_guard}) "
             "AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?) "
-            "AND NOT EXISTS (SELECT 1 FROM payments WHERE order_id = ? AND bar_id = ? "
-            "AND status != ?)",
+            "AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = ? AND p.bar_id = ? "
+            "AND (p.status != ? OR EXISTS (SELECT 1 FROM payment_events pe "
+            "WHERE pe.payment_id = p.id AND pe.status = ?)))",
             (
                 event_id,
                 bar_id,
@@ -1318,6 +1373,7 @@ async def record_order_payment_action(
                 order_id,
                 bar_id,
                 source,
+                target,
             ),
         ),
         (
@@ -1372,15 +1428,38 @@ async def record_order_payment_action(
                 ),
             ]
         )
+    session_arms_expire = (
+        "status = 'open' AND provider_session_id IS NOT NULL "
+        "AND TRIM(provider_session_id) != ''"
+    )
     statements.extend(
         [
             (
-                "UPDATE payment_sessions SET status = 'cancelled', updated_at = ? "
+                "UPDATE payment_sessions SET status = 'cancelled', "
+                "provider_expire_pending = CASE WHEN "
+                f"{session_arms_expire} THEN 1 ELSE 0 END, "
+                "expire_attempts = CASE WHEN "
+                f"{session_arms_expire} THEN 0 ELSE expire_attempts END, "
+                "expire_next_attempt_at = CASE WHEN "
+                f"{session_arms_expire} THEN ? ELSE expire_next_attempt_at END, "
+                "expire_first_failed_at = CASE WHEN "
+                f"{session_arms_expire} THEN NULL ELSE expire_first_failed_at END, "
+                "expire_last_error_code = CASE WHEN "
+                f"{session_arms_expire} THEN NULL ELSE expire_last_error_code END, "
+                "updated_at = ? "
                 "WHERE order_id = ? AND bar_id = ? "
                 "AND status IN ('creating', 'open', 'processing') "
                 "AND EXISTS (SELECT 1 FROM payment_action_events WHERE id = ? "
                 "AND bar_id = ? AND order_id = ?)",
-                (timestamp, order_id, bar_id, event_id, bar_id, order_id),
+                (
+                    timestamp,
+                    timestamp,
+                    order_id,
+                    bar_id,
+                    event_id,
+                    bar_id,
+                    order_id,
+                ),
             ),
             (
                 "UPDATE payments SET status = ?, updated_at = ? "
@@ -1429,9 +1508,12 @@ async def record_order_payment_action(
         "created_at FROM payment_action_events WHERE id = ? AND bar_id = ?",
         (event_id, bar_id),
     )
-    if event is None:
-        raise HTTPException(status_code=409, detail="Invalid payment transition")
-    return event
+    if event is not None:
+        return event
+    await _mirror_comp_void_settlement_race(
+        db, bar_id, order_id, action=action, now=timestamp
+    )
+    raise HTTPException(status_code=409, detail="Invalid payment transition")
 
 
 async def transition_payment(

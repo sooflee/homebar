@@ -1730,6 +1730,13 @@
       "url": "https://github.com/sooflee/opentap/issues/335"
     },
     {
+      "id": "issue:337",
+      "type": "issue",
+      "label": "Staff comp/void extensions: void cancel, session expiry, legacy recovery, and review races (ADR 0025 slice 6)",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/337"
+    },
+    {
       "id": "decision:0024-phase-2-exit-review",
       "type": "decision",
       "label": "Phase 2 exit review",
@@ -4605,6 +4612,31 @@
       "from": "issue:350",
       "to": "goal:payments-ready",
       "rel": "serves"
+    },
+    {
+      "from": "cap:payment-actions",
+      "to": "issue:337",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:337",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:337",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:337",
+      "to": "issue:286",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:337",
+      "to": "issue:330",
+      "rel": "depends_on"
     }
   ]
 }
