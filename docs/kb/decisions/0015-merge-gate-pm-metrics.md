@@ -23,7 +23,7 @@ telemetry + a PM planner panel.
    manual dispatch evaluates each open PR: labels must include `risk:low`, `goal:aligned`,
    `agent:reviewed`; none of `needs-goal-confirmation`, `needs-revision`, `agent:needs-human`,
    `blocked:*`; state OPEN, not draft; mergeable not CONFLICTING; and all five checks
-   `api web e2e review alignment` must be `success`. If all pass it squash-merges with the
+   `api web e2e e2e-webkit review alignment` must be `success`. If all pass it squash-merges with the
    writer PAT (`AGENT_PUSH_TOKEN`) and deletes the branch (adds `automerge` label). Med/high
    risk PRs and anything with blocking labels stay for a human. Conflict case comments once
    (marker) and skips.

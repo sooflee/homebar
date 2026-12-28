@@ -66,8 +66,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('frontend/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-playwright-chromium-
+          key: ${{ runner.os }}-pw-chromium-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-pw-chromium-
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci --prefer-offline --no-audit --no-fund
@@ -97,8 +97,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-webkit-${{ hashFiles('frontend/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-playwright-webkit-
+          key: ${{ runner.os }}-pw-webkit-${{ hashFiles('frontend/package-lock.json') }}
+          restore-keys: ${{ runner.os }}-pw-webkit-
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci --prefer-offline --no-audit --no-fund
