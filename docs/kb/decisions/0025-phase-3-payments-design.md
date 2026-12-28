@@ -143,9 +143,13 @@ parallel settings:
   fails closed.
 - `payments_configured(request)` is extended to return true for a configured `stripe`
   provider as well as the existing `stub` local/test path; the admin response flag and
-  fail-closed toggle behavior are retained. Existing #282 tests/KB/config stay valid, and
-  the follow-up slice updates them for Stripe secrets/webhooks, kill switch, and currency/
-  the enforced `POST /api/admin/bar/price-reentry` handling. `payment_sessions.provider` stores `stripe` or `stub`
+  fail-closed toggle behavior are retained. Existing env/config names and KB remain the
+  baseline, but the internal provider interface changes in slices 2/4: existing
+  `PaymentProvider`/`StubPaymentProvider.create_checkout` callers and tests (including
+  `tests/test_payments.py::test_stub_provider_repr_is_secret_free_and_checkout_has_no_side_effects`,
+  which calls the old keyword args and expects a string URL) are explicitly updated to the
+  extended contract below rather than assumed unchanged; the follow-up slice also updates
+  tests/KB for Stripe secrets/webhooks, kill switch, and price re-entry. `payment_sessions.provider` stores `stripe` or `stub`
   (never `mock`).
 - The admin toggle/kill-switch and currency-reentry changes in this ADR are extensions of
   the shipped #282 endpoint, not a second toggle implementation.
@@ -200,6 +204,9 @@ CREATE TABLE IF NOT EXISTS payment_sessions (
   status TEXT NOT NULL CHECK (status IN
     ('creating', 'open', 'processing', 'succeeded', 'failed', 'expired', 'cancelled')),
   provider_expire_pending INTEGER NOT NULL DEFAULT 0 CHECK (provider_expire_pending IN (0, 1)),
+  expire_attempts INTEGER NOT NULL DEFAULT 0 CHECK (expire_attempts >= 0),
+  expire_next_attempt_at TEXT,
+  expire_last_error_code TEXT,
   idempotency_key TEXT UNIQUE,
   checkout_url TEXT,
   expires_at TEXT,
@@ -257,11 +264,27 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_review_events_internal_dedupe
 CREATE INDEX IF NOT EXISTS idx_payment_review_events_open
   ON payment_review_events(bar_id, resolution_status, created_at);
 
+CREATE TABLE IF NOT EXISTS price_reentry_events (
+  id TEXT PRIMARY KEY,
+  bar_id TEXT NOT NULL REFERENCES bars(id) ON DELETE CASCADE,
+  actor_admin_id TEXT NOT NULL,
+  from_currency TEXT NOT NULL,
+  to_currency TEXT NOT NULL,
+  base_menu_version INTEGER NOT NULL,
+  new_menu_version INTEGER NOT NULL,
+  price_count INTEGER NOT NULL CHECK (price_count >= 0),
+  price_digest TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_price_reentry_events_bar
+  ON price_reentry_events(bar_id, created_at);
+
 -- Proposed snapshots (from bars at order creation).
 -- Run exactly once via tracked migrations (see note above), then backfill existing rows.
 ALTER TABLE bars ADD COLUMN price_exponent_mode TEXT NOT NULL DEFAULT 'legacy_100'
   CHECK (price_exponent_mode IN ('legacy_100', 'minor_units'));
 ALTER TABLE bars ADD COLUMN price_reentry_at TEXT;
+ALTER TABLE bars ADD COLUMN menu_version INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN currency TEXT;
 ALTER TABLE orders ADD COLUMN price_exponent_mode TEXT;
 UPDATE orders SET currency = (SELECT b.currency FROM bars b WHERE b.id = orders.bar_id)
@@ -310,8 +333,9 @@ Notes:
 - Existing #281 `payments`/`payment_events` stay in place; the additive migration objects
   are the `payment_sessions`, `payment_webhook_events`, and `payment_review_events` tables
   (with their indexes) plus the `orders.currency`,
-  `bars.price_exponent_mode`, `bars.price_reentry_at`, and `orders.price_exponent_mode`
-  columns/backfills.
+  `payment_review_events`/`price_reentry_events` tables (with indexes) plus
+  `bars.price_exponent_mode`, `bars.price_reentry_at`, `bars.menu_version`, and
+  `orders.price_exponent_mode` columns/backfills.
   `schema_migrations` is only the local-SQLite migration tracker (added by slice 1, not
   D1 migration SQL). #286 owns the separate `payment_action_events` DDL (`id`, `bar_id`,
   `order_id`, `action`, `from_status`, `to_status`, `actor_role`, `reason`, `created_at`
@@ -463,11 +487,21 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
   awaiting settlement), checkout returns 409 `{"detail": "Payment is processing"}` without
   creating or returning a Checkout Session; the guest UI disables Pay and shows the
   processing state. A bounded reconciliation path (`PAYMENTS_RECONCILE_MINUTES`, default 15)
-  queries the provider's Checkout Session/payment status for `processing` rows older than
-  the window and applies the same guarded success/failure transition (or inserts a
-  `payment_review_events` row with `source='reconcile'` and reason
-  `amount_currency_mismatch`/`provider_ambiguity` on mismatch/provider ambiguity); when the
-  provider is unavailable staff can still comp/void. This prevents a missed async webhook from blocking retry forever.
+  queries `retrieve_session` (Session `status`/`payment_status` + PaymentIntent
+  `payment_intent_status`) for `processing` rows older than the window and maps
+  deterministically: `payment_status='paid'` or `payment_intent_status='succeeded'` →
+  guarded settlement success; session `status='expired'` → `expired`; failed async payment
+  (`payment_intent_status='canceled'` or session `status='complete'` +
+  `payment_status='unpaid'` + `payment_intent_status='requires_payment_method'`) →
+  `failed` (order stays unpaid); still processing (`payment_intent_status` in
+  `processing`/`requires_action`/`requires_confirmation`, or session open/complete-unpaid
+  with a non-terminal PI) → no mutation, retry on a later pass. Amount/currency mismatch
+  inserts a `payment_review_events` row (`source='reconcile'`,
+  `reason='amount_currency_mismatch'`); provider unavailable/ambiguous inserts
+  `provider_ambiguity`. This distinguishes a failed async payment from one still
+  processing and prevents a missed webhook from blocking retry forever; tests cover each
+  PaymentIntent status mapping plus mismatch/ambiguity. When the provider is unavailable
+  staff can still comp/void.
   **Trigger:** a Cloudflare Cron Trigger (scheduled entrypoint added to `src/worker.py` /
   `wrangler.jsonc` in the implementation slice) runs the reconcile routine every
   `PAYMENTS_RECONCILE_MINUTES` and retries `provider_expire_pending` sessions; there is no
@@ -486,8 +520,9 @@ belong in existing domain routers (`src/routes_public.py`, `src/routes_admin.py`
 
 ### Order response fields (payment state + currency)
 
-Existing order JSON responses (`GET /api/bars/{slug}/orders[/{id}]`, `GET/POST
-/api/staff/orders`, `GET /api/admin/orders`) gain read-only fields:
+Existing order JSON responses (`GET /api/bars/{slug}/orders[/{id}]`,
+`POST /api/bars/{slug}/orders` guest order-create response, `GET/POST /api/staff/orders`,
+`GET /api/admin/orders`) gain read-only fields:
 
 - `currency` — the order's `orders.currency` snapshot, so guest/staff/admin UIs format each
   order's totals with the currency it was created in (even after a bar currency change);
@@ -739,18 +774,27 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     resets `price_exponent_mode` to `legacy_100`/requires the full-menu price re-entry
     below, and enabling remains blocked (409) until that re-entry completes. Tests cover
     enabled USD↔JPY edits rejected 409 and disable → re-entry → re-enable.
-  - **Enforced price re-entry endpoint:** `PATCH /api/admin/bar` cannot flip
-    `price_exponent_mode` with a bare boolean flag. Instead admin-only bar-scoped
-    `POST /api/admin/bar/price-reentry` accepts `{currency, prices: [{drink_id,
-    price_cents}, ...]}` where `price_cents` are explicit integer minor units for the target
-    currency; the server transactionally verifies the manifest covers **every** drink for the
-    bar exactly once with no foreign/duplicate drink ids (422 otherwise, no writes), updates
-    all `drinks.price_cents` from the manifest, sets `bars.currency`/`price_exponent_mode =
-    'minor_units'` and `bars.price_reentry_at = now` in one atomic batch, and records the
-    audit. Enabling payments on an existing zero-decimal bar or after a cross-exponent
-    currency change returns 409 until that completed re-entry exists
-    (`price_exponent_mode='minor_units'`). Tests cover incomplete/duplicate/foreign menus
-    rejected 422 with mode unchanged, valid full manifest flips mode + updates every price,
+  - **Enforced price re-entry endpoint (atomic + auditable):** `PATCH /api/admin/bar`
+    cannot flip `price_exponent_mode` with a bare boolean flag. Admin-only bar-scoped
+    `POST /api/admin/bar/price-reentry` accepts `{currency, base_menu_version, prices:
+    [{drink_id, price_cents}, ...]}` where `price_cents` are explicit integer minor units
+    for the target currency and `base_menu_version` is the `bars.menu_version` the admin
+    viewed; every admin menu create/update/delete increments `bars.menu_version`. In **one
+    atomic transaction/batch** the server verifies: target currency is supported; if
+    `payments_enabled = 1`, changing to a currency in a **different exponent group** is
+    rejected 409 (same guard as PATCH; cross-exponent changes require disable → re-entry →
+    re-enable); `base_menu_version` still equals `bars.menu_version`; the manifest covers
+    **every** drink for the bar exactly once with no foreign/duplicate ids (stale version/
+    incomplete/duplicate/foreign → 409/422 with no writes). It then updates all
+    `drinks.price_cents` from the manifest, sets `bars.currency`/`price_exponent_mode =
+    'minor_units'`, `bars.price_reentry_at = now`, increments `bars.menu_version`, and
+    inserts a `price_reentry_events` audit row (`actor_admin_id`, from/to currency,
+    base/new menu version, price count, SHA-256 digest of the submitted price list, time)
+    in that same atomic batch. Enabling payments on an existing zero-decimal bar or after a
+    cross-exponent currency change returns 409 until that completed re-entry exists
+    (`price_exponent_mode='minor_units'`). Tests cover incomplete/duplicate/foreign/stale-
+    version/concurrent-menu-edit manifests rejected without writes, valid full manifest
+    atomically updates every price + mode + audit row, enabled cross-exponent target 409,
     and enable blocked until completion.
   - Table-driven tests cover every allowed code, all listed denied codes, and unknown
     codes, and assert Stripe `unit_amount`/`amount` equals `total_cents` for allowed codes
@@ -771,7 +815,9 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
   `{ mode }` helpers: `frontend/src/pages/GuestOrdersPage.tsx` (remove duplicate hard-coded
   `/100` `formatPrice`; order/item totals use order snapshots `currency` +
   `price_exponent_mode`), `frontend/src/GuestMenu.tsx` (guest menu/cart uses the bar's
-  current `currency` + `price_exponent_mode`), `frontend/src/pages/StaffQueuePage.tsx`
+  current `currency` + `price_exponent_mode`, while the placed-order confirmation uses the
+  `POST /api/bars/{slug}/orders` response's `currency` + `price_exponent_mode` snapshots,
+  not `menu.bar.currency`), `frontend/src/pages/StaffQueuePage.tsx`
   and `frontend/src/pages/AdminOrdersPage.tsx` (order totals use order snapshots), and
   `frontend/src/MenuManager.tsx` (hydrates/saves with the bar's persisted
   `price_exponent_mode` and the shared parser instead of `/100`/`*100`). Tests cover both
@@ -857,8 +903,11 @@ Exact names (only documented here; this ticket adds none):
   `create_checkout(*, order_id, payment_session_id, amount_cents, currency,
   idempotency_key, success_url, cancel_url, metadata) -> {provider_session_id,
   checkout_url, expires_at}`; `expire_session(provider_session_id) -> void/404/400`;
-  `retrieve_session(provider_session_id) -> {status, amount_cents, currency,
-  payment_status}` for reconciliation. Stripe uses the Checkout Session id (`cs_...`) as
+  `retrieve_session(provider_session_id) -> {status, payment_status, payment_intent_status,
+  amount_cents, currency}` for reconciliation, where `status` is the Checkout Session status
+  and `payment_intent_status` is the expanded PaymentIntent status
+  (`requires_payment_method|requires_confirmation|requires_action|processing|succeeded|
+  canceled`). Stripe uses the Checkout Session id (`cs_...`) as
   `provider_session_id`; `StubPaymentProvider` must return a provider session id unique per
   `payment_session_id` (e.g. `stub_cs_{payment_session_id}`, URL
   `stub://checkout/{payment_session_id}`, deterministic expiry, metadata echoed), and
@@ -917,7 +966,7 @@ Exact names (only documented here; this ticket adds none):
   `needs_review`). `void` returns 409 when the order status is not
   `pending|accepted|preparing|cancelled`. For a **legacy already-`cancelled` unpaid order**
   (reachable before this ADR while #282 stub mode and PATCH cancel did not check payment
-  status), `/void` is the recovery path: it records the `payment_status='void'` transition
+  status), the shipped payment endpoint with `{action: "void"}` is the recovery path: it records the `payment_status='void'` transition
   + `payment_action_events` audit and cancels/expires active payments without changing the
   already-`cancelled` order status or duplicating `order_events`; tests cover this legacy
   row. In the batch guards, `cancelled` is accepted only in that recovery case: the claim
@@ -926,7 +975,8 @@ Exact names (only documented here; this ticket adds none):
 - **Existing queue cancel path:** `PATCH /api/staff/orders/{order_id}`
   (`pending|accepted|preparing -> cancelled`) remains the queue's cancel action. For **every
   order with `payment_status = 'unpaid'` regardless of the current bar flag**, that cancel
-  is rejected with 409 pointing to `POST /api/staff/orders/{order_id}/void`, so an unpaid
+  is rejected with 409 pointing to `POST /api/staff/orders/{order_id}/payment` with
+  `{action: "void"}`, so an unpaid
   order can never be cancelled without a payment/audit transition and remain payable (this
   also covers unpaid orders that outlive `payments_enabled` being turned off). Cancelling a
   `comped` or `not_required` order via PATCH stays allowed (`payment_status` unchanged).
@@ -945,11 +995,22 @@ Exact names (only documented here; this ticket adds none):
   the creating-recovery response write records that id on the cancelled row and sets
   `provider_expire_pending = 1` before best-effort expiring (see Guest checkout session).
   Then best-effort call Stripe's `POST /v1/checkout/sessions/{id}/expire` for those open
-  sessions; if the call fails or times out, keep `provider_expire_pending = 1` and retry with
-  bounded backoff on the next payment action/maintenance pass until expire succeeds, returns
-  404, or a non-retryable 400 is returned (then clear the flag and insert a
-  `payment_review_events` row with `source='expire'`/`reason='expire_failure'`). A late
-  settlement success is still recorded as `needs_review` in `payment_webhook_events` and
+  sessions. On pending creation set `expire_attempts = 0` and `expire_next_attempt_at = now`;
+  maintenance (Cron Trigger/opportunistic pass) claims `provider_expire_pending = 1 AND
+  expire_next_attempt_at <= now` rows and calls expire:
+  - success or `404` (already expired/gone) → clear `provider_expire_pending`,
+    `expire_next_attempt_at`, and `expire_last_error_code`; **no** review row.
+  - non-retryable `400` / invalid session id → clear the flag/next-attempt fields and insert
+    one `payment_review_events` row (`source='expire'`, `reason='expire_failure'`) for owner
+    reconciliation.
+  - retryable failure/timeout/429/5xx → increment `expire_attempts`, store only a bounded
+    HTTP status/code in `expire_last_error_code` (never secret/raw response), and set
+    `expire_next_attempt_at = now + min(60 * 2^expire_attempts, 3600)` seconds. After a
+    bounded cap (8 attempts or 24 hours since first failure) clear the flag/next-attempt and
+    insert the `expire_failure` review row instead of retrying forever.
+  Tests cover persisted attempt/next-time backoff, success/404 clearing with no review,
+  non-retryable-400 clearing + review, retryable failures backing off, and cap exhaustion.
+  A late settlement success is still recorded as `needs_review` in `payment_webhook_events` and
   mirrored in `payment_review_events` and can never mark the order paid automatically.
 - `paid` is terminal in Phase 3: there is no refund path; cancelling/voiding a `paid` order
   with `total_cents > 0` is rejected with 409 and deferred to a refund follow-up. Zero-total
@@ -995,9 +1056,9 @@ Exact names (only documented here; this ticket adds none):
 
 Follow-up specs must include fail-before/pass-after coverage for at least:
 
-- **Expire retry:** `provider_expire_pending` best-effort expire success/failure/timeout/404
-  and non-retryable 400 clearing + `payment_review_events` insertion; retry/backoff across
-  maintenance passes; never expiring `succeeded`.
+- **Expire retry:** persisted `expire_attempts`/`expire_next_attempt_at` backoff; success/
+  404 clears with no review; non-retryable 400 + attempt-cap exhaustion clear and insert
+  `payment_review_events`; retryable timeout/429/5xx back off; never expiring `succeeded`.
 - **Reconciliation:** bounded `processing` reconciliation provider-status query applies
   guarded success/failure, records `payment_review_events` on amount/currency mismatch and
   provider ambiguity, and is idempotent on repeated runs.
@@ -1020,7 +1081,8 @@ Follow-up specs must include fail-before/pass-after coverage for at least:
   flag; order status transitions (`pending→accepted→preparing→ready→served`, cancel allowed
   only from `pending|accepted|preparing`, invalid → 409) remain unchanged; checkout rejects
   `cancelled`/`served` orders, and legacy already-`cancelled` unpaid orders resolve through
-  `/void` (payment becomes void, status stays cancelled, no duplicate `order_events`).
+  the payment endpoint's void action (payment becomes void, status stays cancelled, no
+  duplicate `order_events`).
 
 ## Follow-up implementation slices
 

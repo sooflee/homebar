@@ -45,6 +45,9 @@ does **not** yet migrate:
   atomically with the guarded transition), `outcome`
   (`received|processed|ignored|needs_review`; `received` is the retry-safe pending state
   finalized after the atomic batch), `created_at`.
+- `price_reentry_events` — atomic audit of admin full-menu price re-entry: `id`, `bar_id`
+  (CASCADE), `actor_admin_id`, `from_currency`, `to_currency`, `base_menu_version`,
+  `new_menu_version`, `price_count`, `price_digest`, `created_at`.
 - `payment_review_events` — canonical admin work queue for needs-review outcomes: `id`,
   `bar_id` (CASCADE), `order_id`/`payment_session_id` (SET NULL), `source`
   (`webhook|reconcile|comp_void|expire`), `reason`, `provider_event_id`, bounded `detail`,
