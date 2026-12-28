@@ -81,7 +81,7 @@ def test_all_present_exits_zero_and_never_prints_values() -> None:
             "CLOUDFLARE_API_TOKEN": "SUPER_SECRET_TOKEN_VALUE",
             "CLOUDFLARE_ACCOUNT_ID": "SUPER_SECRET_ACCOUNT_VALUE",
             "D1_BACKUP_PASSPHRASE": "SUPER_SECRET_PASSPHRASE_VALUE",
-            "GITHUB_REPOSITORY": "sooflee/homebar",
+            "GITHUB_REPOSITORY": "sooflee/opentap",
         }
     )
     assert proc.returncode == 0, proc.stderr
@@ -103,7 +103,7 @@ def test_cli_exit_codes_and_gh_secret_hint() -> None:
     proc = _run_cli(
         {
             "CLOUDFLARE_API_TOKEN": "SUPER_SECRET_TOKEN_VALUE",
-            "GITHUB_REPOSITORY": "sooflee/homebar",
+            "GITHUB_REPOSITORY": "sooflee/opentap",
         }
     )
     assert proc.returncode == 1
@@ -113,8 +113,8 @@ def test_cli_exit_codes_and_gh_secret_hint() -> None:
         "ERROR: missing required repository secret(s): "
         "CLOUDFLARE_ACCOUNT_ID, D1_BACKUP_PASSPHRASE"
     ) in stderr
-    assert "gh secret set CLOUDFLARE_ACCOUNT_ID -R sooflee/homebar" in stderr
-    assert "gh secret set D1_BACKUP_PASSPHRASE -R sooflee/homebar" in stderr
+    assert "gh secret set CLOUDFLARE_ACCOUNT_ID -R sooflee/opentap" in stderr
+    assert "gh secret set D1_BACKUP_PASSPHRASE -R sooflee/opentap" in stderr
     assert "gh secret set CLOUDFLARE_API_TOKEN" not in stderr
     assert "docs/RUNBOOK.md" in stderr
     assert "SUPER_SECRET_TOKEN_VALUE" not in proc.stdout + proc.stderr

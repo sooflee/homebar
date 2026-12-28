@@ -2,10 +2,10 @@ import { expect, test } from '@playwright/test'
 
 import { screenshot } from './helpers'
 
-test('staff sign-in links back to Homebar', async ({ page }) => {
+test('staff sign-in links back to Opentap', async ({ page }) => {
   await page.goto('/staff')
 
-  const backLink = page.getByRole('link', { name: 'Back to Homebar' })
+  const backLink = page.getByRole('link', { name: 'Back to Opentap' })
   await expect(backLink).toBeVisible()
   await expect(backLink).toHaveAttribute('href', '/')
   const box = await backLink.boundingBox()
@@ -14,14 +14,14 @@ test('staff sign-in links back to Homebar', async ({ page }) => {
 
   await backLink.click()
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Get started' })).toBeVisible()
 })
 
 test('staff sign-in links to host login', async ({ page }) => {
   await page.goto('/staff')
 
-  const backLink = page.getByRole('link', { name: 'Back to Homebar' })
+  const backLink = page.getByRole('link', { name: 'Back to Opentap' })
   await expect(backLink).toBeVisible()
   await expect(backLink).toHaveAttribute('href', '/')
 

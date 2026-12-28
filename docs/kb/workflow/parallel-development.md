@@ -33,7 +33,7 @@ scheduler runs.
 ### Config: `docs/kb/concurrency.json`
 
 - `wip_limit` — max concurrent builds (issues labeled `agent:running` or `agent:queued`).
-  Currently **5**; override with env `SCHEDULER_WIP_LIMIT` for experiments.
+  Currently **8**; override with env `SCHEDULER_WIP_LIMIT` for experiments.
 - `groom_wip_limit` — max concurrent auto-grooms (`agent:grooming`), currently **3**.
 - `backlog_max_pending` — cap on pending human-review backlog (`idea`/`spec:ready-for-review`, excluding approved/declined); backlog generators stop filing above it and the ops digest alerts at cap. Currently **15**. Override with `BACKLOG_MAX_PENDING`.
 - `auto_groom_ideas` — pre-groom raw `idea` issues while fewer than `spec_review_buffer`
@@ -103,7 +103,7 @@ instructed to do this.
 ## 3. Dry-run locally
 
 ```sh
-GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
+GITHUB_REPOSITORY=sooflee/opentap python3 .github/scripts/scheduler.py --dry-run
 ```
 
 Prints WIP, open PRs, candidates, per-issue DISPATCH / BLOCKED / WAIT decisions — no

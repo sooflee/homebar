@@ -43,6 +43,10 @@ ORDER_RATE_MAX_PER_GUEST_TOKEN = 10
 ORDER_RATE_MAX_PER_IP = 120
 ORDER_RATE_LIMIT_MAX_ROWS = 10_000
 
+# Checkout sessions (ADR 0025): per-identity (guest token/staff session) and shared per-IP caps.
+CHECKOUT_RATE_MAX_PER_IDENTITY = 10
+CHECKOUT_RATE_MAX_PER_IP = 120
+
 # Auth attempt throttles: scope -> (limit, window_seconds) per hashed client IP.
 AUTH_RATE_LIMITS: dict[str, tuple[int, int]] = {
     "login": (30, 60),
@@ -388,3 +392,51 @@ async def allow_guest_order(
     ip_count = await _increment_order_bucket(db, ip_key, expires_at)
     await _prune_order_rate_limits(db, now_iso, resolved_max_rows)
     return ip_count <= resolved_ip_limit
+
+
+async def allow_checkout_write(
+    db: Any,
+    *,
+    bar_id: str,
+    identity: str,
+    client_ip: str,
+    now: datetime | None = None,
+) -> tuple[bool, int]:
+    """Count one checkout attempt per identity and per client IP in a fixed UTC window.
+
+    Reuses the order rate-limit buckets; only SHA-256 hashes of the scope, bar id,
+    identity/IP and window start are stored. The identity cap is checked first so blocked
+    retries do not consume the shared per-IP budget. Returns ``(allowed, retry_after)``.
+    """
+    if local_e2e_rate_limits_disabled():
+        return True, 1
+    current = now or _utcnow()
+    current = (
+        current.replace(tzinfo=UTC) if current.tzinfo is None else current.astimezone(UTC)
+    )
+    window_seconds = ORDER_RATE_WINDOW_SECONDS
+    window_start_ts = int(current.timestamp()) // window_seconds * window_seconds
+    window_start = datetime.fromtimestamp(window_start_ts, UTC)
+    window_key = window_start.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_at = (window_start + timedelta(seconds=window_seconds)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    )
+    now_iso = current.strftime("%Y-%m-%dT%H:%M:%SZ")
+    retry_after = max(
+        1,
+        int((window_start + timedelta(seconds=window_seconds) - current).total_seconds()),
+    )
+    identity_key = hashlib.sha256(
+        f"checkout-identity|{bar_id}|{identity}|{window_key}".encode()
+    ).hexdigest()
+    ip_key = hashlib.sha256(
+        f"checkout-ip|{bar_id}|{client_ip}|{window_key}".encode()
+    ).hexdigest()
+
+    identity_count = await _increment_order_bucket(db, identity_key, expires_at)
+    if identity_count > CHECKOUT_RATE_MAX_PER_IDENTITY:
+        await _prune_order_rate_limits(db, now_iso, ORDER_RATE_LIMIT_MAX_ROWS)
+        return False, retry_after
+    ip_count = await _increment_order_bucket(db, ip_key, expires_at)
+    await _prune_order_rate_limits(db, now_iso, ORDER_RATE_LIMIT_MAX_ROWS)
+    return ip_count <= CHECKOUT_RATE_MAX_PER_IP, retry_after

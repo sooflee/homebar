@@ -308,7 +308,7 @@ def test_main_dry_run_performs_no_mutations(monkeypatch: Any, capsys: Any) -> No
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
 
     assert wm.main(["--dry-run"]) == 0
@@ -344,7 +344,7 @@ def test_main_creates_digest_and_freeze_guard_and_nudges_scheduler(
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
     monkeypatch.delenv("ISSUE_ASSIGNEE", raising=False)
 
@@ -400,7 +400,7 @@ def test_main_updates_existing_issues_and_unfreezes_when_below_threshold(
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
 
     assert wm.main([]) == 0
@@ -445,7 +445,7 @@ def test_main_ignores_unrelated_ops_freeze_issue_below_threshold(
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
 
     assert wm.main([]) == 0
@@ -497,7 +497,7 @@ def test_main_reuses_open_guard_after_ops_freeze_label_removed(
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
 
     assert wm.main([]) == 0
@@ -546,7 +546,7 @@ def test_main_updates_existing_guard_when_above_threshold(monkeypatch: Any) -> N
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
 
     assert wm.main([]) == 0
@@ -582,7 +582,7 @@ def test_digest_write_failure_does_not_block_freeze_guard(
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
 
     assert wm.main([]) == 0
@@ -648,7 +648,7 @@ def test_main_ignores_untrusted_issues_matching_titles(monkeypatch: Any) -> None
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
 
     assert wm.main([]) == 0
@@ -695,7 +695,7 @@ def test_unfreeze_continues_when_remove_label_fails(monkeypatch: Any) -> None:
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
 
     assert wm.main([]) == 0
@@ -740,21 +740,21 @@ def test_fetch_runs_paginates_full_month_and_7d_windows(monkeypatch: Any) -> Non
         return subprocess.CompletedProcess(args, 0, json.dumps(pages), "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    runs = wm.fetch_runs("sooflee/homebar", datetime(2026, 12, 23, 12, 0, tzinfo=UTC))
+    runs = wm.fetch_runs("sooflee/opentap", datetime(2026, 12, 23, 12, 0, tzinfo=UTC))
     assert len(runs) == 2
     assert runs[0]["databaseId"] == 11 and runs[0]["workflowName"] == "Scheduler"
     assert runs[1]["createdAt"] == "2026-12-01T00:00:00Z"
     assert runs[1]["updatedAt"] == "2026-12-01T00:02:00Z"
     args = calls[0]
     assert args[0] == "api"
-    assert "repos/sooflee/homebar/actions/runs" in args[1]
+    assert "repos/sooflee/opentap/actions/runs" in args[1]
     assert "per_page=100" in args[1]
     assert "created=>=2026-12-01" in args[1]
     assert "--paginate" in args and "--slurp" in args
 
     # Early in a month, the 7d window starts before month start.
     calls.clear()
-    wm.fetch_runs("sooflee/homebar", datetime(2027, 1, 2, 8, 0, tzinfo=UTC))
+    wm.fetch_runs("sooflee/opentap", datetime(2027, 1, 2, 8, 0, tzinfo=UTC))
     assert "created=>=2026-12-26" in calls[0][1]
 
 
@@ -765,7 +765,7 @@ def test_nudge_scheduler_failure_is_non_fatal(monkeypatch: Any, capsys: Any) -> 
         return subprocess.CompletedProcess(args, 1, "", "HTTP 403")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    wm._nudge_scheduler("sooflee/homebar", dry_run=False)
+    wm._nudge_scheduler("sooflee/opentap", dry_run=False)
     assert "scheduler nudge failed" in capsys.readouterr().err
 
 
@@ -946,14 +946,14 @@ def test_fetch_all_issues_unwraps_pages_filters_prs_and_normalizes(monkeypatch: 
         return subprocess.CompletedProcess(args, 0, json.dumps(pages), "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    issues = wm.fetch_all_issues("sooflee/homebar")
+    issues = wm.fetch_all_issues("sooflee/opentap")
     assert [item["number"] for item in issues] == [1, 3]
     assert issues[0]["state"] == "OPEN"
     assert issues[1]["state"] == "CLOSED"
     assert issues[1]["closedAt"] == "2026-12-25T01:00:00Z"
     args = calls[0]
     assert args[0] == "api"
-    assert "repos/sooflee/homebar/issues?state=all&per_page=100" in args[1]
+    assert "repos/sooflee/opentap/issues?state=all&per_page=100" in args[1]
     assert "--paginate" in args and "--slurp" in args
 
 
@@ -974,7 +974,7 @@ def test_all_issues_fetch_failure_does_not_block_freeze_guard(monkeypatch: Any) 
         return subprocess.CompletedProcess(args, 0, "[]", "")
 
     monkeypatch.setattr(wm, "gh", fake_gh)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/homebar")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "sooflee/opentap")
     monkeypatch.delenv("DRY_RUN", raising=False)
     assert wm.main([]) == 0
     creates = [args for args in calls if args[:2] == ("issue", "create")]

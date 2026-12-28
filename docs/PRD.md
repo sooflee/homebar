@@ -1,8 +1,8 @@
-# Homebar — Product Requirements (MVP)
+# Opentap — Product Requirements (MVP)
 
 ## Summary
 
-Homebar lets a host run a home bar like a tiny venue: guests order drinks from their own
+Opentap lets a host run a home bar like a tiny venue: guests order drinks from their own
 phones, staff (bartender/server) manage the live queue and the menu, and the admin runs the
 bar. The same deployment hosts a few friends' bars, each isolated by its own URL slug and
 staff.
@@ -156,7 +156,7 @@ with the tables.
 
 ## Frontend routes (React Router or equivalent)
 
-- `/` — landing: what Homebar is, links to admin login/signup and staff entry
+- `/` — landing: what Opentap is, links to admin login/signup and staff entry
 - `/signup`, `/login` — host (admin) auth
 - `/admin` — dashboard: menu manager, shift codes, orders history, bar settings, guest QR/link
 - `/staff` — shift code entry; `/staff/queue` — live order queue; `/staff/menu` — menu manager

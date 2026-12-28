@@ -1,13 +1,13 @@
 # HUMAN.md — the Human Ops Manager role
 
-You are the **human ops manager** for Homebar's agent pipeline. Agents draft specs, write
+You are the **human ops manager** for Opentap's agent pipeline. Agents draft specs, write
 code, run checks, review each other, and keep documentation current. You own **direction,
 approval gates, and the final calls** — and nothing else. The job is ~10–15 minutes a day:
 keep the queue healthy, confirm what is worth building, answer goal questions, and merge
 clean PRs.
 
 - Local mission control: `make dashboard` → **http://127.0.0.1:4310** (Agent Ops)
-- Repo: https://github.com/sooflee/homebar · Live app: https://homebar-8d5.pages.dev
+- Repo: https://github.com/sooflee/opentap · Live app: https://homebar-8d5.pages.dev
 - Goals: [`docs/GOALS.md`](docs/GOALS.md) (Phase 1 exit review: `docs/kb/decisions/0017`; Phase 2 DoD in GOALS) · System map: [`docs/kb/README.md`](docs/kb/README.md)
 
 ## 1. What only you can do (human-only gates)
@@ -18,7 +18,7 @@ clean PRs.
 | **Approve specs** | Add **`spec:approved`** (Agent Ops **Backlog → ✓ Approve spec & build**, or `gh issue edit N --add-label spec:approved`) **after reading the spec** | This is where scope/value judgment lives |
 | **Backlog decisions** | Agent Ops **Backlog — do we need it?** → `✓ Yes — draft spec` / `✓ Approve spec & build` / `↻ Regenerate` / `✕ Not now`, or labels/comments | Yes/no on Scout + UX-sim + template ideas |
 | **Answer goal questions** | Reply on the PR, then re-run **Goal alignment** (`gh workflow run alignment.yml -f pr_number=N`) | `needs-goal-confirmation` needs a human decision |
-| **Merge PRs (risk med/high)** | GitHub UI or `gh pr merge N -R sooflee/homebar --squash --delete-branch` | Small, non-protected `risk:low` and `risk:med` PRs (≤300 changed lines, no protected paths) with `agent:reviewed` + `goal:aligned` + all checks green auto-merge via the **Merge gate**; high, oversized, protected-path, or blocking-label PRs stay for you. Conflicts are auto-repaired by **Conflict repair** (bounded; flags `agent:needs-human` if it can’t resolve) |
+| **Merge PRs (risk med/high)** | GitHub UI or `gh pr merge N -R sooflee/opentap --squash --delete-branch` | Small, non-protected `risk:low` and `risk:med` PRs (≤300 changed lines, no protected paths) with `agent:reviewed` + `goal:aligned` + all checks green auto-merge via the **Merge gate**; high, oversized, protected-path, or blocking-label PRs stay for you. Conflicts are auto-repaired by **Conflict repair** (bounded; flags `agent:needs-human` if it can’t resolve) |
 | **Resolve failures** | `agent:needs-human` issues / `needs-revision` PRs, then clear the label | Human decides retry, fix, or close |
 | **Prioritize / order** | `priority:p0` / `priority:p1` labels, `depends_on` edges in `graph.json` | Ordering is a product call |
 | **Secrets, keys, budgets, settings** | GitHub secrets/variables, Cloudflare secrets, Actions minutes, API spend | Security / money |
@@ -33,7 +33,7 @@ something breaks.
 - **Auto-groom**: raw ideas become `spec:ready-for-review` while fewer than 5 specs await
   review (`groom_wip_limit` 2). Approved-but-un-specced issues are auto-groomed **and the
   inherited `spec:approved` is cleared** — specs always come back for your confirmation.
-- **Scheduler**: dispatches builds within WIP 5, file-conflict locks, per-hot-path/group exclusivity,
+- **Scheduler**: dispatches builds within WIP 8, file-conflict locks, per-hot-path/group exclusivity,
   `depends_on` order (`blocked:dependency`), priorities (`priority:p0` > `p1` > default).
 - **Build spec**: implements the approved spec, runs `make check`, the **repro gate** (new
   tests fail on `main`, pass on the branch), **Playwright user validation + screenshots**
@@ -151,9 +151,9 @@ Before merging:
   `GITHUB_TOKEN` often show no separate CI checks — the build workflow already ran the same
   gates; run `make check` + `npm --prefix frontend run test:e2e` locally if unsure).
 - **Risk tier:** `risk:low` → skim diff + screenshots; `risk:med` → read the diff; `risk:high`
-  → check out and test locally (`gh pr checkout N -R sooflee/homebar`).
+  → check out and test locally (`gh pr checkout N -R sooflee/opentap`).
 - **Screenshots:** compare before/after expectations on the PR body.
-- **Merge:** `gh pr merge N -R sooflee/homebar --squash --delete-branch` (or GitHub UI).
+- **Merge:** `gh pr merge N -R sooflee/opentap --squash --delete-branch` (or GitHub UI).
   `Closes #N` closes the issue; Scheduler picks up next work when a PR closes.
 
 Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or anything red.
@@ -165,7 +165,7 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 2. Answer it on the PR as a comment (confirm the goal, reject, or decide the goal is changing).
 3. Then:
    - **Existing goal stands / PR is on goal** → re-run:
-     `gh workflow run alignment.yml -R sooflee/homebar -f pr_number=<N>`; it re-reviews and
+     `gh workflow run alignment.yml -R sooflee/opentap -f pr_number=<N>`; it re-reviews and
      flips to `goal:aligned` (label removed automatically) if satisfied.
    - **Goal is changing** → edit `docs/GOALS.md` and the `goal:*` nodes/edges in
      `docs/kb/graph.json` (human-approved PR, `make graph-check`), then re-run alignment.
@@ -185,7 +185,7 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
   attempted an automated merge+resolution on the last main push (comment `### Auto conflict
   repair — resolved` with a pushed merge commit, or an attempt comment + `agent:needs-human`).
   If it stopped or you want to force another try:
-  `gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=<N> -f force=true`.
+  `gh workflow run conflict-repair.yml -R sooflee/opentap -f pr_number=<N> -f force=true`.
   Otherwise rebase/merge locally and push, or re-run the build.
 - **`agent:needs-human` on an issue** → a workflow step failed. Each failed run now posts
   (and updates) an **"⚠️ Agent run failed — needs a human"** comment on the issue with the
@@ -202,21 +202,21 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
   (`AGENT_PUSH_TOKEN`) if `make check` + e2e pass locally. When it stops (`agent:needs-human`
   on the PR, or you want to force another pass): read the inline review comments / attempt
   comments and the failed run logs, then either fix locally/push, or run:
-  `gh workflow run fix.yml -R sooflee/homebar -f pr_number=<N> -f force=true`; or close the
+  `gh workflow run fix.yml -R sooflee/opentap -f pr_number=<N> -f force=true`; or close the
   PR. A human push or a fixer push makes `Review` re-run and set `agent:reviewed` when clean.
-  If you need a full rebuild instead: `gh workflow run build.yml -R sooflee/homebar -f
+  If you need a full rebuild instead: `gh workflow run build.yml -R sooflee/opentap -f
   issue_number=N`.
-- **Stuck/cancel**: `gh run list -R sooflee/homebar --status in_progress` then
-  `gh run cancel <id> -R sooflee/homebar`; clear stale `agent:running`/`agent:queued` labels
-  (`gh issue edit N -R sooflee/homebar --remove-label agent:running --remove-label agent:queued`).
+- **Stuck/cancel**: `gh run list -R sooflee/opentap --status in_progress` then
+  `gh run cancel <id> -R sooflee/opentap`; clear stale `agent:running`/`agent:queued` labels
+  (`gh issue edit N -R sooflee/opentap --remove-label agent:running --remove-label agent:queued`).
 - **"Workflows will not run until approved by a user with write permissions"** — PRs opened
   by `github-actions[bot]` (GITHUB_TOKEN) have their pull-request runs held as
   `action_required`. Click **Approve and run workflows** on the PR's Checks tab, or approve
   via API:
   ```sh
-  gh run list -R sooflee/homebar --event pull_request --branch agent/issue-N --json databaseId,workflowName,conclusion \
+  gh run list -R sooflee/opentap --event pull_request --branch agent/issue-N --json databaseId,workflowName,conclusion \
     -q '.[] | select(.conclusion=="action_required") | .databaseId' \
-    | xargs -I{} gh api --method POST repos/sooflee/homebar/actions/runs/{}/approve
+    | xargs -I{} gh api --method POST repos/sooflee/opentap/actions/runs/{}/approve
   ```
   Permanent fix: add an `AGENT_PUSH_TOKEN` secret (see §4G) so agent PRs are authored with
   write access and those runs start automatically.
@@ -236,19 +236,19 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 - **Dependencies / order**: if work should wait for another issue, add
   `{"from":"issue:A","to":"issue:B","rel":"depends_on"}` to `docs/kb/graph.json` (acyclic,
   validated by `make graph-check`). The Scheduler then holds A until B is closed.
-- **Priorities**: `gh issue edit N -R sooflee/homebar --add-label priority:p0` (or `p1`).
+- **Priorities**: `gh issue edit N -R sooflee/opentap --add-label priority:p0` (or `p1`).
   Scheduler order: p0 → p1 → default, by issue number, conflict/dependency gates first.
 - **Plans change**: edit `docs/GOALS.md` (north star, phase, goals, non-goals) + matching
   `goal:*` nodes/edges in `graph.json`; run `make graph-check`; if direction shifts
   meaningfully add a decision record in `docs/kb/decisions/`.
 - **Dry-run the planner** anytime:
-  `GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run`.
+  `GITHUB_REPOSITORY=sooflee/opentap python3 .github/scripts/scheduler.py --dry-run`.
   If many issues show `blocked:conflict`, the dry-run prints the exact overlapping files/PRs.
   Real overlaps clear as the blocking PR merges (Scheduler is triggered on PR close and by
   the `Nudge scheduler` step at the end of every build/groom run). `docs/kb/` edits never
   block each other; only hot paths / real source overlaps do. To force a re-plan immediately:
-  `gh workflow run scheduler.yml -R sooflee/homebar`.
-- **Config** (`docs/kb/concurrency.json`): `wip_limit` (5 builds), `groom_wip_limit` (3),
+  `gh workflow run scheduler.yml -R sooflee/opentap`.
+- **Config** (`docs/kb/concurrency.json`): `wip_limit` (8 builds), `groom_wip_limit` (3),
   `auto_groom_ideas` (true), `spec_review_buffer` (5), `serialize_paths` (hot files),
   `hot_path_groups` (coupled hot files e.g. package.json↔lock, App/main/routes↔App.css,
   pyproject↔uv.lock), `shared_overlap_paths` (docs/kb/). Hot paths conflict only with builds/
@@ -257,14 +257,14 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 
 ### G. Ops: secrets, agents, deploys, budgets
 
-- **Secrets/variables** (`gh secret set … -R sooflee/homebar`, `gh variable set …`):
+- **Secrets/variables** (`gh secret set … -R sooflee/opentap`, `gh variable set …`):
   - `DEEPSEEK_API_KEY` (current runner), optional `ANTHROPIC_API_KEY` /
     `CLAUDE_CODE_OAUTH_TOKEN`; vars `AGENT=deepseek|claude|opencode|codex`, `AGENT_MODEL`,
     and per-role overrides `AGENT_BUILD`, `AGENT_FIX`, `AGENT_REVIEW`, `AGENT_ALIGNMENT`,
     `AGENT_GROOM`, `AGENT_IDEAS`, `AGENT_UX` (with matching `AGENT_MODEL_<ROLE>`), e.g.
-    `gh variable set AGENT_REVIEW -b opencode -R sooflee/homebar` +
+    `gh variable set AGENT_REVIEW -b opencode -R sooflee/opentap` +
     `AGENT_MODEL_REVIEW=deepseek/deepseek-flash`. One-off test:
-    `gh workflow run review.yml -R sooflee/homebar -f pr_number=N -f agent=opencode`.
+    `gh workflow run review.yml -R sooflee/opentap -f pr_number=N -f agent=opencode`.
     Harnesses: `deepseek`/`claude` = Claude Code; `opencode` = OpenCode CLI (DeepSeek
     provider, model default `deepseek/deepseek-flash`); `codex` = Codex CLI on DeepSeek's
     OpenAI-compatible API (model default `deepseek-chat`).
@@ -276,7 +276,7 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
     and opened as that identity (not `github-actions[bot]`), so pull-request workflows (CI,
     Review, Goal alignment) run automatically instead of waiting for approval.
     Create at https://github.com/settings/personal-access-tokens/new → set with
-    `gh secret set AGENT_PUSH_TOKEN -R sooflee/homebar`.
+    `gh secret set AGENT_PUSH_TOKEN -R sooflee/opentap`.
   - `CLOUDFLARE_API_TOKEN` (Workers Scripts + Pages + D1 edit), `CLOUDFLARE_ACCOUNT_ID` —
     needed for approval-triggered/manual Actions deploys and scheduled D1 backups;
     `D1_BACKUP_PASSPHRASE` encrypts the daily D1 backup. Deploys are batched and human-approved
@@ -284,13 +284,13 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
     `Deploy`).
   - Worker secret `SESSION_SECRET`: `npx wrangler secret put SESSION_SECRET`.
 - **Rotate any key that was ever pasted in chat/logs** at the provider, then update the GitHub
-  secret: `gh secret set DEEPSEEK_API_KEY -R sooflee/homebar`.
+  secret: `gh secret set DEEPSEEK_API_KEY -R sooflee/opentap`.
 - **Switch agent**: set repo variable `AGENT=claude` (+ secret); no workflow edits needed.
 - **Deploy**: `make db-migrate-remote` then `make deploy` (Worker + Pages) locally, or approve
   the `deploy:ready` issue with `deploy:approved` / manually `workflow_dispatch` `Deploy`. After
   a local manual deploy, live smoke's baseline comes first from the latest successful Actions
   `Deploy` artifact (`deploy-release`); only if none exists does it fall back to `DEPLOYED_SHA`
-  (`gh variable set DEPLOYED_SHA --body <sha> -R sooflee/homebar`). After an Actions deploy has
+  (`gh variable set DEPLOYED_SHA --body <sha> -R sooflee/opentap`). After an Actions deploy has
   recorded an artifact, use `workflow_dispatch` on `Deploy` to update it. Live URL
   https://homebar-8d5.pages.dev.
 - **Budgets**: watch GitHub Actions minutes (private repo ~2,000/mo free) and DeepSeek spend.
@@ -327,26 +327,26 @@ Do **not** merge PRs carrying `needs-goal-confirmation` or `needs-revision`, or 
 
 ```sh
 make dashboard                                   # Agent Ops at http://127.0.0.1:4310
-gh issue view N -R sooflee/homebar --comments    # read drafted spec / discussion
-gh issue edit N -R sooflee/homebar --add-label groom         # draft/regenerate spec
-gh issue edit N -R sooflee/homebar --add-label spec:approved # approve spec (after reading!)
-gh issue edit N -R sooflee/homebar --add-label priority:p0   # prioritize
-gh issue edit N -R sooflee/homebar --remove-label agent:needs-human  # retry an issue
-gh workflow run alignment.yml -R sooflee/homebar -f pr_number=N      # re-check goals
-gh workflow run review.yml -R sooflee/homebar -f pr_number=N         # fresh review
-gh workflow run build.yml -R sooflee/homebar -f issue_number=N       # manual rebuild
-gh workflow run idea-scout.yml -R sooflee/homebar -f max_ideas=2     # run the Scout now
-gh workflow run ux-sim.yml -R sooflee/homebar -f max_findings=2      # run UX personas now
-gh pr merge N -R sooflee/homebar --squash --delete-branch            # merge a clean PR (med/high risk)
-gh workflow run live-smoke.yml -R sooflee/homebar                    # smoke-test production now
+gh issue view N -R sooflee/opentap --comments    # read drafted spec / discussion
+gh issue edit N -R sooflee/opentap --add-label groom         # draft/regenerate spec
+gh issue edit N -R sooflee/opentap --add-label spec:approved # approve spec (after reading!)
+gh issue edit N -R sooflee/opentap --add-label priority:p0   # prioritize
+gh issue edit N -R sooflee/opentap --remove-label agent:needs-human  # retry an issue
+gh workflow run alignment.yml -R sooflee/opentap -f pr_number=N      # re-check goals
+gh workflow run review.yml -R sooflee/opentap -f pr_number=N         # fresh review
+gh workflow run build.yml -R sooflee/opentap -f issue_number=N       # manual rebuild
+gh workflow run idea-scout.yml -R sooflee/opentap -f max_ideas=2     # run the Scout now
+gh workflow run ux-sim.yml -R sooflee/opentap -f max_findings=2      # run UX personas now
+gh pr merge N -R sooflee/opentap --squash --delete-branch            # merge a clean PR (med/high risk)
+gh workflow run live-smoke.yml -R sooflee/opentap                    # smoke-test production now
 bash scripts/seed_demo_d1.sh                                         # re-seed the production demo bar
 npm --prefix frontend run test:live                                  # local run of live smoke
 npm --prefix frontend run test:e2e:flake                             # e2e suite twice, no retries
-gh workflow run merge-gate.yml -R sooflee/homebar -f pr_number=N     # re-check low-risk merge gate
-gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=N -f force=true # retry auto conflict repair
-gh workflow run error-monitor.yml -R sooflee/homebar -f threshold=1 -f window_hours=24 # pull error digest
-gh workflow run security-audit.yml -R sooflee/homebar -f max_findings=4 # run security audit agent now
-GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
+gh workflow run merge-gate.yml -R sooflee/opentap -f pr_number=N     # re-check low-risk merge gate
+gh workflow run conflict-repair.yml -R sooflee/opentap -f pr_number=N -f force=true # retry auto conflict repair
+gh workflow run error-monitor.yml -R sooflee/opentap -f threshold=1 -f window_hours=24 # pull error digest
+gh workflow run security-audit.yml -R sooflee/opentap -f max_findings=4 # run security audit agent now
+GITHUB_REPOSITORY=sooflee/opentap python3 .github/scripts/scheduler.py --dry-run
 uv run python scripts/idea_signals.py --no-github            # capability gaps + TODO/failure signals
 make check && make graph-check && npm --prefix frontend run test:e2e # local verification
 make deploy                                      # deploy Worker + Pages

@@ -37,7 +37,7 @@ Add a bounded **Conflict repair** workflow (`.github/workflows/conflict-repair.y
    untouched.
 5. **Failure/retry UX:** exhausted PRs get one `<!-- homebar-agent:conflict-exhausted -->`
    comment and `agent:needs-human`; manual retry:
-   `gh workflow run conflict-repair.yml -R sooflee/homebar -f pr_number=<N> -f force=true`.
+   `gh workflow run conflict-repair.yml -R sooflee/opentap -f pr_number=<N> -f force=true`.
 6. **Dashboard:** Agent Ops flags conflicting PRs in Needs you / Open PRs / PM plan / stats.
 
 ## Consequences

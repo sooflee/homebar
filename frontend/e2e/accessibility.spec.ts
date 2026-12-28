@@ -36,7 +36,7 @@ async function signInAsDemoStaff(context: BrowserContext): Promise<void> {
 
 test('landing page has no critical/serious axe violations', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open menu' })).toBeVisible()
   await expectNoSeriousAxeViolations(page, 'landing page')
   await screenshot(page, 'a11y-landing.png')

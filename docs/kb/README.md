@@ -1,6 +1,6 @@
-# Homebar knowledge base
+# Opentap knowledge base
 
-Start here when you need to understand how Homebar is built, operated, or shipped — whether
+Start here when you need to understand how Opentap is built, operated, or shipped — whether
 you are a human or a coding agent. This folder is the organized map; the canonical documents
 it points to stay where they are.
 
@@ -10,7 +10,7 @@ it points to stay where they are.
 |---|---|---|
 | Goals | [`docs/GOALS.md`](../GOALS.md) + [goals-and-graph.md](goals-and-graph.md) | Human-owned goals (G1–G8), phases, Phase 2 definition of done, non-goals; how the knowledge graph connects them |
 | Goals | [graph.json](graph.json) | Machine-readable knowledge graph (nodes/edges) validated by `scripts/check_graph.py` |
-| Product | [product/overview.md](product/overview.md) | What Homebar is, roles, core flows, payments-later status |
+| Product | [product/overview.md](product/overview.md) | What Opentap is, roles, core flows, payments-later status |
 | Product | [product/glossary.md](product/glossary.md) | Shared terms (bar, slug, guest token, shift code, spec, lane, repro gate, …) |
 | Architecture | [architecture/system-overview.md](architecture/system-overview.md) | Pages → Functions → Worker → D1 topology, repo layout |
 | Architecture | [architecture/data-model.md](architecture/data-model.md) | Tables, conventions, migrations |
@@ -36,7 +36,7 @@ it points to stay where they are.
 | Workflow | [decisions/0013-multi-harness-per-role-agents.md](decisions/0013-multi-harness-per-role-agents.md) | Agent harnesses (Claude Code/DeepSeek, Claude, OpenCode, Codex) + per-role repo variables (`AGENT_BUILD`, `AGENT_REVIEW`, …) |
 | Workflow | [decisions/0014-observability-and-quality-automation.md](decisions/0014-observability-and-quality-automation.md) | Live smoke on production + demo bar in D1, 6 personas × Chromium/WebKit + axe, Dependabot/CodeQL/coverage/flake, G8 goals |
 | Workflow | [decisions/0015-merge-gate-pm-metrics.md](decisions/0015-merge-gate-pm-metrics.md) | Merge gate low-risk auto-merge (Free-plan workaround), golden-path e2e, PM plan + metrics panels |
-| Workflow | [decisions/0016-throughput-levers.md](decisions/0016-throughput-levers.md) | Throughput: WIP 5 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, lighter review/alignment models, daily Scout/UX |
+| Workflow | [decisions/0016-throughput-levers.md](decisions/0016-throughput-levers.md) | Throughput: WIP 8 / groom 3 / buffer 5, per-hot-path+group conflicts, Playwright cache, lighter review/alignment models, daily Scout/UX |
 | Workflow | [decisions/0017-phase-1-exit-review.md](decisions/0017-phase-1-exit-review.md) | Phase 1 exit review (G1/G3 shipped; G2/G5 carry-over #7/#12) + full party-rehearsal golden path; superseded by decision 0023 |
 | Workflow | [decisions/0023-phase-1-closure.md](decisions/0023-phase-1-closure.md) | Phase 1 closure and G8 feature completion (all G8 features shipped; operational confirmation remains) |
 | Workflow | [decisions/0024-phase-2-exit-review.md](decisions/0024-phase-2-exit-review.md) | Phase 2 exit review (G8 DoD verified, Phase 2 complete; Phase 3 guest payments next) |

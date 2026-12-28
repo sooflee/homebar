@@ -91,7 +91,7 @@ test('guest pages use desktop width and multi-column layout at 1024 and 1440', a
     await page.setViewportSize(viewport)
 
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
     await assertWideMain(page, '.landing', viewport.width)
     await screenshot(page, `desktop-landing-${viewport.width}.png`)
 

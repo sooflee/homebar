@@ -56,7 +56,7 @@ export default function HostAuthForm({ mode }: { mode: Mode }) {
   return (
     <main className="host-auth">
       <p className="back-link">
-        <Link to="/">Back to Homebar</Link>
+        <Link to="/">Back to Opentap</Link>
       </p>
       <p className="kicker">{isSignup ? 'Host signup' : 'Host login'}</p>
       <h1>{isSignup ? 'Create your bar' : 'Log in'}</h1>

@@ -1,20 +1,21 @@
-# Homebar
+# Opentap
 
-Online drink ordering for home bars.
+Restaurant table ordering and guest payments.
 
-Guests scan a QR code (or open a link), browse the bar's menu, build a cart and submit an
-order — no account needed. Bartenders and servers work a live order queue with a shift code
-and keep drinks/menu up to date. Hosts (admins) manage their bar, menu, staff shift codes
-and settings. A few friends can each run their own bar from the same deployment.
+Guests scan a table QR code (or open a link), browse the restaurant's food and drink menu,
+build a cart and submit an order — no account needed. Staff work a live table and order
+queue with a shift code and keep the menu current. Restaurants (admins) manage tables, QR
+codes, menus, staff shift codes and settings. Existing bar-ordering flows remain supported
+while table ordering grows.
 
-Free to use today. Prices and payment status are modeled in the data from day one so guests
-can pay for drinks (Stripe / tap-to-pay) in a later milestone.
+Free to use today. Prices, tables, and payment status are modeled from day one so restaurants
+can take orders now and enable guest payments (Stripe / tap-to-pay) later.
 
 - **Live:** https://homebar-8d5.pages.dev (Cloudflare Pages project `homebar`; its `/api/*`
   proxy Function forwards to the FastAPI Worker at https://homebar.priceguess.workers.dev)
 - **Stack:** FastAPI (Cloudflare Python Worker) + D1 (SQLite) + React/Vite (TypeScript) served
   from Cloudflare Pages with a Pages Function for SPA fallback and API proxying
-- **Repo:** `sooflee/homebar` (public)
+- **Repo:** `sooflee/opentap` (public)
 - **Runbook:** [docs/RUNBOOK.md](docs/RUNBOOK.md) — local dev, checks, deployment,
   troubleshooting, and the agent workflow
 
@@ -162,7 +163,7 @@ CI runner for building (`AGENT_MODE=write`).
 Set the secret before using the pipeline:
 
 ```sh
-gh secret set DEEPSEEK_API_KEY -R sooflee/homebar
+gh secret set DEEPSEEK_API_KEY -R sooflee/opentap
 ```
 
 Labels: `idea`, `groom`, `spec:ready-for-review`, `spec:approved`, `lane:*`, `risk:*`,

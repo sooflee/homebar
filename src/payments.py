@@ -33,6 +33,26 @@ _HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 _MAX_TIMESTAMP_DIGITS = 20
 
 
+class ProviderError(RuntimeError):
+    """Provider checkout failure.
+
+    ``retryable=False`` (or a non-retryable HTTP 4xx ``status_code``) marks a definitive
+    rejection; timeouts, connection errors, 5xx/429 and idempotency-in-progress 409s stay
+    retryable/ambiguous so the checkout lease can re-drive with the same idempotency key.
+    """
+
+    def __init__(
+        self,
+        message: str = "Payment provider error",
+        *,
+        retryable: bool = True,
+        status_code: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+        self.status_code = status_code
+
+
 class StripeWebhookError(ValueError):
     """Untrusted or malformed Stripe webhook input."""
 
@@ -555,6 +575,68 @@ async def normalize_legacy_zero_total_order(
         )
     await db.batch(statements)
     return True
+
+
+def ensure_order_payment_ledger_statements(
+    *,
+    bar_id: str,
+    order_id: str,
+    provider: str,
+    now: str,
+    require_no_active_session: bool = False,
+) -> list[tuple[str, tuple[Any, ...]]]:
+    """Statements ensuring the order's single ledger row + initial event atomically.
+
+    Reads the immutable order snapshot (``orders.total_cents`` and
+    ``COALESCE(orders.currency, bars.currency)``), never mutable bar currency, and only
+    inserts when the order is still payable and has no ``payments`` row or action event.
+    """
+    payment_id = uuid4().hex
+    event_id = uuid4().hex
+    active_guard = (
+        " AND NOT EXISTS (SELECT 1 FROM payment_sessions ps "
+        "WHERE ps.order_id = o.id AND ps.bar_id = o.bar_id "
+        "AND ps.status IN ('creating', 'open', 'processing'))"
+        if require_no_active_session
+        else ""
+    )
+    payment_sql = (
+        "INSERT INTO payments (id, bar_id, order_id, amount_cents, currency, status, "
+        "provider, provider_payment_id, provider_checkout_session_id, idempotency_key, "
+        "created_at, updated_at) "
+        "SELECT ?, o.bar_id, o.id, o.total_cents, COALESCE(o.currency, b.currency), "
+        "'unpaid', ?, NULL, NULL, ?, ?, ? "
+        "FROM orders o JOIN bars b ON b.id = o.bar_id "
+        "WHERE o.id = ? AND o.bar_id = ? "
+        "AND o.payment_status = 'unpaid' "
+        "AND o.status NOT IN ('cancelled', 'served') AND o.total_cents > 0 "
+        "AND b.payments_enabled = 1 "
+        "AND NOT EXISTS (SELECT 1 FROM payments p "
+        "WHERE p.order_id = o.id AND p.bar_id = o.bar_id) "
+        "AND NOT EXISTS (SELECT 1 FROM payment_action_events pae "
+        "WHERE pae.order_id = o.id AND pae.bar_id = o.bar_id)"
+        + active_guard
+    )
+    payment_params = (
+        payment_id,
+        provider,
+        f"order:{order_id}",
+        now,
+        now,
+        order_id,
+        bar_id,
+    )
+    event_sql = (
+        "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+        "provider_event_id, created_at) "
+        "SELECT ?, p.bar_id, p.id, 'unpaid', 'system', NULL, ? FROM payments p "
+        "WHERE p.order_id = ? AND p.bar_id = ? AND p.status = 'unpaid' "
+        "AND NOT EXISTS (SELECT 1 FROM payment_events pe WHERE pe.payment_id = p.id)"
+    )
+    return [
+        (payment_sql, payment_params),
+        (event_sql, (event_id, now, order_id, bar_id)),
+    ]
 
 
 async def create_payment(

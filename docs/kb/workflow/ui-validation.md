@@ -44,7 +44,7 @@ what the user sees.
 - `.github/scripts/open-pr.sh` copies `SHOT_DIR/*.png|jpg|jpeg|webp` into a temp clone of the
   `pr-assets` orphan branch under `issue-<N>/<file>` (keeping earlier issues' folders, no
   binaries in `main`) and embeds them in the PR body:
-  `![caption](https://github.com/sooflee/homebar/blob/pr-assets/issue-<N>/<file>?raw=true)`
+  `![caption](https://github.com/sooflee/opentap/blob/pr-assets/issue-<N>/<file>?raw=true)`
   plus an "Open full size" link. Captions come from the agent result JSON `screenshots[]`
   matched by filename.
 - The agent result also includes a `ui_validation` markdown paragraph describing the

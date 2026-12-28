@@ -94,10 +94,10 @@ describe('HostAuthForm navigation', () => {
   it.each([
     ['/login', 'login'],
     ['/signup', 'signup'],
-  ] as const)('%s links back to Homebar', (entry, mode) => {
+  ] as const)('%s links back to Opentap', (entry, mode) => {
     renderLogin(entry, mode)
 
-    const link = screen.getByRole('link', { name: 'Back to Homebar' })
+    const link = screen.getByRole('link', { name: 'Back to Opentap' })
     expect(link.getAttribute('href')).toBe('/')
   })
 })

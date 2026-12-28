@@ -94,7 +94,7 @@ elif method == "POST" and "security-advisories" in endpoint:
         json.dumps(
             {
                 "ghsa_id": ghsa,
-                "html_url": f"https://github.com/sooflee/homebar/security/advisories/{ghsa}",
+                "html_url": f"https://github.com/sooflee/opentap/security/advisories/{ghsa}",
             }
         )
     )
@@ -372,7 +372,7 @@ class Harness:
         env = os.environ.copy()
         env["PATH"] = f"{self.bin_dir}:{env['PATH']}"
         env["GH_TOKEN"] = "test-token"
-        env["GITHUB_REPOSITORY"] = "sooflee/homebar"
+        env["GITHUB_REPOSITORY"] = "sooflee/opentap"
         env["RED_TEAM_START_SERVER"] = "0"
         env["RED_TEAM_ALLOW_MUTATIONS"] = "1"
         env["RED_TEAM_EVIDENCE_DIR"] = str(self.evidence_dir)
@@ -989,7 +989,7 @@ def test_graph_docs_prompt_and_kb_reference_red_team() -> None:
         "tests/test_red_team.py",
         ".github/scripts/encrypt_red_team_evidence.sh",
     }
-    assert nodes["issue:174"]["url"] == "https://github.com/sooflee/homebar/issues/174"
+    assert nodes["issue:174"]["url"] == "https://github.com/sooflee/opentap/issues/174"
     edges = {(edge["from"], edge["to"], edge["rel"]) for edge in graph["edges"]}
     assert ("goal:agent-workflow", "cap:red-team", "requires") in edges
     assert ("goal:quality-operability", "cap:red-team", "requires") in edges

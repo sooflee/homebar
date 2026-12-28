@@ -1,6 +1,6 @@
-# Homebar — Goals
+# Opentap — Goals
 
-> **Owner:** Benson (human). This file is the source of truth for what Homebar is trying to
+> **Owner:** Benson (human). This file is the source of truth for what Opentap is trying to
 > achieve and what it deliberately is *not* doing yet. Agents read it together with
 > `docs/kb/graph.json` before building and every PR is checked against both
 > (`Alignment check` workflow). **Only humans edit the Goals section or goal nodes** —
@@ -8,7 +8,7 @@
 
 ## North star
 
-A host can run a real home-bar night on Homebar: guests scan a QR code and order drinks from
+A host can run a real home-bar night on Opentap: guests scan a QR code and order drinks from
 their phones, bartenders/servers serve them from a live queue and keep the menu current, and a
 few friends can each run their own bar on the same deployment — free today, ready for guest
 payments later — while an agentic workflow ships small, verified PRs that stay on goal.

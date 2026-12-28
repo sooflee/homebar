@@ -1,4 +1,4 @@
-# Homebar runbook
+# Opentap runbook
 
 Step-by-step local development, verification, deployment, troubleshooting, and agent-workflow
 commands. This is the operational companion to [`ARCHITECTURE.md`](../ARCHITECTURE.md) and the
@@ -178,7 +178,7 @@ workflow's `deploy-release` artifact first**. `DEPLOYED_SHA` is only a fallback 
 successful Deploy artifact exists (for example the first local-only deploy):
 
 ```sh
-gh variable set DEPLOYED_SHA --body "$(git rev-parse --short=7 HEAD)" -R sooflee/homebar
+gh variable set DEPLOYED_SHA --body "$(git rev-parse --short=7 HEAD)" -R sooflee/opentap
 ```
 
 Once an Actions `Deploy` has uploaded an artifact, changing `DEPLOYED_SHA` alone is ignored;
@@ -248,9 +248,9 @@ Set any missing secret from a trusted machine (values are prompted, never passed
 command line or pasted into issues/PRs):
 
 ```sh
-gh secret set CLOUDFLARE_API_TOKEN -R sooflee/homebar
-gh secret set CLOUDFLARE_ACCOUNT_ID -R sooflee/homebar
-gh secret set D1_BACKUP_PASSPHRASE -R sooflee/homebar
+gh secret set CLOUDFLARE_API_TOKEN -R sooflee/opentap
+gh secret set CLOUDFLARE_ACCOUNT_ID -R sooflee/opentap
+gh secret set D1_BACKUP_PASSPHRASE -R sooflee/opentap
 ```
 
 The preflight only checks presence (no network calls) and prints generic wrangler auth errors
@@ -259,7 +259,7 @@ if the token is invalid; secret values are never printed.
 Manual trigger:
 
 ```sh
-gh workflow run d1-backup.yml --repo sooflee/homebar
+gh workflow run d1-backup.yml --repo sooflee/opentap
 ```
 
 (or Actions → **D1 backup** → Run workflow).
@@ -311,7 +311,7 @@ and verifies the core tables (`bars`, `users`, `shift_codes`, `categories`, `dri
 5. Check the demo bar at `/b/demo-bar` and trigger the live smoke:
 
    ```sh
-   gh workflow run live-smoke.yml --repo sooflee/homebar
+   gh workflow run live-smoke.yml --repo sooflee/opentap
    ```
 
 ## Troubleshooting
@@ -378,7 +378,7 @@ must stay enabled in repo settings.
 Scheduler dry-run:
 
 ```sh
-GITHUB_REPOSITORY=sooflee/homebar python3 .github/scripts/scheduler.py --dry-run
+GITHUB_REPOSITORY=sooflee/opentap python3 .github/scripts/scheduler.py --dry-run
 ```
 
 Details: [`docs/kb/workflow/`](kb/workflow/) (spec pipeline, build pipeline, parallel

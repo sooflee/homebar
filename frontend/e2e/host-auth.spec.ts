@@ -18,7 +18,7 @@ async function fillSignup(
 
 test('landing page links to signup, login, and staff entry', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
 
   const nav = page.getByRole('navigation', { name: 'Get started' })
   const signup = nav.getByRole('link', { name: 'Sign up' })
@@ -33,10 +33,10 @@ test('landing page links to signup, login, and staff entry', async ({ page }) =>
   await screenshot(page, 'landing-host-links.png')
 })
 
-test('host login and signup link back to Homebar', async ({ page }) => {
+test('host login and signup link back to Opentap', async ({ page }) => {
   await page.goto('/login?next=%2Fadmin%2Fshift-codes')
 
-  const loginBack = page.getByRole('link', { name: 'Back to Homebar' })
+  const loginBack = page.getByRole('link', { name: 'Back to Opentap' })
   await expect(loginBack).toBeVisible()
   await expect(loginBack).toHaveAttribute('href', '/')
   await expect(page.getByText('Log in to continue')).toBeVisible()
@@ -45,11 +45,11 @@ test('host login and signup link back to Homebar', async ({ page }) => {
   await screenshot(page, 'host-login-back-home.png')
   await loginBack.click()
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
 
   await page.goto('/signup')
 
-  const signupBack = page.getByRole('link', { name: 'Back to Homebar' })
+  const signupBack = page.getByRole('link', { name: 'Back to Opentap' })
   await expect(signupBack).toBeVisible()
   await expect(signupBack).toHaveAttribute('href', '/')
   const signupBox = await signupBack.boundingBox()
@@ -57,7 +57,7 @@ test('host login and signup link back to Homebar', async ({ page }) => {
   await screenshot(page, 'signup-back-home.png')
   await signupBack.click()
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByRole('heading', { name: 'Homebar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Opentap' })).toBeVisible()
 })
 
 test('host signs up with inline validation and lands on admin', async ({ page }) => {

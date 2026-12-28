@@ -23,7 +23,7 @@ API endpoints fast enough for guests on phones. All run in CI and fail the build
 - **LCP:** Playwright opens the **production build** served by `vite preview` on `:4174`
   (with `/api` proxied to the seeded demo API on `:8100`, see `frontend/playwright.perf.config.ts`),
   installs a buffered `PerformanceObserver` for `largest-contentful-paint` via
-  `page.addInitScript`, waits for the key heading (`Homebar` / `The Home Bar`) to be visible
+  `page.addInitScript`, waits for the key heading (`Opentap` / `The Home Bar`) to be visible
   plus 500 ms settle, and asserts `0 < LCP ≤ 2500 ms`. Failures print the measured ms and the
   budget.
 - **API latency:** Playwright's `request` fixture sends read-only `GET`s directly to the seeded
