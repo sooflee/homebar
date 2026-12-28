@@ -90,7 +90,7 @@ Canonical documents (not duplicated here):
   signup → shift code → staff menu management → guest order → staff serves → guest status →
   admin history) on Chromium and WebKit.
 - Phase 3 (in progress): guest payments slices shipped for ledger (#281), stub/provider seam
-  (#282/#331), guest pay/status UI (#284), staff comp/void actions (#286), payment e2e +
+  (#282/#331), guest payment-status display (#284), staff comp/void actions (#286), payment e2e +
   flag-off regression (#287), schema (#330), snapshots/acceptance (#332), staff
   checkout-session (#333), admin payment reviews API (#335), money mode (#336), and price
   reentry (#338); remaining #283/#334/#337/#339. Restaurant table QR ordering (G9, #347–#356) is also in progress.
@@ -99,7 +99,8 @@ Canonical documents (not duplicated here):
   a `Goals:` header from `docs/GOALS.md`).
 - Build pipeline: implemented (scheduler → agent → `make check` → repro gate → Playwright
   validation → PR with screenshots → review loop → goal alignment → Merge gate auto-merges
-  low-risk PRs; med/high stay human).
+  `risk:low` and small non-protected `risk:med` PRs with `agent:reviewed` + `goal:aligned` +
+  all checks green; high/oversized/protected stay human).
 - Parallel development: domain router slots (`src/routes_*.py`), auto-routed pages
   (`frontend/src/pages/`), timestamped migrations, and a WIP/conflict/hot-path
   **Scheduler** (`docs/kb/concurrency.json`). Specs run when the scheduler dispatches them.

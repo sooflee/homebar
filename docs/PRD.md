@@ -90,7 +90,7 @@ Payments are **not live**: production defaults to `payments_enabled = 0` and
 the owner explicitly approves live mode.
 
 Shipped Phase 3 work: #281 ledger/state machine; #282 stub provider seam + admin
-`payments_enabled` toggle; #284 guest pay/status UI; #286 staff comp/void actions; #287
+`payments_enabled` toggle; #284 guest payment-status display; #286 staff comp/void actions; #287
 payment e2e + flag-off regression; #330 Phase 3 schema migration (`payment_sessions`,
 `payment_webhook_events`, `payment_review_events`, `price_reentry_events`, snapshot columns,
 menu-version triggers, local migration tracking); #331 Stripe HTTPS adapter, kill switch,
@@ -138,8 +138,8 @@ review UI + ops digest.
   until the owner validates Stripe test mode and explicitly approves/enables live mode. The
   reconcile/expire Cron handler runs every 15 minutes (`*/15 * * * *`).
 - MVP UI shows prices and totals plus payment status/mode snapshots; if `payments_enabled`
-  is off, no pay button or provider call happens. The guest pay/status UI shipped in #284;
-  remaining guest checkout API work is #283.
+  is off, no pay button or provider call happens. The guest payment-status display shipped in
+  #284; the guest checkout API remains #283 (no pay button/checkout UI yet).
 
 ## Data model
 

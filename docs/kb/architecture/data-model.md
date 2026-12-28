@@ -111,8 +111,9 @@ The Stripe provider adapter and reconcile/expire maintenance helpers landed in #
 (`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the admin
 price-reentry endpoint and currency-exponent guards are implemented in #338; the admin
 payment-review API is implemented in #335. The guest checkout endpoint (#283), public
-webhook route/state writes (#334), admin payment-review/settings UI (#339), and
-mixed-version NULL-backfill maintenance remain later slices.
+webhook route/state writes (#334), staff comp/void provider-session expiry/extensions
+(#337), admin payment-review/settings UI (#339), and mixed-version NULL-backfill
+maintenance remain later slices.
 
 ## Conventions
 

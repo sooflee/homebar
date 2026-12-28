@@ -3,13 +3,14 @@
 **Status:** ADR 0025 accepted (#280 closed) / live mode blocked by #283 guest checkout API
 and remaining ADR follow-up slices (issue #288, serves G5 + G7); coding for
 #281/#282/#284/#285/#286/#287 and ADR follow-ups #330/#331/#332/#333/#335/#336/#338 has
-merged (graph issue nodes remain open while their capability nodes are done).
+merged (for the #281–#287 tracking nodes, graph issue nodes remain open while their
+capability nodes are done; ADR follow-up graph nodes vary).
 
 ## Status
 
 Phase 3 guest payments are **not live**. ADR 0025 (#280) is owner-accepted and #283
 (guest checkout payment API) remains open; merged work covers #281
-ledger/state machine, #282 stub provider seam/admin toggle, #284 payment UI, #285 webhook
+ledger/state machine, #282 stub provider seam/admin toggle, #284 payment-status display, #285 webhook
 verification core, #286 comp/void actions, and #287 e2e/flag-off work (their graph issue
 nodes stay `open` per the tracking convention while capability nodes are `done`). ADR 0025
 follow-ups also shipped: #330 Phase 3 schema migration + local migration tracking/triggers,
@@ -41,7 +42,7 @@ Every dependency must be closed (merged and verified) before go-live gates can b
 - #282 — provider config seam + admin toggle — **merged** (`cap:payments-config` done;
   extended by ADR follow-up)
 - #283 — guest checkout API — **open** (remaining implementation slice)
-- #284 — guest pay/status UI — **merged** (`cap:payment-display` done)
+- #284 — guest payment-status display — **merged** (`cap:payment-display` done)
 - #285 — verified webhook — **merged** (verification core; route/state-write slice follows
   ADR 0025)
 - #286 — staff comp/void actions — **merged** (`cap:payment-actions` done; extensions per

@@ -78,7 +78,7 @@ The Phase 3 design is **accepted** in
 `payment_sessions`/`payment_webhook_events`/`payment_review_events`/`price_reentry_events`
 schema on the shipped #281 `payments`/`payment_events` ledger, webhooks, comp/void,
 stub-provider tests, human rollout gate). Shipped slices include #281/#282 (ledger + stub
-seam/toggle), #284 (guest pay/status UI), #286 (staff comp/void actions), #287 (payment
+seam/toggle), #284 (guest payment-status display), #286 (staff comp/void actions), #287 (payment
 e2e + flag-off regression), #330 (schema migration), #331 (Stripe adapter, kill switch,
 reconcile/expire helpers), #332 (order snapshots, acceptance gating, legacy fixups), #333
 (staff checkout-session endpoint + shared `src/checkout.py` helper), #335 (admin
@@ -120,7 +120,7 @@ persisted mode and shared parser. Guests see the same payment status on My order
 and the order confirmation card only when the bar payload's `payments_enabled` is true;
 when payments are disabled the guest pages render no payment-status text, no pay controls,
 and make no payment or provider requests. The frontend contains no provider code, pay
-button, or secrets; the guest checkout/pay UI remains #283 and the admin payment UI remains
+button, or secrets; the guest checkout API remains #283 and the admin payment UI remains
 #339.
 
 ## Non-goals (MVP)
