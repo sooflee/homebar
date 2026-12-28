@@ -278,6 +278,41 @@ def test_comp_and_void_from_unpaid_update_order_and_append_audit_event(
     assert rows[1]["created_at"] == voided.json()["updated_at"]
 
 
+def test_comp_updates_existing_payment_ledger_and_events(db: LocalDatabase) -> None:
+    from payments import create_payment
+
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-PAY")
+    _insert_order(db, "order-ledger", "bar-1", payment_status="unpaid", total_cents=1200)
+    payment = asyncio.run(
+        create_payment(db, "bar-1", "order-ledger", idempotency_key="key-ledger", now=NOW)
+    )
+    client = _staff_client(db, "BAR1-CODE-PAY")
+    response = client.post(
+        "/api/staff/orders/order-ledger/payment", json={"action": "comp"}
+    )
+    assert response.status_code == 200
+    assert response.json()["payment_status"] == "comped"
+    ledger = asyncio.run(
+        db.fetch_one("SELECT status FROM payments WHERE id = ?", (payment["id"],))
+    )
+    assert ledger["status"] == "comped"
+    order_row = asyncio.run(
+        db.fetch_one("SELECT payment_status FROM orders WHERE id = 'order-ledger'")
+    )
+    assert order_row["payment_status"] == "comped"
+    statuses = [
+        row["status"]
+        for row in asyncio.run(
+            db.fetch_all(
+                "SELECT status FROM payment_events WHERE payment_id = ? ORDER BY rowid",
+                (payment["id"],),
+            )
+        )
+    ]
+    assert statuses == ["unpaid", "comped"]
+
+
 def test_staff_roles_and_admin_can_comp_or_void(db: LocalDatabase) -> None:
     _insert_bar(db, "bar-1", "my-bar")
     _insert_shift_code(db, "bar-1", "BAR1-BARTENDER", "bartender")
