@@ -54,6 +54,12 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
 - **`src/menu.py`** — menu queries and serializers shared by public and staff routes:
   `fetch_public_menu` (bar, categories, drinks) plus category/drink fetch + validation helpers
   (`is_valid_image_url`); Worker-safe (no `sqlite3`/`local_db`).
+- **`src/payments.py`** — payment state machine, provider config seam (fail-closed, local stub
+  only), and pure Stripe webhook verification/parsing helpers (`verify_stripe_signature`,
+  `parse_stripe_event`, `verify_and_parse_stripe_event`): stdlib HMAC-SHA256 over raw request
+  bytes, timestamp tolerance, payload size cap, event allowlist validation, and redacted errors.
+  Verification/parsing only in this slice; the public webhook route and payment persistence are
+  owned by dependency issues (#280, #281). Worker-safe (no `sqlite3`/`local_db`).
 - **`src/security_headers.py`** — pure ASGI middleware installed in `create_app()` after error
   logging (outermost), setting/replacing the canonical security headers (`Content-Security-Policy`
   with `frame-ancestors 'none'`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`,
