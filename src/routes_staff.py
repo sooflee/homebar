@@ -15,8 +15,10 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, StrictBool, StrictInt, StrictStr
 
 from auth import (
+    SESSION_COOKIE,
     STAFF_SESSION_COOKIE,
     STAFF_SESSION_MAX_AGE,
+    clear_cookie,
     hash_shift_code,
     is_utf8_encodable,
     make_staff_token,
@@ -133,6 +135,7 @@ async def staff_login(
     _set_staff_cookie(
         response, request, make_staff_token(row["bar_id"], row["role"], row["id"], secret)
     )
+    clear_cookie(response, request, SESSION_COOKIE)
     return response
 
 
