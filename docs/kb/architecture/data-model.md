@@ -30,7 +30,7 @@ The Phase 3 design in
 `payments`/`payment_events` tables (which stay authoritative and are not recreated), but
 does **not** yet migrate:
 
-- `payment_sessions` — `id`, `bar_id`, `order_id`, `provider` (`stripe|mock`),
+- `payment_sessions` — `id`, `bar_id`, `order_id`, `provider` (`stripe|stub`),
   `provider_session_id` (unique), `provider_payment_intent_id`, `amount_cents`,
   `currency`, `status` (`creating|open|processing|succeeded|failed|expired|cancelled`),
   `provider_expire_pending` (0/1 retry flag for comp/void session expiry),

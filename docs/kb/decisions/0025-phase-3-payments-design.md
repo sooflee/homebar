@@ -272,17 +272,23 @@ Notes:
   insert orders with `currency IS NULL` after the one-time backfill. Read paths and payment
   calculations therefore use `COALESCE(orders.currency, bars.currency)` (never return/format
   NULL or 500), and an idempotent follow-up backfill (scheduled reconcile/on-access guarded
-  update after the Worker deploy) fills remaining NULL rows; a test inserts an order with
-  the old NULL shape during the window and asserts the bar's currency is used and later
-  backfilled.
+  update after the Worker deploy) fills remaining NULL rows. The same mixed-version window
+  applies to `orders.price_exponent_mode`: old-Worker order inserts leave it NULL, so reads
+  use `COALESCE(orders.price_exponent_mode, bars.price_exponent_mode, 'legacy_100')` and
+  the follow-up backfill fills NULL rows from the bar's mode (falling back to
+  `legacy_100`). Tests insert an order with the old NULL shape for both columns during the
+  window and assert `COALESCE` fallbacks and later backfill.
 - `idx_payment_sessions_one_active` prevents two concurrent open Checkout Sessions for one order;
   `idx_payment_sessions_one_succeeded` guarantees at most one succeeded payment per order.
 - `payment_webhook_events.provider_event_id` is `UNIQUE` so Stripe retries are deduplicated.
-- Existing #281 `payments`/`payment_events` stay in place; only the additive
-  `payment_sessions`, `payment_webhook_events`, `payment_review_events`, `orders.currency`,
-  and `schema_migrations` objects are new here. #286 owns the separate
-  `payment_action_events` DDL (`id`, `bar_id`, `order_id`, `action`, `from_status`,
-  `to_status`, `actor_role`, `reason`, `created_at` with bar/order indexes).
+- Existing #281 `payments`/`payment_events` stay in place; the additive migration objects
+  are the `payment_sessions`, `payment_webhook_events`, and `payment_review_events` tables
+  (with their indexes) plus the `orders.currency`,
+  `bars.price_exponent_mode`, and `orders.price_exponent_mode` columns/backfills.
+  `schema_migrations` is only the local-SQLite migration tracker (added by slice 1, not
+  D1 migration SQL). #286 owns the separate `payment_action_events` DDL (`id`, `bar_id`,
+  `order_id`, `action`, `from_status`, `to_status`, `actor_role`, `reason`, `created_at`
+  with bar/order indexes).
 - All IDs are `uuid4().hex`; timestamps are UTC ISO-8601 ending in `Z`.
 
 ## State machines
@@ -675,11 +681,13 @@ device can pay; the webhook marks the order `paid`. Staff can also comp or void 
     codes, and assert Stripe `unit_amount`/`amount` equals `total_cents` for allowed codes
     (no implicit ×100 for exponent-0 currencies).
 - In the implementation follow-up, frontend money helpers must support both legacy and
-  exponent-aware modes through an **explicit mode flag** rather than silently changing
-  existing signatures: e.g. `formatMoney(cents, currency, options?: { exponentAware?:
-  boolean })` and `formatMoneyAmount(..., options?)` plus a shared
-  `parseMoneyToMinorUnits(value, currency, { mode })` / input formatter where `mode` is the
-  persisted `legacy_100` or `minor_units` value (not `payments_enabled`); `legacy_100`
+  exponent-aware modes through **one shared option type** rather than silently changing
+  existing signatures or inventing two vocabularies: `type MoneyMode = 'legacy_100' |
+  'minor_units'` and `{ mode: MoneyMode }` for `formatMoney(cents, currency, { mode })`,
+  `formatMoneyAmount(cents, currency, { mode })`, and
+  `parseMoneyToMinorUnits(value, currency, { mode })` (plus MenuManager input
+  hydration/formatting); default `{ mode: 'legacy_100' }` preserves today's behavior. `mode`
+  is the persisted bar/order value (not `payments_enabled`); `legacy_100`
   preserves today's `/100` behavior, while `minor_units` uses the currency-exponent allowlist
   (`JPY` 500 → `¥500`). Bar payloads/API responses expose `price_exponent_mode`; order
   responses expose the order snapshots `orders.currency` + `orders.price_exponent_mode`, and
@@ -781,7 +789,7 @@ Exact names (only documented here; this ticket adds none):
   (otherwise 409). Run **one** guarded `batch_changes` call: (a) claim insert
   `INSERT INTO payment_action_events (id = fresh action_event_id, ...) SELECT ... WHERE
   EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'
-  [AND for void: status IN ('pending','accepted','preparing')])
+  [AND for void: status IN ('pending','accepted','preparing','cancelled')])
   AND NOT EXISTS (SELECT 1 FROM payment_action_events WHERE order_id = ?)
   AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = ? AND p.bar_id = ? AND
   (p.status != 'unpaid' OR EXISTS (SELECT 1 FROM payment_events pe WHERE pe.payment_id =
@@ -789,9 +797,14 @@ Exact names (only documented here; this ticket adds none):
   every later statement is gated on `EXISTS (SELECT 1 FROM payment_action_events WHERE id =
   action_event_id)`;
   (b) `UPDATE orders SET payment_status = <target>, updated_at = ? WHERE id = ? AND bar_id = ?
-  AND payment_status = 'unpaid' [AND for void: status IN ('pending','accepted','preparing')]
-  AND EXISTS (... action_event_id)`; (c) void's order cancel (`UPDATE orders SET status =
-  'cancelled'` plus the `order_events` audit row); (d) active session cancel
+  AND payment_status = 'unpaid' [AND for void: status IN
+  ('pending','accepted','preparing','cancelled')] AND EXISTS (... action_event_id)`;
+  (c) void's order cancel/audit: `UPDATE orders SET status = 'cancelled' WHERE id = ? AND
+  status IN ('pending','accepted','preparing') AND EXISTS (... action_event_id)` (no-op for a
+  legacy already-`cancelled` row) plus `INSERT INTO order_events (... 'cancelled' ...)
+  SELECT ... WHERE EXISTS (... action_event_id) AND EXISTS (SELECT 1 FROM orders WHERE id = ?
+  AND status = 'cancelled') AND NOT EXISTS (SELECT 1 FROM order_events WHERE order_id = ? AND
+  status = 'cancelled')` (never duplicates the legacy cancelled event); (d) active session cancel
   `UPDATE payment_sessions SET status = 'cancelled' ... WHERE order_id = ? AND status IN
   ('creating','open','processing') AND EXISTS (... action_event_id)` (never cancel a
   `succeeded` session); and (e) when a #281 `payments` row exists, conditional
@@ -908,6 +921,13 @@ Follow-up specs must include fail-before/pass-after coverage for at least:
   (including toggling `payments_enabled` without changing mode), PATCH cancel of `unpaid`
   returning 409 pointing to void, positive-total `paid` cancel 409, zero-total `paid` cancel
   allowed.
+- **Acceptance gate & order-status:** with `payments_enabled=0` orders stay `not_required`
+  and accept normally; with `payments_enabled=1` unpaid orders are rejected at acceptance
+  while `paid`/`comped` and legacy `not_required` are accepted regardless of the current bar
+  flag; order status transitions (`pending→accepted→preparing→ready→served`, cancel allowed
+  only from `pending|accepted|preparing`, invalid → 409) remain unchanged; checkout rejects
+  `cancelled`/`served` orders, and legacy already-`cancelled` unpaid orders resolve through
+  `/void` (payment becomes void, status stays cancelled, no duplicate `order_events`).
 
 ## Follow-up implementation slices
 
@@ -927,8 +947,9 @@ building if its current slice is narrower than this ADR:
 2. **Provider extension on shipped #282 seam** — **#282**: retain `StubPaymentProvider`,
    `PAYMENT_PROVIDER`/`PAYMENT_PROVIDER_SECRET`, `payments_configured()`, and admin toggle;
    add `StripeProvider`, signature verification/idempotency/mismatch/replay helpers, Stripe
-   secret config, `PAYMENTS_KILL_SWITCH`, and extend `payments_configured`/existing tests/KB
-   (no parallel provider settings).
+   secret config, `PAYMENTS_KILL_SWITCH`, provider status-query/expire client methods and
+   reconciliation/expire-maintenance helpers, and extend `payments_configured`/existing
+   tests/KB (no parallel provider settings).
 3. **Order creation & acceptance gating** — **#281/#282**: `payments_enabled` order paths
    (unpaid vs zero-total vs not_required), order-keyed acceptance gate, zero-total cancel
    exemption.
@@ -939,17 +960,24 @@ building if its current slice is narrower than this ADR:
    atomically from order snapshot, using `payment_session_id` per attempt;
    creating/processing/stale-open recovery including provider-response recording on
    cancelled rows, provider return + polling UI, exponent-aware `formatMoney`/parser
-   (GuestOrdersPage, MenuManager) with JPY/KRW tests;
+   (GuestOrdersPage, MenuManager) with JPY/KRW tests; **#283** owns the Cloudflare Cron
+   Trigger scheduled entrypoint (`src/worker.py`/`wrangler.jsonc`,
+   `PAYMENTS_RECONCILE_MINUTES`) that runs bounded `processing` reconciliation and
+   `provider_expire_pending` retries + writes their review rows;
    **#287** adds deterministic stub-provider Playwright coverage and the flag-off
    regression (and UI validation/screenshots per AGENTS.md rule 11).
-5. **Webhook endpoint** — **#285**: verify, dedupe, `payment_status` mapping (paid vs
-   processing vs async success/failure/expired), atomic conditional state updates using the
-   shared `src/payments.py` ledger transition helper and transition_applied replay marker,
-   needs-review/unmatched-event handling.
+5. **Webhook endpoint + payment-review API** — **#285**: verify, dedupe, `payment_status`
+   mapping (paid vs processing vs async success/failure/expired), atomic conditional state
+   updates using the shared `src/payments.py` ledger transition helper and
+   transition_applied replay marker, needs-review/unmatched-event handling + idempotent
+   `payment_review_events` mirroring, and the admin-only bar-scoped
+   `GET/PATCH /api/admin/payment-reviews` endpoints (`_require_admin`) with replay-after-
+   resolution tests.
 6. **Staff comp/void endpoints + queue UI** — **#286**: roles, audit events, provider
    session cancel/expire (including in-flight creating race), paid-order 409 (zero-total
    exempt), PATCH cancel → `/void` reconciliation, shared ledger sync helper, plus staff UI
    controls.
-7. **Admin payments settings UI + rollout/exit** — **#284** (walk-up checkout link/QR and
-   pay UI surfaces) and **#288** (owner Stripe test-mode validation, secrets, kill-switch
-   rehearsal, human live-mode gate, and Phase 3 exit review).
+7. **Admin payments settings + payment-review UI + rollout/exit** — **#284** (walk-up
+   checkout link/QR and pay UI surfaces, admin payment-review list/resolve/ignore UI) and
+   **#288** (owner Stripe test-mode validation, secrets, kill-switch rehearsal, payment-
+   review ops digest surfacing, human live-mode gate, and Phase 3 exit review).

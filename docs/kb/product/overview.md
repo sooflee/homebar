@@ -75,7 +75,7 @@ modeled now so a payment provider (Stripe / tap-to-pay) can be added later behin
 The Phase 3 design is **proposed** in
 [ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, additive
 `payment_sessions`/`payment_webhook_events`/`payment_review_events` schema on the shipped #281
-`payments`/`payment_events` ledger, webhooks, comp/void, stub-provider/mock tests, human rollout
+`payments`/`payment_events` ledger, webhooks, comp/void, stub-provider tests, human rollout
 gate); the #281 payments persistence migration is already shipped, while no provider code or
 secrets exist yet — see `docs/PRD.md` "Payments (designed now, wired later)".
 
