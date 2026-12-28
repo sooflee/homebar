@@ -9,7 +9,11 @@ stub provider exists in this slice: no live charges, SDKs, or outbound provider 
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from uuid import uuid4
@@ -21,6 +25,150 @@ from db import Database
 
 PAYMENT_PROVIDER_ENV = "PAYMENT_PROVIDER"
 PAYMENT_PROVIDER_SECRET_ENV = "PAYMENT_PROVIDER_SECRET"
+
+MAX_WEBHOOK_BODY_BYTES = 64 * 1024
+STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300
+
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+_MAX_TIMESTAMP_DIGITS = 20
+
+
+class StripeWebhookError(ValueError):
+    """Untrusted or malformed Stripe webhook input."""
+
+
+class StripeWebhookConfigError(RuntimeError):
+    """Missing or blank Stripe webhook signing secret."""
+
+
+def _is_ascii_digits(value: str) -> bool:
+    return bool(value) and value.isascii() and value.isdigit()
+
+
+def _is_hex_digest(value: str) -> bool:
+    return bool(value) and all(char in _HEX_DIGITS for char in value)
+
+
+def _parse_signature_header(signature_header: object) -> tuple[int, list[str]]:
+    """Parse a ``Stripe-Signature`` header into its timestamp and ``v1`` digests."""
+    if not isinstance(signature_header, str) or not signature_header.strip():
+        raise StripeWebhookError("Invalid Stripe signature header")
+    timestamp: int | None = None
+    signatures: list[str] = []
+    for raw_entry in signature_header.split(","):
+        entry = raw_entry.strip()
+        if not entry or "=" not in entry:
+            raise StripeWebhookError("Invalid Stripe signature header")
+        key, _, value = entry.partition("=")
+        key = key.strip()
+        value = value.strip()
+        if not key or not value:
+            raise StripeWebhookError("Invalid Stripe signature header")
+        if key == "t":
+            if (
+                timestamp is not None
+                or not _is_ascii_digits(value)
+                or len(value) > _MAX_TIMESTAMP_DIGITS
+            ):
+                raise StripeWebhookError("Invalid Stripe signature header")
+            timestamp = int(value)
+        elif key == "v1":
+            if not _is_hex_digest(value):
+                raise StripeWebhookError("Invalid Stripe signature header")
+            signatures.append(value)
+    if timestamp is None or not signatures:
+        raise StripeWebhookError("Invalid Stripe signature header")
+    return timestamp, signatures
+
+
+def verify_stripe_signature(
+    payload: bytes,
+    signature_header: str | None,
+    secret: str | None,
+    *,
+    tolerance_seconds: int = STRIPE_SIGNATURE_TOLERANCE_SECONDS,
+    now: int | None = None,
+) -> None:
+    """Verify a Stripe ``Stripe-Signature`` header against raw request bytes.
+
+    Fails closed with ``StripeWebhookConfigError`` for a missing/blank secret and
+    ``StripeWebhookError`` for malformed headers, out-of-tolerance timestamps, or a
+    signature mismatch. Error messages never include the secret, header, or payload.
+    """
+    if not isinstance(secret, str) or not secret.strip():
+        raise StripeWebhookConfigError("Stripe webhook secret is not configured")
+    if not isinstance(payload, (bytes, bytearray)):
+        raise StripeWebhookError("Invalid Stripe webhook payload")
+    if tolerance_seconds < 0:
+        raise StripeWebhookError("Invalid Stripe signature tolerance")
+    timestamp, signatures = _parse_signature_header(signature_header)
+    current = int(time.time()) if now is None else now
+    if timestamp < current - tolerance_seconds or timestamp > current + tolerance_seconds:
+        raise StripeWebhookError("Stripe signature timestamp outside tolerance")
+    expected = hmac.new(
+        secret.encode("utf-8"),
+        f"{timestamp}.".encode("ascii") + bytes(payload),
+        hashlib.sha256,
+    ).hexdigest()
+    matched = False
+    for candidate in signatures:
+        matched |= hmac.compare_digest(expected, candidate.lower())
+    if not matched:
+        raise StripeWebhookError("Invalid Stripe signature")
+
+
+def parse_stripe_event(
+    payload: bytes,
+    allowed_types: frozenset[str] | set[str],
+    *,
+    max_bytes: int = MAX_WEBHOOK_BODY_BYTES,
+) -> dict[str, Any]:
+    """Decode and validate an authenticated Stripe event payload.
+
+    Callers must verify the signature on the raw bytes first (or use
+    ``verify_and_parse_stripe_event``). Returns the parsed object unchanged.
+    """
+    if not isinstance(payload, (bytes, bytearray)):
+        raise StripeWebhookError("Malformed Stripe webhook payload")
+    raw = bytes(payload)
+    if len(raw) > max_bytes:
+        raise StripeWebhookError("Stripe webhook payload too large")
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise StripeWebhookError("Malformed Stripe webhook payload") from None
+    if not isinstance(parsed, dict):
+        raise StripeWebhookError("Malformed Stripe webhook payload")
+    event_id = parsed.get("id")
+    event_type = parsed.get("type")
+    if not isinstance(event_id, str) or not event_id.strip():
+        raise StripeWebhookError("Invalid Stripe webhook event")
+    if not isinstance(event_type, str) or not event_type.strip():
+        raise StripeWebhookError("Invalid Stripe webhook event")
+    if event_type not in allowed_types:
+        raise StripeWebhookError("Unsupported Stripe webhook event")
+    return parsed
+
+
+def verify_and_parse_stripe_event(
+    payload: bytes,
+    signature_header: str | None,
+    secret: str | None,
+    allowed_types: frozenset[str] | set[str],
+    *,
+    tolerance_seconds: int = STRIPE_SIGNATURE_TOLERANCE_SECONDS,
+    now: int | None = None,
+    max_bytes: int = MAX_WEBHOOK_BODY_BYTES,
+) -> dict[str, Any]:
+    """Verify the raw signature before parsing or trusting the event payload."""
+    verify_stripe_signature(
+        payload,
+        signature_header,
+        secret,
+        tolerance_seconds=tolerance_seconds,
+        now=now,
+    )
+    return parse_stripe_event(payload, allowed_types, max_bytes=max_bytes)
 
 PAYMENT_STATUSES = frozenset({"unpaid", "paid", "comped", "void"})
 PAYMENT_TO_ORDER_STATUS = {
