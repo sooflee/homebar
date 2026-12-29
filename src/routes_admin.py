@@ -847,6 +847,37 @@ async def admin_table_qr(
     return Response(content=png, media_type="image/png", headers=headers)
 
 
+@router.post("/tables/{table_id}/qr/rotate")
+async def rotate_admin_table_qr(
+    table_id: str, request: Request, db: DbSession
+) -> JSONResponse:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+    bar_id = user["bar_id"]
+    row = await _fetch_admin_table(db, bar_id, table_id)
+    if row is None:
+        return JSONResponse({"detail": "Table not found"}, status_code=404)
+    if not row["is_active"]:
+        return JSONResponse({"detail": "Table is inactive"}, status_code=409)
+    updated: dict[str, Any] | None = None
+    for attempt in range(3):
+        qr_token = secrets.token_urlsafe(24)
+        try:
+            await db.execute(
+                "UPDATE tables SET qr_token = ?, updated_at = ? "
+                "WHERE id = ? AND bar_id = ?",
+                (qr_token, utc_now(), table_id, bar_id),
+            )
+            updated = await _fetch_admin_table(db, bar_id, table_id)
+            break
+        except Exception:
+            if attempt == 2:
+                raise
+    assert updated is not None
+    return JSONResponse({"table": _table_json(updated)})
+
+
 @router.post("/shift-codes", dependencies=[Depends(reject_non_utf8_json)])
 async def create_shift_code(
     payload: ShiftCodeCreateRequest, request: Request, db: DbSession

@@ -123,6 +123,7 @@ def test_table_endpoints_require_admin_session(
         ("POST", "/api/admin/tables", {"label": "4"}),
         ("PATCH", "/api/admin/tables/table-1", {"label": "5"}),
         ("DELETE", "/api/admin/tables/table-1", None),
+        ("POST", "/api/admin/tables/table-1/qr/rotate", None),
     ]
     for method, path, body in cases:
         kwargs = {"json": body} if body is not None else {}
@@ -416,3 +417,63 @@ def test_tables_are_isolated_across_bars(
     )
     assert row == {"label": "4", "is_active": 1}
     assert client.get("/api/admin/bar", headers=headers_b).json()["table_count"] == 0
+
+
+def test_admin_rotates_table_qr_token_safely(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", ":memory:")
+    _, token = _signup(client)
+    headers = _headers(token)
+    created = client.post(
+        "/api/admin/tables", json={"label": "4"}, headers=headers
+    ).json()["table"]
+    old_token = created["qr_token"]
+    old_public = f"/api/bars/_tables/{old_token}"
+    assert client.get(old_public).status_code == 200
+
+    rotate_url = f"/api/admin/tables/{created['id']}/qr/rotate"
+    assert client.post(rotate_url).status_code == 401
+
+    _, other_token = _signup(
+        client,
+        email="other@example.com",
+        bar_name="Other Bar",
+        slug="other-bar",
+    )
+    foreign = client.post(rotate_url, headers=_headers(other_token))
+    assert foreign.status_code == 404
+    assert foreign.json() == {"detail": "Table not found"}
+
+    # Retry once on a QR token collision, then succeed with a fresh token.
+    other_table = client.post(
+        "/api/admin/tables", json={"label": "5"}, headers=headers
+    ).json()["table"]
+    calls = iter([other_table["qr_token"], "rotated-table-token"])
+    monkeypatch.setattr(
+        "routes_admin.secrets.token_urlsafe", lambda _length: next(calls)
+    )
+    rotated = client.post(rotate_url, headers=headers)
+    assert rotated.status_code == 200
+    table = rotated.json()["table"]
+    assert set(table) == TABLE_KEYS
+    assert table["id"] == created["id"]
+    assert table["label"] == "4"
+    assert table["qr_token"] == "rotated-table-token"
+    assert client.get(old_public).status_code == 404
+    assert client.get("/api/bars/_tables/rotated-table-token").status_code == 200
+
+    qr = client.get(f"/api/admin/tables/{created['id']}/qr", headers=headers)
+    assert qr.status_code == 200
+    assert qr.json()["url"].endswith("/t/rotated-table-token")
+    assert old_token not in qr.text
+
+    deactivated = client.patch(
+        f"/api/admin/tables/{created['id']}",
+        json={"is_active": False},
+        headers=headers,
+    )
+    assert deactivated.status_code == 200
+    blocked = client.post(rotate_url, headers=headers)
+    assert blocked.status_code == 409
+    assert blocked.json() == {"detail": "Table is inactive"}
