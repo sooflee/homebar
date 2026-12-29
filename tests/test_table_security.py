@@ -338,6 +338,17 @@ def test_table_audit_ignores_stale_reads_when_row_unchanged(
         ).status_code
         == 200
     )
+    # A racing rotation that reads stale active=1 must not mint a token or audit.
+    old_qr_token = created["qr_token"]
+    rotated = client.post(
+        f"/api/admin/tables/{table_id}/qr/rotate", headers=headers
+    )
+    assert rotated.status_code == 409
+    assert rotated.json() == {"detail": "Table is inactive"}
+    row = asyncio.run(
+        db.fetch_one("SELECT qr_token FROM tables WHERE id = ?", (table_id,))
+    )
+    assert row == {"qr_token": old_qr_token}
     assert _audit_logs(caplog) == []
 
 
