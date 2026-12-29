@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useModalDialog } from '../useModalDialog'
 import { usePageTitle } from '../usePageTitle'
 import PayLink from '../PayLink'
 import FeedbackForm from '../FeedbackForm'
@@ -610,6 +611,21 @@ export default function StaffQueuePage() {
   )
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
+  const [paymentDialog, setPaymentDialog] = useState<{
+    orderId: string
+    action: 'comp' | 'void'
+    label: string
+  } | null>(null)
+  const [paymentReason, setPaymentReason] = useState('')
+  const paymentTriggerRef = useRef<HTMLElement | null>(null)
+  const paymentHeadingId = useId()
+  const paymentReasonId = useId()
+  const paymentReasonHintId = useId()
+  const paymentDialogRef = useModalDialog(
+    paymentDialog !== null,
+    closePaymentDialog,
+    paymentTriggerRef,
+  )
   const [tables, setTables] = useState<StaffTable[]>([])
   const tablesRef = useRef<StaffTable[]>([])
   const closeBlockedTableRef = useRef<string | null>(null)
@@ -1069,10 +1085,32 @@ export default function StaffQueuePage() {
     }
   }
 
-  async function updatePayment(orderId: string, action: 'comp' | 'void', label: string) {
+  function openPaymentDialog(
+    orderId: string,
+    action: 'comp' | 'void',
+    label: string,
+    trigger: HTMLButtonElement,
+  ) {
+    paymentTriggerRef.current = trigger
+    setPaymentReason('')
+    setPaymentDialog({ orderId, action, label })
+  }
+
+  function closePaymentDialog() {
+    setPaymentDialog(null)
+    setPaymentReason('')
+  }
+
+  function confirmPaymentDialog() {
+    if (!paymentDialog) return
+    const { orderId, action } = paymentDialog
+    const reason = paymentReason.trim()
+    closePaymentDialog()
+    void updatePayment(orderId, action, reason)
+  }
+
+  async function updatePayment(orderId: string, action: 'comp' | 'void', reason: string) {
     if (busyRef.current.has(orderId)) return
-    const verb = action === 'comp' ? 'Comp' : 'Void'
-    if (!window.confirm(`${verb} order for ${label}?`)) return
     setActionError(null)
     setBusy(orderId, true)
     try {
@@ -1081,7 +1119,7 @@ export default function StaffQueuePage() {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action }),
+          body: JSON.stringify({ action, reason }),
         },
       )
       if (!aliveRef.current) return
@@ -1309,6 +1347,9 @@ export default function StaffQueuePage() {
             : `${newOrderAlertOrders.length} new orders received`
         }: ${newOrderAlertOrders.map(baseDisplayName).join(', ')}`
       : null
+  const paymentDialogHeading = paymentDialog
+    ? `${paymentDialog.action === 'comp' ? 'Comp' : 'Void'} order for ${paymentDialog.label}?`
+    : ''
 
   return (
     <main className="staff-queue">
@@ -1577,8 +1618,13 @@ export default function StaffQueuePage() {
                         type="button"
                         aria-label={`Comp order for ${names.labelSuffix}`}
                         disabled={busy}
-                        onClick={() =>
-                          void updatePayment(order.id, 'comp', names.labelSuffix)
+                        onClick={(event) =>
+                          openPaymentDialog(
+                            order.id,
+                            'comp',
+                            names.labelSuffix,
+                            event.currentTarget,
+                          )
                         }
                       >
                         Comp
@@ -1590,8 +1636,13 @@ export default function StaffQueuePage() {
                         aria-label={`Void order for ${names.labelSuffix}`}
                         className="queue-cancel"
                         disabled={busy}
-                        onClick={() =>
-                          void updatePayment(order.id, 'void', names.labelSuffix)
+                        onClick={(event) =>
+                          openPaymentDialog(
+                            order.id,
+                            'void',
+                            names.labelSuffix,
+                            event.currentTarget,
+                          )
                         }
                       >
                         Void
@@ -1603,6 +1654,50 @@ export default function StaffQueuePage() {
             )
           })}
         </ul>
+      )}
+      {paymentDialog && (
+        <div className="queue-payment-overlay">
+          <div
+            ref={paymentDialogRef}
+            className="queue-payment-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={paymentHeadingId}
+            tabIndex={-1}
+          >
+            <div className="queue-payment-dialog-header">
+              <h2 id={paymentHeadingId}>{paymentDialogHeading}</h2>
+              <button
+                type="button"
+                className="queue-payment-close"
+                onClick={closePaymentDialog}
+              >
+                Close
+              </button>
+            </div>
+            <div className="queue-payment-field">
+              <label htmlFor={paymentReasonId}>Reason (optional)</label>
+              <textarea
+                id={paymentReasonId}
+                rows={3}
+                maxLength={200}
+                value={paymentReason}
+                aria-describedby={paymentReasonHintId}
+                onChange={(event) => setPaymentReason(event.target.value)}
+              />
+              <p id={paymentReasonHintId} className="queue-payment-hint">
+                Optional — up to 200 characters.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="queue-payment-confirm"
+              onClick={confirmPaymentDialog}
+            >
+              Confirm {paymentDialog.action}
+            </button>
+          </div>
+        </div>
       )}
     </main>
   )
