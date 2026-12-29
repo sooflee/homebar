@@ -1462,11 +1462,14 @@ export default function StaffQueuePage() {
               state.paymentsEnabled &&
               order.payment_status === 'unpaid' &&
               !TERMINAL_STATUSES.has(order.status)
+            const paidPositiveTotal =
+              order.payment_status === 'paid' && order.total_cents > 0
             const actions = (ACTIONS[order.status] ?? []).filter(
               (action) =>
                 !(
-                  paymentActionEligible &&
-                  (action.target === 'accepted' || action.target === 'cancelled')
+                  (paymentActionEligible &&
+                    (action.target === 'accepted' || action.target === 'cancelled')) ||
+                  (paidPositiveTotal && action.target === 'cancelled')
                 ),
             )
             const canVoid =
