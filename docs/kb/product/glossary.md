@@ -2,11 +2,8 @@
 
 | Term | Meaning |
 |---|---|
-| **Bar** | Restaurant-first tenant venue; owns a menu, orders, tables, staff shift codes, and one admin. Identified publicly by `slug`. Internal schema/API/env names still use `bars`/`bar_id`, `/b/{slug}`, and `HOMEBAR_LOCAL_DB` for compatibility. |
-| **Restaurant-first** | Product direction: Opentap opens the door to a restaurant with table QR ordering while retaining existing bar/walk-up ordering and payment capability. |
-| **Slug** | URL-safe unique venue identifier used in `/b/{slug}` (e.g. `demo-bar`). Reserved words blocked. |
-| **Table** | A venue's dining table (`tables` row, unique label per venue, `session_epoch` visit counter). Orders may be table-scoped (`orders.table_id`) or legacy/walk-up (`NULL`); staff close/clear advances `session_epoch` with `table_session_events`. |
-| **Table QR token** | Opaque per-table `qr_token` resolving `/t/{qr_token}` to that venue's menu and table-scoped ordering; rotatable/deactivatable, never exposes admin/guest secrets. |
+| **Bar** | A tenant bar/restaurant; owns a menu, orders, staff shift codes, and one admin. Identified publicly by `slug`. |
+| **Slug** | URL-safe unique bar identifier used in `/b/{slug}` (e.g. `demo-bar`). Reserved words blocked. |
 | **Guest token** | Client-generated UUID kept in the guest's `localStorage`, sent with order requests to prove ownership of an order. |
 | **Admin / host** | The bar owner; logs in with email + password, manages bar settings, staff codes, menu, history. |
 | **Shift code** | Short code created by an admin for a bartender/server shift; stored hashed, shown once, revocable/expirable. Entering it creates a staff session. |
