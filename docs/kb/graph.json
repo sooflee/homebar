@@ -2066,6 +2066,19 @@
         "tests/test_payment_webhook.py",
         "docs/kb/architecture/data-model.md"
       ]
+    },
+    {
+      "id": "cap:table-order-compatibility",
+      "type": "capability",
+      "label": "Table-order payment/acceptance compatibility and restaurant-first Phase 3 docs",
+      "status": "done",
+      "paths": [
+        "tests/test_table_orders.py",
+        "tests/test_table_security.py",
+        "docs/PRD.md",
+        "docs/kb/product/overview.md",
+        "docs/kb/architecture/data-model.md"
+      ]
     }
   ],
   "edges": [
@@ -4988,6 +5001,16 @@
       "from": "issue:354",
       "to": "goal:staff-operations",
       "rel": "serves"
+    },
+    {
+      "from": "cap:table-order-compatibility",
+      "to": "issue:356",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:restaurant-table-ordering",
+      "to": "cap:table-order-compatibility",
+      "rel": "requires"
     }
   ]
 }

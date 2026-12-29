@@ -141,7 +141,8 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   link) via `PATCH /api/admin/bar`, renders server `detail` errors inline in `role="alert"`
   (including 409 slug/concurrency conflicts) while preserving typed values, and updates the
   displayed guest link `/b/<slug>` after a saved slug change. Covered by
-  `frontend/e2e/admin-settings.spec.ts`. The payment-review UI is under issue #339.
+  `frontend/e2e/admin-settings.spec.ts`. The admin payments settings/price-reentry/review
+  UI shipped in #339 (`/admin/payments`).
 
 ## Admin payment reviews (issue #335)
 
