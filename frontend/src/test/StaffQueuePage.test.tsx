@@ -1704,7 +1704,8 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     expect(screen.getByRole('status').textContent).toBe('Order added for Walk-up Guest')
-    expect(screen.queryByRole('heading', { name: 'Walk-up Guest' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Walk-up Guest' })).toBeTruthy()
+    expect(document.querySelector('.queue-card-new')).toBeTruthy()
   })
 
   it('does not re-reveal the new order on polling refreshes', async () => {
@@ -2491,6 +2492,11 @@ describe('StaffQueuePage printable order ticket', () => {
     expect(text).toContain('preparing')
     expect(text).not.toContain('Other Guest')
     expect(ticket?.querySelector('time')?.getAttribute('datetime')).toBe(createdIso)
+    await act(async () => {
+      window.dispatchEvent(new Event('afterprint'))
+      await Promise.resolve()
+    })
+    expect(document.querySelector('.order-ticket')).toBeNull()
   })
 
   it('uses a Walk-up label on the ticket when the order has no table', async () => {

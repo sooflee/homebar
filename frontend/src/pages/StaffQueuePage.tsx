@@ -507,6 +507,7 @@ export default function StaffQueuePage() {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [newOrderIds, setNewOrderIds] = useState<string[]>([])
   const knownOrderIdsRef = useRef<Set<string> | null>(null)
+  const refreshSeqRef = useRef(0)
   const [printOrderId, setPrintOrderId] = useState<string | null>(null)
   const newOrderCount =
     state.kind === 'ready'
@@ -593,6 +594,7 @@ export default function StaffQueuePage() {
       options: { reconcileCreated?: boolean } = {},
     ): Promise<boolean> {
       if (cancelled || pollingStoppedRef.current) return false
+      const seq = ++refreshSeqRef.current
       const trackedAtStart =
         options.reconcileCreated === false ? null : createdOrderIdRef.current
       try {
@@ -600,14 +602,18 @@ export default function StaffQueuePage() {
           fetch('/api/staff/orders'),
           fetchStaffTables(),
         ])
-        if (cancelled || pollingStoppedRef.current) return false
+        if (cancelled || pollingStoppedRef.current || seq !== refreshSeqRef.current) {
+          return false
+        }
         if (res.status === 401 || loadedTables === 'unauthorized') {
           handleUnauthorized()
           return false
         }
         if (!res.ok) return false
         const data = (await res.json()) as OrdersResponse
-        if (cancelled || pollingStoppedRef.current) return false
+        if (cancelled || pollingStoppedRef.current || seq !== refreshSeqRef.current) {
+          return false
+        }
         if (Array.isArray(loadedTables)) applyTables(loadedTables)
         const known = knownOrderIdsRef.current
         if (known === null) {
@@ -752,6 +758,7 @@ export default function StaffQueuePage() {
       setCreatedOrderId(created.id)
       createdOrderIdRef.current = created.id
       knownOrderIdsRef.current?.add(created.id)
+      setNewOrderIds((current) => current.filter((id) => id !== created.id))
     } else {
       setCreatedMessage('Order added')
       setCreatedOrderId(null)
@@ -774,11 +781,10 @@ export default function StaffQueuePage() {
   }, [state, createdOrderId])
 
   useEffect(() => {
-    if (!printOrderId) return
     const clearPrintOrder = () => setPrintOrderId(null)
     window.addEventListener('afterprint', clearPrintOrder)
     return () => window.removeEventListener('afterprint', clearPrintOrder)
-  }, [printOrderId])
+  }, [])
 
   function printTicket(order: Order) {
     flushSync(() => setPrintOrderId(order.id))
