@@ -155,7 +155,7 @@
     {
       "id": "cap:order-queue",
       "type": "capability",
-      "label": "Staff order queue, status transitions, printable order tickets, and new-order alerts",
+      "label": "Staff order queue and status transitions",
       "status": "done",
       "paths": [
         "src/routes_staff.py",
@@ -2026,13 +2026,6 @@
       "url": "https://github.com/sooflee/opentap/issues/356"
     },
     {
-      "id": "issue:406",
-      "type": "issue",
-      "label": "Staff printable order ticket and new-order alert",
-      "status": "in_progress",
-      "url": "https://github.com/sooflee/opentap/issues/406"
-    },
-    {
       "id": "issue:337",
       "type": "issue",
       "label": "Staff comp/void extensions: void cancel, session expiry, legacy recovery, and review races (ADR 0025 slice 6)",
@@ -2073,6 +2066,26 @@
         "tests/test_payment_webhook.py",
         "docs/kb/architecture/data-model.md"
       ]
+    },
+    {
+      "id": "cap:table-order-compatibility",
+      "type": "capability",
+      "label": "Table-order payment/acceptance compatibility and restaurant-first Phase 3 docs",
+      "status": "done",
+      "paths": [
+        "tests/test_table_orders.py",
+        "tests/test_table_security.py",
+        "docs/PRD.md",
+        "docs/kb/product/overview.md",
+        "docs/kb/architecture/data-model.md"
+      ]
+    },
+    {
+      "id": "issue:406",
+      "type": "issue",
+      "label": "Staff printable order ticket and new-order alert",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/opentap/issues/406"
     }
   ],
   "edges": [
@@ -4995,6 +5008,16 @@
       "from": "issue:354",
       "to": "goal:staff-operations",
       "rel": "serves"
+    },
+    {
+      "from": "cap:table-order-compatibility",
+      "to": "issue:356",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:restaurant-table-ordering",
+      "to": "cap:table-order-compatibility",
+      "rel": "requires"
     },
     {
       "from": "cap:order-queue",
