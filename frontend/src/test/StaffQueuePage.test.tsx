@@ -3187,6 +3187,7 @@ describe('StaffQueuePage new-order alert', () => {
   it('suppresses a local walk-up created before an identical concurrent order on unreadable POST', async () => {
     vi.useFakeTimers()
     try {
+      vi.setSystemTime(new Date('2026-12-21T10:00:00.750Z'))
       const local = createOrder({
         id: 'order-local',
         guest_name: 'Walk-up Guest',
@@ -3206,27 +3207,34 @@ describe('StaffQueuePage new-order alert', () => {
       const concurrent = {
         ...local,
         id: 'order-concurrent',
-        created_at: '2026-12-21T10:01:00Z',
+        created_at: '2026-12-21T10:00:01Z',
       }
       let posted = false
+      let current = [local, concurrent]
       let releasePost!: (response: ReturnType<typeof jsonResponse>) => void
       const pendingPost = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
         releasePost = resolve
       })
-      installFetch((url, method) => {
+      installFetch((url, method, body) => {
         if (url === '/api/staff/me') return jsonResponse(mePayload)
         if (url === '/api/staff/orders' && method === 'GET') {
-          return jsonResponse({ orders: posted ? [local, concurrent] : [] })
+          return jsonResponse({ orders: posted ? current : [] })
         }
         if (url === '/api/staff/orders' && method === 'POST') {
           posted = true
           return pendingPost
         }
+        if (url === '/api/staff/orders/order-concurrent' && method === 'PATCH') {
+          const target = (JSON.parse(body ?? '{}') as { status: string }).status
+          const updated = { ...concurrent, status: target }
+          current = [local, updated]
+          return jsonResponse(updated)
+        }
         if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
         throw new Error(`Unexpected fetch: ${method} ${url}`)
       })
 
-      renderPage()
+      const { container } = renderPage()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0)
       })
@@ -3263,6 +3271,25 @@ describe('StaffQueuePage new-order alert', () => {
         'New order received: Walk-up Guest',
       )
       expect(document.title).toBe('1 new order — Order queue — Opentap')
+
+      const concurrentCard = Array.from(
+        container.querySelectorAll('.queue-card'),
+      ).find(
+        (card) =>
+          card.querySelector('time')?.getAttribute('dateTime') ===
+          concurrent.created_at,
+      ) as HTMLElement | undefined
+      expect(concurrentCard).toBeTruthy()
+      fireEvent.click(
+        within(concurrentCard as HTMLElement).getByRole('button', {
+          name: /^Accept order for/,
+        }),
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).not.toContain('New order')
+      expect(document.title).toBe('Order queue — Opentap')
     } finally {
       vi.useRealTimers()
     }

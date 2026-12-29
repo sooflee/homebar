@@ -179,20 +179,35 @@ function selectLocalPendingOrderId(
   ordersById: Map<string, Order>,
 ): string | null {
   const candidates = pending.matchedOrderIds
-    .map((id) => ordersById.get(id))
-    .filter((order): order is Order => order !== undefined)
+    .map((id, index) => ({ id, index, order: ordersById.get(id) }))
+    .filter(
+      (candidate): candidate is { id: string; index: number; order: Order } =>
+        candidate.order !== undefined,
+    )
   if (candidates.length === 0) return null
   if (candidates.length === 1) return candidates[0].id
   const createdAt = (order: Order) => {
     const parsed = Date.parse(order.created_at)
     return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed
   }
+  // Server timestamps have second precision; compare at that precision so a local order
+  // created in the same second as submission still counts as at/after submission.
+  const submittedAt = Math.floor(pending.submittedAt / 1000) * 1000
   const sorted = [...candidates].sort(
-    (a, b) => createdAt(a) - createdAt(b) || a.id.localeCompare(b.id),
+    (a, b) =>
+      createdAt(a.order) - createdAt(b.order) ||
+      a.index - b.index,
   )
-  // Prefer the earliest matching order created after this submission; fall back to the
+  // Prefer the earliest matching order created at/after submission; fall back to the
   // earliest timestamp when client/server clocks differ or timestamps are unparseable.
-  return (sorted.find((order) => createdAt(order) >= pending.submittedAt) ?? sorted[0]).id
+  // Ties keep the queue's server order rather than random order IDs.
+  return (
+    sorted.find(
+      (candidate) =>
+        Number.isFinite(createdAt(candidate.order)) &&
+        createdAt(candidate.order) >= submittedAt,
+    ) ?? sorted[0]
+  ).id
 }
 
 function orderAccessibleNames(orders: Order[]): Map<string, OrderAccessibleName> {
