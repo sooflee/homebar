@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "description": "Knowledge graph for Opentap: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -1161,7 +1161,8 @@
         "frontend/src/useModalDialog.ts",
         "frontend/e2e/dialog-a11y.spec.ts",
         "frontend/src/usePageTitle.ts",
-        "frontend/e2e/page-titles.spec.ts"
+        "frontend/e2e/page-titles.spec.ts",
+        "frontend/e2e/table-ordering.spec.ts"
       ]
     },
     {
@@ -1905,8 +1906,12 @@
         "src/routes_admin.py",
         "src/routes_public.py",
         "tests/test_tables.py",
+        "tests/test_seed_demo.py",
+        "scripts/seed_demo.py",
         "docs/kb/architecture/data-model.md",
-        "frontend/src/"
+        "docs/kb/operations/accessibility.md",
+        "frontend/src/",
+        "frontend/e2e/table-ordering.spec.ts"
       ]
     },
     {
@@ -4918,6 +4923,31 @@
       "from": "constraint:no-live-payments",
       "to": "cap:payment-webhook",
       "rel": "constrains"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "issue:354",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:accessibility-gate",
+      "to": "issue:354",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:354",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:354",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:354",
+      "to": "goal:staff-operations",
+      "rel": "serves"
     }
   ]
 }
