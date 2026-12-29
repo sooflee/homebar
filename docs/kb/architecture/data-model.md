@@ -311,8 +311,8 @@ is never shadowed): `GET /api/bars/_tables/{qr_token}` returns the bar menu plus
 derives `bar_id` and `table_id` from the token and ignores client-supplied
 `bar_id`/`table_id` fields; `GET /api/bars/_tables/{qr_token}/orders[/{order_id}]`
 lists/fetches only that table's orders matching `guest_token`. Table-token access is
-throttled with hashed fixed-window buckets (7200/60s per IP and 1200/60s per normalized table
-token; overflow returns 429 + `Retry-After`), and rotate/deactivate immediately invalidates
+throttled with hashed fixed-window buckets (7200/60s per IP and 1200/60s per hashed
+IP+normalized table token; overflow returns 429 + `Retry-After`), and rotate/deactivate immediately invalidates
 the old token and emits secret-free `homebar.table_audit` records. Table orders start checkout
 only through `POST /api/bars/_tables/{qr_token}/orders/{order_id}/checkout-session` with the
 matching guest token and current `session_epoch`; legacy bar-slug guest reads/lists and

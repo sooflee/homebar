@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import Request
@@ -56,8 +57,10 @@ async def _fetch_order(
 ) -> dict[str, Any] | None:
     sql = (
         "SELECT o.id, o.bar_id, o.status, o.payment_status, o.total_cents, "
-        "COALESCE(o.currency, b.currency) AS currency, b.payments_enabled, b.slug "
+        "COALESCE(o.currency, b.currency) AS currency, b.payments_enabled, b.slug, "
+        "o.table_id, t.qr_token AS table_qr_token "
         "FROM orders o JOIN bars b ON b.id = o.bar_id "
+        "LEFT JOIN tables t ON t.id = o.table_id AND t.bar_id = o.bar_id "
         "WHERE o.id = ? AND o.bar_id = ?"
     )
     params: list[Any] = [order_id, bar_id]
@@ -317,6 +320,7 @@ async def _drive_provider(
     slug: str,
     table_binding: TableBinding | None = None,
     allow_table_orders: bool = False,
+    redirect_qr_token: str | None = None,
 ) -> JSONResponse:
     session_id = session["id"]
     token = session["create_claim_token"]
@@ -329,8 +333,9 @@ async def _drive_provider(
     base_url = payments.validate_public_base_url(
         payments._env_setting(request, "PUBLIC_BASE_URL")
     ) or ""
-    if base_url and table_binding is not None:
-        success_url = f"{base_url}/t/{table_binding[2]}/orders"
+    if base_url and redirect_qr_token:
+        encoded_token = quote(str(redirect_qr_token), safe="")
+        success_url = f"{base_url}/t/{encoded_token}/orders"
     elif base_url and slug:
         success_url = f"{base_url}/b/{slug}/orders"
     else:
@@ -518,6 +523,11 @@ async def create_or_reuse_checkout_session(
 
     cutoff = _iso(now_dt - timedelta(seconds=CHECKOUT_LEASE_SECONDS))
     slug = str(order.get("slug") or "")
+    redirect_qr_token = (
+        table_binding[2]
+        if table_binding is not None
+        else order.get("table_qr_token")
+    )
     for attempt in range(2):
         active = await _active_session(db, bar_id, order_id)
         if active is not None:
@@ -553,6 +563,7 @@ async def create_or_reuse_checkout_session(
                         slug=slug,
                         table_binding=table_binding,
                         allow_table_orders=allow_table_orders,
+                        redirect_qr_token=redirect_qr_token,
                     )
                 await asyncio.sleep(0.01 * (attempt + 1))
                 continue
@@ -599,6 +610,7 @@ async def create_or_reuse_checkout_session(
                         slug=slug,
                         table_binding=table_binding,
                         allow_table_orders=allow_table_orders,
+                        redirect_qr_token=redirect_qr_token,
                     )
             await asyncio.sleep(0.01 * (attempt + 1))
             continue
@@ -627,6 +639,7 @@ async def create_or_reuse_checkout_session(
                 slug=slug,
                 table_binding=table_binding,
                 allow_table_orders=allow_table_orders,
+                redirect_qr_token=redirect_qr_token,
             )
         await asyncio.sleep(0.01 * (attempt + 1))
 

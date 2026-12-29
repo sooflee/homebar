@@ -1045,6 +1045,15 @@ def test_staff_checkout_session_allows_table_orders(
     client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _configure_stub_provider(monkeypatch)
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://app.example/")
+    checkout_calls: list[dict] = []
+    original_create = StubPaymentProvider.create_checkout
+
+    def recording_create(self, **kwargs):
+        checkout_calls.append(dict(kwargs))
+        return original_create(self, **kwargs)
+
+    monkeypatch.setattr(StubPaymentProvider, "create_checkout", recording_create)
     _insert_bar(db, "bar-1", "my-bar", payments_enabled=1, currency="USD")
     _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
     _insert_table(db, "table-a", "bar-1", "4", "qr-table-a")
@@ -1064,6 +1073,9 @@ def test_staff_checkout_session_allows_table_orders(
     assert body["amount_cents"] == 1200
     assert body["currency"] == "USD"
     assert body["provider"] == "stub"
+    assert checkout_calls
+    assert checkout_calls[0]["success_url"] == "https://app.example/t/qr-table-a/orders"
+    assert checkout_calls[0]["cancel_url"] == "https://app.example/t/qr-table-a/orders"
     assert _count(db, "payment_sessions") == 1
     assert _count(db, "payments") == 1
 
