@@ -7,12 +7,14 @@ import importlib.util
 import re
 import sqlite3
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
+import payments
 from local_db import LocalDatabase
+from payments import run_scheduled_payments
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS_DIR = ROOT / "migrations"
@@ -666,3 +668,151 @@ def test_legacy_zero_total_fixup_migration_normalizes_orders_and_ledger(
         assert [event["status"] for event in events] == ["unpaid", "paid"]
     finally:
         migrated.close()
+
+
+def _insert_mixed_version_bar(
+    db: LocalDatabase,
+    bar_id: str,
+    slug: str,
+    *,
+    currency: str,
+    price_exponent_mode: str = "minor_units",
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO bars (id, slug, name, currency, payments_enabled, "
+            "price_exponent_mode, created_at, updated_at) "
+            "VALUES (?, ?, 'Bar', ?, 0, ?, ?, ?)",
+            (bar_id, slug, currency, price_exponent_mode, NOW, NOW),
+        )
+    )
+
+
+def _insert_null_snapshot_order(
+    db: LocalDatabase,
+    order_id: str,
+    bar_id: str,
+    *,
+    guest_token: str = "guest-1",
+    total_cents: int = 1200,
+) -> None:
+    # Old-Worker insert shape during the migration-before-Worker-deploy window:
+    # currency and price_exponent_mode are left NULL.
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, status, payment_status, "
+            "total_cents, created_at, updated_at) "
+            "VALUES (?, ?, ?, 'pending', 'unpaid', ?, ?, ?)",
+            (order_id, bar_id, guest_token, total_cents, NOW, NOW),
+        )
+    )
+
+
+def test_mixed_version_backfill_fills_null_order_snapshots_bar_scoped_and_idempotent(
+    db: LocalDatabase,
+) -> None:
+    _insert_mixed_version_bar(db, "bar-1", "bar-eur", currency="EUR")
+    _insert_mixed_version_bar(db, "bar-2", "bar-usd", currency="USD")
+    _insert_null_snapshot_order(db, "order-1", "bar-1")
+    _insert_null_snapshot_order(db, "order-2", "bar-2")
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, total_cents, currency, "
+            "price_exponent_mode, created_at, updated_at) "
+            "VALUES ('order-fixed', 'bar-1', 'guest-1', 500, 'JPY', 'minor_units', ?, ?)",
+            (NOW, NOW),
+        )
+    )
+
+    updated = asyncio.run(payments.backfill_order_snapshots(db, bar_id="bar-1"))
+    assert updated == 1
+    rows = asyncio.run(
+        db.fetch_all(
+            "SELECT id, currency, price_exponent_mode FROM orders ORDER BY id"
+        )
+    )
+    assert rows == [
+        {"id": "order-1", "currency": "EUR", "price_exponent_mode": "legacy_100"},
+        {"id": "order-2", "currency": None, "price_exponent_mode": None},
+        {"id": "order-fixed", "currency": "JPY", "price_exponent_mode": "minor_units"},
+    ]
+
+    assert asyncio.run(payments.backfill_order_snapshots(db, bar_id="bar-1")) == 0
+
+    assert asyncio.run(payments.backfill_order_snapshots(db)) == 1
+    row = asyncio.run(
+        db.fetch_one(
+            "SELECT currency, price_exponent_mode FROM orders WHERE id = 'order-2'"
+        )
+    )
+    assert row == {"currency": "USD", "price_exponent_mode": "legacy_100"}
+
+
+def test_mixed_version_backfill_runs_in_scheduled_maintenance_without_provider(
+    db: LocalDatabase,
+) -> None:
+    _insert_mixed_version_bar(db, "bar-1", "bar-eur", currency="EUR")
+    _insert_null_snapshot_order(db, "order-1", "bar-1")
+
+    result = asyncio.run(
+        run_scheduled_payments(
+            SimpleNamespace(PAYMENT_PROVIDER="disabled"), db=db, now=NOW
+        )
+    )
+    assert result == {"skipped": "provider_unavailable"}
+    row = asyncio.run(
+        db.fetch_one(
+            "SELECT currency, price_exponent_mode FROM orders WHERE id = 'order-1'"
+        )
+    )
+    assert row == {"currency": "EUR", "price_exponent_mode": "legacy_100"}
+
+    _insert_null_snapshot_order(db, "order-2", "bar-1")
+    stub_env = SimpleNamespace(
+        PAYMENT_PROVIDER="stub",
+        PAYMENT_PROVIDER_SECRET="stub-secret",
+        HOMEBAR_LOCAL_DB=":memory:",
+        PAYMENTS_RECONCILE_MINUTES="15",
+    )
+    result = asyncio.run(run_scheduled_payments(stub_env, db=db, now=NOW))
+    assert result["backfill"] == {"orders_updated": 1}
+    assert result["reconcile"]["checked"] == 0
+    assert result["expire"]["checked"] == 0
+
+
+def test_mixed_version_null_order_renders_legacy_100_and_snapshot_is_immutable(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_mixed_version_bar(db, "bar-1", "my-bar", currency="USD")
+    _insert_null_snapshot_order(db, "order-1", "bar-1")
+
+    response = client.get(
+        "/api/bars/my-bar/orders/order-1", params={"guest_token": "guest-1"}
+    )
+    assert response.status_code == 200
+    assert response.json()["currency"] == "USD"
+    assert response.json()["price_exponent_mode"] == "legacy_100"
+    # Reads use COALESCE fallbacks and never write the snapshot.
+    row = asyncio.run(
+        db.fetch_one(
+            "SELECT currency, price_exponent_mode FROM orders WHERE id = 'order-1'"
+        )
+    )
+    assert row == {"currency": None, "price_exponent_mode": None}
+
+    assert asyncio.run(
+        payments.backfill_order_snapshots(db, bar_id="bar-1", order_id="order-1")
+    ) == 1
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'JPY', price_exponent_mode = 'legacy_100' "
+            "WHERE id = 'bar-1'"
+        )
+    )
+
+    response = client.get(
+        "/api/bars/my-bar/orders/order-1", params={"guest_token": "guest-1"}
+    )
+    assert response.status_code == 200
+    assert response.json()["currency"] == "USD"
+    assert response.json()["price_exponent_mode"] == "legacy_100"

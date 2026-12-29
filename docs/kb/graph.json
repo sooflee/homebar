@@ -1996,6 +1996,13 @@
       "label": "Admin payments settings, price-reentry/review UI, and ops digest (ADR 0025 slice 7)",
       "status": "open",
       "url": "https://github.com/sooflee/opentap/issues/339"
+    },
+    {
+      "id": "issue:378",
+      "type": "issue",
+      "label": "Backfill NULL order currency/price-mode snapshots from mixed-version deploys",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/378"
     }
   ],
   "edges": [
@@ -4772,6 +4779,21 @@
     {
       "from": "issue:339",
       "to": "issue:338",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:378",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:378",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:378",
+      "to": "issue:330",
       "rel": "depends_on"
     },
     {

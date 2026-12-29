@@ -421,6 +421,7 @@ async def create_or_reuse_checkout_session(
     order = await _fetch_order(db, bar_id, order_id, guest_token)
     if order is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
+    await payments.backfill_order_snapshots(db, bar_id=bar_id, order_id=order_id)
     if not order["payments_enabled"]:
         return JSONResponse({"detail": "Payments are disabled"}, status_code=409)
     if order["status"] in ("cancelled", "served"):
