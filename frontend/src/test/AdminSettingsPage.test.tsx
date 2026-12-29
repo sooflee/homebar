@@ -144,8 +144,11 @@ describe('AdminSettingsPage currency exponent warnings', () => {
 
     const warning = document.getElementById('settings-currency-change')
     expect(warning?.getAttribute('aria-live')).toBe('polite')
-    expect(warning?.textContent).toContain('USD to JPY crosses currency exponent groups')
+    expect(warning?.textContent).toContain(
+      'USD to JPY changes the number of decimal places used for prices',
+    )
     expect(warning?.textContent).toContain('re-enter all menu prices')
+    expect(warning?.textContent).not.toContain('exponent groups')
     expect(warning?.querySelector('a')?.getAttribute('href')).toBe('/admin/payments')
 
     fireEvent.change(currencyInput, { target: { value: 'EUR' } })

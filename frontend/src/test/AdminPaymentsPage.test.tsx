@@ -122,8 +122,12 @@ describe('AdminPaymentsPage payment settings', () => {
     expect(facts?.textContent).toContain('Disabled')
     expect(facts?.textContent).toContain('Not configured')
     expect(facts?.textContent).toContain('USD')
-    expect(facts?.textContent).toContain('Legacy (/100)')
-    expect(facts?.textContent).toContain('Not required')
+    expect(facts?.textContent).toContain('Price display')
+    expect(facts?.textContent).toContain('Standard')
+    expect(facts?.textContent).toContain('Not needed')
+    expect(document.body.textContent).not.toContain('Legacy (/100)')
+    expect(document.body.textContent).not.toContain('exponent')
+    expect(document.body.textContent).not.toContain('minor unit')
     expect(screen.getByText(/payment provider is not configured/i)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Enable payments' }))
@@ -134,6 +138,33 @@ describe('AdminPaymentsPage payment settings', () => {
     const patch = calls.find((call) => call.method === 'PATCH')
     expect(patch?.url).toBe('/api/admin/bar')
     expect(JSON.parse(patch?.body ?? '{}')).toEqual({ payments_enabled: true })
+  })
+
+  it('describes price display and re-entry in plain language for a USD bar', async () => {
+    const bar = barPayload()
+    installFetch((url, method) => {
+      if (url === '/api/admin/bar' && method === 'GET') return jsonResponse(bar)
+      if (url === '/api/staff/menu/drinks') return jsonResponse(drinksPayload([]))
+      if (url.startsWith('/api/admin/payment-reviews')) {
+        return jsonResponse({ payment_reviews: [] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByRole('heading', { name: 'Payment settings' })
+    const facts = document.querySelector('.payments-facts')
+    expect(facts?.textContent).toContain('Price display')
+    expect(facts?.textContent).toContain('Standard')
+    expect(facts?.textContent).toContain('Not needed')
+    const intro = document.querySelector('.reentry-intro')?.textContent ?? ''
+    expect(intro).toContain('not needed for this bar')
+    const body = document.body.textContent ?? ''
+    expect(body).not.toContain('Legacy (/100)')
+    expect(body).not.toContain('Minor units')
+    expect(body).not.toContain('exponent groups')
+    expect(body).not.toContain('minor-unit display')
+    expect(body).not.toContain('integer minor units')
   })
 
   it('enables and disables payments without sending a mode change', async () => {
@@ -265,8 +296,12 @@ describe('AdminPaymentsPage price re-entry', () => {
 
     renderPage()
     await screen.findByRole('heading', { name: 'Price re-entry' })
+    expect(document.querySelector('.payments-facts')?.textContent).toContain('Standard')
+    expect(document.querySelector('.payments-facts')?.textContent).toContain('Needed')
     expect(
-      screen.getByText(/JPY is a zero-decimal currency but prices are still stored in legacy mode/i),
+      screen.getByText(
+        "JPY prices use whole numbers, so your menu prices need to be re-entered before enabling payments. Enter every menu item's price below.",
+      ),
     ).toBeTruthy()
     const sakeInput = screen.getByLabelText('Price for Sake') as HTMLInputElement
     expect(sakeInput.getAttribute('step')).toBe('1')
@@ -285,10 +320,12 @@ describe('AdminPaymentsPage price re-entry', () => {
 
     expect(await screen.findByRole('status')).toHaveProperty(
       'textContent',
-      'Prices saved. Display mode is now minor units.',
+      'Prices saved. Your menu prices are now updated.',
     )
     await waitFor(() => {
-      expect(document.querySelector('.payments-facts')?.textContent).toContain('Minor units')
+      const facts = document.querySelector('.payments-facts')?.textContent
+      expect(facts).toContain('Updated for payments')
+      expect(facts).toContain('Done')
     })
     expect(
       calls.filter((call) => call.method === 'PATCH').every((call) => !call.url.includes('bar')),
@@ -311,7 +348,7 @@ describe('AdminPaymentsPage price re-entry', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Price re-entry' })
     expect(
-      screen.getByText(/Price re-entry is not required for this bar/i),
+      screen.getByText(/not needed for this bar/i),
     ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Re-enter menu prices (optional)' }))
     const input = screen.getByLabelText('Price for Negroni') as HTMLInputElement
@@ -398,7 +435,7 @@ describe('AdminPaymentsPage price re-entry', () => {
     await screen.findByRole('heading', { name: 'Price re-entry' })
     expect(screen.queryByLabelText('Price for Negroni')).toBeNull()
     expect(
-      screen.getByText(/Price re-entry is not required for this bar/i),
+      screen.getByText(/not needed for this bar/i),
     ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Re-enter menu prices (optional)' }))
     const input = screen.getByLabelText('Price for Negroni') as HTMLInputElement
@@ -407,7 +444,7 @@ describe('AdminPaymentsPage price re-entry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save menu prices' }))
     expect(await screen.findByRole('status')).toHaveProperty(
       'textContent',
-      'Prices saved. Display mode is now minor units.',
+      'Prices saved. Your menu prices are now updated.',
     )
     expect(calls.some((call) => call.url === '/api/admin/bar/price-reentry')).toBe(true)
   })
@@ -473,11 +510,59 @@ describe('AdminPaymentsPage price re-entry', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save menu prices' }))
     expect(await screen.findByRole('status')).toHaveProperty(
       'textContent',
-      'Prices saved. Display mode is now minor units.',
+      'Prices saved. Your menu prices are now updated.',
     )
     expect(posts[1].base_menu_version).toBe(2)
     expect(posts[1].base_menu_digest).toBe('new-digest')
     expect(posts[1].prices).toEqual([{ drink_id: 'drink-1', price_cents: 500 }])
+  })
+
+  it('shows a plain-language price example in the re-entry hint', async () => {
+    installFetch((url, method) => {
+      if (url === '/api/admin/bar' && method === 'GET') {
+        return jsonResponse(barPayload({ currency: 'USD', payments_configured: true }))
+      }
+      if (url === '/api/staff/menu/drinks') {
+        return jsonResponse(
+          drinksPayload([{ id: 'drink-1', name: 'Negroni', price_cents: 1200 }]),
+        )
+      }
+      if (url.startsWith('/api/admin/payment-reviews')) {
+        return jsonResponse({ payment_reviews: [] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    const first = renderPage()
+    await screen.findByRole('heading', { name: 'Price re-entry' })
+    fireEvent.click(screen.getByRole('button', { name: 'Re-enter menu prices (optional)' }))
+    const usdHint = document.querySelector('.reentry-hint')?.textContent ?? ''
+    expect(usdHint).toContain('for example 12.50')
+    expect(usdHint).not.toContain('integer minor units')
+    first.unmount()
+
+    installFetch((url, method) => {
+      if (url === '/api/admin/bar' && method === 'GET') {
+        return jsonResponse(barPayload({ currency: 'JPY', payments_configured: true }))
+      }
+      if (url === '/api/staff/menu/drinks') {
+        return jsonResponse(
+          drinksPayload([{ id: 'drink-1', name: 'Sake', price_cents: 500 }]),
+        )
+      }
+      if (url.startsWith('/api/admin/payment-reviews')) {
+        return jsonResponse({ payment_reviews: [] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByRole('heading', { name: 'Price re-entry' })
+    await waitFor(() => {
+      expect(document.querySelector('.reentry-hint')).not.toBeNull()
+    })
+    const jpyHint = document.querySelector('.reentry-hint')?.textContent ?? ''
+    expect(jpyHint).toContain('for example 500')
   })
 })
 

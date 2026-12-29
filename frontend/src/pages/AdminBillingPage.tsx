@@ -306,7 +306,7 @@ export default function AdminBillingPage() {
       }
       const updated = (await response.json()) as Bar
       setBar(updated)
-      setReentryNotice('Prices saved. Display mode is now minor units.')
+      setReentryNotice('Prices saved. Your menu prices are now updated.')
       setReentryOpen(false)
       setPrices({})
       await refreshBarAndMenu()
@@ -399,6 +399,7 @@ export default function AdminBillingPage() {
   const reentryRequired = needsPriceReentry(bar)
   const zeroDecimalLegacy =
     supportedCurrency && mode !== 'minor_units' && exponent === 0
+  const priceExample = exponent === 0 ? '500' : '12.50'
 
   return (
     <main className="admin-payments">
@@ -424,17 +425,17 @@ export default function AdminBillingPage() {
             <dd>{bar.currency}</dd>
           </div>
           <div>
-            <dt>Price display mode</dt>
-            <dd>{mode === 'minor_units' ? 'Minor units' : 'Legacy (/100)'}</dd>
+            <dt>Price display</dt>
+            <dd>{mode === 'minor_units' ? 'Updated for payments' : 'Standard'}</dd>
           </div>
           <div>
             <dt>Price re-entry</dt>
             <dd>
               {reentryRequired
-                ? 'Required'
+                ? 'Needed'
                 : mode === 'minor_units'
-                  ? 'Complete'
-                  : 'Not required'}
+                  ? 'Done'
+                  : 'Not needed'}
             </dd>
           </div>
         </dl>
@@ -453,8 +454,8 @@ export default function AdminBillingPage() {
         )}
         {zeroDecimalLegacy && !bar.price_reentry_pending && (
           <p className="payments-warning" role="note">
-            {bar.currency} is a zero-decimal currency but prices are still stored in legacy
-            mode. Enter every menu item&apos;s price below before enabling payments.
+            {bar.currency} prices use whole numbers, so your menu prices need to be re-entered
+            before enabling payments. Enter every menu item&apos;s price below.
           </p>
         )}
         {!bar.payments_configured && (
@@ -494,15 +495,18 @@ export default function AdminBillingPage() {
             </button>
           )}
         </div>
-        <p className="reentry-intro">
-          Changing currency across exponent groups (for example USD to JPY) requires
-          confirming every menu price. Completing this form switches the bar to minor-unit
-          display; enabling payments never changes the mode by itself.
-        </p>
-        {!reentryRequired && (
+        {reentryRequired ? (
           <p className="reentry-intro">
-            Price re-entry is not required for this bar. This form is optional and changes
-            the bar to minor-unit display.
+            Changing to a currency with a different number of decimal places (for example
+            from US dollars to Japanese yen) means every menu price must be confirmed again.
+            Completing this form updates how prices are stored; turning payments on or off
+            never changes your prices.
+          </p>
+        ) : (
+          <p className="reentry-intro">
+            Re-entering prices is not needed for this bar. It is only needed after switching
+            to a currency with a different number of decimal places (for example from US
+            dollars to Japanese yen).
           </p>
         )}
         {reentryNotice && (
@@ -513,8 +517,8 @@ export default function AdminBillingPage() {
         {reentryOpen && (
           <form className="reentry-form" onSubmit={handleReentrySubmit} noValidate>
             <p className="reentry-hint">
-              Enter every menu item&apos;s price in {bar.currency}; values are saved as
-              integer minor units ({exponent ?? 2} decimal places).
+              Enter every menu item&apos;s price in {bar.currency} the way it should appear
+              on the menu (for example {priceExample}).
             </p>
             {drinksError && (
               <p className="payments-error" role="alert">

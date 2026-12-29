@@ -17,15 +17,19 @@ waiting for the page heading / key content. One test per surface:
 |---|---|
 | Landing | `/` — heading `Opentap` + `Open menu` button (no health-status copy) |
 | Guest menu + open cart dialog | `/b/demo-bar` — add Negroni, open `Cart (1)`, analyze menu and dialog |
+| Guest table menu + cart + confirmation | `/t/demo-table-token` — seeded Table 4, add Negroni, open cart, place order, analyze menu, dialog, and confirmation |
 | My orders | `/b/demo-bar/orders` — `localStorage.homebar_guest_token = 'demo-guest-token'`, seeded orders visible |
 | Staff login | `/staff` — heading `Staff sign in` |
 | Staff queue | `/staff/queue` — staff session via `DEMO-2345-6789`, heading `Order queue` |
+| Staff table sessions + filter | `/staff/queue` — staff session, heading `Table sessions`, `Filter by table` set to `Table 4`, filtered queue |
 | Staff menu manager | `/staff/menu` — staff session via `DEMO-2345-6789`, heading `Menu manager` + `Categories`/`Menu items` + `Negroni` |
 | Admin menu manager | `/staff/menu` — demo admin login, heading `Menu manager` + `The Home Bar` + `Negroni` |
 | Open feedback dialog | `/b/demo-bar` — click `Send feedback`, dialog named `Send feedback` with `Type`/`Message` controls (not submitted) |
 | Open walk-up order form | `/staff/queue` — staff session, click `New walk-up order`, `aria-expanded="true"`, region with `Margarita`, quantity `1` so item-note renders (not submitted) |
 | Admin login + signup | `/login`, `/signup` — headings `Log in`, `Create your restaurant` |
 | Admin dashboard | `/admin` — demo admin login, heading `The Home Bar` + `Guest menu link` |
+| Admin tables | `/admin/tables` — demo admin login, heading `Tables`, `Tables list`, selected `Table 4` + QR image |
+| Admin table QR | `/admin/tables/qr` — heading `Table QR codes`, selected `Table 4` QR, then inactive `Table 12` notice |
 | Restaurant settings | `/admin/settings` — demo admin login, heading `Restaurant settings` |
 | Order history | `/admin/orders` — demo admin login, heading `Order history` + order count |
 | Shift codes | `/admin/shift-codes` — demo admin login, heading `Shift codes` |
@@ -33,9 +37,37 @@ waiting for the page heading / key content. One test per surface:
 
 Failures name the surface, each rule id/impact/help, and the failing node targets so CI
 output is actionable. Every surface also saves a screenshot through
-`screenshot(page, "<name>.png")` (published when `SHOT_DIR` is set). All states are
-read-only, reusing the seeded demo fixtures from `scripts/seed_demo.py`, so the spec is
-safe under `fullyParallel`.
+`screenshot(page, "<name>.png")` (published when `SHOT_DIR` is set). Most states are
+read-only against the seeded demo fixtures from `scripts/seed_demo.py`; the table/legacy
+confirmation tests each submit one guest order with a unique guest name (no shared fixture
+mutation), so the spec stays safe under `fullyParallel`.
+
+## Restaurant table QR ordering e2e coverage
+
+`frontend/e2e/table-ordering.spec.ts` covers the restaurant table journey end to end on the
+mobile viewport, using the seeded demo tables in `scripts/seed_demo.py`:
+
+- `Table 4` (`/t/demo-table-token`, active) and `Table 12` (`/t/demo-table-inactive-token`,
+  inactive) are seeded idempotently; `tests/test_seed_demo.py` asserts the emitted D1 SQL
+  contains them and re-seeding keeps one active and one inactive row.
+- Guest journey: open the table QR URL, browse the menu, add items, see the table label in
+  the cart/confirmation/orders page, place the order, and track it at
+  `/t/demo-table-token/orders` (axe checks on menu, confirmation, and tracked orders).
+- Staff journey: sign in with the demo shift code, open `/staff/queue`, filter to `Table 4`,
+  and see the table label and guest order in the queue.
+- Admin journey: sign in as the demo admin and open `/admin/tables/qr` to verify the table's
+  QR preview and public table URL.
+- Recovery and compatibility: unknown/inactive QR tokens show the `Table unavailable` state
+  with a `Back to Opentap` link (axe checked), the empty-menu and load-error/retry states
+  are covered, and the legacy `/b/demo-bar` flow still places a tableless order with
+  payments off.
+
+Screenshots: `table-menu.png`, `table-cart.png`, `table-order-success.png`,
+`table-order-tracked.png`, `table-ordering-staff-queue.png`, `table-ordering-admin-qr.png`,
+`table-unavailable-invalid.png`, `table-unavailable-inactive.png`, `table-menu-empty.png`,
+`table-menu-error.png`, `table-menu-retry.png`, `table-legacy-order-success.png`
+(`a11y-table-*`, `a11y-staff-table-sessions.png`, `a11y-admin-tables.png`, and
+`a11y-admin-table-qr*.png` in the accessibility spec).
 
 ## Dialog keyboard and focus contract
 
@@ -262,6 +294,7 @@ WebKit, including toggling the checkbox with keyboard Space.
 
 ```sh
 cd frontend && npx playwright test e2e/accessibility.spec.ts   # the gate
+cd frontend && npx playwright test e2e/table-ordering.spec.ts    # table QR e2e journey
 cd frontend && npx playwright test e2e/dialog-a11y.spec.ts      # dialog keyboard/focus contract
 cd frontend && npx playwright test e2e/touch-targets.spec.ts   # 44x44 touch targets
 cd frontend && npx playwright test e2e/admin-qr.spec.ts         # QR role/label regression

@@ -57,6 +57,31 @@ test('guest menu and cart dialog have no critical/serious axe violations', async
   await screenshot(page, 'a11y-guest-cart.png')
 })
 
+test('guest table menu, cart, and confirmation have no critical/serious axe violations', async ({
+  page,
+}) => {
+  await page.goto('/t/demo-table-token')
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await expect(page.getByText('Table 4')).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'guest table menu')
+  await screenshot(page, 'a11y-table-menu.png')
+
+  await page.getByRole('button', { name: 'Add Negroni' }).click()
+  await page.getByRole('button', { name: 'Cart (1)' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Your cart' })
+  await expect(dialog).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'guest table cart dialog')
+  await screenshot(page, 'a11y-table-cart.png')
+
+  await page.getByLabel('Name (optional)').fill('Axe Guest')
+  await page.getByRole('button', { name: 'Place order' }).click()
+  const success = page.getByRole('status', { name: 'Order confirmation' })
+  await expect(success).toBeVisible()
+  await expect(success).toContainText('Table 4')
+  await expectNoSeriousAxeViolations(page, 'guest table order confirmation')
+  await screenshot(page, 'a11y-table-confirmation.png')
+})
+
 test('my orders page has no critical/serious axe violations', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('homebar_guest_token', 'demo-guest-token')
@@ -82,6 +107,22 @@ test('staff queue page has no critical/serious axe violations', async ({ context
   await expect(page.getByRole('button', { name: 'New walk-up order' })).toBeVisible()
   await expectNoSeriousAxeViolations(page, 'staff queue page')
   await screenshot(page, 'a11y-staff-queue.png')
+})
+
+test('staff table sessions and table filter have no critical/serious axe violations', async ({
+  context,
+  page,
+}) => {
+  await signInAsDemoStaff(context)
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Table sessions' })).toBeVisible()
+  const filter = page.getByLabel('Filter by table')
+  await expect(filter).toBeVisible()
+  await filter.selectOption({ label: 'Table 4' })
+  await expect(filter).toHaveValue('table-demo-4')
+  await expectNoSeriousAxeViolations(page, 'staff table sessions and filter')
+  await screenshot(page, 'a11y-staff-table-sessions.png')
 })
 
 test('staff menu manager page has no critical/serious axe violations', async ({
@@ -162,6 +203,34 @@ test('admin dashboard has no critical/serious axe violations', async ({ context,
   await expect(page.getByRole('heading', { name: 'Guest menu link' })).toBeVisible()
   await expectNoSeriousAxeViolations(page, 'admin dashboard')
   await screenshot(page, 'a11y-admin-dashboard.png')
+})
+
+test('admin tables and table QR pages have no critical/serious axe violations', async ({
+  context,
+  page,
+}) => {
+  await signInAsDemoAdmin(context)
+  await page.goto('/admin/tables')
+  await expect(page.getByRole('heading', { name: 'Tables' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Tables list' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Table 4' })).toBeChecked()
+  await expect(page.getByRole('img', { name: 'QR code for table 4' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'admin tables page')
+  await screenshot(page, 'a11y-admin-tables.png')
+
+  await page.goto('/admin/tables/qr')
+  await expect(page.getByRole('heading', { name: 'Table QR codes' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Table 4' })).toBeChecked()
+  await expect(page.getByRole('img', { name: 'QR code for table 4' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'admin table QR page')
+  await screenshot(page, 'a11y-admin-table-qr.png')
+
+  await page.getByRole('radio', { name: 'Table 12 (inactive)' }).click()
+  await expect(
+    page.getByText('Table 12 is inactive — reactivate it to generate a QR code.'),
+  ).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'admin table QR inactive state')
+  await screenshot(page, 'a11y-admin-table-qr-inactive.png')
 })
 
 test('bar settings page has no critical/serious axe violations', async ({ context, page }) => {

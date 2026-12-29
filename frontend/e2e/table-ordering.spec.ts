@@ -21,6 +21,8 @@ async function expectNoSeriousAxeViolations(page: Page, surface: string): Promis
 }
 
 test('guest scans a table QR, orders, and tracks the table order', async ({ page }) => {
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  const guestName = `Table Guest ${suffix}`
   await page.goto('/t/demo-table-token')
 
   await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
@@ -35,7 +37,7 @@ test('guest scans a table QR, orders, and tracks the table order', async ({ page
   const dialog = page.getByRole('dialog', { name: 'Your cart' })
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText('$23.00')
-  await page.getByLabel('Name (optional)').fill('Alex')
+  await page.getByLabel('Name (optional)').fill(guestName)
   await screenshot(page, 'table-cart.png')
 
   await page.getByRole('button', { name: 'Place order' }).click()
@@ -46,12 +48,13 @@ test('guest scans a table QR, orders, and tracks the table order', async ({ page
   await expect(success).toContainText('Table 4')
   await expect(success).toContainText('Status: Pending')
   await expect(success).toContainText('Total: $23.00')
-  await expect(success).toContainText('Guest: Alex')
+  await expect(success).toContainText(`Guest: ${guestName}`)
   await expect(success).toContainText('1 × Negroni')
   await expect(success).toContainText('1 × Margarita')
 
   const token = await page.evaluate(() => localStorage.getItem('homebar_guest_token'))
   expect(token).toBeTruthy()
+  await expectNoSeriousAxeViolations(page, 'table order confirmation')
   await screenshot(page, 'table-order-success.png')
 
   const track = success.getByRole('link', { name: 'Track order' })
@@ -67,6 +70,40 @@ test('guest scans a table QR, orders, and tracks the table order', async ({ page
   await expect(newOrderCard).toContainText('Negroni')
   await expectNoSeriousAxeViolations(page, 'table orders page')
   await screenshot(page, 'table-order-tracked.png')
+
+  // Staff sees the table order in the live queue and can filter to the table.
+  const staffLogin = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(staffLogin.status()).toBe(200)
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Table sessions' })).toBeVisible()
+  const tableFilter = page.getByLabel('Filter by table')
+  await tableFilter.selectOption({ label: 'Table 4' })
+  const tableOrderCard = page
+    .getByRole('listitem')
+    .filter({ hasText: guestName })
+    .filter({ hasText: 'Table 4' })
+    .filter({ hasText: 'Negroni' })
+  await expect(tableOrderCard).toBeVisible()
+  await expect(tableOrderCard.locator('.queue-table')).toHaveText('Table 4')
+  await expect(tableOrderCard).toContainText('Margarita')
+  await expectNoSeriousAxeViolations(page, 'staff table-scoped queue')
+  await screenshot(page, 'table-ordering-staff-queue.png')
+
+  // Admin sees the table's QR preview and public table URL.
+  const adminLogin = await page.request.post('/api/auth/login', {
+    data: { email: 'demo@example.com', password: 'demo-password' },
+  })
+  expect(adminLogin.status()).toBe(200)
+  await page.goto('/admin/tables/qr')
+  await expect(page.getByRole('heading', { name: 'Table QR codes' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Table 4' })).toBeChecked()
+  await expect(page.getByRole('img', { name: 'QR code for table 4' })).toBeVisible()
+  await expect(page.getByText(/\/t\/demo-table-token$/)).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'admin table QR view')
+  await screenshot(page, 'table-ordering-admin-qr.png')
 })
 
 test('invalid and inactive table QR show unavailable state with recovery link', async ({
@@ -82,7 +119,50 @@ test('invalid and inactive table QR show unavailable state with recovery link', 
   await page.goto('/t/demo-table-inactive-token')
   await expect(page.getByRole('heading', { name: 'Table unavailable' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Back to Opentap' })).toBeVisible()
+  await expectNoSeriousAxeViolations(page, 'inactive table QR state')
   await screenshot(page, 'table-unavailable-inactive.png')
+})
+
+test('legacy guest link stays tableless and works with payments off', async ({ page }) => {
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  const guestName = `Legacy Guest ${suffix}`
+
+  await page.goto('/b/demo-bar')
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await expect(page.locator('.menu-table')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Add Negroni' }).click()
+  await page.getByRole('button', { name: 'Cart (1)' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Your cart' })
+  await expect(dialog).toBeVisible()
+  await page.getByLabel('Name (optional)').fill(guestName)
+  await page.getByRole('button', { name: 'Place order' }).click()
+
+  const success = page.getByRole('status', { name: 'Order confirmation' })
+  await expect(success).toBeVisible()
+  await expect(success).toContainText(`Guest: ${guestName}`)
+  await expect(success).not.toContainText('Table')
+  await expect(success).not.toContainText('Payment')
+  await expectNoSeriousAxeViolations(page, 'legacy guest order confirmation')
+
+  const token = await page.evaluate(() => localStorage.getItem('homebar_guest_token'))
+  expect(token).toBeTruthy()
+  const response = await page.request.get('/api/bars/demo-bar/orders', {
+    params: { guest_token: token as string },
+  })
+  expect(response.status()).toBe(200)
+  const body = (await response.json()) as {
+    orders: Array<{
+      guest_name: string
+      table_id: string | null
+      table_label: string | null
+    }>
+  }
+  const order = body.orders.find((item) => item.guest_name === guestName)
+  expect(order).toBeTruthy()
+  expect(order!.table_id).toBeNull()
+  expect(order!.table_label).toBeNull()
+  await screenshot(page, 'table-legacy-order-success.png')
 })
 
 test('table menu shows a polite empty state when there are no drinks', async ({ page }) => {

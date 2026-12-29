@@ -234,9 +234,9 @@ export default function AdminSettingsPage() {
                   className="currency-change-warning"
                   aria-live="polite"
                 >
-                  Changing from {bar.currency} to {currency.trim().toUpperCase()} crosses
-                  currency exponent groups. After saving, you must re-enter all menu prices
-                  before enabling payments.{' '}
+                  Changing from {bar.currency} to {currency.trim().toUpperCase()} changes
+                  the number of decimal places used for prices. After saving, you will need
+                  to re-enter all menu prices before enabling payments.{' '}
                   <Link to="/admin/payments">Go to payments</Link>
                 </p>
               )}
