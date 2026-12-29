@@ -41,6 +41,7 @@ it points to stay where they are.
 | Workflow | [decisions/0023-phase-1-closure.md](decisions/0023-phase-1-closure.md) | Phase 1 closure and G8 feature completion (all G8 features shipped; operational confirmation remains) |
 | Workflow | [decisions/0024-phase-2-exit-review.md](decisions/0024-phase-2-exit-review.md) | Phase 2 exit review (G8 DoD verified, Phase 2 complete; Phase 3 guest payments next) |
 | Decisions | [decisions/0025-phase-3-payments-design.md](decisions/0025-phase-3-payments-design.md) | Accepted Phase 3 guest payments design: hosted Stripe Checkout, additive `payment_sessions`/`payment_webhook_events`/`payment_review_events`/`price_reentry_events` on the shipped #281 `payments`/`payment_events` ledger, webhooks, comp/void, stub provider seam, human rollout gate (issue #280) |
+| Decisions | [decisions/0026-phase-3-restaurant-table-ordering-exit-review.md](decisions/0026-phase-3-restaurant-table-ordering-exit-review.md) | Phase 3 restaurant table QR ordering exit review: G9 complete; slices #348–#356 and launch extras #405–#407 shipped; guest payments remain gated off |
 | Workflow | [decisions/0018-systematic-idea-generation.md](decisions/0018-systematic-idea-generation.md) | G8 gap issues #52–#56, deterministic Scout signals, security failure issues, 3 dogfood personas, triage discipline |
 | Workflow | [decisions/0019-auto-conflict-repair.md](decisions/0019-auto-conflict-repair.md) | Conflict repair workflow: auto-merge main + agent conflict resolution on open PR branches, bounded, verifies before push |
 | Workflow | [decisions/0020-error-monitor-security-audit-release.md](decisions/0020-error-monitor-security-audit-release.md) | Error monitor + retention, release stamping/stale-deploy detection, Security audit agent, production deploy |
@@ -94,8 +95,8 @@ Canonical documents (not duplicated here):
   (#285), staff comp/void actions/extensions (#286/#337), payment e2e + flag-off regression
   (#287), schema (#330), snapshots/acceptance (#332), staff checkout-session (#333), public
   webhook (#334), admin payment reviews API (#335), money mode (#336), price reentry (#338),
-  and admin payments UI (#339). Restaurant table QR ordering (G9, #347–#356; #356 is
-  table-order compatibility + restaurant-first docs) is also in progress. Payments stay off
+  and admin payments UI (#339). Restaurant table QR ordering (G9, #347–#356) and its launch
+  extras (#405–#407) are complete (exit review decision 0026). Payments stay off
   (`payments_enabled = 0`, provider env unset) until owner approval.
 - Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
   a `Goals:` header from `docs/GOALS.md`).

@@ -1829,6 +1829,13 @@
       "doc": "docs/kb/decisions/0025-phase-3-payments-design.md"
     },
     {
+      "id": "decision:0026-phase-3-restaurant-table-ordering-exit-review",
+      "type": "decision",
+      "label": "Phase 3 restaurant table ordering exit review: G9 complete",
+      "status": "accepted",
+      "doc": "docs/kb/decisions/0026-phase-3-restaurant-table-ordering-exit-review.md"
+    },
+    {
       "id": "cap:staff-walkup-checkout",
       "type": "capability",
       "label": "Staff walk-up Checkout Session endpoint sharing the guest checkout helper (local stub, no live charges)",
@@ -1893,14 +1900,14 @@
       "type": "goal",
       "goal_id": "G9",
       "label": "Restaurant table QR ordering",
-      "status": "in_progress",
+      "status": "done",
       "doc": "docs/GOALS.md"
     },
     {
       "id": "cap:table-qr-ordering",
       "type": "capability",
       "label": "Restaurant table QR ordering",
-      "status": "in_progress",
+      "status": "done",
       "paths": [
         "migrations/",
         "src/routes_admin.py",
@@ -1959,77 +1966,77 @@
       "id": "issue:347",
       "type": "issue",
       "label": "[epic] Opentap Phase 3 — restaurant table QR ordering",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/347"
     },
     {
       "id": "issue:348",
       "type": "issue",
       "label": "[feature] Opentap table data model and admin table management",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/348"
     },
     {
       "id": "issue:349",
       "type": "issue",
       "label": "[feature] Per-table QR token and QR code generation/printing",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/349"
     },
     {
       "id": "issue:350",
       "type": "issue",
       "label": "[feature] Public table QR landing route and table-scoped guest ordering",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/350"
     },
     {
       "id": "issue:351",
       "type": "issue",
       "label": "[feature] Restaurant menu items (food + drinks) and Opentap menu copy",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/351"
     },
     {
       "id": "issue:352",
       "type": "issue",
       "label": "[feature] Staff table view, table filter, and table session close/clear",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/352"
     },
     {
       "id": "issue:353",
       "type": "issue",
       "label": "[feature] Admin tables and QR management UI",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/353"
     },
     {
       "id": "issue:354",
       "type": "issue",
       "label": "[feature] Table QR ordering Playwright e2e + accessibility coverage",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/354"
     },
     {
       "id": "issue:355",
       "type": "issue",
       "label": "[security] Table QR token lifecycle, rotation, and table-order access isolation",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/355"
     },
     {
       "id": "issue:356",
       "type": "issue",
       "label": "[ops] Table order compatibility with existing payment/acceptance flows and docs",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/356"
     },
     {
       "id": "issue:407",
       "type": "issue",
       "label": "[feature] Bulk table creation and print-all QR sheet",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/407"
     },
     {
@@ -2091,14 +2098,14 @@
       "id": "issue:405",
       "type": "issue",
       "label": "Implement guest pay button and checkout redirect on My orders",
-      "status": "open",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/405"
     },
     {
       "id": "issue:406",
       "type": "issue",
       "label": "Staff queue new-order alert",
-      "status": "in_progress",
+      "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/406"
     }
   ],
@@ -5077,6 +5084,16 @@
       "from": "issue:406",
       "to": "goal:party-ready-ordering",
       "rel": "serves"
+    },
+    {
+      "from": "decision:0026-phase-3-restaurant-table-ordering-exit-review",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "affects"
+    },
+    {
+      "from": "decision:0026-phase-3-restaurant-table-ordering-exit-review",
+      "to": "decision:0024-phase-2-exit-review",
+      "rel": "affects"
     }
   ]
 }

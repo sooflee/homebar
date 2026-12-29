@@ -33,9 +33,9 @@ definition-of-done items are verified in the exit review below.
 **Phase 3 — Guest payments + restaurant table QR ordering (current).**
 Stripe/tap-to-pay behind `payments_enabled` (G5): order payment states, webhooks, and staff
 comp/void flows (ADR 0025 accepted; no real money moves until a human approves live mode).
-Alongside that, Opentap adds restaurant table QR ordering (G9): tables, per-table QR codes,
-table-scoped guest orders, staff/admin table tools, and food/drink menu items (epic #347 and
-#348–#356).
+Restaurant table QR ordering (G9) is complete: tables, per-table QR codes, table-scoped guest
+orders, staff/admin table tools, and food/drink menu items (epic #347 and #348–#356; exit
+review recorded in decision 0026).
 
 ## Goals
 
@@ -142,8 +142,10 @@ deactivate table QR tokens safely.
   generation/printing), #350 (public table QR route and table-scoped ordering), #351
   (restaurant food/drink menu items and copy), #352 (staff table view/filter/session clear),
   #353 (admin tables/QR UI), #354 (table QR e2e + accessibility), #355 (QR token lifecycle and
-  order access isolation), #356 (payment/acceptance compatibility and docs).
-  **Status:** in_progress (Phase 3).
+  order access isolation), #356 (payment/acceptance compatibility and docs). Follow-on launch
+  extras: #405 guest Pay now UI (gated off), #406 staff new-order alert, #407 bulk table
+  creation/print-all QR sheet.
+  **Status:** shipped (done; Phase 3 exit review recorded in decision 0026).
 
 ## Phase 2 definition of done (G8)
 
@@ -185,7 +187,7 @@ Phase 2 is complete when all of these are true on `main` and production:
    window green, debrief loop triaged, low-risk auto-merge audited.
 3. **Phase 3 — Guest payments + restaurant table QR ordering (current):** Stripe/tap-to-pay
    behind `payments_enabled` (G5), order payment states, webhooks, staff comp/void flows,
-   plus Opentap restaurant table QR ordering (G9, #347–#356).
+   plus Opentap restaurant table QR ordering (G9, #347–#356; complete per decision 0026).
 
 ## Non-goals (MVP)
 
