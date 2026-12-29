@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import { usePageTitle } from '../usePageTitle'
 import PayLink from '../PayLink'
@@ -504,12 +505,21 @@ export default function StaffQueuePage() {
   const navigate = useNavigate()
   const [state, setState] = useState<QueueState>({ kind: 'loading' })
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const [newOrderIds, setNewOrderIds] = useState<string[]>([])
+  const knownOrderIdsRef = useRef<Set<string> | null>(null)
+  const [printOrderId, setPrintOrderId] = useState<string | null>(null)
+  const newOrderCount =
+    state.kind === 'ready'
+      ? newOrderIds.filter((id) => state.orders.some((order) => order.id === id)).length
+      : 0
   usePageTitle(
     state.kind === 'loading'
       ? 'Checking sign-in'
       : state.kind === 'signed-out'
         ? 'Staff sign in required'
-        : 'Order queue',
+        : newOrderCount > 0
+          ? `${newOrderCount} new order${newOrderCount === 1 ? '' : 's'} — Order queue`
+          : 'Order queue',
   )
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
@@ -579,7 +589,9 @@ export default function StaffQueuePage() {
       setTables(next)
     }
 
-    async function refresh(options: { reconcileCreated?: boolean } = {}): Promise<boolean> {
+    async function refresh(
+      options: { reconcileCreated?: boolean } = {},
+    ): Promise<boolean> {
       if (cancelled || pollingStoppedRef.current) return false
       const trackedAtStart =
         options.reconcileCreated === false ? null : createdOrderIdRef.current
@@ -597,6 +609,25 @@ export default function StaffQueuePage() {
         const data = (await res.json()) as OrdersResponse
         if (cancelled || pollingStoppedRef.current) return false
         if (Array.isArray(loadedTables)) applyTables(loadedTables)
+        const known = knownOrderIdsRef.current
+        if (known === null) {
+          knownOrderIdsRef.current = new Set(data.orders.map((order) => order.id))
+        } else {
+          const fresh = data.orders.filter(
+            (order) => !known.has(order.id) && order.id !== createdOrderIdRef.current,
+          )
+          for (const order of data.orders) known.add(order.id)
+          setNewOrderIds((current) => {
+            if (current.length === 0 && fresh.length === 0) return current
+            const next = current.filter((id) =>
+              data.orders.some((order) => order.id === id),
+            )
+            for (const order of fresh) {
+              if (!next.includes(order.id)) next.push(order.id)
+            }
+            return next
+          })
+        }
         setState((current) =>
           current.kind === 'ready' ? { ...current, orders: data.orders } : current,
         )
@@ -661,6 +692,8 @@ export default function StaffQueuePage() {
         }
         clearLoadTimeout()
         applyTables(Array.isArray(loadedTables) ? loadedTables : [])
+        knownOrderIdsRef.current = new Set(data.orders.map((order) => order.id))
+        setNewOrderIds([])
         setState({
           kind: 'ready',
           barSlug: me.bar.slug,
@@ -718,6 +751,7 @@ export default function StaffQueuePage() {
       setCreatedMessage(`Order added for ${guestName}`)
       setCreatedOrderId(created.id)
       createdOrderIdRef.current = created.id
+      knownOrderIdsRef.current?.add(created.id)
     } else {
       setCreatedMessage('Order added')
       setCreatedOrderId(null)
@@ -738,6 +772,18 @@ export default function StaffQueuePage() {
     const heading = card.querySelector('h2')
     heading?.focus({ preventScroll: true })
   }, [state, createdOrderId])
+
+  useEffect(() => {
+    if (!printOrderId) return
+    const clearPrintOrder = () => setPrintOrderId(null)
+    window.addEventListener('afterprint', clearPrintOrder)
+    return () => window.removeEventListener('afterprint', clearPrintOrder)
+  }, [printOrderId])
+
+  function printTicket(order: Order) {
+    flushSync(() => setPrintOrderId(order.id))
+    window.print()
+  }
 
   async function handleSignOut() {
     if (signingOut) return
@@ -796,6 +842,11 @@ export default function StaffQueuePage() {
       if (updated.id === createdOrderId || TERMINAL_STATUSES.has(updated.status)) {
         clearCreated()
       }
+      setNewOrderIds((current) =>
+        current.includes(updated.id)
+          ? current.filter((id) => id !== updated.id)
+          : current,
+      )
       setState((current) => {
         if (current.kind !== 'ready') return current
         const orders = TERMINAL_STATUSES.has(updated.status)
@@ -1000,6 +1051,18 @@ export default function StaffQueuePage() {
     if (tableFilter === 'unassigned') return !order.table_id
     return order.table_id === tableFilter
   })
+  const printOrder = printOrderId
+    ? state.orders.find((order) => order.id === printOrderId) ?? null
+    : null
+  const newOrderAlertOrders = state.orders.filter((order) => newOrderIds.includes(order.id))
+  const newOrderAlertMessage =
+    newOrderAlertOrders.length > 0
+      ? `${
+          newOrderAlertOrders.length === 1
+            ? 'New order received'
+            : `${newOrderAlertOrders.length} new orders received`
+        }: ${newOrderAlertOrders.map(baseDisplayName).join(', ')}`
+      : null
 
   return (
     <main className="staff-queue">
@@ -1101,11 +1164,40 @@ export default function StaffQueuePage() {
           onSubmitStart={clearCreated}
         />
       )}
-      {createdMessage && (
-        <p className="queue-status-message" role="status">
-          {createdMessage}
-        </p>
-      )}
+      <div
+        className={
+          createdMessage || newOrderAlertMessage
+            ? 'queue-status-row'
+            : 'queue-status-row queue-status-row-empty'
+        }
+      >
+        <div
+          className={
+            createdMessage || newOrderAlertMessage
+              ? 'queue-status-message'
+              : 'visually-hidden'
+          }
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {createdMessage && <span className="queue-created-message">{createdMessage}</span>}
+          {createdMessage && newOrderAlertMessage ? ' ' : ''}
+          {newOrderAlertMessage && (
+            <span className="queue-new-order-alert">{newOrderAlertMessage}</span>
+          )}
+        </div>
+        {newOrderAlertMessage && (
+          <button
+            type="button"
+            className="queue-new-order-dismiss"
+            aria-label="Dismiss new order alert"
+            onClick={() => setNewOrderIds([])}
+          >
+            Dismiss
+          </button>
+        )}
+      </div>
       {actionError && (
         <p className="queue-alert" role="alert">
           {actionError}
@@ -1201,28 +1293,63 @@ export default function StaffQueuePage() {
                     Create checkout link
                   </button>
                 ) : null}
-                {actions.length > 0 && (
-                  <div className="queue-actions">
-                    {actions.map((action) => (
-                      <button
-                        key={action.target}
-                        type="button"
-                        aria-label={`${action.label} order for ${names.labelSuffix}`}
-                        className={action.target === 'cancelled' ? 'queue-cancel' : undefined}
-                        disabled={busy}
-                        onClick={() =>
-                          void updateStatus(order.id, action.target, names.labelSuffix)
-                        }
-                      >
-                        {action.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <div className="queue-actions">
+                  {actions.map((action) => (
+                    <button
+                      key={action.target}
+                      type="button"
+                      aria-label={`${action.label} order for ${names.labelSuffix}`}
+                      className={action.target === 'cancelled' ? 'queue-cancel' : undefined}
+                      disabled={busy}
+                      onClick={() =>
+                        void updateStatus(order.id, action.target, names.labelSuffix)
+                      }
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="queue-print-button"
+                    aria-label={`Print ticket for ${names.labelSuffix}`}
+                    onClick={() => printTicket(order)}
+                  >
+                    Print ticket
+                  </button>
+                </div>
               </li>
             )
           })}
         </ul>
+      )}
+      {printOrder && (
+        <article
+          className="order-ticket"
+          aria-label={`Order ticket for ${baseDisplayName(printOrder)}`}
+        >
+          <p className="order-ticket-venue">{state.barName}</p>
+          <p className="order-ticket-table">
+            {printOrder.table_label ? `Table ${printOrder.table_label}` : 'Walk-up'}
+          </p>
+          <p>Order #{printOrder.id.slice(0, 6)}</p>
+          <p>Guest: {baseDisplayName(printOrder)}</p>
+          <p>
+            Created:{' '}
+            <time dateTime={printOrder.created_at}>{formatTime(printOrder.created_at)}</time>
+          </p>
+          <p>Status: {printOrder.status}</p>
+          {printOrder.items.length > 0 && (
+            <ul className="order-ticket-items">
+              {printOrder.items.map((item) => (
+                <li key={item.id}>
+                  {item.quantity} × {item.drink_name}
+                  {item.note && <span> — {item.note}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {printOrder.note && <p>Note: {printOrder.note}</p>}
+        </article>
       )}
     </main>
   )

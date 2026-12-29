@@ -155,7 +155,7 @@
     {
       "id": "cap:order-queue",
       "type": "capability",
-      "label": "Staff order queue and status transitions",
+      "label": "Staff order queue, status transitions, printable order tickets, and new-order alerts",
       "status": "done",
       "paths": [
         "src/routes_staff.py",
@@ -2024,6 +2024,13 @@
       "label": "[ops] Table order compatibility with existing payment/acceptance flows and docs",
       "status": "open",
       "url": "https://github.com/sooflee/opentap/issues/356"
+    },
+    {
+      "id": "issue:406",
+      "type": "issue",
+      "label": "Staff printable order ticket and new-order alert",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/opentap/issues/406"
     },
     {
       "id": "issue:337",
@@ -4987,6 +4994,21 @@
     {
       "from": "issue:354",
       "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:406",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:406",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:406",
+      "to": "goal:party-ready-ordering",
       "rel": "serves"
     }
   ]
