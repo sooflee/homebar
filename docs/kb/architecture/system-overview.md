@@ -63,8 +63,9 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   `PUBLIC_BASE_URL`), reconciliation/expire maintenance helpers (#331), and pure Stripe
   webhook verification/parsing helpers (`verify_stripe_signature`, `parse_stripe_event`,
   `verify_and_parse_stripe_event`: stdlib HMAC-SHA256 over raw request bytes, timestamp
-  tolerance, payload size cap, event allowlist validation, redacted errors). The public
-  webhook route and atomic state writes remain #334. Worker-safe (no `sqlite3`/`local_db`).
+  tolerance, payload size cap, event allowlist validation, redacted errors), plus the public
+  webhook route (`POST /api/bars/payments/webhook`, #334) with ADR 0025 atomic idempotent
+  state writes (`batch_changes`). Worker-safe (no `sqlite3`/`local_db`).
 - **`src/checkout.py`** — shared Worker-safe Checkout Session helper (#333): per-attempt
   `payment_sessions` lifecycle, provider idempotency/leases, kill switch, supported-currency
   allowlist, and checkout rate limits; called by the staff walk-up checkout route (guest

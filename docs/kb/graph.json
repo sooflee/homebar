@@ -270,7 +270,16 @@
       "label": "Guest payments via Stripe / tap-to-pay",
       "status": "later_phase",
       "phase": "Phase 3",
-      "doc": "docs/kb/decisions/0025-phase-3-payments-design.md"
+      "doc": "docs/kb/decisions/0025-phase-3-payments-design.md",
+      "paths": [
+        "src/payments.py",
+        "src/routes_public.py",
+        "src/db.py",
+        "src/local_db.py",
+        "tests/test_payment_webhook.py",
+        "tests/test_payments.py",
+        "docs/kb/architecture/data-model.md"
+      ]
     },
     {
       "id": "cap:spec-pipeline",
@@ -2003,6 +2012,27 @@
       "label": "Backfill NULL order currency/price-mode snapshots from mixed-version deploys",
       "status": "open",
       "url": "https://github.com/sooflee/opentap/issues/378"
+    },
+    {
+      "id": "issue:334",
+      "type": "issue",
+      "label": "[security] Webhook route, batch_changes adapter, and atomic payment updates (ADR 0025 slice 5)",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/opentap/issues/334"
+    },
+    {
+      "id": "cap:payment-webhook",
+      "type": "capability",
+      "label": "Verified public payment webhook route with atomic idempotent state updates",
+      "status": "done",
+      "paths": [
+        "src/payments.py",
+        "src/routes_public.py",
+        "src/db.py",
+        "src/local_db.py",
+        "tests/test_payment_webhook.py",
+        "docs/kb/architecture/data-model.md"
+      ]
     }
   ],
   "edges": [
@@ -4820,6 +4850,61 @@
       "from": "goal:restaurant-table-ordering",
       "to": "cap:table-qr-code",
       "rel": "requires"
+    },
+    {
+      "from": "issue:334",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:334",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:334",
+      "to": "issue:285",
+      "rel": "depends_on"
+    },
+    {
+      "from": "issue:334",
+      "to": "issue:330",
+      "rel": "depends_on"
+    },
+    {
+      "from": "cap:payment-webhook",
+      "to": "issue:334",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:payment-webhook",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:payment-webhook",
+      "to": "comp:database",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:stripe-payments",
+      "to": "cap:payment-webhook",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:payments-ready",
+      "to": "cap:payment-webhook",
+      "rel": "requires"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:payment-webhook",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:payment-webhook",
+      "rel": "constrains"
     }
   ]
 }

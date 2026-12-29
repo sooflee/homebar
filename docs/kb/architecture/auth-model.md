@@ -187,8 +187,9 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
   expire. It uses `STRIPE_API_BASE` with an injectable transport for tests, bounded timeouts,
   sanitized errors (never secret/response bodies), and rejects HTTP redirects without
   forwarding `Authorization`. The shared checkout helper (`src/checkout.py`, staff route
-  #333) is its first call site through `resolve_payment_provider`; the guest checkout route
-  (#283) and public webhook route (#334) are later slices.
+  #333) calls it through `resolve_payment_provider`; the guest checkout route (#283) and the
+  public webhook route (#334) are now wired, with the webhook verifying
+  `Stripe-Signature` using `STRIPE_WEBHOOK_SECRET` only in `stripe` mode.
 - Settings resolve from the Worker env binding (`request.scope["env"]`) first, then
   `os.environ`; empty/missing/whitespace values are unset. `resolve_payment_provider`
   normalizes the provider name (strip + lowercase): `stub` requires `HOMEBAR_LOCAL_DB`
@@ -214,9 +215,9 @@ No auth library. Everything uses stdlib crypto so it runs on Pyodide/Workers.
 - Fail-closed guarantees: no secret appears in API responses, error `detail`, logs, or
   provider `repr`; no live charges happen while provider env is unset or `payments_enabled
   = 0` (guest orders get `payment_status = "not_required"` and no provider call). The staff
-  walk-up checkout-session route (#333, `src/checkout.py`) is wired for staff/admin sessions,
-  but production stays fail-closed (provider env unset) and the guest checkout route (#283)
-  and public webhook route (#334) remain later Phase 3 slices.
+  walk-up checkout-session route (#333, `src/checkout.py`), guest checkout route (#283), and
+  public webhook route (#334) are wired, but production stays fail-closed while provider env
+  is unset (webhooks still reconcile existing payments when the kill switch is active).
 
 ## Staff sessions (implemented)
 

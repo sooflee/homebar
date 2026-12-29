@@ -37,6 +37,10 @@ class Database(Protocol):
         """Run several write statements atomically (alias of ``execute_many``)."""
         ...
 
+    async def batch_changes(self, statements: Sequence[tuple[str, Params]]) -> list[int]:
+        """Run write statements atomically and return each statement's changed row count."""
+        ...
+
 
 def _to_py(value: Any) -> Any:
     """Convert a Workers JsProxy into plain Python, if needed."""
@@ -44,6 +48,28 @@ def _to_py(value: Any) -> Any:
         return None
     to_py = getattr(value, "to_py", None)
     return to_py() if callable(to_py) else value
+
+
+def _result_changes(result: Any) -> int:
+    """Extract ``meta.changes`` from one D1 batch result (dict or JsProxy)."""
+    plain = _to_py(result)
+    meta = None
+    if isinstance(plain, dict):
+        meta = _to_py(plain.get("meta"))
+    if meta is None:
+        meta = _to_py(getattr(result, "meta", None))
+    if isinstance(meta, dict):
+        return int(meta.get("changes", 0) or 0)
+    if meta is not None:
+        changes = getattr(meta, "changes", None)
+        if changes is not None:
+            return int(changes or 0)
+    if isinstance(plain, dict):
+        changes = plain.get("changes")
+        if changes is not None:
+            return int(changes or 0)
+    changes = getattr(plain, "changes", 0)
+    return int(changes or 0)
 
 
 class D1Database:
@@ -87,11 +113,20 @@ class D1Database:
     async def execute_many(self, statements: Iterable[tuple[str, Params]]) -> None:
         await self.batch(list(statements))
 
-    async def batch(self, statements: Sequence[tuple[str, Params]]) -> None:
+    def _prepare_batch(self, statements: Sequence[tuple[str, Params]]) -> list[Any]:
         stmts = []
         for sql, params in statements:
             stmt = self._binding.prepare(sql)
             if params:
                 stmt = stmt.bind(*params)
             stmts.append(stmt)
-        await self._binding.batch(stmts)
+        return stmts
+
+    async def batch(self, statements: Sequence[tuple[str, Params]]) -> None:
+        await self._binding.batch(self._prepare_batch(statements))
+
+    async def batch_changes(self, statements: Sequence[tuple[str, Params]]) -> list[int]:
+        results = _to_py(await self._binding.batch(self._prepare_batch(statements)))
+        if not results:
+            return []
+        return [_result_changes(result) for result in results]
