@@ -845,6 +845,25 @@ def test_table_orders_follow_payment_acceptance_comp_void_rules(
     assert accepted.status_code == 200
     assert accepted.json()["status"] == "accepted"
     assert accepted.json()["table_id"] == "table-a"
+    for status in ("preparing", "ready"):
+        response = staff.patch(
+            f"/api/staff/orders/{order_comp['id']}", json={"status": status}
+        )
+        assert response.status_code == 200
+        assert response.json()["status"] == status
+        assert response.json()["table_id"] == "table-a"
+    ready_void = staff.post(
+        f"/api/staff/orders/{order_comp['id']}/payment", json={"action": "void"}
+    )
+    assert ready_void.status_code == 409
+    assert ready_void.json() == {"detail": "Invalid payment transition"}
+    ready_order = asyncio.run(
+        db.fetch_one(
+            "SELECT status, payment_status FROM orders WHERE id = ?",
+            (order_comp["id"],),
+        )
+    )
+    assert ready_order == {"status": "ready", "payment_status": "comped"}
 
     order_void = place("guest-void")
     voided = staff.post(
@@ -862,6 +881,28 @@ def test_table_orders_follow_payment_acceptance_comp_void_rules(
         )
     )
     assert [event["status"] for event in events] == ["pending", "cancelled"]
+    audits = asyncio.run(
+        db.fetch_all(
+            "SELECT order_id, action, from_status, to_status FROM "
+            "payment_action_events ORDER BY rowid"
+        )
+    )
+    assert audits == [
+        {
+            "order_id": order_comp["id"],
+            "action": "comp",
+            "from_status": "unpaid",
+            "to_status": "comped",
+        },
+        {
+            "order_id": order_void["id"],
+            "action": "void",
+            "from_status": "unpaid",
+            "to_status": "void",
+        },
+    ]
+    assert _count(db, "payments") == 0
+    assert _count(db, "payment_sessions") == 0
 
 
 def test_create_payment_uses_order_currency_snapshot(

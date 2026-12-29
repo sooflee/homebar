@@ -15,6 +15,7 @@ from urllib.parse import parse_qs
 
 import pytest
 from fastapi import HTTPException, Request
+from fastapi.testclient import TestClient
 
 from local_db import LocalDatabase
 from payments import (
@@ -2373,6 +2374,121 @@ class _ConcurrentSucceededDB:
                 (NOW, self._session_id),
             )
         await self._inner.batch(statements)
+
+
+def test_table_order_payments_use_order_snapshot_and_respect_state_and_scope(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", "/tmp/homebar-table-payments-test.db")
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stub")
+    monkeypatch.setenv("PAYMENT_PROVIDER_SECRET", "stub-secret")
+    monkeypatch.delenv("PAYMENTS_KILL_SWITCH", raising=False)
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1, currency="CAD")
+    _insert_bar(db, "bar-2", "other-bar", payments_enabled=1, currency="USD")
+    asyncio.run(db.execute(
+        "UPDATE bars SET price_exponent_mode = 'minor_units' WHERE id = 'bar-1'"
+    ))
+    for drink_id, name, price in (
+        ("drink-1", "Poutine", 1200),
+        ("drink-free", "Tap Water", 0),
+    ):
+        asyncio.run(db.execute(
+            "INSERT INTO drinks (id, bar_id, name, price_cents, is_available, "
+            "created_at, updated_at) VALUES (?, 'bar-1', ?, ?, 1, ?, ?)",
+            (drink_id, name, price, NOW, NOW),
+        ))
+    asyncio.run(db.execute(
+        "INSERT INTO tables (id, bar_id, label, qr_token, is_active, created_at, "
+        "updated_at) VALUES ('table-1', 'bar-1', '4', 'qr-table-1', 1, ?, ?)",
+        (NOW, NOW),
+    ))
+
+    def place(guest_token: str, drink_id: str = "drink-1", quantity: int = 1) -> dict:
+        response = client.post(
+            "/api/bars/_tables/qr-table-1/orders",
+            json={
+                "guest_token": guest_token,
+                "items": [{"drink_id": drink_id, "quantity": quantity}],
+            },
+        )
+        assert response.status_code == 201
+        return response.json()
+
+    created = place("guest-1", quantity=2)
+    assert (created["payment_status"], created["table_id"], created["total_cents"]) == (
+        "unpaid", "table-1", 2400,
+    )
+    # Mutate the bar after order creation; the order snapshot stays authoritative.
+    asyncio.run(db.execute(
+        "UPDATE bars SET currency = 'USD', price_exponent_mode = 'legacy_100' "
+        "WHERE id = 'bar-1'"
+    ))
+    stored = _order(db, created["id"])
+    assert (stored["currency"], stored["price_exponent_mode"], stored["table_id"]) == (
+        "CAD", "minor_units", "table-1",
+    )
+    payment = asyncio.run(
+        create_payment(db, "bar-1", created["id"], idempotency_key="table-key", now=NOW)
+    )
+    assert (payment["amount_cents"], payment["currency"]) == (2400, "CAD")
+    checkout = client.post(
+        f"/api/bars/_tables/qr-table-1/orders/{created['id']}/checkout-session",
+        json={"guest_token": "guest-1"},
+    )
+    assert checkout.status_code == 200
+    assert (checkout.json()["amount_cents"], checkout.json()["currency"]) == (2400, "CAD")
+
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            create_payment(db, "bar-2", created["id"], idempotency_key="other-key", now=NOW)
+        )
+    _assert_error(exc, 404, "Order not found")
+
+    comped = asyncio.run(transition_payment(db, "bar-1", payment["id"], "comped", now=NOW))
+    assert comped["status"] == "comped"
+    stored = _order(db, created["id"])
+    assert (stored["payment_status"], stored["table_id"]) == ("comped", "table-1")
+
+    free = place("guest-free", drink_id="drink-free")
+    assert (free["payment_status"], free["currency"]) == ("paid", "USD")
+    assert _order(db, free["id"])["price_exponent_mode"] == "legacy_100"
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            create_payment(db, "bar-1", free["id"], idempotency_key="free-key", now=NOW)
+        )
+    _assert_error(exc, 409, "Order is not unpaid")
+
+    cancelled = place("guest-cancel")
+    asyncio.run(
+        db.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (cancelled["id"],))
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(
+            create_payment(db, "bar-1", cancelled["id"], idempotency_key="cancel-key", now=NOW)
+        )
+    _assert_error(exc, 409, "Order is not payable")
+    assert _order(db, cancelled["id"])["payment_status"] == "unpaid"
+    assert _count(db, "payments") == 1
+
+    calls: list[str] = []
+
+    def forbidden_create_checkout(self, **kwargs):
+        calls.append("create_checkout")
+        raise AssertionError("provider must not be called for unsupported currency")
+
+    monkeypatch.setattr(StubPaymentProvider, "create_checkout", forbidden_create_checkout)
+    asyncio.run(db.execute("UPDATE bars SET currency = 'XYZ' WHERE id = 'bar-1'"))
+    unsupported = place("guest-xyz")
+    assert unsupported["payment_status"] == "unpaid"
+    rejected = client.post(
+        f"/api/bars/_tables/qr-table-1/orders/{unsupported['id']}/checkout-session",
+        json={"guest_token": "guest-xyz"},
+    )
+    assert rejected.status_code == 422
+    assert rejected.json() == {"detail": "Unsupported currency"}
+    assert calls == []
+    assert _count(db, "payments") == 1
+    assert _count(db, "payment_sessions") == 1
 
 
 def test_expire_failure_review_gated_on_guarded_clear_matching(db: LocalDatabase) -> None:

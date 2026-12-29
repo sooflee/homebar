@@ -90,11 +90,13 @@ Canonical documents (not duplicated here):
   signup → shift code → staff menu management → guest order → staff serves → guest status →
   admin history) on Chromium and WebKit.
 - Phase 3 (in progress): guest payments slices shipped for ledger (#281), stub/provider seam
-  (#282/#331), guest payment-status display (#284), staff comp/void actions (#286), payment e2e +
-  flag-off regression (#287), schema (#330), snapshots/acceptance (#332), staff
-  checkout-session (#333), admin payment reviews API (#335), money mode (#336), and price
-  reentry (#338); remaining #283/#334/#337/#339. Restaurant table QR ordering (G9, #347–#356) is also in progress.
-  Payments stay off (`payments_enabled = 0`, provider env unset) until owner approval.
+  (#282/#331), guest checkout (#283), guest payment-status display (#284), webhook helpers
+  (#285), staff comp/void actions/extensions (#286/#337), payment e2e + flag-off regression
+  (#287), schema (#330), snapshots/acceptance (#332), staff checkout-session (#333), public
+  webhook (#334), admin payment reviews API (#335), money mode (#336), price reentry (#338),
+  and admin payments UI (#339). Restaurant table QR ordering (G9, #347–#356; #356 is
+  table-order compatibility + restaurant-first docs) is also in progress. Payments stay off
+  (`payments_enabled = 0`, provider env unset) until owner approval.
 - Spec pipeline: working with DeepSeek (groom workflow verified on issue #2; specs now carry
   a `Goals:` header from `docs/GOALS.md`).
 - Build pipeline: implemented (scheduler → agent → `make check` → repro gate → Playwright

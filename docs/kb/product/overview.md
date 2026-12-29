@@ -2,12 +2,14 @@
 
 **Status:** Current (MVP scope; see `docs/PRD.md` for the full requirements)
 
-Opentap is a restaurant table-ordering app for food and drinks. An operator (admin) runs a
-venue; guests scan a table QR code (or open a bar's `/b/{slug}` guest link) on their phone,
-browse the menu, build a cart, and submit an order without an account. Bartenders/servers
-work the live order queue from a shift-code session and keep the menu up to date. Existing
-bar-ordering flows remain supported while restaurant table ordering (G9, #347–#356) rolls
-out; bars/restaurants are isolated by slug and staff sessions.
+Opentap is a **restaurant-first** table-ordering app for food and drinks, retaining existing
+bar/walk-up ordering and payment capability. An operator (admin) runs a venue; guests scan a
+table QR code at `/t/{qr_token}` (or open a venue's `/b/{slug}` guest link), browse Food and
+Drinks, build a cart, and submit an order without an account. Bartenders/servers work the
+live order queue from a shift-code session and keep the menu up to date. Existing
+bar-ordering flows remain a compatibility path while restaurant table ordering (G9,
+#347–#356) rolls out; venues are isolated by slug and staff sessions. Internal names
+(`bars`, `bar_id`, `/b/{slug}`, `HOMEBAR_LOCAL_DB`) stay unchanged.
 
 ## Roles at a glance
 
@@ -15,7 +17,7 @@ out; bars/restaurants are isolated by slug and staff sessions.
 |---|---|---|
 | Guest | none (`guest_token` in localStorage) | view menu, place orders, track own orders |
 | Server / Bartender | shift code → staff session cookie | order queue + status transitions, place orders for guests, manage categories/menu items (food or drink)/availability |
-| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, order history, and admin payment-review API access (Phase 3 settings/re-entry/review UI is still pending in #339) |
+| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, table/QR management, order history, and admin payments settings/re-entry/review UI (#339) |
 
 ## Flow
 
@@ -49,6 +51,16 @@ out; bars/restaurants are isolated by slug and staff sessions.
    mistaken for a drink description.
 
 ### Table QR codes
+
+Table-scoped orders share existing order/payment contracts: creation snapshots
+`currency`/`price_exponent_mode` and sets `not_required` while `payments_enabled = 0`;
+when enabled, positive totals start `unpaid` and zero totals `paid`. Acceptance gating,
+comp/void, tenancy, and currency/order-state rules are unchanged. Covered by
+`tests/test_table_orders.py`, `tests/test_payments.py`, and `tests/test_table_security.py`.
+
+**Phase 3 scope/non-goals:** see `docs/PRD.md` — restaurant table QR ordering and
+payment-flow compatibility are in scope; reservations, kitchen display/printing, split
+bills, shared carts, POS/pay-at-table, delivery, and live payments are out.
 
 Each dining table has an opaque `qr_token`; its public URL is the canonical origin plus
 `/t/{qr_token}` (for example `https://app.example/t/demo-table-token`). The origin comes from
@@ -120,13 +132,13 @@ e2e + flag-off regression), #330 (schema migration), #331 (Stripe adapter, kill 
 reconcile/expire helpers), #332 (order snapshots, acceptance gating, legacy fixups), #333
 (staff checkout-session endpoint + shared `src/checkout.py` helper), #335 (admin
 payment-review API), #336 (frontend money-mode migration), and #338 (admin price-reentry
-endpoint). #285 shipped Stripe webhook signature verification/parsing helpers only.
+endpoint); #283 (guest checkout), #334 (public webhook route + atomic state writes), #337
+(comp/void extensions), #339 (admin payments settings/price-reentry/review UI + ops digest),
+and #285 (Stripe webhook signature verification/parsing helpers) are also shipped.
 
 No live money moves yet: production provider env is unset (fail-closed), `payments_enabled
-= 0`, and the owner must approve live mode. Remaining slices are #283 guest checkout, #334
-public webhook route + atomic state writes, #337 comp/void extensions, and #339 admin
-payment settings/price-reentry/review UI + ops digest — see `docs/PRD.md` "Payments
-(Phase 3 — partially wired, gated off)".
+= 0`, and the owner must approve live mode. All Phase 3 payment slices are shipped — see
+`docs/PRD.md` "Payments (Phase 3 — implemented, gated off)".
 
 Staff and admins can mark an `unpaid` order as `comped` or `void` via
 `POST /api/staff/orders/{order_id}/payment` (`{action: "comp"|"void", reason?}`, reason
@@ -136,8 +148,9 @@ row to `payment_action_events` per successful transition (actor role, action, fr
 bounded reason, timestamp). When a #281 `payments` ledger row exists for the order, the same
 atomic batch updates its status and appends the matching `payment_events` row. `paid`
 transitions, refunds, and `paid → void` remain out of scope; comp/void makes no provider
-call itself (active `payment_sessions` rows are marked `cancelled` locally; provider session
-expiry and extensions are tracked in #337), and the staff/admin comp/void UI is a follow-up.
+call itself (active `payment_sessions` rows are marked `cancelled` locally and provider
+session expiry is armed via #337); staff/admin comp/void UI controls are API-only for now
+(not part of the Phase 3 payment slices).
 
 Shared frontend display helpers live in `frontend/src/money.ts`: one `MoneyMode`
 (`legacy_100` default | `minor_units`) and `{ mode }` option drive `formatMoney`,
@@ -157,8 +170,8 @@ persisted mode and shared parser. Guests see the same payment status on My order
 and the order confirmation card only when the bar payload's `payments_enabled` is true;
 when payments are disabled the guest pages render no payment-status text, no pay controls,
 and make no payment or provider requests. The frontend contains no provider code, pay
-button, or secrets; the guest checkout API remains #283 and the admin payment UI remains
-#339.
+button, or secrets; the guest checkout API shipped in #283 and the admin payments UI shipped
+in #339, while the guest UI still has no pay button/checkout flow.
 
 ## Non-goals (MVP)
 

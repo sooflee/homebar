@@ -68,8 +68,8 @@ Playwright :4173 ──/api──► uvicorn :8100 ──► seeded /tmp/homebar
   state writes (`batch_changes`). Worker-safe (no `sqlite3`/`local_db`).
 - **`src/checkout.py`** — shared Worker-safe Checkout Session helper (#333): per-attempt
   `payment_sessions` lifecycle, provider idempotency/leases, kill switch, supported-currency
-  allowlist, and checkout rate limits; called by the staff walk-up checkout route (guest
-  checkout #283 remains a later slice).
+  allowlist, and checkout rate limits; called by the staff walk-up and guest checkout
+  (#283) routes.
 - **`src/security_headers.py`** — pure ASGI middleware installed in `create_app()` after error
   logging (outermost), setting/replacing the canonical security headers (`Content-Security-Policy`
   with `frame-ancestors 'none'`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`,

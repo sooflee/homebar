@@ -380,6 +380,112 @@ def test_table_orders_isolated_across_guests_tables_and_bars(
         assert invalid_status.status_code == 422
 
 
+def test_table_order_flag_off_stays_not_required_without_provider_calls(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from payments import StubPaymentProvider
+
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", "/tmp/homebar-table-orders-test.db")
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stub")
+    monkeypatch.setenv("PAYMENT_PROVIDER_SECRET", "stub-secret")
+    monkeypatch.delenv("PAYMENTS_KILL_SWITCH", raising=False)
+    calls: list[str] = []
+
+    def forbidden_create_checkout(self, **kwargs):
+        calls.append("create_checkout")
+        raise AssertionError("provider must not be called while payments are disabled")
+
+    monkeypatch.setattr(StubPaymentProvider, "create_checkout", forbidden_create_checkout)
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
+    _insert_table(db, "table-1", "bar-1", "4", "qr-table-1")
+    created = client.post(
+        "/api/bars/_tables/qr-table-1/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 2}]},
+    )
+    assert created.status_code == 201
+    body = created.json()
+    assert (
+        body["payment_status"],
+        body["table_id"],
+        body["total_cents"],
+        body["currency"],
+    ) == ("not_required", "table-1", 2400, "USD")
+    checkout = client.post(
+        f"/api/bars/_tables/qr-table-1/orders/{body['id']}/checkout-session",
+        json={"guest_token": "guest-1"},
+    )
+    assert (checkout.status_code, checkout.json()) == (
+        409, {"detail": "Payments are disabled"},
+    )
+    assert calls == []
+    assert _count(db, "payments") == 0
+    assert _count(db, "payment_sessions") == 0
+    stored = asyncio.run(
+        db.fetch_one("SELECT payment_status FROM orders WHERE id = ?", (body["id"],))
+    )
+    assert stored == {"payment_status": "not_required"}
+
+
+def test_table_order_payment_status_and_snapshots_follow_bar_config(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    asyncio.run(db.execute(
+        "UPDATE bars SET payments_enabled = 1, currency = 'CAD', "
+        "price_exponent_mode = 'minor_units' WHERE id = 'bar-1'"
+    ))
+    _insert_drink(db, "drink-1", "bar-1", "Poutine", price_cents=1250)
+    _insert_drink(db, "drink-free", "bar-1", "Tap Water", price_cents=0)
+    _insert_table(db, "table-1", "bar-1", "4", "qr-table-1")
+    paid = client.post(
+        "/api/bars/_tables/qr-table-1/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 2}]},
+    )
+    assert paid.status_code == 201
+    body = paid.json()
+    assert (
+        body["payment_status"],
+        body["total_cents"],
+        body["currency"],
+        body["price_exponent_mode"],
+        body["table_id"],
+    ) == ("unpaid", 2500, "CAD", "minor_units", "table-1")
+    free = client.post(
+        "/api/bars/_tables/qr-table-1/orders",
+        json={"guest_token": "guest-2", "items": [{"drink_id": "drink-free", "quantity": 1}]},
+    )
+    assert free.status_code == 201
+    free_body = free.json()
+    assert (
+        free_body["payment_status"],
+        free_body["total_cents"],
+        free_body["currency"],
+        free_body["table_id"],
+    ) == ("paid", 0, "CAD", "table-1")
+
+    # Mutate bar config after order creation; snapshots must remain authoritative.
+    asyncio.run(db.execute(
+        "UPDATE bars SET currency = 'USD', price_exponent_mode = 'legacy_100' "
+        "WHERE id = 'bar-1'"
+    ))
+    for order_id, payment_status in (
+        (body["id"], "unpaid"),
+        (free_body["id"], "paid"),
+    ):
+        stored = asyncio.run(db.fetch_one(
+            "SELECT currency, price_exponent_mode, payment_status, table_id "
+            "FROM orders WHERE id = ?",
+            (order_id,),
+        ))
+        assert stored == {
+            "currency": "CAD", "price_exponent_mode": "minor_units",
+            "payment_status": payment_status, "table_id": "table-1",
+        }
+    assert _count(db, "payments") == 0
+    assert _count(db, "payment_sessions") == 0
+
+
 def test_existing_slug_order_has_no_table_metadata(
     client: TestClient, db: LocalDatabase
 ) -> None:

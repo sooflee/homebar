@@ -1956,6 +1956,22 @@
       ]
     },
     {
+      "id": "cap:table-order-compatibility",
+      "type": "capability",
+      "label": "Table-order payment/acceptance compatibility and restaurant-first Phase 3 docs",
+      "status": "done",
+      "paths": [
+        "tests/test_table_orders.py",
+        "tests/test_payments.py",
+        "tests/test_table_security.py",
+        "tests/test_graph.py",
+        "docs/PRD.md",
+        "docs/kb/product/overview.md",
+        "docs/kb/product/glossary.md",
+        "docs/kb/architecture/data-model.md"
+      ]
+    },
+    {
       "id": "issue:347",
       "type": "issue",
       "label": "[epic] Opentap Phase 3 — restaurant table QR ordering",
@@ -4988,6 +5004,51 @@
       "from": "issue:354",
       "to": "goal:staff-operations",
       "rel": "serves"
+    },
+    {
+      "from": "cap:table-qr-ordering",
+      "to": "issue:356",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:table-order-compatibility",
+      "to": "issue:356",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:restaurant-table-ordering",
+      "to": "cap:table-order-compatibility",
+      "rel": "requires"
+    },
+    {
+      "from": "issue:356",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:356",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:356",
+      "to": "goal:quality-operability",
+      "rel": "serves"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:table-order-compatibility",
+      "rel": "constrains"
+    },
+    {
+      "from": "constraint:no-live-payments",
+      "to": "cap:table-order-compatibility",
+      "rel": "constrains"
+    },
+    {
+      "from": "cap:table-order-compatibility",
+      "to": "comp:docs",
+      "rel": "implemented_in"
     }
   ]
 }
