@@ -42,7 +42,7 @@ test('admin returns to the dashboard from bar settings', async ({ context, page 
   const id = uniqueId()
   const { barName } = await signupAdmin(context, id)
   await page.goto('/admin/settings')
-  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
   const backLink = page.getByRole('link', { name: 'Back to admin' })
   await expect(backLink).toBeVisible()
   await expect(backLink).toHaveAttribute('href', '/admin')
@@ -69,13 +69,13 @@ test('back link stays visible while settings load and after a load error', async
 
   await page.goto('/admin/settings')
   const backLink = page.getByRole('link', { name: 'Back to admin' })
-  await expect(page.getByText('Loading bar settings…')).toBeVisible()
+  await expect(page.getByText('Loading restaurant settings…')).toBeVisible()
   await expect(backLink).toBeVisible()
   await expect(backLink).toHaveAttribute('href', '/admin')
   await screenshot(page, 'admin-settings-back-link-loading.png')
 
   release()
-  await expect(page.getByRole('alert')).toContainText('Could not load bar settings')
+  await expect(page.getByRole('alert')).toContainText('Could not load restaurant settings')
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
   await expect(backLink).toBeVisible()
   await screenshot(page, 'admin-settings-back-link-error.png')
@@ -94,7 +94,7 @@ test('slug field explains guest-link impact and previews changes before saving',
   const newSlug = `party-bar-${id}`
 
   await page.goto('/admin/settings')
-  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
 
   const slugInput = page.getByLabel('Slug')
   await expect(slugInput).toHaveValue(slug)
@@ -143,7 +143,7 @@ test('admin edits bar settings and the guest menu moves to the new slug', async 
 
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: barName })).toBeVisible()
-  await expect(page.locator('body')).not.toContainText('Bar settings, menu management')
+  await expect(page.locator('body')).not.toContainText('Restaurant settings, menu management')
   const menuLink = page
     .getByRole('navigation', { name: 'Admin sections' })
     .getByRole('link', { name: 'Menu management' })
@@ -151,13 +151,13 @@ test('admin edits bar settings and the guest menu moves to the new slug', async 
   await expect(menuLink).toHaveAttribute('href', '/staff/menu')
   await expect(page.getByText('Menu management is coming soon.')).toHaveCount(0)
 
-  const settingsLink = page.getByRole('link', { name: 'Bar settings' })
+  const settingsLink = page.getByRole('link', { name: 'Restaurant settings' })
   await expect(settingsLink).toBeVisible()
   await expect(settingsLink).toHaveAttribute('href', '/admin/settings')
   await settingsLink.click()
 
   await expect(page).toHaveURL(/\/admin\/settings$/)
-  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
   await expect(page.getByLabel('Name')).toHaveValue(barName)
   await expect(page.getByLabel('Tagline')).toHaveValue('')
   await expect(page.getByLabel('Slug')).toHaveValue(slug)
@@ -215,7 +215,7 @@ test('admin sees inline validation and slug-conflict errors', async ({
   const otherSlug = await signupOtherBar(request, id)
 
   await page.goto('/admin/settings')
-  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
 
   await page.getByLabel('Name').fill('')
   await page.getByRole('button', { name: 'Save settings' }).click()
@@ -274,7 +274,7 @@ test('saving a slug with surrounding whitespace trims it to match the preview', 
   const newSlug = `trimmed-bar-${id}`
 
   await page.goto('/admin/settings')
-  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
   await page.getByLabel('Slug').fill(`  ${newSlug}  `)
 
   const warning = page.locator('#settings-slug-change')

@@ -53,7 +53,7 @@ describe('usePageTitle', () => {
       { element: <NotFoundPage />, title: 'Page not found — Opentap' },
       { element: <StaffLoginPage />, title: 'Staff sign in — Opentap' },
       { element: <LoginPage />, title: 'Log in — Opentap' },
-      { element: <SignupPage />, title: 'Create your bar — Opentap' },
+      { element: <SignupPage />, title: 'Create your restaurant — Opentap' },
     ]
 
     for (const { element, title } of cases) {
@@ -99,8 +99,8 @@ describe('usePageTitle', () => {
       </MemoryRouter>,
     )
 
-    await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
-    await waitFor(() => expect(document.title).toBe('Bar not found — Opentap'))
+    await screen.findByRole('heading', { level: 1, name: 'Restaurant not found' })
+    await waitFor(() => expect(document.title).toBe('Restaurant not found — Opentap'))
   })
 
   it('guest orders page title reflects ready and not-found states', async () => {
@@ -152,7 +152,7 @@ describe('usePageTitle', () => {
       </MemoryRouter>,
     )
 
-    await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
-    await waitFor(() => expect(document.title).toBe('Bar not found — Opentap'))
+    await screen.findByRole('heading', { level: 1, name: 'Restaurant not found' })
+    await waitFor(() => expect(document.title).toBe('Restaurant not found — Opentap'))
   })
 })

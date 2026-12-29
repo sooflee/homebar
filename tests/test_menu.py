@@ -52,27 +52,29 @@ def _insert_drink(
     image_url: str | None = None,
     is_available: int = 1,
     sort_order: int = 0,
+    kind: str | None = None,
 ) -> None:
-    asyncio.run(
-        db.execute(
+    if kind is None:
+        sql = (
             "INSERT INTO drinks (id, bar_id, category_id, name, description, price_cents, "
             "image_url, is_available, sort_order, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                drink_id,
-                bar_id,
-                category_id,
-                name,
-                description,
-                price_cents,
-                image_url,
-                is_available,
-                sort_order,
-                NOW,
-                NOW,
-            ),
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
-    )
+        params: tuple[object, ...] = (
+            drink_id, bar_id, category_id, name, description, price_cents, image_url,
+            is_available, sort_order, NOW, NOW,
+        )
+    else:
+        sql = (
+            "INSERT INTO drinks (id, bar_id, category_id, name, description, price_cents, "
+            "image_url, is_available, sort_order, kind, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )
+        params = (
+            drink_id, bar_id, category_id, name, description, price_cents, image_url,
+            is_available, sort_order, kind, NOW, NOW,
+        )
+    asyncio.run(db.execute(sql, params))
 
 
 def test_public_menu_returns_bar_categories_and_drinks(
@@ -114,6 +116,7 @@ def test_public_menu_returns_bar_categories_and_drinks(
                 "image_url": None,
                 "is_available": True,
                 "sort_order": 0,
+                "kind": "drink",
             }
         ],
     }
@@ -279,3 +282,20 @@ def test_public_menu_includes_persisted_price_exponent_mode(
     body = client.get("/api/bars/my-bar").json()
 
     assert body["bar"]["price_exponent_mode"] == "minor_units"
+
+
+def test_public_menu_exposes_item_kind_and_defaults_legacy_rows_to_drink(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_category(db, "cat-1", "bar-1", "Menu", 0)
+    _insert_drink(db, "d-legacy", "bar-1", "Negroni", category_id="cat-1")
+    _insert_drink(
+        db, "d-food", "bar-1", "Truffle Fries", category_id="cat-1", kind="food"
+    )
+
+    response = client.get("/api/bars/my-bar")
+
+    assert response.status_code == 200
+    kinds = {d["id"]: d["kind"] for d in response.json()["drinks"]}
+    assert kinds == {"d-legacy": "drink", "d-food": "food"}

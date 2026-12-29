@@ -117,6 +117,24 @@
   margin-top: 1.25rem;
 }
 
+.menu-kind + .menu-kind {
+  margin-top: 1.5rem;
+}
+
+.menu-kind-heading {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+
+.menu-kind-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
 .menu-category {
   margin: 0 0 0.5rem;
   padding: 0 0.25rem;
@@ -559,6 +577,11 @@
   }
 
   .menu-sections {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .menu-kind-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;

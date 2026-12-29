@@ -38,12 +38,12 @@ test('golden path: single-bar party rehearsal from signup and menu to served and
 
     // 1. Host signs up, sees admin dashboard + guest link/QR, and creates a shift code.
     await hostPage.goto('/signup')
-    await expect(hostPage.getByRole('heading', { name: 'Create your bar' })).toBeVisible()
+    await expect(hostPage.getByRole('heading', { name: 'Create your restaurant' })).toBeVisible()
     await hostPage.getByLabel('Email').fill(email)
     await hostPage.getByLabel('Password').fill('password123')
-    await hostPage.getByLabel('Bar name').fill(barName)
+    await hostPage.getByLabel('Restaurant name').fill(barName)
     await hostPage.getByLabel('Slug').fill(slug)
-    await hostPage.getByRole('button', { name: 'Create bar' }).click()
+    await hostPage.getByRole('button', { name: 'Create restaurant' }).click()
     await expect(hostPage).toHaveURL(/\/admin$/)
     await expect(hostPage.getByRole('heading', { name: barName })).toBeVisible()
     await expect(hostPage.getByRole('link', { name: 'View guest menu' })).toHaveAttribute(
@@ -85,7 +85,7 @@ test('golden path: single-bar party rehearsal from signup and menu to served and
       .filter({ has: staffPage.getByRole('heading', { name: 'Categories' }) })
     const drinksSection = staffPage
       .locator('section')
-      .filter({ has: staffPage.getByRole('heading', { name: 'Drinks' }) })
+      .filter({ has: staffPage.getByRole('heading', { name: 'Menu items' }) })
 
     await categoriesSection.getByLabel('Category name').fill(categoryName)
     await categoriesSection.getByRole('button', { name: 'Add category' }).click()
@@ -93,11 +93,11 @@ test('golden path: single-bar party rehearsal from signup and menu to served and
       categoriesSection.getByRole('listitem').filter({ hasText: categoryName }),
     ).toBeVisible()
 
-    await drinksSection.getByLabel('Drink name').fill(drinkName)
+    await drinksSection.getByLabel('Item name').fill(drinkName)
     await drinksSection.getByLabel('Category').selectOption({ label: categoryName })
     await drinksSection.getByLabel('Price').fill('9.50')
     await expect(drinksSection.getByRole('checkbox', { name: 'Available' })).toBeChecked()
-    await drinksSection.getByRole('button', { name: 'Add drink' }).click()
+    await drinksSection.getByRole('button', { name: 'Add item' }).click()
     const createdDrink = drinksSection.getByRole('listitem').filter({ hasText: drinkName })
     await expect(createdDrink).toBeVisible()
     await expect(createdDrink).toContainText('$9.50')

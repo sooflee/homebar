@@ -79,8 +79,9 @@ describe('GuestMenu', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
     ).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 2, name: 'Classics' })).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 2, name: 'Beer & Wine' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: 'Drinks' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 3, name: 'Classics' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 3, name: 'Beer & Wine' })).toBeTruthy()
 
     const negroni = screen.getByText('Negroni').closest('li')
     expect(negroni?.textContent).toContain('$12.00')
@@ -93,6 +94,44 @@ describe('GuestMenu', () => {
 
     const cartButton = screen.getByRole('button', { name: 'Cart' }) as HTMLButtonElement
     expect(cartButton.disabled).toBe(true)
+  })
+
+  it('renders food and drink sections with clear labels', async () => {
+    const mixedMenu = {
+      ...menuPayload,
+      drinks: [
+        ...menuPayload.drinks,
+        {
+          id: 'dish-fries',
+          category_id: 'cat-beer-wine',
+          name: 'Truffle Fries',
+          description: 'Parmesan and herbs',
+          price_cents: 800,
+          image_url: null,
+          is_available: true,
+          sort_order: 2,
+          kind: 'food',
+        },
+      ],
+    }
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => mixedMenu,
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="demo-bar" />
+      </MemoryRouter>,
+    )
+
+    const foodHeading = await screen.findByRole('heading', { level: 2, name: 'Food' })
+    const drinksHeading = screen.getByRole('heading', { level: 2, name: 'Drinks' })
+    expect(foodHeading.compareDocumentPosition(drinksHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const fries = screen.getByText('Truffle Fries').closest('li')
+    expect(fries?.textContent).toContain('$8.00')
   })
 
   it('shows a polite empty state when the bar has no drinks', async () => {
@@ -117,9 +156,9 @@ describe('GuestMenu', () => {
       await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
     ).toBeTruthy()
     expect(
-      screen.getByText('No drinks on the menu yet — check back soon.'),
+      screen.getByText('No menu items yet — check back soon.'),
     ).toBeTruthy()
-    expect(screen.queryByRole('heading', { level: 2, name: 'Classics' })).toBeNull()
+    expect(screen.queryByRole('heading', { level: 3, name: 'Classics' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Cart' })).toBeNull()
   })
 
@@ -145,7 +184,7 @@ describe('GuestMenu', () => {
       await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
     ).toBeTruthy()
     expect(
-      screen.getByText('No drinks on the menu yet — check back soon.'),
+      screen.getByText('No menu items yet — check back soon.'),
     ).toBeTruthy()
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
     expect(screen.queryByRole('listitem')).toBeNull()
@@ -173,7 +212,7 @@ describe('GuestMenu', () => {
       await screen.findByRole('heading', { level: 1, name: 'The Home Bar' }),
     ).toBeTruthy()
     expect(
-      screen.queryByText('No drinks on the menu yet — check back soon.'),
+      screen.queryByText('No menu items yet — check back soon.'),
     ).toBeNull()
     expect(screen.getByText('Negroni')).toBeTruthy()
     expect(screen.getAllByText('Sold out').length).toBeGreaterThan(0)
@@ -713,11 +752,11 @@ describe('GuestMenu', () => {
       </MemoryRouter>,
     )
 
-    await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
+    await screen.findByRole('heading', { level: 1, name: 'Restaurant not found' })
     const link = screen.getByRole('link', { name: 'Back to Opentap' })
     expect(link.getAttribute('href')).toBe('/')
     expect(link.closest('p')?.textContent).toBe(
-      "We couldn't find a bar at this link. Check the link for typos, or use Back to Opentap.",
+      "We couldn't find a restaurant at this link. Check the link for typos, or use Back to Opentap.",
     )
   })
 

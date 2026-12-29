@@ -19,6 +19,7 @@ type DrinkFixture = {
   image_url: string | null
   is_available: boolean
   sort_order: number
+  kind?: 'food' | 'drink'
 }
 
 type Call = { url: string; method: string; body?: unknown }
@@ -60,6 +61,7 @@ function installFetch(
         image_url?: string | null
         is_available?: boolean
         sort_order?: number
+        kind?: 'food' | 'drink'
       }
       return jsonResponse(
         {
@@ -72,6 +74,7 @@ function installFetch(
             image_url: payload.image_url ?? null,
             is_available: payload.is_available ?? true,
             sort_order: payload.sort_order ?? 0,
+            kind: payload.kind ?? 'drink',
           },
         },
         201,
@@ -236,7 +239,7 @@ describe('MenuManager repeated row action names', () => {
       await screen.findByRole('heading', { name: 'Categories' })
     ).closest('section') as HTMLElement
     const drinksSection = (
-      await screen.findByRole('heading', { name: 'Drinks' })
+      await screen.findByRole('heading', { name: 'Menu items' })
     ).closest('section') as HTMLElement
     await within(drinksSection).findAllByRole('heading', { level: 3 })
 
@@ -261,10 +264,10 @@ describe('MenuManager repeated row action names', () => {
       name: 'Mark available House Lager',
     })
     expect(markAvailable.textContent).toBe('Mark available')
-    const editDrink = within(drinksSection).getByRole('button', { name: 'Edit drink Negroni' })
+    const editDrink = within(drinksSection).getByRole('button', { name: 'Edit item Negroni' })
     expect(editDrink.textContent).toBe('Edit')
     const deleteDrink = within(drinksSection).getByRole('button', {
-      name: 'Delete drink Negroni',
+      name: 'Delete item Negroni',
     })
     expect(deleteDrink.textContent).toBe('Delete')
 
@@ -315,7 +318,7 @@ describe('MenuManager new drink default category', () => {
     )
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Drinks' })
+    await screen.findByRole('heading', { name: 'Menu items' })
     expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('cat-classics')
   })
 
@@ -326,10 +329,10 @@ describe('MenuManager new drink default category', () => {
     )
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Drinks' })
-    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Negroni' } })
+    await screen.findByRole('heading', { name: 'Menu items' })
+    fireEvent.change(screen.getByLabelText('Item name'), { target: { value: 'Negroni' } })
     fireEvent.change(screen.getByLabelText('Price'), { target: { value: '12' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
 
     await waitFor(() => {
       expect(calls).toContainEqual({
@@ -349,19 +352,19 @@ describe('MenuManager new drink default category', () => {
     )
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Drinks' })
+    await screen.findByRole('heading', { name: 'Menu items' })
     const select = screen.getByLabelText('Category')
     expect((select as HTMLSelectElement).value).toBe('')
     expect(select.getAttribute('aria-describedby')).toBe('drink-category-hint')
     expect(
       screen.getByText(
-        'Add a category above to group new drinks; until then new drinks are saved as Uncategorized.',
+        'Add a category above to group new menu items; until then new items are saved as Uncategorized.',
       ),
     ).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Mystery Punch' } })
+    fireEvent.change(screen.getByLabelText('Item name'), { target: { value: 'Mystery Punch' } })
     fireEvent.change(screen.getByLabelText('Price'), { target: { value: '5' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
 
     await waitFor(() => {
       expect(calls).toContainEqual({
@@ -379,16 +382,16 @@ describe('MenuManager new drink default category', () => {
     )
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Drinks' })
+    await screen.findByRole('heading', { name: 'Menu items' })
     const select = screen.getByLabelText('Category')
     expect((select as HTMLSelectElement).value).toBe('cat-classics')
     fireEvent.change(select, { target: { value: '' } })
     expect((select as HTMLSelectElement).value).toBe('')
-    expect(screen.queryByText(/until then new drinks are saved as Uncategorized/)).toBeNull()
+    expect(screen.queryByText(/until then new items are saved as Uncategorized/)).toBeNull()
 
-    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Mystery Punch' } })
+    fireEvent.change(screen.getByLabelText('Item name'), { target: { value: 'Mystery Punch' } })
     fireEvent.change(screen.getByLabelText('Price'), { target: { value: '5' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
 
     await waitFor(() => {
       expect(calls).toContainEqual({
@@ -409,9 +412,9 @@ describe('MenuManager new drink default category', () => {
     )
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Drinks' })
+    await screen.findByRole('heading', { name: 'Menu items' })
     expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('cat-classics')
-    fireEvent.click(screen.getByRole('button', { name: 'Edit drink Mystery Punch' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit item Mystery Punch' }))
     expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('')
   })
 })
@@ -464,7 +467,7 @@ describe('MenuManager drinks grouping', () => {
     renderPage()
 
     const drinksSection = (
-      await screen.findByRole('heading', { name: 'Drinks' })
+      await screen.findByRole('heading', { name: 'Menu items' })
     ).closest('section') as HTMLElement
     await within(drinksSection).findAllByRole('heading', { level: 3 })
 
@@ -498,6 +501,80 @@ describe('MenuManager drinks grouping', () => {
   })
 })
 
+describe('MenuManager item kind', () => {
+  const categories: CategoryFixture[] = [
+    { id: 'cat-kitchen', name: 'Kitchen', sort_order: 0 },
+  ]
+
+  it('defaults new items to drink and submits Food kind', async () => {
+    const { calls } = installFetch(
+      { bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' },
+      { categories },
+    )
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Menu items' })
+    const kindSelect = screen.getByLabelText('Kind') as HTMLSelectElement
+    expect(kindSelect.value).toBe('drink')
+    fireEvent.change(screen.getByLabelText('Item name'), { target: { value: 'Truffle Fries' } })
+    fireEvent.change(kindSelect, { target: { value: 'food' } })
+    fireEvent.change(screen.getByLabelText('Price'), { target: { value: '8' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
+
+    await waitFor(() => {
+      expect(calls).toContainEqual({
+        url: '/api/staff/menu/drinks',
+        method: 'POST',
+        body: expect.objectContaining({ name: 'Truffle Fries', kind: 'food' }),
+      })
+    })
+  })
+
+  it('shows kind labels and hydrates the kind when editing', async () => {
+    const drinks: DrinkFixture[] = [
+      {
+        id: 'd-fries',
+        category_id: 'cat-kitchen',
+        name: 'Truffle Fries',
+        description: '',
+        price_cents: 800,
+        image_url: null,
+        is_available: true,
+        sort_order: 0,
+        kind: 'food',
+      },
+      {
+        id: 'd-soda',
+        category_id: 'cat-kitchen',
+        name: 'House Soda',
+        description: '',
+        price_cents: 300,
+        image_url: null,
+        is_available: true,
+        sort_order: 1,
+        kind: 'drink',
+      },
+    ]
+    installFetch(
+      { bar: { name: 'The Home Bar', currency: 'USD' }, role: 'bartender' },
+      { categories, drinks },
+    )
+    renderPage()
+
+    const itemsSection = (
+      await screen.findByRole('heading', { name: 'Menu items' })
+    ).closest('section') as HTMLElement
+    expect(within(itemsSection).getByText('Truffle Fries').closest('li')?.textContent).toContain(
+      'Food',
+    )
+    expect(within(itemsSection).getByText('House Soda').closest('li')?.textContent).toContain(
+      'Drink',
+    )
+    fireEvent.click(within(itemsSection).getByRole('button', { name: 'Edit item Truffle Fries' }))
+    expect((screen.getByLabelText('Kind') as HTMLSelectElement).value).toBe('food')
+  })
+})
+
 describe('MenuManager money modes', () => {
   const yenDrinks: DrinkFixture[] = [
     {
@@ -522,16 +599,16 @@ describe('MenuManager money modes', () => {
     )
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Drinks' })
+    await screen.findByRole('heading', { name: 'Menu items' })
     const sake = screen.getByText('Sake').closest('li')
     expect(sake?.textContent).toContain('¥500')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit drink Sake' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit item Sake' }))
     const priceInput = screen.getByLabelText('Price') as HTMLInputElement
     expect(priceInput.value).toBe('500')
     expect(priceInput.step).toBe('1')
     fireEvent.change(priceInput, { target: { value: '650' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save drink' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save item' }))
 
     await waitFor(() => {
       expect(calls).toContainEqual({
@@ -541,9 +618,9 @@ describe('MenuManager money modes', () => {
       })
     })
 
-    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Tea' } })
+    fireEvent.change(screen.getByLabelText('Item name'), { target: { value: 'Tea' } })
     fireEvent.change(screen.getByLabelText('Price'), { target: { value: '500' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
 
     await waitFor(() => {
       expect(calls).toContainEqual({
@@ -561,10 +638,10 @@ describe('MenuManager money modes', () => {
     })
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Drinks' })
-    fireEvent.change(screen.getByLabelText('Drink name'), { target: { value: 'Soju' } })
+    await screen.findByRole('heading', { name: 'Menu items' })
+    fireEvent.change(screen.getByLabelText('Item name'), { target: { value: 'Soju' } })
     fireEvent.change(screen.getByLabelText('Price'), { target: { value: '500' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add drink' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
 
     await waitFor(() => {
       expect(calls).toContainEqual({
@@ -585,14 +662,14 @@ describe('MenuManager money modes', () => {
     )
     renderPage()
 
-    await screen.findByRole('heading', { name: 'Drinks' })
+    await screen.findByRole('heading', { name: 'Menu items' })
     expect(screen.getByText('Sake').closest('li')?.textContent).toContain('¥5')
-    fireEvent.click(screen.getByRole('button', { name: 'Edit drink Sake' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit item Sake' }))
     const priceInput = screen.getByLabelText('Price') as HTMLInputElement
     expect(priceInput.value).toBe('5')
     expect(priceInput.step).toBe('0.01')
     fireEvent.change(priceInput, { target: { value: '7' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save drink' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save item' }))
 
     await waitFor(() => {
       expect(calls).toContainEqual({

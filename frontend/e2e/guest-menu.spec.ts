@@ -33,9 +33,9 @@ test('guest menu shows the seeded demo bar grouped by category', async ({ page }
 test('guest menu shows not found for an unknown bar', async ({ page }) => {
   await page.goto('/b/does-not-exist')
 
-  await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Restaurant not found' })).toBeVisible()
   await expect(page.locator('main p')).toHaveText(
-    "We couldn't find a bar at this link. Check the link for typos, or use Back to Opentap.",
+    "We couldn't find a restaurant at this link. Check the link for typos, or use Back to Opentap.",
   )
   const backLink = page.getByRole('link', { name: 'Back to Opentap' })
   await expect(backLink).toBeVisible()
@@ -79,7 +79,7 @@ test('guest menu shows an empty state for a bar with no drinks', async ({ page }
   await page.goto('/b/empty-bar')
 
   await expect(page.getByRole('heading', { name: 'Empty Bar' })).toBeVisible()
-  await expect(page.getByText('No drinks on the menu yet — check back soon.')).toBeVisible()
+  await expect(page.getByText('No menu items yet — check back soon.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Classics' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /^Cart/ })).toHaveCount(0)
   await screenshot(page, 'guest-menu-empty.png')

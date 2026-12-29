@@ -153,7 +153,7 @@ test('prod-staff-readonly', async ({ page }, testInfo) => {
         const response = await page.goto('/staff/menu')
         await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
         await expect(page.getByRole('heading', { name: 'Categories', level: 2 })).toBeVisible()
-        await expect(page.getByRole('heading', { name: 'Drinks', level: 2 })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Menu items', level: 2 })).toBeVisible()
         await expect(
           page
             .getByRole('navigation', { name: 'Staff navigation' })

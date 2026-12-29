@@ -59,7 +59,7 @@ export default function HostAuthForm({ mode }: { mode: Mode }) {
         <Link to="/">Back to Opentap</Link>
       </p>
       <p className="kicker">{isSignup ? 'Host signup' : 'Host login'}</p>
-      <h1>{isSignup ? 'Create your bar' : 'Log in'}</h1>
+      <h1>{isSignup ? 'Create your restaurant' : 'Log in'}</h1>
       {showContinueHint && <p className="host-auth-hint">Log in to continue</p>}
       <form className="host-auth-form" onSubmit={handleSubmit} noValidate>
         <label htmlFor="auth-email">Email</label>
@@ -84,7 +84,7 @@ export default function HostAuthForm({ mode }: { mode: Mode }) {
         />
         {isSignup && (
           <>
-            <label htmlFor="auth-bar-name">Bar name</label>
+            <label htmlFor="auth-bar-name">Restaurant name</label>
             <input
               id="auth-bar-name"
               name="bar_name"
@@ -116,7 +116,7 @@ export default function HostAuthForm({ mode }: { mode: Mode }) {
           </p>
         )}
         <button type="submit" disabled={submitting}>
-          {submitting ? 'Please wait…' : isSignup ? 'Create bar' : 'Log in'}
+          {submitting ? 'Please wait…' : isSignup ? 'Create restaurant' : 'Log in'}
         </button>
       </form>
       <p className="host-auth-switch">

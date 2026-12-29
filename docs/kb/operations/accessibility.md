@@ -20,16 +20,16 @@ waiting for the page heading / key content. One test per surface:
 | My orders | `/b/demo-bar/orders` — `localStorage.homebar_guest_token = 'demo-guest-token'`, seeded orders visible |
 | Staff login | `/staff` — heading `Staff sign in` |
 | Staff queue | `/staff/queue` — staff session via `DEMO-2345-6789`, heading `Order queue` |
-| Staff menu manager | `/staff/menu` — staff session via `DEMO-2345-6789`, heading `Menu manager` + `Categories`/`Drinks` + `Negroni` |
+| Staff menu manager | `/staff/menu` — staff session via `DEMO-2345-6789`, heading `Menu manager` + `Categories`/`Menu items` + `Negroni` |
 | Admin menu manager | `/staff/menu` — demo admin login, heading `Menu manager` + `The Home Bar` + `Negroni` |
 | Open feedback dialog | `/b/demo-bar` — click `Send feedback`, dialog named `Send feedback` with `Type`/`Message` controls (not submitted) |
 | Open walk-up order form | `/staff/queue` — staff session, click `New walk-up order`, `aria-expanded="true"`, region with `Margarita`, quantity `1` so item-note renders (not submitted) |
-| Admin login + signup | `/login`, `/signup` — headings `Log in`, `Create your bar` |
+| Admin login + signup | `/login`, `/signup` — headings `Log in`, `Create your restaurant` |
 | Admin dashboard | `/admin` — demo admin login, heading `The Home Bar` + `Guest menu link` |
-| Bar settings | `/admin/settings` — demo admin login, heading `Bar settings` |
+| Restaurant settings | `/admin/settings` — demo admin login, heading `Restaurant settings` |
 | Order history | `/admin/orders` — demo admin login, heading `Order history` + order count |
 | Shift codes | `/admin/shift-codes` — demo admin login, heading `Shift codes` |
-| Not-found | `/this-page-does-not-exist`, `/b/does-not-exist` — `Page not found`, `Bar not found` |
+| Not-found | `/this-page-does-not-exist`, `/b/does-not-exist` — `Page not found`, `Restaurant not found` |
 
 Failures name the surface, each rule id/impact/help, and the failing node targets so CI
 output is actionable. Every surface also saves a screenshot through
@@ -75,14 +75,14 @@ fallback in `frontend/index.html`. The hook (not a route list) sets the title fr
 component's state:
 
 - Landing `/`: `Restaurant ordering — Opentap`.
-- Guest menu `/b/:slug`: `Loading menu` / `Bar not found` / `Could not load menu` /
+- Guest menu `/b/:slug`: `Loading menu` / `Restaurant not found` / `Could not load menu` /
   `<bar name> menu` (e.g. `The Home Bar menu — Opentap`).
-- My orders `/b/:slug/orders`: `Loading orders` / `Bar not found` / `Could not load orders` /
+- My orders `/b/:slug/orders`: `Loading orders` / `Restaurant not found` / `Could not load orders` /
   `Your orders`.
 - Staff: `/staff` `Staff sign in`, `/staff/queue` `Order queue` (or `Staff sign in required`
   when signed out), `/staff/menu` `Menu manager`.
-- Host auth: `/login` `Log in`, `/signup` `Create your bar`, `/admin` `Admin` (or
-  `Could not load admin`), `/admin/settings` `Bar settings`, `/admin/orders` `Order history`,
+- Host auth: `/login` `Log in`, `/signup` `Create your restaurant`, `/admin` `Admin` (or
+  `Could not load admin`), `/admin/settings` `Restaurant settings`, `/admin/orders` `Order history`,
   `/admin/shift-codes` `Shift codes`.
 - Fallbacks: unmatched routes `Page not found`; `ErrorBoundary` recovery screen
   `Something went wrong` (set via `formatPageTitle` in `componentDidCatch`).
@@ -183,11 +183,11 @@ the visible text, styling, disabled state, and click behavior unchanged:
   `aria-label={`Edit category ${category.name}`}` and
   `aria-label={`Delete category ${category.name}`}` — e.g. `Edit category Classics`,
   `Delete category Beer & Wine`; visible text stays `Edit` / `Delete`.
-- `frontend/src/MenuManager.tsx` drink actions:
+- `frontend/src/MenuManager.tsx` menu item actions:
   `aria-label={`${drink.is_available ? 'Mark sold out' : 'Mark available'} ${drink.name}`}`,
-  `aria-label={`Edit drink ${drink.name}`}`, and
-  `aria-label={`Delete drink ${drink.name}`}` — e.g. `Mark sold out Negroni`,
-  `Mark available House Lager`, `Edit drink Negroni`, `Delete drink Negroni`; visible text
+  `aria-label={`Edit item ${drink.name}`}`, and
+  `aria-label={`Delete item ${drink.name}`}` — e.g. `Mark sold out Negroni`,
+  `Mark available House Lager`, `Edit item Negroni`, `Delete item Negroni`; visible text
   stays `Mark sold out` / `Mark available` / `Edit` / `Delete`.
 - `frontend/src/pages/GuestOrdersPage.tsx` reorder links:
   `aria-label={`Order again: ${describeOrder(order)} placed ${formatTime(order.created_at)}`}`

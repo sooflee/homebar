@@ -91,7 +91,7 @@ test('admin completes required JPY price re-entry, recovers from stale menu, and
   const { sakeId } = await createMenu(context)
 
   await page.goto('/admin/settings')
-  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
   await page.getByLabel('Currency').fill('JPY')
   const warning = page.locator('#settings-currency-change')
   await expect(warning).toBeVisible()

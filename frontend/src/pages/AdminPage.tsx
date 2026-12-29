@@ -132,7 +132,7 @@ export default function AdminPage() {
         </Link>
       </p>
       <nav aria-label="Admin sections" className="admin-sections">
-        <Link to="/admin/settings">Bar settings</Link>
+        <Link to="/admin/settings">Restaurant settings</Link>
         <Link to="/admin/payments">Payments</Link>
         <Link to="/staff/menu">Menu management</Link>
         <Link to="/staff/queue">Order queue</Link>

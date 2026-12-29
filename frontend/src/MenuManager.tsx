@@ -9,6 +9,8 @@ import {
   parseMoneyToMinorUnits,
 } from './money'
 import type { MoneyMode } from './money'
+import { itemKind, itemKindLabel } from './menuItemKind'
+import type { ItemKind } from './menuItemKind'
 import StaffSignInRequired from './StaffSignInRequired'
 import { usePageTitle } from './usePageTitle'
 import './MenuManager.css'
@@ -34,6 +36,7 @@ type Drink = {
   image_url: string | null
   is_available: boolean
   sort_order: number
+  kind?: ItemKind | null
 }
 
 type LoadStatus = 'loading' | 'unauthenticated' | 'error' | 'ready'
@@ -85,6 +88,7 @@ export default function MenuManager() {
   const [categoryBusy, setCategoryBusy] = useState(false)
 
   const [drinkName, setDrinkName] = useState('')
+  const [drinkKind, setDrinkKind] = useState<ItemKind>('drink')
   const [drinkCategoryId, setDrinkCategoryId] = useState<string | null>(null)
   const [drinkDescription, setDrinkDescription] = useState('')
   const [drinkPrice, setDrinkPrice] = useState('')
@@ -218,6 +222,7 @@ export default function MenuManager() {
 
   function resetDrinkForm() {
     setDrinkName('')
+    setDrinkKind('drink')
     setDrinkCategoryId(null)
     setDrinkDescription('')
     setDrinkPrice('')
@@ -237,6 +242,7 @@ export default function MenuManager() {
   function startEditDrink(drink: Drink) {
     setEditingDrinkId(drink.id)
     setDrinkName(drink.name)
+    setDrinkKind(itemKind(drink))
     setDrinkCategoryId(drink.category_id ?? '')
     setDrinkDescription(drink.description)
     setDrinkPrice(formatMoneyInput(drink.price_cents, currency, { mode: moneyMode }))
@@ -277,7 +283,7 @@ export default function MenuManager() {
   }
 
   async function deleteCategory(id: string) {
-    if (!window.confirm('Delete this category? Its drinks will become uncategorized.')) {
+    if (!window.confirm('Delete this category? Its menu items will become uncategorized.')) {
       return
     }
     setCategoryError(null)
@@ -319,6 +325,7 @@ export default function MenuManager() {
     const imageUrl = drinkImageUrl.trim()
     const payload = {
       name: drinkName,
+      kind: drinkKind,
       category_id: effectiveCategoryId === '' ? null : effectiveCategoryId,
       description: drinkDescription,
       price_cents: priceCents,
@@ -329,12 +336,12 @@ export default function MenuManager() {
     setDrinkBusy(true)
     const result =
       editingDrinkId === null
-        ? await apiMutate('/api/staff/menu/drinks', 'POST', payload, 'Could not add drink.')
+        ? await apiMutate('/api/staff/menu/drinks', 'POST', payload, 'Could not add item.')
         : await apiMutate(
             `/api/staff/menu/drinks/${encodeURIComponent(editingDrinkId)}`,
             'PATCH',
             payload,
-            'Could not save drink.',
+            'Could not save item.',
           )
     setDrinkBusy(false)
     if (result.kind === 'error') {
@@ -363,7 +370,7 @@ export default function MenuManager() {
   }
 
   async function deleteDrink(id: string) {
-    if (!window.confirm('Delete this drink?')) {
+    if (!window.confirm('Delete this menu item?')) {
       return
     }
     setDrinkError(null)
@@ -371,7 +378,7 @@ export default function MenuManager() {
       `/api/staff/menu/drinks/${encodeURIComponent(id)}`,
       'DELETE',
       undefined,
-      'Could not delete drink.',
+      'Could not delete item.',
     )
     if (result.kind === 'error') {
       setDrinkError(result.message)
@@ -540,17 +547,28 @@ export default function MenuManager() {
             )}
           </section>
 
-          <section className="menu-section menu-section-drinks" aria-labelledby="drinks-heading">
-            <h2 id="drinks-heading">Drinks</h2>
+          <section className="menu-section menu-section-drinks" aria-labelledby="menu-items-heading">
+            <h2 id="menu-items-heading">Menu items</h2>
             <form className="menu-form" onSubmit={handleDrinkSubmit}>
               <div className="field">
-                <label htmlFor="drink-name">Drink name</label>
+                <label htmlFor="drink-name">Item name</label>
                 <input
                   id="drink-name"
                   type="text"
                   value={drinkName}
                   onChange={(event) => setDrinkName(event.target.value)}
                 />
+              </div>
+              <div className="field">
+                <label htmlFor="drink-kind">Kind</label>
+                <select
+                  id="drink-kind"
+                  value={drinkKind}
+                  onChange={(event) => setDrinkKind(event.target.value as ItemKind)}
+                >
+                  <option value="drink">Drink</option>
+                  <option value="food">Food</option>
+                </select>
               </div>
               <div className="field">
                 <label htmlFor="drink-category">Category</label>
@@ -569,8 +587,8 @@ export default function MenuManager() {
                 </select>
                 {noCategories && (
                   <p id="drink-category-hint" className="field-hint">
-                    Add a category above to group new drinks; until then new drinks are saved as
-                    Uncategorized.
+                    Add a category above to group new menu items; until then new items are
+                    saved as Uncategorized.
                   </p>
                 )}
               </div>
@@ -631,7 +649,7 @@ export default function MenuManager() {
               )}
               <div className="form-actions">
                 <button type="submit" disabled={drinkBusy}>
-                  {editingDrinkId === null ? 'Add drink' : 'Save drink'}
+                  {editingDrinkId === null ? 'Add item' : 'Save item'}
                 </button>
                 {editingDrinkId !== null && (
                   <button
@@ -649,7 +667,7 @@ export default function MenuManager() {
             </form>
 
             {drinks.length === 0 ? (
-              <p className="empty">No drinks yet.</p>
+              <p className="empty">No menu items yet.</p>
             ) : (
               groupDrinks(categories, drinks).map((group) => (
                 <div key={group.id ?? 'uncategorized'} className="drink-group">
@@ -667,6 +685,9 @@ export default function MenuManager() {
                               {formatMoney(drink.price_cents, currency, { mode: moneyMode })}
                             </span>
                             <span className="item-meta">{categoryName}</span>
+                            <span className="item-kind">
+                              {itemKindLabel(itemKind(drink))}
+                            </span>
                             <span
                               className={
                                 drink.is_available
@@ -692,7 +713,7 @@ export default function MenuManager() {
                             </button>
                             <button
                               type="button"
-                              aria-label={`Edit drink ${drink.name}`}
+                              aria-label={`Edit item ${drink.name}`}
                               onClick={() => startEditDrink(drink)}
                             >
                               Edit
@@ -700,7 +721,7 @@ export default function MenuManager() {
                             <button
                               type="button"
                               className="danger"
-                              aria-label={`Delete drink ${drink.name}`}
+                              aria-label={`Delete item ${drink.name}`}
                               onClick={() => void deleteDrink(drink.id)}
                             >
                               Delete

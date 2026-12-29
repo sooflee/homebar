@@ -24,6 +24,7 @@ DRINK_KEYS = {
     "image_url",
     "is_available",
     "sort_order",
+    "kind",
 }
 
 
@@ -228,6 +229,7 @@ def test_menu_drinks_crud_and_availability_toggle(
         "image_url": "https://example.com/water.png",
         "is_available": False,
         "sort_order": 2,
+        "kind": "drink",
     }
 
     second = _create_drink(
@@ -273,6 +275,7 @@ def test_menu_drinks_crud_and_availability_toggle(
         "image_url": None,
         "is_available": False,
         "sort_order": 1,
+        "kind": "drink",
     }
 
     sold_out = client.patch(
@@ -306,6 +309,48 @@ def test_menu_drinks_crud_and_availability_toggle(
     )
     assert missing_patch.status_code == 404
     assert missing_patch.json() == {"detail": "Drink not found"}
+
+
+def test_menu_item_kind_round_trip_and_edit(client: TestClient) -> None:
+    assert (
+        client.post(
+            "/api/auth/signup",
+            json={
+                "email": "host@example.com",
+                "password": "correct horse",
+                "bar_name": "My Restaurant",
+                "slug": "my-restaurant",
+            },
+        ).status_code
+        == 201
+    )
+    category = _create_category(client, "Kitchen")
+
+    created = client.post(
+        "/api/staff/menu/drinks",
+        json={
+            "name": "Truffle Fries",
+            "category_id": category["id"],
+            "price_cents": 800,
+            "kind": "food",
+        },
+    )
+    assert created.status_code == 201, created.text
+    food = created.json()["drink"]
+    assert food["kind"] == "food"
+
+    public = client.get("/api/bars/my-restaurant").json()
+    assert public["drinks"][0]["kind"] == "food"
+
+    defaulted = _create_drink(client, name="House Soda", category_id=category["id"])
+    assert defaulted["kind"] == "drink"
+
+    patched = client.patch(
+        f"/api/staff/menu/drinks/{food['id']}", json={"kind": "drink"}
+    )
+    assert patched.status_code == 200
+    assert patched.json()["drink"]["kind"] == "drink"
+    assert client.get("/api/bars/my-restaurant").json()["drinks"][0]["kind"] == "drink"
 
 
 def test_menu_changes_reflect_on_public_menu(client: TestClient) -> None:
@@ -399,6 +444,8 @@ def test_menu_category_delete_unassigns_drinks(client: TestClient) -> None:
         ({"image_url": "https:///path"}, 422, IMG_MSG),
         ({"image_url": "/relative.png"}, 422, IMG_MSG),
         ({"category_id": "unknown-id"}, 422, "Category must belong to this bar"),
+        ({"kind": "snack"}, 422, "kind must be food or drink"),
+        ({"kind": None}, 422, None),
     ],
 )
 def test_menu_drink_validation(
@@ -526,6 +573,7 @@ def test_menu_drink_patch_validation(client: TestClient) -> None:
         {"price_cents": None},
         {"is_available": None},
         {"sort_order": None},
+        {"kind": None},
     ):
         response = client.patch(path, json=body)
         assert response.status_code == 422, body
@@ -538,6 +586,7 @@ def test_menu_drink_patch_validation(client: TestClient) -> None:
         {"is_available": 0},
         {"image_url": "javascript:alert(1)"},
         {"category_id": "missing"},
+        {"kind": "snack"},
     ):
         response = client.patch(path, json=body)
         assert response.status_code == 422, body

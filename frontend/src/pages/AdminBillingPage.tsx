@@ -442,7 +442,7 @@ export default function AdminBillingPage() {
         {!supportedCurrency && (
           <p className="payments-warning" role="note">
             Currency {bar.currency} is not supported for payments. Change it in{' '}
-            <Link to="/admin/settings">Bar settings</Link> before enabling payments.
+            <Link to="/admin/settings">Restaurant settings</Link> before enabling payments.
           </p>
         )}
         {bar.price_reentry_pending && (
@@ -481,7 +481,7 @@ export default function AdminBillingPage() {
                 ? 'Disable payments'
                 : 'Enable payments'}
           </button>
-          <Link to="/admin/settings">Edit bar settings</Link>
+          <Link to="/admin/settings">Edit restaurant settings</Link>
         </div>
       </section>
 

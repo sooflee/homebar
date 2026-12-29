@@ -16,11 +16,17 @@ CATEGORY_NAME_MAX = 80
 DRINK_NAME_MAX = 80
 DESCRIPTION_MAX = 500
 IMAGE_URL_MAX = 2048
+ITEM_KINDS = ("drink", "food")
 
 
 def category_json(row: dict[str, Any]) -> dict[str, Any]:
     """Serialize a ``categories`` row to the menu API shape."""
     return {"id": row["id"], "name": row["name"], "sort_order": row["sort_order"]}
+
+
+def item_kind(value: Any) -> str:
+    """Return a known menu item kind, defaulting legacy/missing values to ``drink``."""
+    return "food" if value == "food" else "drink"
 
 
 def drink_json(row: dict[str, Any]) -> dict[str, Any]:
@@ -34,6 +40,7 @@ def drink_json(row: dict[str, Any]) -> dict[str, Any]:
         "image_url": row["image_url"],
         "is_available": bool(row["is_available"]),
         "sort_order": row["sort_order"],
+        "kind": item_kind(row.get("kind")),
     }
 
 
@@ -95,7 +102,7 @@ async def fetch_categories(db: Database, bar_id: str) -> list[dict[str, Any]]:
 async def fetch_drinks(db: Database, bar_id: str) -> list[dict[str, Any]]:
     return await db.fetch_all(
         "SELECT id, category_id, name, description, price_cents, image_url, is_available, "
-        f"sort_order FROM drinks WHERE bar_id = ? {ORDER_BY}",
+        f"sort_order, kind FROM drinks WHERE bar_id = ? {ORDER_BY}",
         (bar_id,),
     )
 
@@ -112,7 +119,7 @@ async def fetch_category(
 async def fetch_drink(db: Database, bar_id: str, drink_id: str) -> dict[str, Any] | None:
     return await db.fetch_one(
         "SELECT id, category_id, name, description, price_cents, image_url, is_available, "
-        "sort_order FROM drinks WHERE id = ? AND bar_id = ?",
+        "sort_order, kind FROM drinks WHERE id = ? AND bar_id = ?",
         (drink_id, bar_id),
     )
 

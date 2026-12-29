@@ -175,7 +175,7 @@ test('admin screens use desktop layout at 1024 and 1440', async ({ page }) => {
     await screenshot(page, `desktop-admin-dashboard-${viewport.width}.png`)
 
     await page.goto('/admin/settings')
-    await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
     await expect(page.locator('.settings-form')).toBeVisible()
     await expect(page.locator('.guest-link')).toBeVisible()
     await assertWideMain(page, '.admin-settings', viewport.width)

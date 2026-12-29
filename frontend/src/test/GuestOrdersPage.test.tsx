@@ -189,11 +189,11 @@ describe('GuestOrdersPage not-found state', () => {
       </MemoryRouter>,
     )
 
-    await screen.findByRole('heading', { level: 1, name: 'Bar not found' })
+    await screen.findByRole('heading', { level: 1, name: 'Restaurant not found' })
     const link = screen.getByRole('link', { name: 'Back to Opentap' })
     expect(link.getAttribute('href')).toBe('/')
     expect(link.closest('p')?.textContent).toBe(
-      "We couldn't find a bar at this link. Check the link for typos, or use Back to Opentap.",
+      "We couldn't find a restaurant at this link. Check the link for typos, or use Back to Opentap.",
     )
   })
 })

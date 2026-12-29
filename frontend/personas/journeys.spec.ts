@@ -239,7 +239,7 @@ test('host sets up a bar 10 minutes before a party', async ({ page }, testInfo) 
 
   await s.step('check bar settings and order history before the party', async () => {
     await page.goto('/admin/settings')
-    await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
     await page.waitForTimeout(300)
     await s.shot('admin-settings')
     const settings = `${JSON.stringify(await pageDigest(page))} || ${await axeSummary(page)}`

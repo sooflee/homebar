@@ -48,7 +48,7 @@ test('staff manages categories, drinks, and availability from the menu manager',
     .filter({ has: page.getByRole('heading', { name: 'Categories' }) })
   const drinksSection = page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Drinks' }) })
+    .filter({ has: page.getByRole('heading', { name: 'Menu items' }) })
 
   await expect(
     categoriesSection.getByRole('listitem').filter({ hasText: 'Classics' }),
@@ -90,12 +90,12 @@ test('staff manages categories, drinks, and availability from the menu manager',
     categoriesSection.getByRole('listitem').filter({ hasText: categoryName }),
   ).toBeVisible()
 
-  await drinksSection.getByLabel('Drink name').fill(drinkName)
+  await drinksSection.getByLabel('Item name').fill(drinkName)
   await drinksSection.getByLabel('Category').selectOption({ label: categoryName })
   await drinksSection.getByLabel('Description').fill('E2E sparkling spritz')
   await drinksSection.getByLabel('Price').fill('9.50')
   await expect(drinksSection.getByRole('checkbox', { name: 'Available' })).toBeChecked()
-  await drinksSection.getByRole('button', { name: 'Add drink' }).click()
+  await drinksSection.getByRole('button', { name: 'Add item' }).click()
 
   let createdDrink = drinksSection.getByRole('listitem').filter({ hasText: drinkName })
   await expect(createdDrink).toBeVisible()
@@ -113,10 +113,10 @@ test('staff manages categories, drinks, and availability from the menu manager',
   ).toBeVisible()
   await screenshot(page, 'menu-manager-soldout.png')
 
-  await drinksSection.getByRole('button', { name: `Edit drink ${drinkName}`, exact: true }).click()
-  await drinksSection.getByLabel('Drink name').fill(updatedDrinkName)
+  await drinksSection.getByRole('button', { name: `Edit item ${drinkName}`, exact: true }).click()
+  await drinksSection.getByLabel('Item name').fill(updatedDrinkName)
   await drinksSection.getByLabel('Price').fill('11.00')
-  await drinksSection.getByRole('button', { name: 'Save drink' }).click()
+  await drinksSection.getByRole('button', { name: 'Save item' }).click()
 
   const updatedDrink = drinksSection.getByRole('listitem').filter({ hasText: updatedDrinkName })
   await expect(updatedDrink).toBeVisible()
@@ -136,10 +136,10 @@ test('staff manages categories, drinks, and availability from the menu manager',
     .filter({ has: page.getByRole('heading', { name: 'Categories' }) })
   const managerDrinks = page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Drinks' }) })
+    .filter({ has: page.getByRole('heading', { name: 'Menu items' }) })
 
   const drinkToDelete = managerDrinks.getByRole('button', {
-    name: `Delete drink ${updatedDrinkName}`,
+    name: `Delete item ${updatedDrinkName}`,
     exact: true,
   })
   page.once('dialog', async (dialog) => {
@@ -184,14 +184,14 @@ test('new drink form defaults to the first category', async ({ page }) => {
 
   const drinksSection = page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Drinks' }) })
+    .filter({ has: page.getByRole('heading', { name: 'Menu items' }) })
   const categorySelect = drinksSection.getByLabel('Category', { exact: true })
   await expect(categorySelect).toHaveValue('cat-classics')
   await expect(categorySelect.locator('option:checked')).toHaveText('Classics')
 
-  await drinksSection.getByLabel('Drink name').fill(drinkName)
+  await drinksSection.getByLabel('Item name').fill(drinkName)
   await drinksSection.getByLabel('Price').fill('10.00')
-  await drinksSection.getByRole('button', { name: 'Add drink' }).click()
+  await drinksSection.getByRole('button', { name: 'Add item' }).click()
 
   const classicsGroup = drinksSection.locator('.drink-group').filter({
     has: page.getByRole('heading', { name: 'Classics', level: 3 }),
@@ -207,7 +207,7 @@ test('new drink form defaults to the first category', async ({ page }) => {
     await dialog.accept()
   })
   await drinksSection
-    .getByRole('button', { name: `Delete drink ${drinkName}`, exact: true })
+    .getByRole('button', { name: `Delete item ${drinkName}`, exact: true })
     .click()
   await expect(
     drinksSection.getByRole('listitem').filter({ hasText: drinkName }),
@@ -327,8 +327,8 @@ test('repeated menu-manager row actions have distinct accessible names', async (
     name: 'Mark available House Lager',
     exact: true,
   })
-  const editDrink = page.getByRole('button', { name: 'Edit drink Negroni', exact: true })
-  const deleteDrink = page.getByRole('button', { name: 'Delete drink Negroni', exact: true })
+  const editDrink = page.getByRole('button', { name: 'Edit item Negroni', exact: true })
+  const deleteDrink = page.getByRole('button', { name: 'Delete item Negroni', exact: true })
 
   await expect(editCategory).toBeVisible()
   await expect(editCategory).toHaveText('Edit')
@@ -343,7 +343,7 @@ test('repeated menu-manager row actions have distinct accessible names', async (
   await expect(deleteDrink).toBeVisible()
   await expect(deleteDrink).toHaveText('Delete')
 
-  for (const heading of ['Categories', 'Drinks']) {
+  for (const heading of ['Categories', 'Menu items']) {
     const section = page.locator('section').filter({
       has: page.getByRole('heading', { name: heading }),
     })
@@ -404,7 +404,7 @@ test('admin manages the menu on an isolated bar', async ({ context, page }) => {
     .filter({ has: page.getByRole('heading', { name: 'Categories' }) })
   const drinksSection = page
     .locator('section')
-    .filter({ has: page.getByRole('heading', { name: 'Drinks' }) })
+    .filter({ has: page.getByRole('heading', { name: 'Menu items' }) })
 
   const categorySelect = drinksSection.getByLabel('Category', { exact: true })
   await expect(categorySelect).toHaveValue('')
@@ -412,7 +412,7 @@ test('admin manages the menu on an isolated bar', async ({ context, page }) => {
   await expect(categorySelect).toHaveAttribute('aria-describedby', 'drink-category-hint')
   await expect(
     drinksSection.getByText(
-      'Add a category above to group new drinks; until then new drinks are saved as Uncategorized.',
+      'Add a category above to group new menu items; until then new items are saved as Uncategorized.',
     ),
   ).toBeVisible()
   await screenshot(page, 'menu-manager-no-categories-hint.png')
@@ -424,13 +424,13 @@ test('admin manages the menu on an isolated bar', async ({ context, page }) => {
   ).toBeVisible()
   await expect(categorySelect.locator('option:checked')).toHaveText('Cocktails')
   await expect(
-    drinksSection.getByText(/until then new drinks are saved as Uncategorized/),
+    drinksSection.getByText(/until then new items are saved as Uncategorized/),
   ).toHaveCount(0)
 
-  await drinksSection.getByLabel('Drink name').fill('Paloma')
+  await drinksSection.getByLabel('Item name').fill('Paloma')
   await drinksSection.getByLabel('Category').selectOption({ label: 'Cocktails' })
   await drinksSection.getByLabel('Price').fill('8.00')
-  await drinksSection.getByRole('button', { name: 'Add drink' }).click()
+  await drinksSection.getByRole('button', { name: 'Add item' }).click()
   const paloma = drinksSection.getByRole('listitem').filter({ hasText: 'Paloma' })
   await expect(paloma).toBeVisible()
   await expect(paloma).toContainText('$8.00')

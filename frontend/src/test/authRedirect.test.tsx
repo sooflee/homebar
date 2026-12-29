@@ -145,13 +145,13 @@ describe('HostAuthForm login redirect', () => {
     fireEvent.change(screen.getByLabelText('Password'), {
       target: { value: 'password123' },
     })
-    fireEvent.change(screen.getByLabelText('Bar name'), {
+    fireEvent.change(screen.getByLabelText('Restaurant name'), {
       target: { value: 'Test Bar' },
     })
     fireEvent.change(screen.getByLabelText('Slug'), {
       target: { value: 'test-bar' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Create bar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create restaurant' }))
     await waitFor(() => {
       expect(screen.getByText('/admin')).toBeTruthy()
     })
@@ -171,13 +171,13 @@ describe('HostAuthForm login redirect', () => {
     fireEvent.change(screen.getByLabelText('Password'), {
       target: { value: 'password123' },
     })
-    fireEvent.change(screen.getByLabelText('Bar name'), {
+    fireEvent.change(screen.getByLabelText('Restaurant name'), {
       target: { value: 'Test Bar' },
     })
     fireEvent.change(screen.getByLabelText('Slug'), {
       target: { value: '  test-bar  ' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Create bar' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create restaurant' }))
 
     await waitFor(() => {
       expect(screen.getByText('/admin')).toBeTruthy()

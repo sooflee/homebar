@@ -462,6 +462,15 @@
   font-weight: 600;
 }
 
+.walkup-drink-kind {
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: #efe4d2;
+  color: #5b4a38;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
 .walkup-drink-price {
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;

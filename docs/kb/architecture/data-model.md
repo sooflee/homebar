@@ -13,7 +13,7 @@ corresponding specs ship)
 | `users` | Admin accounts | `id`, `bar_id`, `email` (unique, NOCASE), `password_hash`, `role='admin'`, `created_at` |
 | `shift_codes` | Staff shift credentials | `id`, `bar_id`, `code_hash` (unique), `label`, `role` (`bartender`\|`server`), `created_by`, `expires_at`, `revoked_at` |
 | `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
-| `drinks` | Menu items | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, timestamps |
+| `drinks` | Menu items (food or drink; issue #351) | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, `kind` (`drink`\|`food`, default `drink`), timestamps |
 | `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, `table_id` (optional, SET NULL; issue #350), `table_session_epoch` (visit epoch for table orders; issue #352), timestamps |
 | `tables` | Dining tables with per-table QR tokens (issues #348/#350/#352) | `id`, `bar_id` (CASCADE), `label` (unique per bar), `qr_token` (unique), `is_active` (0/1), `session_epoch` (current visit, default 0), `session_closed_at`, timestamps |
 | `table_session_events` | Audit trail for staff/admin table session closes (issue #352) | `id`, `bar_id` (CASCADE), `table_id` (CASCADE), `action` (`closed`), `session_epoch` (new epoch), `actor_role`, `actor_id`, `created_at` |
@@ -338,3 +338,18 @@ the table has active non-terminal orders (`pending|accepted|preparing|ready`), g
 same atomic batch as the epoch bump; unknown or cross-bar tables return 404. The staff queue
 shows table labels on order cards, filters by table or walk-up/unassigned orders, and exposes a
 confirmed "Close session" action per table.
+
+## Menu item kinds and restaurant copy (issue #351)
+
+`migrations/202612291000_issue-351_menu_item_kind.sql` adds an additive `drinks.kind` column
+(`'drink'` default or `'food'`, CHECK-constrained, with `idx_drinks_bar_kind`). Existing rows
+and clients that omit `kind` default to `'drink'`; `categories`/`drinks`/`price_cents` storage
+and existing API paths stay compatible. Menu API payloads (`GET /api/bars/{slug}`, table menu
+and `GET/POST/PATCH /api/staff/menu/drinks`) include `kind`; staff create accepts optional
+`kind` (default `drink`) and PATCH validates `kind` as `food`/`drink` (422 otherwise).
+
+The guest menu groups items into clear `Food` and `Drinks` sections (categories nested inside),
+the staff menu manager has a Kind selector and per-item Food/Drink badges with menu-item copy,
+and the walk-up form shows item kind labels. Guest not-found states/titles, host signup
+and admin settings use restaurant wording ("Restaurant not found", "Create your
+restaurant", "Restaurant settings") while internal bar/slug/tenant names stay unchanged.

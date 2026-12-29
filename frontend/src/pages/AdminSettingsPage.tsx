@@ -27,7 +27,7 @@ async function fetchBar(): Promise<Bar | null> {
     return null
   }
   if (!response.ok) {
-    throw new Error('Could not load bar settings')
+    throw new Error('Could not load restaurant settings')
   }
   return (await response.json()) as Bar
 }
@@ -52,7 +52,7 @@ function currencyWarning(
 }
 
 export default function AdminSettingsPage() {
-  usePageTitle('Bar settings')
+  usePageTitle('Restaurant settings')
   const navigate = useNavigate()
   const location = useLocation()
   const [status, setStatus] = useState<LoadStatus>('loading')
@@ -154,13 +154,13 @@ export default function AdminSettingsPage() {
       <p className="back-link">
         <Link to="/admin">Back to admin</Link>
       </p>
-      <h1>Bar settings</h1>
+      <h1>Restaurant settings</h1>
 
-      {status === 'loading' && <p className="loading">Loading bar settings…</p>}
+      {status === 'loading' && <p className="loading">Loading restaurant settings…</p>}
 
       {status === 'error' && (
         <div className="load-error">
-          <p role="alert">Could not load bar settings</p>
+          <p role="alert">Could not load restaurant settings</p>
           <button type="button" onClick={retryLoad}>
             Retry
           </button>

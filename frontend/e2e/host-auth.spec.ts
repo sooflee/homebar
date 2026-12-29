@@ -12,7 +12,7 @@ async function fillSignup(
 ): Promise<void> {
   await page.getByLabel('Email').fill(fields.email)
   await page.getByLabel('Password').fill(fields.password)
-  await page.getByLabel('Bar name').fill(fields.barName)
+  await page.getByLabel('Restaurant name').fill(fields.barName)
   await page.getByLabel('Slug').fill(fields.slug)
 }
 
@@ -68,7 +68,7 @@ test('host signs up with inline validation and lands on admin', async ({ page })
 
   await page.goto('/')
   await page.getByRole('link', { name: 'Sign up' }).click()
-  await expect(page.getByRole('heading', { name: 'Create your bar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Create your restaurant' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible()
   await screenshot(page, 'signup-form.png')
 
@@ -78,13 +78,13 @@ test('host signs up with inline validation and lands on admin', async ({ page })
     barName,
     slug: 'admin',
   })
-  await page.getByRole('button', { name: 'Create bar' }).click()
+  await page.getByRole('button', { name: 'Create restaurant' }).click()
   await expect(page.getByRole('alert')).toHaveText('Slug is reserved')
   expect(page.url()).toContain('/signup')
   await screenshot(page, 'signup-error.png')
 
   await page.getByLabel('Slug').fill(slug)
-  await page.getByRole('button', { name: 'Create bar' }).click()
+  await page.getByRole('button', { name: 'Create restaurant' }).click()
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByRole('heading', { name: barName })).toBeVisible()
   await expect(page.getByText(`Signed in as ${email}`)).toBeVisible()
@@ -155,7 +155,7 @@ test('signup shows duplicate email and slug conflicts inline', async ({ context,
     barName: `Conflict ${id}`,
     slug: `e2e-conflict-${id}`,
   })
-  await page.getByRole('button', { name: 'Create bar' }).click()
+  await page.getByRole('button', { name: 'Create restaurant' }).click()
   await expect(page.getByRole('alert')).toHaveText('Email is already registered')
   expect(page.url()).toContain('/signup')
 
@@ -165,7 +165,7 @@ test('signup shows duplicate email and slug conflicts inline', async ({ context,
     barName: `Conflict ${id}`,
     slug: existingSlug,
   })
-  await page.getByRole('button', { name: 'Create bar' }).click()
+  await page.getByRole('button', { name: 'Create restaurant' }).click()
   await expect(page.getByRole('alert')).toHaveText('Slug is already taken')
   expect(page.url()).toContain('/signup')
   await screenshot(page, 'signup-conflict.png')
@@ -226,14 +226,14 @@ test('signup trims leading and trailing slug whitespace', async ({ page }) => {
   const slug = `e2e-trim-${id}`
 
   await page.goto('/signup')
-  await expect(page.getByRole('heading', { name: 'Create your bar' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Create your restaurant' })).toBeVisible()
   await fillSignup(page, {
     email,
     password: 'password123',
     barName,
     slug: `  ${slug}  `,
   })
-  await page.getByRole('button', { name: 'Create bar' }).click()
+  await page.getByRole('button', { name: 'Create restaurant' }).click()
 
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByRole('heading', { name: barName })).toBeVisible()

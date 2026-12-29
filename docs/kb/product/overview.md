@@ -14,13 +14,13 @@ out; bars/restaurants are isolated by slug and staff sessions.
 | Role | Auth | Core capabilities |
 |---|---|---|
 | Guest | none (`guest_token` in localStorage) | view menu, place orders, track own orders |
-| Server / Bartender | shift code → staff session cookie | order queue + status transitions, place orders for guests, manage categories/drinks/availability |
+| Server / Bartender | shift code → staff session cookie | order queue + status transitions, place orders for guests, manage categories/menu items (food or drink)/availability |
 | Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, order history, and admin payment-review API access (Phase 3 settings/re-entry/review UI is still pending in #339) |
 
 ## Flow
 
-1. Host signs up, gets a bar slug, adds menu and creates shift codes.
-2. Guests order from `/b/{slug}`; orders land in the queue as `pending`. If a drink becomes
+1. Host signs up, gets a bar slug, adds categories and menu items (marked as food or drink; existing rows default to drink) and creates shift codes.
+2. Guests open the restaurant menu at `/b/{slug}` (or a table QR `/t/{qr_token}`), see clear Food and Drinks sections, and order; orders land in the queue as `pending`. If a drink becomes
    unavailable while it is in a guest's cart, `POST /api/bars/{slug}/orders` returns `409`
    with a named `detail` (`<Name> is not available`, or `<A> and <B> are not available` for
    several items) plus `unavailable_drink_ids`; the guest menu removes those cart lines, shows

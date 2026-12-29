@@ -198,7 +198,7 @@ export default function GuestOrdersPage() {
       : state.status === 'not-found'
         ? tableMode
           ? 'Table unavailable'
-          : 'Bar not found'
+          : 'Restaurant not found'
         : state.status === 'error'
           ? 'Could not load orders'
           : 'Your orders',
@@ -333,7 +333,7 @@ export default function GuestOrdersPage() {
   if (state.status === 'not-found') {
     return (
       <main className="orders-error">
-        <h1>{tableMode ? 'Table unavailable' : 'Bar not found'}</h1>
+        <h1>{tableMode ? 'Table unavailable' : 'Restaurant not found'}</h1>
         <p>
           {tableMode ? (
             <>
@@ -342,7 +342,7 @@ export default function GuestOrdersPage() {
             </>
           ) : (
             <>
-              We couldn&apos;t find a bar at this link. Check the link for typos, or use{' '}
+              We couldn&apos;t find a restaurant at this link. Check the link for typos, or use{' '}
               <Link to="/">Back to Opentap</Link>.
             </>
           )}

@@ -27,7 +27,7 @@ test('staff menu manager shows loaded content after delayed menu requests', asyn
 
   releaseMenu()
   await expect(page.getByRole('heading', { name: 'Categories', level: 2 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Drinks', level: 2 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Menu items', level: 2 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Classics', level: 3 })).toBeVisible()
   await expect(
     page.getByRole('navigation', { name: 'Staff navigation' }).getByRole('link', {

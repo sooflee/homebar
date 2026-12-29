@@ -35,6 +35,7 @@ from menu import (
     CATEGORY_NAME_MAX,
     DESCRIPTION_MAX,
     DRINK_NAME_MAX,
+    ITEM_KINDS,
     category_json,
     drink_json,
     fetch_categories,
@@ -620,6 +621,7 @@ class DrinkCreate(BaseModel):
     image_url: StrictStr | None = None
     is_available: StrictBool = True
     sort_order: StrictInt = 0
+    kind: StrictStr = "drink"
 
 
 class DrinkUpdate(BaseModel):
@@ -630,6 +632,7 @@ class DrinkUpdate(BaseModel):
     image_url: StrictStr | None = None
     is_available: StrictBool | None = None
     sort_order: StrictInt | None = None
+    kind: StrictStr | None = None
 
 
 def _unprocessable(detail: str) -> JSONResponse:
@@ -672,6 +675,12 @@ def _clean_price_cents(value: Any) -> tuple[int | None, JSONResponse | None]:
 def _clean_is_available(value: Any) -> tuple[bool | None, JSONResponse | None]:
     if not isinstance(value, bool):
         return None, _unprocessable("is_available must be a boolean")
+    return value, None
+
+
+def _clean_kind(value: Any) -> tuple[str | None, JSONResponse | None]:
+    if not isinstance(value, str) or value not in ITEM_KINDS:
+        return None, _unprocessable("kind must be food or drink")
     return value, None
 
 
@@ -833,20 +842,24 @@ async def create_staff_drink(
     sort_order, error = _clean_sort_order(payload.sort_order)
     if error is not None:
         return error
+    kind, error = _clean_kind(payload.kind)
+    if error is not None:
+        return error
     assert (
         name is not None
         and description is not None
         and price_cents is not None
         and is_available is not None
         and sort_order is not None
+        and kind is not None
     )
 
     drink_id = uuid4().hex
     now = utc_now()
     await db.execute(
         "INSERT INTO drinks (id, bar_id, category_id, name, description, price_cents, "
-        "image_url, is_available, sort_order, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "image_url, is_available, sort_order, kind, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             drink_id,
             session["bar_id"],
@@ -857,6 +870,7 @@ async def create_staff_drink(
             image_url,
             int(is_available),
             sort_order,
+            kind,
             now,
             now,
         ),
@@ -918,6 +932,11 @@ async def update_staff_drink(
         if error is not None:
             return error
         changes["sort_order"] = sort_order
+    if "kind" in updates:
+        kind, error = _clean_kind(updates["kind"])
+        if error is not None:
+            return error
+        changes["kind"] = kind
 
     row = await fetch_drink(db, session["bar_id"], drink_id)
     if row is None:
@@ -925,7 +944,7 @@ async def update_staff_drink(
     updated = {**row, **changes}
     await db.execute(
         "UPDATE drinks SET category_id = ?, name = ?, description = ?, price_cents = ?, "
-        "image_url = ?, is_available = ?, sort_order = ?, updated_at = ? "
+        "image_url = ?, is_available = ?, sort_order = ?, kind = ?, updated_at = ? "
         "WHERE id = ? AND bar_id = ?",
         (
             updated["category_id"],
@@ -935,6 +954,7 @@ async def update_staff_drink(
             updated["image_url"],
             updated["is_available"],
             updated["sort_order"],
+            updated.get("kind") or "drink",
             utc_now(),
             drink_id,
             session["bar_id"],
