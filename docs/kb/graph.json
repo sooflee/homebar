@@ -1842,14 +1842,27 @@
     {
       "id": "cap:guest-payment-checkout",
       "type": "capability",
-      "label": "Guest checkout-session endpoint for unpaid orders (local stub, no live charges)",
+      "label": "Guest checkout-session endpoint and My orders Pay now button/redirect for unpaid orders (local stub, no live charges)",
       "status": "done",
       "paths": [
         "src/routes_public.py",
         "src/checkout.py",
         "src/error_store.py",
-        "tests/test_checkout.py"
+        "tests/test_checkout.py",
+        "frontend/src/pages/GuestOrdersPage.tsx",
+        "frontend/src/pages/GuestOrdersPage.css",
+        "frontend/src/test/GuestOrdersCard.test.tsx",
+        "frontend/src/test/GuestOrdersPage.test.tsx",
+        "frontend/e2e/table-ordering.spec.ts",
+        "docs/kb/product/overview.md"
       ]
+    },
+    {
+      "id": "issue:405",
+      "type": "issue",
+      "label": "Implement guest pay button and checkout redirect on My orders",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/405"
     },
     {
       "id": "issue:333",
@@ -4987,6 +5000,21 @@
     {
       "from": "issue:354",
       "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:guest-payment-checkout",
+      "to": "issue:405",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:405",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:405",
+      "to": "goal:party-ready-ordering",
       "rel": "serves"
     }
   ]

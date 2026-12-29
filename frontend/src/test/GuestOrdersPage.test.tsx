@@ -293,3 +293,385 @@ describe('GuestOrdersPage money snapshots', () => {
     expect(card?.textContent).not.toContain('¥500')
   })
 })
+
+describe('GuestOrdersPage Pay now checkout', () => {
+  type FetchCall = {
+    url: string
+    method: string
+    body?: string
+    headers?: Record<string, string>
+  }
+
+  function makeUnpaidOrder(overrides: Record<string, unknown> = {}) {
+    return {
+      ...makeOrder('order-unpaid', 'preparing', 'Alex'),
+      payment_status: 'unpaid',
+      payment_state: null,
+      ...overrides,
+    }
+  }
+
+  function jsonResponse(body: unknown, status = 200) {
+    return Promise.resolve({
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => body,
+    })
+  }
+
+  function installCheckoutFetch({
+    menuUrl,
+    ordersUrl,
+    getOrders,
+    checkoutUrl,
+    checkoutResponse,
+  }: {
+    menuUrl: string
+    ordersUrl: string
+    getOrders: () => unknown[]
+    checkoutUrl: string
+    checkoutResponse: () => Promise<{
+      ok: boolean
+      status: number
+      json: () => Promise<unknown>
+    }>
+  }) {
+    const calls: FetchCall[] = []
+    const mockFetch = vi.fn((url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      calls.push({
+        url,
+        method,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+        headers: init?.headers as Record<string, string> | undefined,
+      })
+      if (method === 'POST' && url === checkoutUrl) {
+        return checkoutResponse()
+      }
+      if (url === menuUrl) {
+        return jsonResponse({
+          ...menuPayload,
+          bar: { ...menuPayload.bar, payments_enabled: true },
+        })
+      }
+      if (url === ordersUrl) {
+        return jsonResponse({ orders: getOrders() })
+      }
+      if (url === '/api/bars/funnel-events') {
+        return jsonResponse({}, 202)
+      }
+      return Promise.reject(new Error(`unexpected fetch ${method} ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+    return { mockFetch, calls }
+  }
+
+  function renderGuestOrders({
+    entry,
+    routePath,
+    redirect = vi.fn(),
+  }: {
+    entry: string
+    routePath: string
+    redirect?: (url: string) => void
+  }) {
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+    return render(
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route
+            path={routePath}
+            element={<GuestOrdersPage redirect={redirect} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+  }
+
+  it('posts to the legacy checkout endpoint and redirects to the checkout URL', async () => {
+    const redirect = vi.fn()
+    const { calls } = installCheckoutFetch({
+      menuUrl: '/api/bars/demo-bar',
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      getOrders: () => [makeUnpaidOrder()],
+      checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+      checkoutResponse: () =>
+        jsonResponse({
+          checkout_url: 'https://checkout.example/session-1',
+          expires_at: '2099-01-01T00:00:00Z',
+        }),
+    })
+    renderGuestOrders({
+      entry: '/b/demo-bar/orders',
+      routePath: '/b/:slug/orders',
+      redirect,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+    await waitFor(() => {
+      expect(redirect).toHaveBeenCalledWith('https://checkout.example/session-1')
+    })
+    const post = calls.find(
+      (call) =>
+        call.method === 'POST' &&
+        call.url === '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+    )
+    expect(post).toMatchObject({
+      url: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+      method: 'POST',
+      body: JSON.stringify({ guest_token: 'secret-token' }),
+      headers: { 'Content-Type': 'application/json' },
+    })
+  })
+
+  it('posts to the table checkout endpoint and redirects to the checkout URL', async () => {
+    const redirect = vi.fn()
+    const { calls } = installCheckoutFetch({
+      menuUrl: '/api/bars/_tables/table-token',
+      ordersUrl: '/api/bars/_tables/table-token/orders?guest_token=secret-token',
+      getOrders: () => [makeUnpaidOrder()],
+      checkoutUrl:
+        '/api/bars/_tables/table-token/orders/order-unpaid/checkout-session',
+      checkoutResponse: () =>
+        jsonResponse({ checkout_url: 'https://checkout.example/session-2' }),
+    })
+    renderGuestOrders({
+      entry: '/t/table-token/orders',
+      routePath: '/t/:qrToken/orders',
+      redirect,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+    await waitFor(() => {
+      expect(redirect).toHaveBeenCalledWith('https://checkout.example/session-2')
+    })
+    const post = calls.find(
+      (call) =>
+        call.method === 'POST' &&
+        call.url === '/api/bars/_tables/table-token/orders/order-unpaid/checkout-session',
+    )
+    expect(post).toMatchObject({
+      url: '/api/bars/_tables/table-token/orders/order-unpaid/checkout-session',
+      method: 'POST',
+      body: JSON.stringify({ guest_token: 'secret-token' }),
+    })
+  })
+
+  it('shows an inline status for 202, refreshes orders, and does not redirect', async () => {
+    const redirect = vi.fn()
+    const { calls } = installCheckoutFetch({
+      menuUrl: '/api/bars/demo-bar',
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      getOrders: () => [makeUnpaidOrder()],
+      checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+      checkoutResponse: () =>
+        jsonResponse({ detail: 'Checkout session is being created' }, 202),
+    })
+    renderGuestOrders({
+      entry: '/b/demo-bar/orders',
+      routePath: '/b/:slug/orders',
+      redirect,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+    const status = await screen.findByText('Checkout session is being created')
+    expect(status.getAttribute('role')).toBe('status')
+    expect(redirect).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(
+        calls.filter(
+          (call) =>
+            call.url === '/api/bars/demo-bar/orders?guest_token=secret-token',
+        ),
+      ).toHaveLength(2)
+    })
+  })
+
+  it('clears the 202 status once the refreshed order payment state updates', async () => {
+    const redirect = vi.fn()
+    let orders: unknown[] = [makeUnpaidOrder()]
+    installCheckoutFetch({
+      menuUrl: '/api/bars/demo-bar',
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      getOrders: () => orders,
+      checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+      checkoutResponse: () => {
+        orders = [makeUnpaidOrder({ payment_state: 'open' })]
+        return jsonResponse({ detail: 'Checkout session is being created' }, 202)
+      },
+    })
+    renderGuestOrders({
+      entry: '/b/demo-bar/orders',
+      routePath: '/b/:slug/orders',
+      redirect,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+    expect(await screen.findByText('Payment state: Open')).toBeTruthy()
+    await waitFor(() => {
+      expect(screen.queryByText('Checkout session is being created')).toBeNull()
+    })
+    expect(redirect).not.toHaveBeenCalled()
+  })
+
+  it('shows an inline error when the checkout request fails at the network level', async () => {
+    const redirect = vi.fn()
+    installCheckoutFetch({
+      menuUrl: '/api/bars/demo-bar',
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      getOrders: () => [makeUnpaidOrder()],
+      checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+      checkoutResponse: () => Promise.reject(new Error('network down')),
+    })
+    renderGuestOrders({
+      entry: '/b/demo-bar/orders',
+      routePath: '/b/:slug/orders',
+      redirect,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Could not start payment. Please try again.')
+    expect(redirect).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['missing checkout_url', {}],
+    ['non-string checkout_url', { checkout_url: 42 }],
+  ])('rejects a 200 response with %s', async (_label, body) => {
+    const redirect = vi.fn()
+    installCheckoutFetch({
+      menuUrl: '/api/bars/demo-bar',
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      getOrders: () => [makeUnpaidOrder()],
+      checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+      checkoutResponse: () => jsonResponse(body),
+    })
+    renderGuestOrders({
+      entry: '/b/demo-bar/orders',
+      routePath: '/b/:slug/orders',
+      redirect,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Invalid checkout link')
+    expect(redirect).not.toHaveBeenCalled()
+  })
+
+  it('rejects a 200 response with a non-JSON body', async () => {
+    const redirect = vi.fn()
+    installCheckoutFetch({
+      menuUrl: '/api/bars/demo-bar',
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      getOrders: () => [makeUnpaidOrder()],
+      checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+      checkoutResponse: () =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => {
+            throw new SyntaxError('Unexpected token')
+          },
+        }),
+    })
+    renderGuestOrders({
+      entry: '/b/demo-bar/orders',
+      routePath: '/b/:slug/orders',
+      redirect,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toBe('Invalid checkout link')
+    expect(redirect).not.toHaveBeenCalled()
+  })
+
+  it.each([409, 422, 429, 503])(
+    'shows an accessible inline error for %i without redirecting',
+    async (statusCode) => {
+      const redirect = vi.fn()
+      const detail = `Checkout failed with ${statusCode}`
+      installCheckoutFetch({
+        menuUrl: '/api/bars/demo-bar',
+        ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+        getOrders: () => [makeUnpaidOrder()],
+        checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+        checkoutResponse: () => jsonResponse({ detail }, statusCode),
+      })
+      renderGuestOrders({
+        entry: '/b/demo-bar/orders',
+        routePath: '/b/:slug/orders',
+        redirect,
+      })
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert.textContent).toBe(detail)
+      expect(redirect).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['javascript:alert(1)', 'stub://checkout/session', '/relative'])(
+    'rejects non-http(s) checkout URL %s',
+    async (checkoutUrl) => {
+      const redirect = vi.fn()
+      installCheckoutFetch({
+        menuUrl: '/api/bars/demo-bar',
+        ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+        getOrders: () => [makeUnpaidOrder()],
+        checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+        checkoutResponse: () => jsonResponse({ checkout_url: checkoutUrl }),
+      })
+      renderGuestOrders({
+        entry: '/b/demo-bar/orders',
+        routePath: '/b/:slug/orders',
+        redirect,
+      })
+
+      fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert.textContent).toBe('Invalid checkout link')
+      expect(redirect).not.toHaveBeenCalled()
+    },
+  )
+
+  it('refreshes orders after a 404 checkout response', async () => {
+    const redirect = vi.fn()
+    let orders: unknown[] = [makeUnpaidOrder()]
+    const { calls } = installCheckoutFetch({
+      menuUrl: '/api/bars/demo-bar',
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      getOrders: () => orders,
+      checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+      checkoutResponse: () => {
+        orders = []
+        return jsonResponse({ detail: 'Order not found' }, 404)
+      },
+    })
+    renderGuestOrders({
+      entry: '/b/demo-bar/orders',
+      routePath: '/b/:slug/orders',
+      redirect,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+    expect(await screen.findByText('No orders yet')).toBeTruthy()
+    expect(
+      calls.filter(
+        (call) => call.url === '/api/bars/demo-bar/orders?guest_token=secret-token',
+      ),
+    ).toHaveLength(2)
+    expect(redirect).not.toHaveBeenCalled()
+  })
+})

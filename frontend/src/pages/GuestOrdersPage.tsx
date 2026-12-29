@@ -4,7 +4,12 @@ import { Link, useParams } from 'react-router-dom'
 import FeedbackForm from '../FeedbackForm'
 import { trackFunnelEvent } from '../funnelAnalytics'
 import { getGuestToken } from '../guestToken'
-import { formatMoney, normalizeMoneyMode, paymentStatusLabel } from '../money'
+import {
+  formatMoney,
+  normalizeMoneyMode,
+  paymentStateLabel,
+  paymentStatusLabel,
+} from '../money'
 import type { MoneyMode } from '../money'
 import { statusLabel } from '../orderStatus'
 import { usePageTitle } from '../usePageTitle'
@@ -38,6 +43,9 @@ type Order = {
   guest_name: string
   status: string
   payment_status: string
+  payment_state?: string | null
+  checkout_url?: string | null
+  expires_at?: string | null
   total_cents: number
   currency?: string | null
   price_exponent_mode?: MoneyMode | null
@@ -70,6 +78,7 @@ type OrdersState =
 
 const POLL_INTERVAL_MS = 3000
 const ACTIVE_STATUSES = new Set(['pending', 'accepted', 'preparing', 'ready'])
+const UNPAYABLE_STATUSES = new Set(['served', 'cancelled'])
 const STAFF_ROLES = new Set(['staff', 'server', 'bartender', 'admin'])
 
 function actorLabel(role: string, status: string): string {
@@ -107,24 +116,135 @@ function describeOrder(order: Order): string {
   return `${prefix} (${items})`
 }
 
+function isHttpUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  try {
+    const parsed = new URL(value)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+function responseDetail(body: unknown): string | null {
+  if (
+    body &&
+    typeof body === 'object' &&
+    'detail' in body &&
+    typeof body.detail === 'string'
+  ) {
+    return body.detail
+  }
+  return null
+}
+
+function defaultRedirect(url: string) {
+  window.location.assign(url)
+}
+
 function OrderCard({
   order,
   currency,
   slug,
   tableToken,
   paymentsEnabled,
+  redirect,
+  onRefresh,
 }: {
   order: Order
   currency: string
   slug: string
   tableToken?: string
   paymentsEnabled: boolean
+  redirect: (url: string) => void
+  onRefresh: () => void
 }) {
   const orderCurrency = order.currency || currency
   const orderMode = normalizeMoneyMode(order.price_exponent_mode)
   const menuBase = tableToken
     ? `/t/${encodeURIComponent(tableToken)}`
     : `/b/${encodeURIComponent(slug)}`
+  const [paying, setPaying] = useState(false)
+  const orderPayKey = `${order.status}|${order.payment_status}|${order.payment_state ?? ''}`
+  const [payMessage, setPayMessage] = useState<{
+    kind: 'status' | 'error'
+    message: string
+    orderKey: string
+  } | null>(null)
+  const visiblePayMessage =
+    payMessage && payMessage.orderKey === orderPayKey ? payMessage : null
+  const canPay =
+    paymentsEnabled &&
+    order.payment_status === 'unpaid' &&
+    !UNPAYABLE_STATUSES.has(order.status) &&
+    order.payment_state !== 'processing'
+
+  async function startPayment() {
+    if (paying) return
+    setPaying(true)
+    setPayMessage(null)
+    const checkoutUrl = tableToken
+      ? `/api/bars/_tables/${encodeURIComponent(tableToken)}/orders/${encodeURIComponent(order.id)}/checkout-session`
+      : `/api/bars/${encodeURIComponent(slug)}/orders/${encodeURIComponent(order.id)}/checkout-session`
+    try {
+      const res = await fetch(checkoutUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guest_token: getGuestToken() }),
+      })
+      let body: unknown = null
+      try {
+        body = await res.json()
+      } catch {
+        body = null
+      }
+      if (res.status === 202) {
+        setPayMessage({
+          kind: 'status',
+          message:
+            responseDetail(body) ||
+            'Checkout session is being created — try again shortly.',
+          orderKey: orderPayKey,
+        })
+        onRefresh()
+        return
+      }
+      if (res.status === 404) {
+        onRefresh()
+        return
+      }
+      if (!res.ok) {
+        setPayMessage({
+          kind: 'error',
+          message: responseDetail(body) || 'Could not start payment. Please try again.',
+          orderKey: orderPayKey,
+        })
+        return
+      }
+      const target =
+        body && typeof body === 'object' && 'checkout_url' in body
+          ? body.checkout_url
+          : null
+      if (!isHttpUrl(target)) {
+        setPayMessage({
+          kind: 'error',
+          message: 'Invalid checkout link',
+          orderKey: orderPayKey,
+        })
+        return
+      }
+      redirect(target)
+    } catch {
+      setPayMessage({
+        kind: 'error',
+        message: 'Could not start payment. Please try again.',
+        orderKey: orderPayKey,
+      })
+    } finally {
+      setPaying(false)
+    }
+  }
+
   return (
     <li className="order-card">
       <div className="order-card-header">
@@ -156,9 +276,40 @@ function OrderCard({
         Total {formatMoney(order.total_cents, orderCurrency, { mode: orderMode })}
       </p>
       {paymentsEnabled && (
-        <p className="order-payment">{paymentStatusLabel(order.payment_status)}</p>
+        <>
+          <p className="order-payment">{paymentStatusLabel(order.payment_status)}</p>
+          {order.payment_state && (
+            <p className="order-payment-state">
+              {paymentStateLabel(order.payment_state)}
+            </p>
+          )}
+        </>
+      )}
+      {visiblePayMessage && (
+        <p
+          className={
+            visiblePayMessage.kind === 'error'
+              ? 'order-pay-error'
+              : 'order-pay-status'
+          }
+          role={visiblePayMessage.kind === 'error' ? 'alert' : 'status'}
+        >
+          {visiblePayMessage.message}
+        </p>
       )}
       <div className="order-card-actions">
+        {canPay && (
+          <button
+            type="button"
+            className="order-pay-button"
+            aria-label={`Pay now: ${describeOrder(order)} placed ${formatTime(order.created_at)}`}
+            disabled={paying}
+            aria-busy={paying || undefined}
+            onClick={() => void startPayment()}
+          >
+            Pay now
+          </button>
+        )}
         <Link
           to={`${menuBase}?reorder=${encodeURIComponent(order.id)}`}
           className="order-again-link"
@@ -186,7 +337,11 @@ function OrderCard({
 
 export const path = '/b/:slug/orders'
 
-export default function GuestOrdersPage() {
+export default function GuestOrdersPage({
+  redirect = defaultRedirect,
+}: {
+  redirect?: (url: string) => void
+} = {}) {
   const { slug = '', qrToken } = useParams()
   const tableToken = qrToken || undefined
   const tableMode = Boolean(tableToken)
@@ -423,6 +578,8 @@ export default function GuestOrdersPage() {
               slug={state.barSlug}
               tableToken={tableToken}
               paymentsEnabled={state.paymentsEnabled}
+              redirect={redirect}
+              onRefresh={() => setLoadAttempt((n) => n + 1)}
             />
           ))}
         </ul>
