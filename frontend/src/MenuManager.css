@@ -252,6 +252,15 @@
   font-weight: 600;
 }
 
+.menu-item .item-kind {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #efe4d2;
+  color: #5b4a38;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .menu-item .status {
   padding: 0.1rem 0.5rem;
   border-radius: 999px;

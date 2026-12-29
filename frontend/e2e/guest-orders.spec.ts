@@ -302,9 +302,9 @@ test('guest recovers from an orders load error with Retry', async ({ page }) => 
 test('unknown bar shows not found on the orders page', async ({ page }) => {
   await page.goto('/b/does-not-exist/orders')
 
-  await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Restaurant not found' })).toBeVisible()
   await expect(page.locator('main p')).toHaveText(
-    "We couldn't find a bar at this link. Check the link for typos, or use Back to Opentap.",
+    "We couldn't find a restaurant at this link. Check the link for typos, or use Back to Opentap.",
   )
   const backLink = page.getByRole('link', { name: 'Back to Opentap' })
   await expect(backLink).toBeVisible()

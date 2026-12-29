@@ -4,6 +4,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { usePageTitle } from '../usePageTitle'
 import PayLink from '../PayLink'
 import FeedbackForm from '../FeedbackForm'
+import { itemKind, itemKindLabel } from '../menuItemKind'
+import type { ItemKind } from '../menuItemKind'
 import StaffSignInRequired from '../StaffSignInRequired'
 import {
   formatMoney,
@@ -92,6 +94,7 @@ type MenuDrink = {
   price_cents: number
   is_available: boolean
   sort_order: number
+  kind?: ItemKind | null
 }
 
 type BarMenu = {
@@ -394,7 +397,7 @@ function WalkUpOrderForm({
     <section id="walkup-panel" className="walkup-form" aria-labelledby="walkup-heading">
       <h2 id="walkup-heading">New walk-up order</h2>
       <form onSubmit={(event) => void handleSubmit(event)}>
-        {sections.length === 0 && <p className="walkup-status">No drinks available</p>}
+        {sections.length === 0 && <p className="walkup-status">No menu items available</p>}
         {sections.map((section) => (
           <fieldset key={section.id ?? 'other'} className="walkup-group">
             <legend>{section.name}</legend>
@@ -407,6 +410,7 @@ function WalkUpOrderForm({
                   <li key={drink.id} className="walkup-drink">
                     <div className="walkup-drink-row">
                       <span className="walkup-drink-name">{drink.name}</span>
+                      <span className="walkup-drink-kind">{itemKindLabel(itemKind(drink))}</span>
                       <span className="walkup-drink-price">
                         {formatMoney(drink.price_cents, effectiveCurrency, {
                           mode: effectiveMode,

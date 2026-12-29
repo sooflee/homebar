@@ -97,7 +97,7 @@ test('table menu shows a polite empty state when there are no drinks', async ({ 
   await page.goto('/t/demo-table-token')
   await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
   await expect(page.getByText('Table 4')).toBeVisible()
-  await expect(page.getByText('No drinks on the menu yet — check back soon.')).toBeVisible()
+  await expect(page.getByText('No menu items yet — check back soon.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cart', exact: true })).toHaveCount(0)
   await screenshot(page, 'table-menu-empty.png')
 })

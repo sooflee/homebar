@@ -31,8 +31,8 @@ test('landing, guest menu, orders, and not-found pages have descriptive titles',
   await screenshot(page, 'page-title-guest-menu.png')
 
   await page.goto('/b/does-not-exist')
-  await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
-  await expect(page).toHaveTitle('Bar not found — Opentap')
+  await expect(page.getByRole('heading', { name: 'Restaurant not found' })).toBeVisible()
+  await expect(page).toHaveTitle('Restaurant not found — Opentap')
   await screenshot(page, 'page-title-bar-not-found.png')
 
   await page.addInitScript(() => {
@@ -74,8 +74,8 @@ test('admin pages have descriptive titles', async ({ context, page }) => {
   await screenshot(page, 'page-title-admin-login.png')
 
   await page.goto('/signup')
-  await expect(page.getByRole('heading', { name: 'Create your bar' })).toBeVisible()
-  await expect(page).toHaveTitle('Create your bar — Opentap')
+  await expect(page.getByRole('heading', { name: 'Create your restaurant' })).toBeVisible()
+  await expect(page).toHaveTitle('Create your restaurant — Opentap')
   await screenshot(page, 'page-title-admin-signup.png')
 
   await signInAsDemoAdmin(context)
@@ -85,8 +85,8 @@ test('admin pages have descriptive titles', async ({ context, page }) => {
   await screenshot(page, 'page-title-admin-dashboard.png')
 
   await page.goto('/admin/settings')
-  await expect(page.getByRole('heading', { name: 'Bar settings' })).toBeVisible()
-  await expect(page).toHaveTitle('Bar settings — Opentap')
+  await expect(page.getByRole('heading', { name: 'Restaurant settings' })).toBeVisible()
+  await expect(page).toHaveTitle('Restaurant settings — Opentap')
   await screenshot(page, 'page-title-admin-settings.png')
 
   await page.goto('/admin/orders')

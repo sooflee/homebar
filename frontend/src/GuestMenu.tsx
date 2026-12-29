@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import FeedbackForm from './FeedbackForm'
 import { trackFunnelEvent } from './funnelAnalytics'
 import { getGuestToken } from './guestToken'
+import { itemKind, itemKindLabel } from './menuItemKind'
+import type { ItemKind } from './menuItemKind'
 import { formatMoney, normalizeMoneyMode, paymentStatusLabel } from './money'
 import type { MoneyMode } from './money'
 import { statusLabel } from './orderStatus'
@@ -34,6 +36,7 @@ type Drink = {
   image_url: string | null
   is_available: boolean
   sort_order: number
+  kind?: ItemKind | null
 }
 
 type Menu = {
@@ -87,6 +90,7 @@ type ReorderOrder = {
 }
 
 type Section = { id: string | null; name: string; drinks: Drink[] }
+type KindGroup = { kind: ItemKind; label: string; sections: Section[] }
 
 function parseReorderOrder(data: unknown): ReorderOrder | null {
   if (typeof data !== 'object' || data === null) return null
@@ -193,23 +197,31 @@ function buildReorderCart(
   return { cart, skipped }
 }
 
-function groupDrinks(menu: Menu): Section[] {
+function groupDrinks(menu: Menu): KindGroup[] {
   const knownCategoryIds = new Set(menu.categories.map((category) => category.id))
-  const sections: Section[] = menu.categories
-    .map((category) => ({
-      id: category.id,
-      name: category.name,
-      drinks: menu.drinks.filter((drink) => drink.category_id === category.id),
-    }))
-    .filter((section) => section.drinks.length > 0)
+  const groups: KindGroup[] = []
+  for (const kind of ['food', 'drink'] as const) {
+    const items = menu.drinks.filter((drink) => itemKind(drink) === kind)
+    if (items.length === 0) continue
+    const sections: Section[] = menu.categories
+      .map((category) => ({
+        id: category.id,
+        name: category.name,
+        drinks: items.filter((drink) => drink.category_id === category.id),
+      }))
+      .filter((section) => section.drinks.length > 0)
 
-  const otherDrinks = menu.drinks.filter(
-    (drink) => drink.category_id === null || !knownCategoryIds.has(drink.category_id),
-  )
-  if (otherDrinks.length > 0) {
-    sections.push({ id: null, name: 'Other', drinks: otherDrinks })
+    const otherDrinks = items.filter(
+      (drink) => drink.category_id === null || !knownCategoryIds.has(drink.category_id),
+    )
+    if (otherDrinks.length > 0) {
+      sections.push({ id: null, name: 'Other', drinks: otherDrinks })
+    }
+    if (sections.length > 0) {
+      groups.push({ kind, label: itemKindLabel(kind, true), sections })
+    }
   }
-  return sections
+  return groups
 }
 
 function GuestMenu({ slug, tableToken }: { slug?: string; tableToken?: string }) {
@@ -223,7 +235,7 @@ function GuestMenu({ slug, tableToken }: { slug?: string; tableToken?: string })
     state.status === 'loading'
       ? 'Loading menu'
       : state.status === 'not-found'
-        ? 'Bar not found'
+        ? 'Restaurant not found'
         : state.status === 'table-unavailable'
           ? 'Table unavailable'
           : state.status === 'error'
@@ -389,9 +401,9 @@ function GuestMenu({ slug, tableToken }: { slug?: string; tableToken?: string })
   if (state.status === 'not-found') {
     return (
       <main className="menu-error">
-        <h1>Bar not found</h1>
+        <h1>Restaurant not found</h1>
         <p>
-          We couldn&apos;t find a bar at this link. Check the link for typos, or use{' '}
+          We couldn&apos;t find a restaurant at this link. Check the link for typos, or use{' '}
           <Link to="/">Back to Opentap</Link>.
         </p>
       </main>
@@ -427,7 +439,7 @@ function GuestMenu({ slug, tableToken }: { slug?: string; tableToken?: string })
     ? `/api/bars/_tables/${encodeURIComponent(tableToken ?? '')}/orders`
     : `/api/bars/${encodeURIComponent(menuSlug)}/orders`
   const moneyMode = normalizeMoneyMode(menu.bar.price_exponent_mode)
-  const sections = groupDrinks(menu)
+  const kindGroups = groupDrinks(menu)
   const drinksById = new Map(menu.drinks.map((drink) => [drink.id, drink]))
   const cartLines = Object.entries(cart)
     .map(([drinkId, line]) => {
@@ -689,51 +701,64 @@ function GuestMenu({ slug, tableToken }: { slug?: string; tableToken?: string })
         </section>
       )}
 
-      {sections.length === 0 ? (
-        <p className="menu-empty">No drinks on the menu yet — check back soon.</p>
+      {kindGroups.length === 0 ? (
+        <p className="menu-empty">No menu items yet — check back soon.</p>
       ) : (
         <div className="menu-sections">
-          {sections.map((section) => (
-            <section key={section.id ?? 'other'} className="menu-section">
-              <h2 className="menu-category">{section.name}</h2>
-              <ul className="menu-drinks">
-                {section.drinks.map((drink) => (
-                  <li
-                    key={drink.id}
-                    className={drink.is_available ? 'drink' : 'drink drink--soldout'}
-                  >
-                    {drink.image_url && (
-                      <img className="drink-thumb" src={drink.image_url} alt="" />
-                    )}
-                    <div className="drink-info">
-                      <div className="drink-heading">
-                        <span className="drink-name">{drink.name}</span>
-                        {!drink.is_available && (
-                          <span className="drink-soldout">Sold out</span>
-                        )}
-                      </div>
-                      {drink.description && (
-                        <p className="drink-description">{drink.description}</p>
-                      )}
-                    </div>
-                    <span className="drink-price">
-                      {formatMoney(drink.price_cents, menu.bar.currency, {
-                        mode: moneyMode,
-                      })}
-                    </span>
-                    {drink.is_available && (
-                      <button
-                        type="button"
-                        className="drink-add"
-                        aria-label={`Add ${drink.name}`}
-                        onClick={() => addDrink(drink.id)}
-                      >
-                        Add
-                      </button>
-                    )}
-                  </li>
+          {kindGroups.map((group) => (
+            <section
+              key={group.kind}
+              className={`menu-kind menu-kind-${group.kind}`}
+              aria-labelledby={`menu-kind-${group.kind}`}
+            >
+              <h2 id={`menu-kind-${group.kind}`} className="menu-kind-heading">
+                {group.label}
+              </h2>
+              <div className="menu-kind-grid">
+                {group.sections.map((section) => (
+                  <section key={section.id ?? 'other'} className="menu-section">
+                    <h3 className="menu-category">{section.name}</h3>
+                    <ul className="menu-drinks">
+                      {section.drinks.map((drink) => (
+                        <li
+                          key={drink.id}
+                          className={drink.is_available ? 'drink' : 'drink drink--soldout'}
+                        >
+                          {drink.image_url && (
+                            <img className="drink-thumb" src={drink.image_url} alt="" />
+                          )}
+                          <div className="drink-info">
+                            <div className="drink-heading">
+                              <span className="drink-name">{drink.name}</span>
+                              {!drink.is_available && (
+                                <span className="drink-soldout">Sold out</span>
+                              )}
+                            </div>
+                            {drink.description && (
+                              <p className="drink-description">{drink.description}</p>
+                            )}
+                          </div>
+                          <span className="drink-price">
+                            {formatMoney(drink.price_cents, menu.bar.currency, {
+                              mode: moneyMode,
+                            })}
+                          </span>
+                          {drink.is_available && (
+                            <button
+                              type="button"
+                              className="drink-add"
+                              aria-label={`Add ${drink.name}`}
+                              onClick={() => addDrink(drink.id)}
+                            >
+                              Add
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 ))}
-              </ul>
+              </div>
             </section>
           ))}
         </div>
@@ -853,7 +878,7 @@ function GuestMenu({ slug, tableToken }: { slug?: string; tableToken?: string })
         </div>
       )}
 
-      {sections.length > 0 && (
+      {kindGroups.length > 0 && (
         <div className="cart-bar">
           <button
             ref={cartButtonRef}

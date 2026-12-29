@@ -57,7 +57,7 @@ test('seeded demo bar menu loads from production D1', async ({ page }) => {
 
 test('unknown bar slug shows the not-found state, not a crash', async ({ page }) => {
   await page.goto('/b/does-not-exist')
-  await expect(page.getByRole('heading', { name: 'Bar not found' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Restaurant not found' })).toBeVisible()
 })
 
 test('unknown route falls back to the SPA 404 page', async ({ page }) => {

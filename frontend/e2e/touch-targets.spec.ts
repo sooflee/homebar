@@ -168,7 +168,7 @@ test('touch targets: menu manager Available checkbox is at least 44x44 and keybo
     await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
     const drinksSection = page
       .locator('section')
-      .filter({ has: page.getByRole('heading', { name: 'Drinks' }) })
+      .filter({ has: page.getByRole('heading', { name: 'Menu items' }) })
     const checkbox = drinksSection.getByRole('checkbox', { name: 'Available' })
     await expect(checkbox).toBeChecked()
     await expectMinTarget(
