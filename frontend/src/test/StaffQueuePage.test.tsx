@@ -145,6 +145,12 @@ function renderPage() {
   )
 }
 
+async function expectStatusText(text: string) {
+  await waitFor(() => {
+    expect(screen.getByRole('status').textContent).toBe(text)
+  })
+}
+
 function expectSignedOutGuard() {
   expect(screen.getByRole('alert').textContent).toBe('Sign in as staff or admin to continue.')
   expect(screen.getByRole('link', { name: 'Staff sign in' }).getAttribute('href')).toBe('/staff')
@@ -1313,7 +1319,7 @@ describe('StaffQueuePage walk-up order form', () => {
     await waitFor(() => {
       expect(screen.queryByRole('heading', { level: 2, name: 'New walk-up order' })).toBeNull()
     })
-    expect((await screen.findByRole('status')).textContent).toBe('Order added for Walk-up Guest')
+    await expectStatusText('Order added for Walk-up Guest')
 
     const cards = document.querySelectorAll<HTMLLIElement>('.queue-list .queue-card')
     expect(Array.from(cards).map((card) => card.querySelector('h2')?.textContent)).toEqual([
@@ -1335,7 +1341,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
     expect(newCard.classList.contains('queue-card-new')).toBe(false)
     expect(newCard.getAttribute('data-new')).toBeNull()
   })
@@ -1361,7 +1367,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
 
-    expect((await screen.findByRole('status')).textContent).toBe('Order added for Guest')
+    await expectStatusText('Order added for Guest')
     const card = (await screen.findByText('Guest')).closest('li')
     expect(card?.querySelector('h2')?.textContent).toBe('Guest')
   })
@@ -1391,7 +1397,7 @@ describe('StaffQueuePage walk-up order form', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
 
-    expect((await screen.findByRole('status')).textContent).toBe('Order added')
+    await expectStatusText('Order added')
     expect(calls.some((call) => call.method === 'POST')).toBe(true)
     await waitFor(() => {
       expect(screen.queryByRole('heading', { level: 2, name: 'New walk-up order' })).toBeNull()
@@ -1431,14 +1437,14 @@ describe('StaffQueuePage walk-up order form', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
 
-    expect((await screen.findByRole('status')).textContent).toBe('Order added for Walk-up Guest')
+    await expectStatusText('Order added for Walk-up Guest')
     fireEvent.click(await screen.findByRole('button', { name: 'Accept order for Walk-up Guest' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Start preparing order for Walk-up Guest' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Mark ready order for Walk-up Guest' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Mark served order for Walk-up Guest' }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.getByRole('status').textContent).toBe('')
     })
     expect(screen.queryByText('Walk-up Guest')).toBeNull()
   })
@@ -1475,12 +1481,12 @@ describe('StaffQueuePage walk-up order form', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
 
-    expect((await screen.findByRole('status')).textContent).toBe('Order added for Walk-up Guest')
+    await expectStatusText('Order added for Walk-up Guest')
     vi.stubGlobal('confirm', vi.fn(() => true))
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel order for Walk-up Guest' }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.getByRole('status').textContent).toBe('')
     })
     expect(screen.queryByText('Walk-up Guest')).toBeNull()
   })
@@ -1521,12 +1527,12 @@ describe('StaffQueuePage walk-up order form', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
 
-    expect((await screen.findByRole('status')).textContent).toBe('Order added')
+    await expectStatusText('Order added')
     vi.stubGlobal('confirm', vi.fn(() => true))
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel order for Existing Guest' }))
 
     await waitFor(() => {
-      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.getByRole('status').textContent).toBe('')
     })
     expect(screen.queryByText('Existing Guest')).toBeNull()
   })
@@ -1571,7 +1577,7 @@ describe('StaffQueuePage walk-up order form', () => {
       await vi.advanceTimersByTimeAsync(3000)
     })
 
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
     expect(screen.queryByText('Walk-up Guest')).toBeNull()
     expect(document.querySelector('.queue-card-new')).toBeNull()
     expect(document.querySelector('[data-new="true"]')).toBeNull()
@@ -1610,7 +1616,7 @@ describe('StaffQueuePage walk-up order form', () => {
       await vi.advanceTimersByTimeAsync(3000)
     })
 
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
   })
 
   it('keeps the walk-up confirmation banner when a poll still contains the created order', async () => {
@@ -1698,7 +1704,8 @@ describe('StaffQueuePage walk-up order form', () => {
     })
 
     expect(screen.getByRole('status').textContent).toBe('Order added for Walk-up Guest')
-    expect(screen.queryByRole('heading', { name: 'Walk-up Guest' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Walk-up Guest' })).toBeTruthy()
+    expect(document.querySelector('.queue-card-new')).toBeTruthy()
   })
 
   it('does not re-reveal the new order on polling refreshes', async () => {
@@ -1782,7 +1789,7 @@ describe('StaffQueuePage walk-up order form', () => {
       'Retry Guest',
     )
     expect((screen.getByLabelText('Quantity for Negroni') as HTMLInputElement).value).toBe('1')
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
     expect(scrolled).toHaveLength(0)
     expect(document.activeElement).toBe(nameInput)
   })
@@ -2200,10 +2207,7 @@ describe('StaffQueuePage table view and session close', () => {
     expect(confirm).toHaveBeenCalledWith(
       'Close table 4 session? Guests will start a new visit.',
     )
-    expect(await screen.findByRole('status')).toHaveProperty(
-      'textContent',
-      'Table 4 session closed — next visit starts fresh',
-    )
+    await expectStatusText('Table 4 session closed — next visit starts fresh')
     expect(
       calls.some(
         (call) =>
@@ -2233,7 +2237,7 @@ describe('StaffQueuePage table view and session close', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Close table 4 session' }))
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(calls.some((call) => call.method === 'POST')).toBe(false)
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
   })
 
   it('shows the active-order guard detail when closing is rejected', async () => {
@@ -2265,7 +2269,7 @@ describe('StaffQueuePage table view and session close', () => {
       'textContent',
       'Table has active orders',
     )
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
     expect(screen.getByText('Active Table Guest')).toBeTruthy()
   })
 
@@ -2370,6 +2374,54 @@ describe('StaffQueuePage table view and session close', () => {
     expect(tableGets).toBeGreaterThanOrEqual(2)
   })
 
+  it('clears an order 409 error when a newer poll supersedes the recovery refresh', async () => {
+    vi.useFakeTimers()
+    try {
+      const order = createOrder({ id: 'order-1', guest_name: 'Alex' })
+      let gets = 0
+      let releaseRecovery!: (response: ReturnType<typeof jsonResponse>) => void
+      const recovery = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+        releaseRecovery = resolve
+      })
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          gets += 1
+          if (gets === 1) return jsonResponse({ orders: [order] })
+          if (gets === 2) return recovery
+          return jsonResponse({ orders: [{ ...order, status: 'accepted' }] })
+        }
+        if (url === '/api/staff/orders/order-1' && method === 'PATCH') {
+          return jsonResponse({ detail: 'Order changed' }, 409)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Accept order for Alex' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('alert').textContent).toBe('Order changed — refreshing')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(gets).toBe(3)
+
+      await act(async () => {
+        releaseRecovery(jsonResponse({ orders: [order] }))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('clears the active-order guard error once polling shows the table empty', async () => {
     vi.useFakeTimers()
     try {
@@ -2416,6 +2468,1193 @@ describe('StaffQueuePage table view and session close', () => {
       expect(document.querySelector('.table-session-meta')?.textContent).toContain(
         'No active orders',
       )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('StaffQueuePage new-order alert', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('alerts for newly polled orders only, shows a title indicator, and clears on dismiss', async () => {
+    vi.useFakeTimers()
+    try {
+      const existing = createOrder({
+        id: 'order-existing',
+        guest_name: 'Existing Guest',
+        created_at: '2026-12-21T09:00:00Z',
+      })
+      const fresh = createOrder({
+        id: 'order-fresh',
+        guest_name: 'Fresh Guest',
+        created_at: '2026-12-21T10:00:00Z',
+      })
+      let gets = 0
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          gets += 1
+          return jsonResponse({ orders: gets === 1 ? [existing] : [existing, fresh] })
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByText('Existing Guest')).toBeTruthy()
+      const liveRegion = screen.getByRole('status')
+      expect(liveRegion.textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(gets).toBe(2)
+      expect(screen.getByRole('status')).toBe(liveRegion)
+      expect(liveRegion.textContent).toContain('New order received: Fresh Guest')
+      expect(within(liveRegion).queryByRole('button')).toBeNull()
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+      expect(screen.getByText('Fresh Guest')).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss new order alert' }))
+      expect(screen.getByRole('status')).toBe(liveRegion)
+      expect(liveRegion.textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(gets).toBe(3)
+      expect(screen.getByRole('status').textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not alert for orders present on the initial queue load', async () => {
+    const order = createOrder({ id: 'order-initial', guest_name: 'Initial Guest' })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [order] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    expect(await screen.findByText('Initial Guest')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('')
+    await waitFor(() => expect(document.title).toBe('Order queue — Opentap'))
+  })
+
+  it('alerts for a concurrent guest order when a walk-up order is created', async () => {
+    const local = createOrder({ id: 'order-local', guest_name: 'Walk-up Guest' })
+    const concurrent = createOrder({
+      id: 'order-concurrent',
+      guest_name: 'Concurrent Guest',
+    })
+    let posted = false
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: posted ? [local, concurrent] : [] })
+      }
+      if (url === '/api/staff/orders' && method === 'POST') {
+        posted = true
+        return jsonResponse(local, 201)
+      }
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+    fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+      target: { value: 'Walk-up Guest' },
+    })
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe(
+        'Order added for Walk-up Guest New order received: Concurrent Guest',
+      )
+    })
+    expect(document.title).toBe('1 new order — Order queue — Opentap')
+  })
+
+  it('clears a new-order alert when the new order is acted on', async () => {
+    vi.useFakeTimers()
+    try {
+      const fresh = createOrder({ id: 'order-fresh', guest_name: 'Fresh Guest' })
+      let current = fresh
+      let gets = 0
+      installFetch((url, method, body) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          gets += 1
+          return jsonResponse({ orders: gets === 1 ? [] : [current] })
+        }
+        if (url === `/api/staff/orders/${fresh.id}` && method === 'PATCH') {
+          const target = (JSON.parse(body ?? '{}') as { status: string }).status
+          current = { ...current, status: target }
+          return jsonResponse(current)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.queryByText('Fresh Guest')).toBeNull()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Fresh Guest',
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Accept order for Fresh Guest' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears a new-order alert when another device acts on the order', async () => {
+    vi.useFakeTimers()
+    try {
+      const fresh = createOrder({ id: 'order-fresh', guest_name: 'Fresh Guest' })
+      let gets = 0
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          gets += 1
+          if (gets === 1) return jsonResponse({ orders: [] })
+          if (gets === 2) return jsonResponse({ orders: [fresh] })
+          return jsonResponse({ orders: [{ ...fresh, status: 'accepted' }] })
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Fresh Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(gets).toBe(3)
+      expect(screen.getByRole('status').textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+      expect(screen.getByText('Fresh Guest')).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not alert for an unreadable walk-up response but still alerts concurrent orders', async () => {
+    const local = createOrder({
+      id: 'order-local',
+      guest_name: 'Walk-up Guest',
+      total_cents: 1100,
+      items: [
+        {
+          id: 'item-margarita',
+          drink_id: 'drink-margarita',
+          drink_name: 'Margarita',
+          unit_price_cents: 1100,
+          quantity: 1,
+          note: '',
+        },
+      ],
+    })
+    const concurrent = createOrder({
+      id: 'order-concurrent',
+      guest_name: 'Concurrent Guest',
+    })
+    let posted = false
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: posted ? [local, concurrent] : [] })
+      }
+      if (url === '/api/staff/orders' && method === 'POST') {
+        posted = true
+        return {
+          ok: true,
+          status: 201,
+          json: async () => {
+            throw new Error('Unreadable body')
+          },
+        }
+      }
+      if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'New walk-up order' }))
+    await screen.findByText('Margarita')
+    fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+      target: { value: 'Walk-up Guest' },
+    })
+    fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+      target: { value: '1' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toBe(
+        'Order added New order received: Concurrent Guest',
+      )
+    })
+    expect(document.title).toBe('1 new order — Order queue — Opentap')
+  })
+
+  it('does not alert when a poll sees an in-flight walk-up order before the POST resolves', async () => {
+    vi.useFakeTimers()
+    try {
+      const local = createOrder({
+        id: 'order-local',
+        guest_name: 'Walk-up Guest',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      let posted = false
+      let releasePost!: (response: ReturnType<typeof jsonResponse>) => void
+      const pendingPost = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+        releasePost = resolve
+      })
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          return jsonResponse({ orders: posted ? [local] : [] })
+        }
+        if (url === '/api/staff/orders' && method === 'POST') {
+          posted = true
+          return pendingPost
+        }
+        if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByText('Margarita')).toBeTruthy()
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'Walk-up Guest' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(
+        (screen.getByRole('button', { name: 'New walk-up order' }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(true)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByText('Walk-up Guest')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+
+      await act(async () => {
+        releasePost(jsonResponse(local, 201))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe(
+        'Order added for Walk-up Guest',
+      )
+      expect(document.title).toBe('Order queue — Opentap')
+      expect(
+        (screen.getByRole('button', { name: 'New walk-up order' }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not leave a stale draft after an unreadable walk-up response poll race', async () => {
+    vi.useFakeTimers()
+    try {
+      const local = createOrder({
+        id: 'order-local',
+        guest_name: 'Walk-up Guest',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      const later = { ...local, id: 'order-later' }
+      let posted = false
+      let includeLater = false
+      let releasePost!: (response: ReturnType<typeof jsonResponse>) => void
+      const pendingPost = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+        releasePost = resolve
+      })
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          if (!posted) return jsonResponse({ orders: [] })
+          return jsonResponse({ orders: includeLater ? [local, later] : [local] })
+        }
+        if (url === '/api/staff/orders' && method === 'POST') {
+          posted = true
+          return pendingPost
+        }
+        if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'Walk-up Guest' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+
+      await act(async () => {
+        releasePost({
+          ok: true,
+          status: 201,
+          json: async () => {
+            throw new Error('Unreadable body')
+          },
+        })
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe('Order added')
+      expect(document.title).toBe('Order queue — Opentap')
+
+      includeLater = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Walk-up Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reconciles an identical concurrent order by the returned walk-up id', async () => {
+    vi.useFakeTimers()
+    try {
+      const local = createOrder({
+        id: 'order-local',
+        guest_name: 'Walk-up Guest',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      const concurrent = { ...local, id: 'order-concurrent' }
+      let posted = false
+      let releasePost!: (response: ReturnType<typeof jsonResponse>) => void
+      const pendingPost = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+        releasePost = resolve
+      })
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          return jsonResponse({ orders: posted ? [concurrent, local] : [] })
+        }
+        if (url === '/api/staff/orders' && method === 'POST') {
+          posted = true
+          return pendingPost
+        }
+        if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'Walk-up Guest' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+
+      await act(async () => {
+        releasePost(jsonResponse(local, 201))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Walk-up Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('releases a content-matched order as new when the walk-up POST fails', async () => {
+    vi.useFakeTimers()
+    try {
+      const concurrent = createOrder({
+        id: 'order-concurrent',
+        guest_name: 'Walk-up Guest',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      let posted = false
+      let releasePost!: (response: ReturnType<typeof jsonResponse>) => void
+      const pendingPost = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+        releasePost = resolve
+      })
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          return jsonResponse({ orders: posted ? [concurrent] : [] })
+        }
+        if (url === '/api/staff/orders' && method === 'POST') {
+          posted = true
+          return pendingPost
+        }
+        if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'Walk-up Guest' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toBe('')
+
+      await act(async () => {
+        releasePost(jsonResponse({ detail: 'Could not create order' }, 500))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Walk-up Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('alerts for multiple simultaneous new orders and counts the remaining alert', async () => {
+    vi.useFakeTimers()
+    try {
+      const first = createOrder({
+        id: 'order-first',
+        guest_name: 'First Guest',
+        created_at: '2026-12-21T10:00:00Z',
+      })
+      const second = createOrder({
+        id: 'order-second',
+        guest_name: 'Second Guest',
+        created_at: '2026-12-21T10:01:00Z',
+      })
+      let fetched = 0
+      let current = [first, second]
+      installFetch((url, method, body) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          fetched += 1
+          return jsonResponse({ orders: fetched === 1 ? [] : current })
+        }
+        if (url === '/api/staff/orders/order-first' && method === 'PATCH') {
+          const target = (JSON.parse(body ?? '{}') as { status: string }).status
+          current = [{ ...first, status: target }, second]
+          return jsonResponse(current[0])
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toBe(
+        '2 new orders received: First Guest, Second Guest',
+      )
+      expect(document.title).toBe('2 new orders — Order queue — Opentap')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Accept order for First Guest' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe(
+        'New order received: Second Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('expires an unreadable walk-up draft when the local order is already accepted', async () => {
+    vi.useFakeTimers()
+    try {
+      const local = createOrder({
+        id: 'order-local',
+        guest_name: 'Walk-up Guest',
+        status: 'accepted',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      const later = { ...local, id: 'order-later', status: 'pending' }
+      let posted = false
+      let includeLater = false
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          if (!posted) return jsonResponse({ orders: [] })
+          return jsonResponse({ orders: includeLater ? [local, later] : [local] })
+        }
+        if (url === '/api/staff/orders' && method === 'POST') {
+          posted = true
+          return {
+            ok: true,
+            status: 201,
+            json: async () => {
+              throw new Error('Unreadable body')
+            },
+          }
+        }
+        if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'Walk-up Guest' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe('Order added')
+      expect(document.title).toBe('Order queue — Opentap')
+
+      includeLater = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Walk-up Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('suppresses a local walk-up created before an identical concurrent order on unreadable POST', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-21T10:00:00.750Z'))
+      const local = createOrder({
+        id: 'order-local',
+        guest_name: 'Walk-up Guest',
+        created_at: '2026-12-21T10:00:00Z',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      const concurrent = {
+        ...local,
+        id: 'order-concurrent',
+        created_at: '2026-12-21T10:00:01Z',
+      }
+      let posted = false
+      let current = [local, concurrent]
+      let releasePost!: (response: ReturnType<typeof jsonResponse>) => void
+      const pendingPost = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+        releasePost = resolve
+      })
+      installFetch((url, method, body) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          return jsonResponse({ orders: posted ? current : [] })
+        }
+        if (url === '/api/staff/orders' && method === 'POST') {
+          posted = true
+          return pendingPost
+        }
+        if (url === '/api/staff/orders/order-concurrent' && method === 'PATCH') {
+          const target = (JSON.parse(body ?? '{}') as { status: string }).status
+          const updated = { ...concurrent, status: target }
+          current = [local, updated]
+          return jsonResponse(updated)
+        }
+        if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      const { container } = renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'Walk-up Guest' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toBe('')
+
+      await act(async () => {
+        releasePost({
+          ok: true,
+          status: 201,
+          json: async () => {
+            throw new Error('Unreadable body')
+          },
+        })
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Walk-up Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+
+      const concurrentCard = Array.from(
+        container.querySelectorAll('.queue-card'),
+      ).find(
+        (card) =>
+          card.querySelector('time')?.getAttribute('dateTime') ===
+          concurrent.created_at,
+      ) as HTMLElement | undefined
+      expect(concurrentCard).toBeTruthy()
+      fireEvent.click(
+        within(concurrentCard as HTMLElement).getByRole('button', {
+          name: /^Accept order for/,
+        }),
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).not.toContain('New order')
+      expect(document.title).toBe('Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not resurrect a dismissed alert when an in-flight refresh resolves with the order', async () => {
+    vi.useFakeTimers()
+    try {
+      const fresh = createOrder({ id: 'order-fresh', guest_name: 'Fresh Guest' })
+      let gets = 0
+      let releaseStale!: (response: ReturnType<typeof jsonResponse>) => void
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          gets += 1
+          if (gets === 1) return jsonResponse({ orders: [] })
+          if (gets === 2) return jsonResponse({ orders: [fresh] })
+          if (gets === 3) {
+            return new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+              releaseStale = resolve
+            })
+          }
+          return jsonResponse({ orders: [fresh] })
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Fresh Guest',
+      )
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(gets).toBe(3)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss new order alert' }))
+      expect(screen.getByRole('status').textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+
+      await act(async () => {
+        releaseStale(jsonResponse({ orders: [fresh] }))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe('')
+      expect(document.title).toBe('Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('applies an overlapping refresh response when latency exceeds the poll interval', async () => {
+    vi.useFakeTimers()
+    try {
+      const fresh = createOrder({ id: 'order-fresh', guest_name: 'Fresh Guest' })
+      let gets = 0
+      let releaseFirst!: (response: ReturnType<typeof jsonResponse>) => void
+      let releaseSecond!: (response: ReturnType<typeof jsonResponse>) => void
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          gets += 1
+          if (gets === 1) return jsonResponse({ orders: [] })
+          if (gets === 2) {
+            return new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+              releaseFirst = resolve
+            })
+          }
+          if (gets === 3) {
+            return new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
+              releaseSecond = resolve
+            })
+          }
+          return jsonResponse({ orders: [fresh] })
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(gets).toBe(2)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(gets).toBe(3)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+        releaseFirst(jsonResponse({ orders: [fresh] }))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByText('Fresh Guest')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Fresh Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+
+      await act(async () => {
+        releaseSecond(jsonResponse({ orders: [fresh] }))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByText('Fresh Guest')).toBeTruthy()
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('retains an unreadable walk-up match when the post-create refresh omits the order', async () => {
+    vi.useFakeTimers()
+    try {
+      const local = createOrder({
+        id: 'order-local',
+        guest_name: 'Walk-up Guest',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      const genuine = { ...local, id: 'order-genuine' }
+      let posted = false
+      let postGets = 0
+      let includeGenuine = false
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          if (!posted) return jsonResponse({ orders: [] })
+          postGets += 1
+          if (postGets === 1) return jsonResponse({ orders: [] })
+          return jsonResponse({
+            orders: includeGenuine ? [local, genuine] : [local],
+          })
+        }
+        if (url === '/api/staff/orders' && method === 'POST') {
+          posted = true
+          return {
+            ok: true,
+            status: 201,
+            json: async () => {
+              throw new Error('Unreadable body')
+            },
+          }
+        }
+        if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'Walk-up Guest' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(postGets).toBe(1)
+      expect(screen.getByRole('status').textContent).toBe('Order added')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(postGets).toBe(2)
+      expect(screen.getByText('Walk-up Guest')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).toBe('Order added')
+      expect(document.title).toBe('Order queue — Opentap')
+
+      includeGenuine = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Walk-up Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('preserves an unresolved walk-up draft when another walk-up is submitted', async () => {
+    vi.useFakeTimers()
+    try {
+      const first = createOrder({
+        id: 'order-first',
+        guest_name: 'First Walk-up',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      const second = createOrder({
+        id: 'order-second',
+        guest_name: 'Second Walk-up',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      let postCount = 0
+      let includeOrders = false
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          return jsonResponse({ orders: includeOrders ? [first, second] : [] })
+        }
+        if (url === '/api/staff/orders' && method === 'POST') {
+          postCount += 1
+          if (postCount === 1) {
+            return {
+              ok: true,
+              status: 201,
+              json: async () => {
+                throw new Error('Unreadable body')
+              },
+            }
+          }
+          return jsonResponse(second, 201)
+        }
+        if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'First Walk-up' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe('Order added')
+
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'Second Walk-up' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe(
+        'Order added for Second Walk-up',
+      )
+
+      includeOrders = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByText('First Walk-up')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).not.toContain('New order')
+      expect(document.title).toBe('Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a new-order alert when an older overlapping refresh resolves late', async () => {
+    vi.useFakeTimers()
+    try {
+      const existing = createOrder({ id: 'order-existing', guest_name: 'Existing Guest' })
+      const fresh = createOrder({ id: 'order-fresh', guest_name: 'Fresh Guest' })
+      let gets = 0
+      let releaseStale!: () => void
+      const stale = new Promise<{ orders: unknown[] }>((resolve) => {
+        releaseStale = () => resolve({ orders: [existing] })
+      })
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          gets += 1
+          if (gets === 1) return jsonResponse({ orders: [existing] })
+          if (gets === 2) {
+            return { ok: true, status: 200, json: () => stale } as ReturnType<
+              typeof jsonResponse
+            >
+          }
+          return jsonResponse({ orders: [existing, fresh] })
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(gets).toBe(2)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(gets).toBe(3)
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Fresh Guest',
+      )
+
+      await act(async () => {
+        releaseStale()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toContain(
+        'New order received: Fresh Guest',
+      )
+      expect(document.title).toBe('1 new order — Order queue — Opentap')
+      expect(screen.getByText('Fresh Guest')).toBeTruthy()
     } finally {
       vi.useRealTimers()
     }

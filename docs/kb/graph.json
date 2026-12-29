@@ -2093,6 +2093,13 @@
       "label": "Implement guest pay button and checkout redirect on My orders",
       "status": "open",
       "url": "https://github.com/sooflee/opentap/issues/405"
+    },
+    {
+      "id": "issue:406",
+      "type": "issue",
+      "label": "Staff queue new-order alert",
+      "status": "in_progress",
+      "url": "https://github.com/sooflee/opentap/issues/406"
     }
   ],
   "edges": [
@@ -5053,6 +5060,21 @@
     },
     {
       "from": "issue:405",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-queue",
+      "to": "issue:406",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:406",
+      "to": "goal:staff-operations",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:406",
       "to": "goal:party-ready-ordering",
       "rel": "serves"
     }

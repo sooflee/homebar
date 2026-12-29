@@ -601,3 +601,94 @@ test('staff signs out from the queue and returns to the sign-in page', async ({ 
   const me = await page.request.get('/api/staff/me')
   expect(me.status()).toBe(401)
 })
+
+test('staff gets a new-order alert in the queue', async ({
+  page,
+  playwright,
+}, testInfo) => {
+  const baseURL =
+    (testInfo.project.use.baseURL as string | undefined) ?? 'http://127.0.0.1:4173'
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  const email = `queue-alert-${suffix}@example.com`
+  const slug = `queue-alert-${suffix}`
+  const barName = `Queue Alert Bar ${suffix}`
+  const existingName = `Alert Existing ${suffix}`
+  const newName = `Alert New ${suffix}`
+
+  const adminContext = await playwright.request.newContext({ baseURL })
+  let existingOrderId: string | null = null
+  let newOrderId: string | null = null
+  try {
+    const signup = await adminContext.post('/api/auth/signup', {
+      data: { email, password: 'password123', bar_name: barName, slug },
+    })
+    expect(signup.status()).toBe(201)
+
+    const category = await adminContext.post('/api/staff/menu/categories', {
+      data: { name: 'Cocktails', sort_order: 0 },
+    })
+    expect(category.status()).toBe(201)
+    const categoryId = ((await category.json()) as { category: { id: string } }).category.id
+    const drink = await adminContext.post('/api/staff/menu/drinks', {
+      data: { name: 'Negroni', category_id: categoryId, price_cents: 1200 },
+    })
+    expect(drink.status()).toBe(201)
+    const drinkId = ((await drink.json()) as { drink: { id: string } }).drink.id
+
+    const shiftCode = await adminContext.post('/api/admin/shift-codes', {
+      data: { label: 'Alert staff', role: 'server' },
+    })
+    expect(shiftCode.status()).toBe(201)
+    const code = ((await shiftCode.json()) as { code: string }).code
+
+    const existingOrder = await page.request.post(`/api/bars/${slug}/orders`, {
+      data: {
+        guest_token: `queue-alert-existing-${suffix}`,
+        guest_name: existingName,
+        items: [{ drink_id: drinkId, quantity: 1 }],
+      },
+    })
+    expect(existingOrder.status()).toBe(201)
+    existingOrderId = ((await existingOrder.json()) as { id: string }).id
+
+    const login = await page.request.post('/api/staff/session', { data: { code } })
+    expect(login.status()).toBe(200)
+
+    await page.goto('/staff/queue')
+    await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+    await expect(
+      page.getByRole('listitem').filter({ hasText: existingName }).last(),
+    ).toBeVisible()
+    await expect(page.getByRole('status')).toHaveText('')
+    await expect(page).toHaveTitle('Order queue — Opentap')
+
+    const created = await page.request.post(`/api/bars/${slug}/orders`, {
+      data: {
+        guest_token: `queue-alert-new-${suffix}`,
+        guest_name: newName,
+        items: [{ drink_id: drinkId, quantity: 2, note: 'extra orange' }],
+      },
+    })
+    expect(created.status()).toBe(201)
+    newOrderId = ((await created.json()) as { id: string }).id
+
+    const newCard = page.getByRole('listitem').filter({ hasText: newName }).last()
+    await expect(newCard).toBeVisible({ timeout: 10000 })
+    await expect(page.getByRole('status')).toContainText(newName)
+    await expect(page.getByRole('status')).toContainText(/new order/i)
+    await expect(page).toHaveTitle(/new order.*Order queue/)
+    await screenshot(page, 'staff-new-order-alert.png')
+
+    await page.getByRole('button', { name: 'Dismiss new order alert' }).click()
+    await expect(page.getByRole('status')).toHaveText('')
+    await expect(page).toHaveTitle('Order queue — Opentap')
+  } finally {
+    for (const id of [existingOrderId, newOrderId]) {
+      if (!id) continue
+      await page.request.patch(`/api/staff/orders/${id}`, {
+        data: { status: 'cancelled' },
+      })
+    }
+    await adminContext.dispose()
+  }
+})

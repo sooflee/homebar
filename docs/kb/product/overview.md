@@ -39,7 +39,11 @@ out; bars/restaurants are isolated by slug and staff sessions.
    active queue (for example when another staff device serves or cancels it). Queue cards
    label both per-drink notes (`Note: ...`, indented under the drink) and order-level notes
    (`Note: ...` in a card-level block after the item list) so notes cannot be misattributed
-   to the wrong drink.
+   to the wrong drink. After the initial load, polling that discovers newly arrived orders
+   announces them in the queue's `role="status"` live region (for example
+   `New order received: <name>`), shows a dismissible banner, and prefixes the document title
+   with the unresolved new-order count until dismissed or the order is acted on; initial
+   loads never alert.
 3. Staff advance `pending → accepted → preparing → ready → served` (or `cancelled` before
    served). Cancelling an active order asks the staff member to confirm first, while forward
    actions stay one-tap. Each transition is recorded in `order_events`.

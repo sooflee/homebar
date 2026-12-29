@@ -57,6 +57,20 @@ type OrdersResponse = {
   orders: Order[]
 }
 
+type LocalOrderDraft = {
+  guest_name: string
+  note: string
+  items: { drink_id: string; quantity: number; note: string }[]
+}
+
+type PendingLocalOrder = {
+  draft: LocalOrderDraft
+  submittedAt: number
+  matchedOrderIds: string[]
+  postSettled: boolean
+  postSettledChecksRemaining: number
+}
+
 type StaffTable = {
   id: string
   label: string
@@ -146,6 +160,57 @@ function baseDisplayName(order: Order): string {
   return order.guest_name.trim() || 'Guest'
 }
 
+function orderMatchesDraft(order: Order, draft: LocalOrderDraft): boolean {
+  if (order.guest_name.trim() !== draft.guest_name.trim()) return false
+  if (order.note.trim() !== draft.note.trim()) return false
+  if (order.items.length !== draft.items.length) return false
+  return draft.items.every((item, index) => {
+    const created = order.items[index]
+    return (
+      created !== undefined &&
+      created.drink_id === item.drink_id &&
+      created.quantity === item.quantity &&
+      created.note.trim() === item.note.trim()
+    )
+  })
+}
+
+function selectLocalPendingOrderId(
+  pending: PendingLocalOrder,
+  ordersById: Map<string, Order>,
+): string | null {
+  const candidates = pending.matchedOrderIds
+    .map((id, index) => ({ id, index, order: ordersById.get(id) }))
+    .filter(
+      (candidate): candidate is { id: string; index: number; order: Order } =>
+        candidate.order !== undefined,
+    )
+  if (candidates.length === 0) return null
+  if (candidates.length === 1) return candidates[0].id
+  const createdAt = (order: Order) => {
+    const parsed = Date.parse(order.created_at)
+    return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed
+  }
+  // Server timestamps have second precision; compare at that precision so a local order
+  // created in the same second as submission still counts as at/after submission.
+  const submittedAt = Math.floor(pending.submittedAt / 1000) * 1000
+  const sorted = [...candidates].sort(
+    (a, b) =>
+      createdAt(a.order) - createdAt(b.order) ||
+      a.index - b.index,
+  )
+  // Prefer the earliest matching order created at/after submission; fall back to the
+  // earliest timestamp when client/server clocks differ or timestamps are unparseable.
+  // Ties keep the queue's server order rather than random order IDs.
+  return (
+    sorted.find(
+      (candidate) =>
+        Number.isFinite(createdAt(candidate.order)) &&
+        createdAt(candidate.order) >= submittedAt,
+    ) ?? sorted[0]
+  ).id
+}
+
 function orderAccessibleNames(orders: Order[]): Map<string, OrderAccessibleName> {
   const baseCounts = new Map<string, number>()
   for (const order of orders) {
@@ -227,13 +292,15 @@ function WalkUpOrderForm({
   onCreated,
   onUnauthorized,
   onSubmitStart,
+  onSubmitFailed,
 }: {
   slug: string
   currency: string
   mode: MoneyMode
-  onCreated: (created: Order | null) => Promise<void>
+  onCreated: (created: Order | null, draft: LocalOrderDraft) => Promise<void>
   onUnauthorized: () => void
-  onSubmitStart: () => void
+  onSubmitStart: (draft: LocalOrderDraft) => void
+  onSubmitFailed: (draft: LocalOrderDraft) => void
 }) {
   const [menuState, setMenuState] = useState<MenuState>({ kind: 'loading' })
   const [menuAttempt, setMenuAttempt] = useState(0)
@@ -337,20 +404,22 @@ function WalkUpOrderForm({
     submittingRef.current = true
     setSubmitting(true)
     setSubmitError('')
-    onSubmitStart()
+    const draft: LocalOrderDraft = {
+      guest_name: guestName.trim(),
+      note: orderNote.trim(),
+      items: items.map((item) => ({
+        drink_id: item.drink.id,
+        quantity: item.quantity,
+        note: (itemNotes[item.drink.id] ?? '').trim(),
+      })),
+    }
+    onSubmitStart(draft)
+    let settled = false
     try {
       const res = await fetch('/api/staff/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          guest_name: guestName.trim(),
-          note: orderNote.trim(),
-          items: items.map((item) => ({
-            drink_id: item.drink.id,
-            quantity: item.quantity,
-            note: (itemNotes[item.drink.id] ?? '').trim(),
-          })),
-        }),
+        body: JSON.stringify(draft),
       })
       if (res.status === 401) {
         onUnauthorized()
@@ -366,7 +435,8 @@ function WalkUpOrderForm({
         } catch {
           // Unreadable success body falls back to a generic confirmation.
         }
-        await onCreated(created)
+        settled = true
+        await onCreated(created, draft)
         return
       }
       let detail = ''
@@ -386,6 +456,7 @@ function WalkUpOrderForm({
         setSubmitError('Could not create order')
       }
     } finally {
+      if (!settled) onSubmitFailed(draft)
       submittingRef.current = false
       if (aliveRef.current) {
         setSubmitting(false)
@@ -504,12 +575,25 @@ export default function StaffQueuePage() {
   const navigate = useNavigate()
   const [state, setState] = useState<QueueState>({ kind: 'loading' })
   const [loadAttempt, setLoadAttempt] = useState(0)
+  const [newOrderIds, setNewOrderIds] = useState<string[]>([])
+  const knownOrderIdsRef = useRef<Set<string> | null>(null)
+  const pendingLocalOrdersRef = useRef<PendingLocalOrder[]>([])
+  const refreshSeqRef = useRef(0)
+  const lastAppliedRefreshSeqRef = useRef(0)
+  const newOrderCount =
+    state.kind === 'ready'
+      ? newOrderIds.filter((id) =>
+          state.orders.some((order) => order.id === id && order.status === 'pending'),
+        ).length
+      : 0
   usePageTitle(
     state.kind === 'loading'
       ? 'Checking sign-in'
       : state.kind === 'signed-out'
         ? 'Staff sign in required'
-        : 'Order queue',
+        : newOrderCount > 0
+          ? `${newOrderCount} new order${newOrderCount === 1 ? '' : 's'} — Order queue`
+          : 'Order queue',
   )
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
@@ -519,6 +603,7 @@ export default function StaffQueuePage() {
   const [tableFilter, setTableFilter] = useState('all')
   const [closingTableId, setClosingTableId] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
+  const [walkUpSubmitting, setWalkUpSubmitting] = useState(false)
   const [createdMessage, setCreatedMessage] = useState<string | null>(null)
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null)
   const createdOrderIdRef = useRef<string | null>(null)
@@ -579,39 +664,111 @@ export default function StaffQueuePage() {
       setTables(next)
     }
 
-    async function refresh(options: { reconcileCreated?: boolean } = {}): Promise<boolean> {
-      if (cancelled || pollingStoppedRef.current) return false
+    function refresh(
+      options: { reconcileCreated?: boolean } = {},
+    ): Promise<boolean> {
+      if (cancelled || pollingStoppedRef.current) return Promise.resolve(false)
+      const seq = ++refreshSeqRef.current
       const trackedAtStart =
         options.reconcileCreated === false ? null : createdOrderIdRef.current
-      try {
-        const [res, loadedTables] = await Promise.all([
-          fetch('/api/staff/orders'),
-          fetchStaffTables(),
-        ])
-        if (cancelled || pollingStoppedRef.current) return false
-        if (res.status === 401 || loadedTables === 'unauthorized') {
-          handleUnauthorized()
-          return false
+      const promise = (async () => {
+        try {
+          const [res, loadedTables] = await Promise.all([
+            fetch('/api/staff/orders'),
+            fetchStaffTables(),
+          ])
+          if (cancelled || pollingStoppedRef.current) return false
+          if (seq < lastAppliedRefreshSeqRef.current) return true
+          if (res.status === 401 || loadedTables === 'unauthorized') {
+            handleUnauthorized()
+            return false
+          }
+          if (!res.ok) return false
+          const data = (await res.json()) as OrdersResponse
+          if (cancelled || pollingStoppedRef.current) return false
+          if (seq < lastAppliedRefreshSeqRef.current) return true
+          lastAppliedRefreshSeqRef.current = seq
+          if (Array.isArray(loadedTables)) applyTables(loadedTables)
+          const known = knownOrderIdsRef.current
+          if (known === null) {
+            knownOrderIdsRef.current = new Set(data.orders.map((order) => order.id))
+          } else {
+            const pendingRecords = pendingLocalOrdersRef.current
+            const ordersById = new Map(data.orders.map((order) => [order.id, order]))
+            const fresh: Order[] = []
+            for (const order of data.orders) {
+              if (known.has(order.id) || order.id === createdOrderIdRef.current) continue
+              const matching = pendingRecords.filter((pending) =>
+                orderMatchesDraft(order, pending.draft),
+              )
+              if (matching.length > 0) {
+                const target = matching.reduce((best, candidate) => {
+                  if (candidate.matchedOrderIds.length !== best.matchedOrderIds.length) {
+                    return candidate.matchedOrderIds.length < best.matchedOrderIds.length
+                      ? candidate
+                      : best
+                  }
+                  return candidate.submittedAt < best.submittedAt ? candidate : best
+                })
+                if (!target.matchedOrderIds.includes(order.id)) {
+                  target.matchedOrderIds.push(order.id)
+                }
+                continue
+              }
+              if (order.status === 'pending') fresh.push(order)
+            }
+            for (const pending of [...pendingLocalOrdersRef.current]) {
+              if (!pending.postSettled) continue
+              const localId = selectLocalPendingOrderId(pending, ordersById)
+              if (localId !== null) {
+                for (const id of pending.matchedOrderIds) {
+                  if (id === localId) continue
+                  const order = ordersById.get(id)
+                  if (order && order.status === 'pending') fresh.push(order)
+                }
+                pendingLocalOrdersRef.current = pendingLocalOrdersRef.current.filter(
+                  (record) => record !== pending,
+                )
+              } else if (pending.postSettledChecksRemaining > 0) {
+                pending.postSettledChecksRemaining -= 1
+              } else {
+                pendingLocalOrdersRef.current = pendingLocalOrdersRef.current.filter(
+                  (record) => record !== pending,
+                )
+              }
+            }
+            for (const order of data.orders) known.add(order.id)
+            const pendingIds = new Set(
+              data.orders
+                .filter((order) => order.status === 'pending')
+                .map((order) => order.id),
+            )
+            setNewOrderIds((current) => {
+              if (current.length === 0 && fresh.length === 0) return current
+              const next = current.filter((id) => pendingIds.has(id))
+              for (const order of fresh) {
+                if (!next.includes(order.id)) next.push(order.id)
+              }
+              return next
+            })
+          }
+          setState((current) =>
+            current.kind === 'ready' ? { ...current, orders: data.orders } : current,
+          )
+          if (
+            trackedAtStart !== null &&
+            createdOrderIdRef.current === trackedAtStart &&
+            !data.orders.some((order) => order.id === trackedAtStart)
+          ) {
+            clearCreated()
+          }
+          return true
+        } catch {
+          // Keep the current queue on transient polling failures.
+          return lastAppliedRefreshSeqRef.current > seq
         }
-        if (!res.ok) return false
-        const data = (await res.json()) as OrdersResponse
-        if (cancelled || pollingStoppedRef.current) return false
-        if (Array.isArray(loadedTables)) applyTables(loadedTables)
-        setState((current) =>
-          current.kind === 'ready' ? { ...current, orders: data.orders } : current,
-        )
-        if (
-          trackedAtStart !== null &&
-          createdOrderIdRef.current === trackedAtStart &&
-          !data.orders.some((order) => order.id === trackedAtStart)
-        ) {
-          clearCreated()
-        }
-        return true
-      } catch {
-        // Keep the current queue on transient polling failures.
-        return false
-      }
+      })()
+      return promise
     }
     refreshRef.current = refresh
 
@@ -661,6 +818,8 @@ export default function StaffQueuePage() {
         }
         clearLoadTimeout()
         applyTables(Array.isArray(loadedTables) ? loadedTables : [])
+        knownOrderIdsRef.current = new Set(data.orders.map((order) => order.id))
+        setNewOrderIds([])
         setState({
           kind: 'ready',
           barSlug: me.bar.slug,
@@ -711,19 +870,94 @@ export default function StaffQueuePage() {
     revealedOrderRef.current = null
   }
 
-  async function handleOrderCreated(created: Order | null) {
+  function releaseNewOrderAlerts(ids: string[]) {
+    if (ids.length === 0) return
+    setNewOrderIds((current) => {
+      let changed = false
+      const next = [...current]
+      for (const id of ids) {
+        if (!next.includes(id)) {
+          next.push(id)
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
+  }
+
+  function handleWalkUpSubmitStart(draft: LocalOrderDraft) {
+    clearCreated()
+    setWalkUpSubmitting(true)
+    pendingLocalOrdersRef.current.push({
+      draft,
+      submittedAt: Date.now(),
+      matchedOrderIds: [],
+      postSettled: false,
+      postSettledChecksRemaining: 0,
+    })
+  }
+
+  function handleWalkUpSubmitFailed(draft: LocalOrderDraft) {
+    setWalkUpSubmitting(false)
+    const pending = pendingLocalOrdersRef.current.find(
+      (record) => record.draft === draft,
+    )
+    if (!pending) return
+    pendingLocalOrdersRef.current = pendingLocalOrdersRef.current.filter(
+      (record) => record !== pending,
+    )
+    releaseNewOrderAlerts(pending.matchedOrderIds)
+  }
+
+  async function handleOrderCreated(created: Order | null, draft: LocalOrderDraft) {
     setFormOpen(false)
+    const pending = pendingLocalOrdersRef.current.find(
+      (record) => record.draft === draft,
+    )
+    if (pending) {
+      pendingLocalOrdersRef.current = pendingLocalOrdersRef.current.filter(
+        (record) => record !== pending,
+      )
+    }
     if (created) {
       const guestName = created.guest_name?.trim() || 'Guest'
       setCreatedMessage(`Order added for ${guestName}`)
       setCreatedOrderId(created.id)
       createdOrderIdRef.current = created.id
+      knownOrderIdsRef.current?.add(created.id)
+      const concurrentIds = (pending?.matchedOrderIds ?? []).filter(
+        (id) => id !== created.id,
+      )
+      setNewOrderIds((current) => {
+        const next = current.filter((id) => id !== created.id)
+        for (const id of concurrentIds) {
+          if (!next.includes(id)) next.push(id)
+        }
+        return next
+      })
     } else {
       setCreatedMessage('Order added')
       setCreatedOrderId(null)
       createdOrderIdRef.current = null
+      if (pending) {
+        pending.postSettled = true
+        pending.postSettledChecksRemaining = 2
+        pendingLocalOrdersRef.current.push(pending)
+      } else {
+        pendingLocalOrdersRef.current.push({
+          draft,
+          submittedAt: Date.now(),
+          matchedOrderIds: [],
+          postSettled: true,
+          postSettledChecksRemaining: 2,
+        })
+      }
     }
-    await refreshRef.current({ reconcileCreated: false })
+    try {
+      await refreshRef.current({ reconcileCreated: false })
+    } finally {
+      setWalkUpSubmitting(false)
+    }
   }
 
   useEffect(() => {
@@ -796,6 +1030,11 @@ export default function StaffQueuePage() {
       if (updated.id === createdOrderId || TERMINAL_STATUSES.has(updated.status)) {
         clearCreated()
       }
+      setNewOrderIds((current) =>
+        current.includes(updated.id)
+          ? current.filter((id) => id !== updated.id)
+          : current,
+      )
       setState((current) => {
         if (current.kind !== 'ready') return current
         const orders = TERMINAL_STATUSES.has(updated.status)
@@ -1000,6 +1239,17 @@ export default function StaffQueuePage() {
     if (tableFilter === 'unassigned') return !order.table_id
     return order.table_id === tableFilter
   })
+  const newOrderAlertOrders = state.orders.filter(
+    (order) => order.status === 'pending' && newOrderIds.includes(order.id),
+  )
+  const newOrderAlertMessage =
+    newOrderAlertOrders.length > 0
+      ? `${
+          newOrderAlertOrders.length === 1
+            ? 'New order received'
+            : `${newOrderAlertOrders.length} new orders received`
+        }: ${newOrderAlertOrders.map(baseDisplayName).join(', ')}`
+      : null
 
   return (
     <main className="staff-queue">
@@ -1022,6 +1272,7 @@ export default function StaffQueuePage() {
             className="walkup-toggle"
             aria-expanded={formOpen}
             aria-controls="walkup-panel"
+            disabled={walkUpSubmitting}
             onClick={() => {
               if (!formOpen) clearCreated()
               setFormOpen((open) => !open)
@@ -1098,14 +1349,44 @@ export default function StaffQueuePage() {
           mode={state.priceExponentMode}
           onCreated={handleOrderCreated}
           onUnauthorized={handleUnauthorized}
-          onSubmitStart={clearCreated}
+          onSubmitStart={handleWalkUpSubmitStart}
+          onSubmitFailed={handleWalkUpSubmitFailed}
         />
       )}
-      {createdMessage && (
-        <p className="queue-status-message" role="status">
-          {createdMessage}
-        </p>
-      )}
+      <div
+        className={
+          createdMessage || newOrderAlertMessage
+            ? 'queue-status-row'
+            : 'queue-status-row queue-status-row-empty'
+        }
+      >
+        <div
+          className={
+            createdMessage || newOrderAlertMessage
+              ? 'queue-status-message'
+              : 'visually-hidden'
+          }
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {createdMessage && <span className="queue-created-message">{createdMessage}</span>}
+          {createdMessage && newOrderAlertMessage ? ' ' : ''}
+          {newOrderAlertMessage && (
+            <span className="queue-new-order-alert">{newOrderAlertMessage}</span>
+          )}
+        </div>
+        {newOrderAlertMessage && (
+          <button
+            type="button"
+            className="queue-new-order-dismiss"
+            aria-label="Dismiss new order alert"
+            onClick={() => setNewOrderIds([])}
+          >
+            Dismiss
+          </button>
+        )}
+      </div>
       {actionError && (
         <p className="queue-alert" role="alert">
           {actionError}
@@ -1201,24 +1482,22 @@ export default function StaffQueuePage() {
                     Create checkout link
                   </button>
                 ) : null}
-                {actions.length > 0 && (
-                  <div className="queue-actions">
-                    {actions.map((action) => (
-                      <button
-                        key={action.target}
-                        type="button"
-                        aria-label={`${action.label} order for ${names.labelSuffix}`}
-                        className={action.target === 'cancelled' ? 'queue-cancel' : undefined}
-                        disabled={busy}
-                        onClick={() =>
-                          void updateStatus(order.id, action.target, names.labelSuffix)
-                        }
-                      >
-                        {action.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <div className="queue-actions">
+                  {actions.map((action) => (
+                    <button
+                      key={action.target}
+                      type="button"
+                      aria-label={`${action.label} order for ${names.labelSuffix}`}
+                      className={action.target === 'cancelled' ? 'queue-cancel' : undefined}
+                      disabled={busy}
+                      onClick={() =>
+                        void updateStatus(order.id, action.target, names.labelSuffix)
+                      }
+                    >
+                      {action.label}
+                    </button>
+                  ))}
+                </div>
               </li>
             )
           })}

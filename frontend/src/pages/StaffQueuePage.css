@@ -83,14 +83,54 @@
   outline-offset: 2px;
 }
 
-.queue-status-message {
+.queue-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
   margin: 1rem 0 0;
+}
+
+.queue-status-row-empty {
+  margin: 0;
+}
+
+.queue-status-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
   padding: 0.65rem 0.8rem;
   border-radius: 0.5rem;
   background: #e3f0d8;
   color: #2f5a1f;
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+.queue-new-order-alert {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.queue-new-order-dismiss {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid #4a6b32;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #2f5a1f;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.queue-new-order-dismiss:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .staff-queue a {
