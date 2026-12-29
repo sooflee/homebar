@@ -65,6 +65,7 @@ type LocalOrderDraft = {
 
 type PendingLocalOrder = {
   draft: LocalOrderDraft
+  submittedAt: number
   matchedOrderIds: string[]
   postSettled: boolean
 }
@@ -171,6 +172,27 @@ function orderMatchesDraft(order: Order, draft: LocalOrderDraft): boolean {
       created.note.trim() === item.note.trim()
     )
   })
+}
+
+function selectLocalPendingOrderId(
+  pending: PendingLocalOrder,
+  ordersById: Map<string, Order>,
+): string | null {
+  const candidates = pending.matchedOrderIds
+    .map((id) => ordersById.get(id))
+    .filter((order): order is Order => order !== undefined)
+  if (candidates.length === 0) return null
+  if (candidates.length === 1) return candidates[0].id
+  const createdAt = (order: Order) => {
+    const parsed = Date.parse(order.created_at)
+    return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed
+  }
+  const sorted = [...candidates].sort(
+    (a, b) => createdAt(a) - createdAt(b) || a.id.localeCompare(b.id),
+  )
+  // Prefer the earliest matching order created after this submission; fall back to the
+  // earliest timestamp when client/server clocks differ or timestamps are unparseable.
+  return (sorted.find((order) => createdAt(order) >= pending.submittedAt) ?? sorted[0]).id
 }
 
 function orderAccessibleNames(orders: Order[]): Map<string, OrderAccessibleName> {
@@ -544,7 +566,9 @@ export default function StaffQueuePage() {
   const latestRefreshRef = useRef<{ seq: number; promise: Promise<boolean> } | null>(null)
   const newOrderCount =
     state.kind === 'ready'
-      ? newOrderIds.filter((id) => state.orders.some((order) => order.id === id)).length
+      ? newOrderIds.filter((id) =>
+          state.orders.some((order) => order.id === id && order.status === 'pending'),
+        ).length
       : 0
   usePageTitle(
     state.kind === 'loading'
@@ -563,6 +587,7 @@ export default function StaffQueuePage() {
   const [tableFilter, setTableFilter] = useState('all')
   const [closingTableId, setClosingTableId] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
+  const [walkUpSubmitting, setWalkUpSubmitting] = useState(false)
   const [createdMessage, setCreatedMessage] = useState<string | null>(null)
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null)
   const createdOrderIdRef = useRef<string | null>(null)
@@ -660,11 +685,7 @@ export default function StaffQueuePage() {
             const fresh: Order[] = []
             for (const order of data.orders) {
               if (known.has(order.id) || order.id === createdOrderIdRef.current) continue
-              if (
-                pending &&
-                order.status === 'pending' &&
-                orderMatchesDraft(order, pending.draft)
-              ) {
+              if (pending && orderMatchesDraft(order, pending.draft)) {
                 if (!pending.matchedOrderIds.includes(order.id)) {
                   pending.matchedOrderIds.push(order.id)
                 }
@@ -672,13 +693,8 @@ export default function StaffQueuePage() {
               }
               if (order.status === 'pending') fresh.push(order)
             }
-            if (
-              pending &&
-              pending.postSettled &&
-              pending.matchedOrderIds.length > 0
-            ) {
-              const localId =
-                pending.matchedOrderIds[pending.matchedOrderIds.length - 1]
+            if (pending && pending.postSettled) {
+              const localId = selectLocalPendingOrderId(pending, ordersById)
               for (const id of pending.matchedOrderIds) {
                 if (id === localId) continue
                 const order = ordersById.get(id)
@@ -837,10 +853,17 @@ export default function StaffQueuePage() {
 
   function handleWalkUpSubmitStart(draft: LocalOrderDraft) {
     clearCreated()
-    pendingLocalOrderRef.current = { draft, matchedOrderIds: [], postSettled: false }
+    setWalkUpSubmitting(true)
+    pendingLocalOrderRef.current = {
+      draft,
+      submittedAt: Date.now(),
+      matchedOrderIds: [],
+      postSettled: false,
+    }
   }
 
   function handleWalkUpSubmitFailed() {
+    setWalkUpSubmitting(false)
     const pending = pendingLocalOrderRef.current
     pendingLocalOrderRef.current = null
     releaseNewOrderAlerts(pending?.matchedOrderIds ?? [])
@@ -876,12 +899,17 @@ export default function StaffQueuePage() {
       } else {
         pendingLocalOrderRef.current = {
           draft,
+          submittedAt: Date.now(),
           matchedOrderIds: [],
           postSettled: true,
         }
       }
     }
-    await refreshRef.current({ reconcileCreated: false })
+    try {
+      await refreshRef.current({ reconcileCreated: false })
+    } finally {
+      setWalkUpSubmitting(false)
+    }
   }
 
   useEffect(() => {
@@ -1163,7 +1191,9 @@ export default function StaffQueuePage() {
     if (tableFilter === 'unassigned') return !order.table_id
     return order.table_id === tableFilter
   })
-  const newOrderAlertOrders = state.orders.filter((order) => newOrderIds.includes(order.id))
+  const newOrderAlertOrders = state.orders.filter(
+    (order) => order.status === 'pending' && newOrderIds.includes(order.id),
+  )
   const newOrderAlertMessage =
     newOrderAlertOrders.length > 0
       ? `${
@@ -1194,6 +1224,7 @@ export default function StaffQueuePage() {
             className="walkup-toggle"
             aria-expanded={formOpen}
             aria-controls="walkup-panel"
+            disabled={walkUpSubmitting}
             onClick={() => {
               if (!formOpen) clearCreated()
               setFormOpen((open) => !open)
