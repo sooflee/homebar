@@ -1055,6 +1055,7 @@ async def list_admin_orders(
     user: Annotated[dict[str, Any], Depends(_require_admin)],
     db: DbSession,
     status: OrderStatus | None = None,
+    table_id: str | None = Query(default=None, max_length=100),
     start: str | None = None,
     end: str | None = None,
     limit: int = Query(default=20, ge=1, le=100),
@@ -1074,6 +1075,12 @@ async def list_admin_orders(
     if status is not None:
         where.append("o.status = ?")
         params.append(status)
+    if table_id is not None:
+        if table_id in ("walkup", "unassigned"):
+            where.append("o.table_id IS NULL")
+        else:
+            where.append("o.table_id = ?")
+            params.append(table_id)
     if start_bound is not None:
         where.append("o.created_at >= ?")
         params.append(start_bound)

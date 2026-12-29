@@ -48,11 +48,13 @@ def _insert_order(
     created_at: str = "2026-12-21T00:00:00Z",
     updated_at: str | None = None,
     guest_token: str = "guest-secret",
+    table_id: str | None = None,
 ) -> None:
     asyncio.run(
         db.execute(
             "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
-            "total_cents, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "total_cents, note, table_id, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 order_id,
                 bar_id,
@@ -62,8 +64,33 @@ def _insert_order(
                 payment_status,
                 total_cents,
                 note,
+                table_id,
                 created_at,
                 updated_at or created_at,
+            ),
+        )
+    )
+
+
+def _insert_table(
+    db: LocalDatabase,
+    table_id: str,
+    bar_id: str,
+    label: str,
+    *,
+    qr_token: str | None = None,
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO tables (id, bar_id, label, qr_token, is_active, created_at, "
+            "updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+            (
+                table_id,
+                bar_id,
+                label,
+                qr_token or f"qr-{table_id}",
+                "2026-12-21T00:00:00Z",
+                "2026-12-21T00:00:00Z",
             ),
         )
     )
@@ -107,7 +134,14 @@ def test_list_orders_requires_admin_session(
     assert response.json() == {"detail": "Not authenticated"}
 
     # Auth is enforced before query-parameter validation.
-    for query in ("?status=bogus", "?limit=0", "?limit=101", "?offset=-1"):
+    for query in (
+        "?status=bogus",
+        "?limit=0",
+        "?limit=101",
+        "?offset=-1",
+        "?table_id=x",
+        f"?table_id={'x' * 101}",
+    ):
         response = client.get(f"/api/admin/orders{query}")
         assert response.status_code == 401, query
         assert response.json() == {"detail": "Not authenticated"}
@@ -448,6 +482,129 @@ def test_list_orders_same_second_ties_use_reverse_insertion_order(
     second = client.get("/api/admin/orders?limit=1&offset=1", headers=_auth(token))
     assert [o["id"] for o in first.json()["orders"]] == ["order-a"]
     assert [o["id"] for o in second.json()["orders"]] == ["order-z"]
+
+
+def test_list_orders_filters_by_table_and_walkup(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_id, token = _signup(client)
+    _insert_table(db, "table-a", bar_id, "1")
+    _insert_table(db, "table-b", bar_id, "2")
+    _insert_order(
+        db,
+        "order-a-served",
+        bar_id,
+        status="served",
+        table_id="table-a",
+        created_at="2026-12-21T10:00:00Z",
+    )
+    _insert_order(
+        db,
+        "order-a-pending",
+        bar_id,
+        status="pending",
+        table_id="table-a",
+        created_at="2026-12-21T11:00:00Z",
+    )
+    _insert_order(
+        db,
+        "order-b",
+        bar_id,
+        status="served",
+        table_id="table-b",
+        created_at="2026-12-21T12:00:00Z",
+    )
+    _insert_order(
+        db,
+        "order-walkup-1",
+        bar_id,
+        status="pending",
+        created_at="2026-12-21T13:00:00Z",
+    )
+    _insert_order(
+        db,
+        "order-walkup-2",
+        bar_id,
+        status="served",
+        created_at="2026-12-21T14:00:00Z",
+    )
+
+    def body(query: str) -> dict:
+        response = client.get(f"/api/admin/orders{query}", headers=_auth(token))
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    table_a = body("?table_id=table-a")
+    assert table_a["total"] == 2
+    assert [o["id"] for o in table_a["orders"]] == ["order-a-pending", "order-a-served"]
+    assert all(o["table_id"] == "table-a" for o in table_a["orders"])
+    assert all(o["table_label"] == "1" for o in table_a["orders"])
+
+    for alias in ("walkup", "unassigned"):
+        tableless = body(f"?table_id={alias}")
+        assert tableless["total"] == 2, alias
+        assert [o["id"] for o in tableless["orders"]] == [
+            "order-walkup-2",
+            "order-walkup-1",
+        ], alias
+        assert all(o["table_id"] is None for o in tableless["orders"]), alias
+
+    combined = body("?table_id=table-a&status=served")
+    assert combined["total"] == 1
+    assert [o["id"] for o in combined["orders"]] == ["order-a-served"]
+
+    dated = body("?table_id=table-a&start=2026-12-21&end=2026-12-21")
+    assert dated["total"] == 2
+    dated_one_day = body("?table_id=table-a&start=2026-12-21T10:30:00Z")
+    assert [o["id"] for o in dated_one_day["orders"]] == ["order-a-pending"]
+
+    page_one = body("?table_id=table-a&limit=1&offset=0")
+    assert page_one["total"] == 2
+    assert [o["id"] for o in page_one["orders"]] == ["order-a-pending"]
+    page_two = body("?table_id=table-a&limit=1&offset=1")
+    assert page_two["total"] == 2
+    assert [o["id"] for o in page_two["orders"]] == ["order-a-served"]
+
+    for unknown in ("?table_id=missing", "?table_id=", "?table_id=table-c"):
+        empty = body(unknown)
+        assert empty["orders"] == [], unknown
+        assert empty["total"] == 0, unknown
+
+
+def test_list_orders_table_filter_is_bar_scoped(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_a, token_a = _signup(client)
+    bar_b, token_b = _signup(
+        client, email="other@example.com", bar_name="Other Bar", slug="other-bar"
+    )
+    _insert_table(db, "table-a", bar_a, "1")
+    _insert_table(db, "table-b", bar_b, "1")
+    _insert_order(db, "order-a", bar_a, table_id="table-a")
+    _insert_order(db, "order-b", bar_b, table_id="table-b")
+
+    cross = client.get("/api/admin/orders?table_id=table-a", headers=_auth(token_b))
+    assert cross.status_code == 200
+    assert cross.json() == {"orders": [], "total": 0, "limit": 20, "offset": 0}
+
+    own_a = client.get("/api/admin/orders?table_id=table-a", headers=_auth(token_a))
+    assert own_a.status_code == 200
+    assert [o["id"] for o in own_a.json()["orders"]] == ["order-a"]
+    assert own_a.json()["total"] == 1
+
+    own_b = client.get("/api/admin/orders?table_id=table-b", headers=_auth(token_b))
+    assert own_b.status_code == 200
+    assert [o["id"] for o in own_b.json()["orders"]] == ["order-b"]
+    assert own_b.json()["total"] == 1
+
+
+def test_list_orders_rejects_overlong_table_id(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _, token = _signup(client)
+    response = client.get(f"/api/admin/orders?table_id={'x' * 101}", headers=_auth(token))
+    assert response.status_code == 422
+    assert "detail" in response.json()
 
 
 def test_list_orders_includes_table_metadata(

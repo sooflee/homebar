@@ -77,9 +77,12 @@ function localDateBound(date: string, endOfDay: boolean): string {
   return value.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
+type TablePayload = { id: string; label: string; is_active?: boolean }
+
 function installFetch(
   ordersHandler: (params: URLSearchParams) => ReturnType<typeof jsonResponse>,
   bar: typeof barPayload = barPayload,
+  tables: TablePayload[] | { status: number; body: unknown } = [],
 ) {
   const calls: { url: string; params: URLSearchParams }[] = []
   const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -87,6 +90,12 @@ function installFetch(
     const params = new URL(url, 'http://localhost').searchParams
     if (url.startsWith('/api/admin/bar')) {
       return jsonResponse(bar)
+    }
+    if (url.startsWith('/api/admin/tables')) {
+      if (Array.isArray(tables)) {
+        return jsonResponse({ tables })
+      }
+      return jsonResponse(tables.body, tables.status)
     }
     if (url.startsWith('/api/admin/orders')) {
       calls.push({ url, params })
@@ -424,14 +433,24 @@ describe('AdminOrdersPage money snapshots', () => {
 })
 
 describe('AdminOrdersPage table display', () => {
-  it('shows the table label when an order came from a table QR', async () => {
+  it('shows the table label in the row summary exactly once, collapsed and expanded', async () => {
     installFetch(() =>
       ordersResponse([createOrder({ table_id: 'table-4', table_label: '4' })], 1),
     )
     renderPage()
 
     await screen.findByText('Recent Guest')
-    expect(screen.getByText('Table 4')).toBeTruthy()
+    const row = screen.getByText('Recent Guest').closest('li')
+    expect(row).not.toBeNull()
+    const summary = row!.querySelector('summary')
+    expect(summary).not.toBeNull()
+    expect(summary?.textContent).toContain('Table 4')
+    expect(summary?.querySelector('.table-badge')?.textContent).toBe('Table 4')
+    expect(screen.getAllByText('Table 4')).toHaveLength(1)
+
+    fireEvent.click(summary!)
+    expect(row!.querySelector('.order-body .order-table')).toBeNull()
+    expect(screen.getAllByText('Table 4')).toHaveLength(1)
   })
 
   it('omits the table label for legacy orders', async () => {
@@ -440,6 +459,130 @@ describe('AdminOrdersPage table display', () => {
 
     await screen.findByText('Recent Guest')
     expect(screen.queryByText(/^Table /)).toBeNull()
+    const row = screen.getByText('Recent Guest').closest('li')
+    expect(row?.querySelector('summary')?.textContent).not.toContain('Table')
+  })
+})
+
+describe('AdminOrdersPage table filter', () => {
+  const tablePayload: TablePayload[] = [
+    { id: 'table-4', label: '4', is_active: true },
+    { id: 'table-9', label: '9', is_active: false },
+  ]
+
+  it('populates options with defaults plus all tables in endpoint order', async () => {
+    installFetch(() => ordersResponse([createOrder()], 1), barPayload, tablePayload)
+    renderPage()
+
+    await screen.findByText('Recent Guest')
+    const select = screen.getByLabelText('Table') as HTMLSelectElement
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      'All tables',
+      'Walk-up / unassigned',
+      'Table 4',
+      'Table 9',
+    ])
+    expect(Array.from(select.options).map((option) => option.value)).toEqual([
+      '',
+      'walkup',
+      'table-4',
+      'table-9',
+    ])
+  })
+
+  it('sends table_id with status and dates, resets offset, and repeats filters on load more', async () => {
+    const { calls } = installFetch(
+      (params) => {
+        const offset = Number(params.get('offset') ?? '0')
+        if (params.get('table_id') === 'table-4') {
+          const orders =
+            offset === 0
+              ? [createOrder({ id: 'table-order-1', guest_name: 'Table Guest 1' })]
+              : [createOrder({ id: 'table-order-2', guest_name: 'Table Guest 2' })]
+          return ordersResponse(orders, 2, offset)
+        }
+        return ordersResponse([createOrder()], 1, offset)
+      },
+      barPayload,
+      tablePayload,
+    )
+    const startBound = localDateBound('2026-12-01', false)
+    const endBound = localDateBound('2026-12-01', true)
+
+    renderPage()
+    await screen.findByText('Recent Guest')
+
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'served' } })
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-01' } })
+    fireEvent.change(screen.getByLabelText('Table'), { target: { value: 'table-4' } })
+
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(last?.params.get('table_id')).toBe('table-4')
+      expect(last?.params.get('status')).toBe('served')
+      expect(last?.params.get('start')).toBe(startBound)
+      expect(last?.params.get('end')).toBe(endBound)
+      expect(last?.params.get('offset')).toBe('0')
+    })
+    await screen.findByText('Table Guest 1')
+    expect(screen.getByText('Showing 1 of 2 orders')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(last?.params.get('table_id')).toBe('table-4')
+      expect(last?.params.get('status')).toBe('served')
+      expect(last?.params.get('start')).toBe(startBound)
+      expect(last?.params.get('end')).toBe(endBound)
+      expect(last?.params.get('offset')).toBe('1')
+    })
+    await screen.findByText('Table Guest 2')
+
+    fireEvent.change(screen.getByLabelText('Table'), { target: { value: 'walkup' } })
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(last?.params.get('table_id')).toBe('walkup')
+      expect(last?.params.get('status')).toBe('served')
+      expect(last?.params.get('start')).toBe(startBound)
+      expect(last?.params.get('end')).toBe(endBound)
+      expect(last?.params.get('offset')).toBe('0')
+    })
+  })
+
+  it('shows the table-specific empty message over status and date messages', async () => {
+    installFetch(
+      (params) => {
+        if (params.get('table_id') || params.get('status')) {
+          return ordersResponse([], 0)
+        }
+        return ordersResponse([createOrder()], 1)
+      },
+      barPayload,
+      tablePayload,
+    )
+    renderPage()
+    await screen.findByText('Recent Guest')
+
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'pending' } })
+    await screen.findByText('No orders with this status.')
+    fireEvent.change(screen.getByLabelText('Table'), { target: { value: 'table-4' } })
+    await screen.findByText('No orders for this table.')
+    expect(screen.queryByText('No orders with this status.')).toBeNull()
+    expect(screen.getByText('Showing 0 of 0 orders')).toBeTruthy()
+  })
+
+  it('treats a failed tables fetch as non-fatal and keeps default options', async () => {
+    installFetch(
+      () => ordersResponse([createOrder()], 1),
+      barPayload,
+      { status: 401, body: { detail: 'Not authenticated' } },
+    )
+    renderPage()
+
+    await screen.findByText('Recent Guest')
+    const select = screen.getByLabelText('Table') as HTMLSelectElement
+    expect(Array.from(select.options).map((option) => option.value)).toEqual(['', 'walkup'])
   })
 })
 
