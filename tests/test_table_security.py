@@ -352,6 +352,11 @@ def test_admin_rotate_and_deactivate_blocked_by_active_orders(
             json={"is_active": False},
             headers=headers,
         ),
+        client.patch(
+            f"/api/admin/tables/{table_id}",
+            json={"label": "Should Not Apply", "is_active": False},
+            headers=headers,
+        ),
     ]
     for response in responses:
         assert response.status_code == 409
@@ -412,6 +417,62 @@ def test_admin_table_lifecycle_allows_served_cancelled_and_other_table_orders(
     )
     assert deactivated.status_code == 200
     assert deactivated.json()["table"]["is_active"] is False
+
+
+def test_admin_table_patch_rename_and_reactivation_allowed_with_active_orders(
+    client: TestClient, db: LocalDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    signup, token = _signup(client)
+    headers = _headers(token)
+    bar_id = signup["bar"]["id"]
+    active = client.post(
+        "/api/admin/tables", json={"label": "Rename Me"}, headers=headers
+    ).json()["table"]
+    _insert_table_order(db, "order-rename", bar_id, active["id"], "pending")
+    renamed = client.patch(
+        f"/api/admin/tables/{active['id']}",
+        json={"label": "Renamed"},
+        headers=headers,
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["table"]["label"] == "Renamed"
+    assert renamed.json()["table"]["is_active"] is True
+
+    inactive = client.post(
+        "/api/admin/tables", json={"label": "Reactivate Me"}, headers=headers
+    ).json()["table"]
+    asyncio.run(
+        db.execute(
+            "UPDATE tables SET is_active = 0 WHERE id = ?", (inactive["id"],)
+        )
+    )
+    _insert_table_order(db, "order-reactivate", bar_id, inactive["id"], "pending")
+    activatable = client.patch(
+        f"/api/admin/tables/{inactive['id']}",
+        json={"is_active": True},
+        headers=headers,
+    )
+    assert activatable.status_code == 200
+    assert activatable.json()["table"]["is_active"] is True
+
+    legacy = client.post(
+        "/api/admin/tables", json={"label": "Legacy Inactive"}, headers=headers
+    ).json()["table"]
+    asyncio.run(
+        db.execute("UPDATE tables SET is_active = 0 WHERE id = ?", (legacy["id"],))
+    )
+    _insert_table_order(db, "order-legacy", bar_id, legacy["id"], "pending")
+    caplog.clear()
+    combined = client.patch(
+        f"/api/admin/tables/{legacy['id']}",
+        json={"label": "Legacy Renamed", "is_active": False},
+        headers=headers,
+    )
+    assert combined.status_code == 200
+    assert combined.json()["table"]["label"] == "Legacy Renamed"
+    assert combined.json()["table"]["is_active"] is False
+    assert _audit_logs(caplog) == []
 
 
 def test_admin_table_active_order_guard_is_atomic_under_race(
@@ -509,7 +570,7 @@ def test_admin_table_race_with_stale_inactive_read_returns_conflict(
         client.post(
             "/api/admin/tables", json={"label": label}, headers=headers
         ).json()["table"]
-        for label in ("Delete", "Patch")
+        for label in ("Delete", "Patch", "PatchLabel")
     ]
     for index, table in enumerate(tables):
         _insert_table_order(
@@ -536,6 +597,11 @@ def test_admin_table_race_with_stale_inactive_read_returns_conflict(
         client.patch(
             f"/api/admin/tables/{tables[1]['id']}",
             json={"is_active": False},
+            headers=headers,
+        ),
+        client.patch(
+            f"/api/admin/tables/{tables[2]['id']}",
+            json={"label": "Should Not Apply", "is_active": False},
             headers=headers,
         ),
     ]

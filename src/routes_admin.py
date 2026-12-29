@@ -64,10 +64,11 @@ TABLE_QR_TOKEN_BYTES = 24
 TABLE_COLUMNS = "id, label, qr_token, is_active, created_at, updated_at"
 TABLE_AUDIT_LOGGER = logging.getLogger("homebar.table_audit")
 ACTIVE_TABLE_ORDER_STATUSES = ("pending", "accepted", "preparing", "ready")
-ACTIVE_TABLE_ORDER_GUARD = (
-    " AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.bar_id = tables.bar_id "
+ACTIVE_TABLE_ORDER_PREDICATE = (
+    "NOT EXISTS (SELECT 1 FROM orders o WHERE o.bar_id = tables.bar_id "
     "AND o.table_id = tables.id AND o.status IN (?, ?, ?, ?))"
 )
+ACTIVE_TABLE_ORDER_GUARD = " AND " + ACTIVE_TABLE_ORDER_PREDICATE
 OrderStatus = Literal[
     "pending", "accepted", "preparing", "ready", "served", "cancelled"
 ]
@@ -812,12 +813,17 @@ async def update_admin_table(
         ACTIVE_TABLE_ORDER_STATUSES if deactivating else ()
     )
     guard_sql = ACTIVE_TABLE_ORDER_GUARD if deactivating else ""
+    label_guard_sql = (
+        f" AND (is_active = 0 OR {ACTIVE_TABLE_ORDER_PREDICATE})"
+        if deactivating
+        else ""
+    )
     statements: list[tuple[str, tuple[Any, ...]]] = []
     if "label" in changes:
         statements.append(
             (
                 "UPDATE tables SET label = ?, updated_at = ? WHERE id = ? AND bar_id = ?"
-                + guard_sql,
+                + label_guard_sql,
                 (changes["label"], now, table_id, bar_id, *guard_params),
             )
         )
