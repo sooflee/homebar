@@ -1885,6 +1885,23 @@
       ]
     },
     {
+      "id": "cap:table-qr-code",
+      "type": "capability",
+      "label": "Per-table QR URL contract, in-process SVG/PNG generation, and admin preview/download/print UI",
+      "status": "done",
+      "paths": [
+        "src/table_qr.py",
+        "src/routes_admin.py",
+        "tests/test_table_qr.py",
+        "frontend/src/pages/AdminTableQrPage.tsx",
+        "frontend/src/pages/AdminTableQrPage.css",
+        "frontend/src/pages/AdminPage.tsx",
+        "frontend/src/test/AdminTableQrPage.test.tsx",
+        "frontend/e2e/admin-table-qr.spec.ts",
+        "docs/kb/product/overview.md"
+      ]
+    },
+    {
       "id": "issue:347",
       "type": "issue",
       "label": "[epic] Opentap Phase 3 — restaurant table QR ordering",
@@ -4704,6 +4721,31 @@
       "from": "issue:339",
       "to": "issue:338",
       "rel": "depends_on"
+    },
+    {
+      "from": "cap:table-qr-code",
+      "to": "issue:349",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:table-qr-code",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:table-qr-code",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:table-qr-code",
+      "to": "comp:e2e",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "goal:restaurant-table-ordering",
+      "to": "cap:table-qr-code",
+      "rel": "requires"
     }
   ]
 }

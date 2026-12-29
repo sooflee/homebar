@@ -48,6 +48,29 @@ out; bars/restaurants are isolated by slug and staff sessions.
    (`Note: ...`, below the item list) so notes cannot be misattributed to the wrong drink or
    mistaken for a drink description.
 
+### Table QR codes
+
+Each dining table has an opaque `qr_token`; its public URL is the canonical origin plus
+`/t/{qr_token}` (for example `https://app.example/t/demo-table-token`). The origin comes from
+`PUBLIC_BASE_URL` (canonical `scheme://host[:port]`, matching the payments config; set to the
+production app origin in `wrangler.jsonc`). Missing or invalid `PUBLIC_BASE_URL` fails closed
+(500) rather than deriving a printable origin from the request `Host` header; only explicit
+local dev/tests (`HOMEBAR_LOCAL_DB` set) fall back to the request origin. A table QR encodes
+only that URL — never admin session data, guest tokens, or other secrets.
+
+Admins generate per-table QR codes from `/admin/tables/qr` (linked from the admin dashboard):
+the page lists the bar's tables, previews the selected active table's QR card (table label,
+QR, and URL), offers SVG and PNG downloads, and provides a print-friendly card layout. The
+server endpoint `GET /api/admin/tables/{table_id}/qr` is admin-only and bar-scoped: default
+`?format=json` returns `{table, url, svg}`, `?format=svg`/`?format=png` return deterministic
+in-process generated images (ISO/IEC 18004 byte mode, error correction M, versions 1–10; no
+third-party QR service or native dependency), and `?download=1` sets an attachment filename
+`table-<label>-qr.<ext>`. The stdlib-only encoder is isolated in `src/table_qr.py` because
+the frontend's `qrcode.react` is browser-only and cannot run in the Python Worker or produce
+server-side PNG downloads. Unknown or cross-bar tables return 404; inactive tables return 409
+(`Table is inactive`) and their `/t/{qr_token}` URL resolves to the public 410
+`Table is unavailable` state. Unknown or rotated-away tokens return 404.
+
 Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
 status and an optional `From`/`To` date range. The UI's date inputs pick local calendar days
 in the browser's timezone and convert them to UTC timestamp bounds (`start`/`end`) for the

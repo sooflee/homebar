@@ -706,7 +706,8 @@ class StripeProvider:
         }
 
 
-def _env_setting(source: object | None, name: str) -> str | None:
+def env_setting(source: object | None, name: str) -> str | None:
+    """Read a config value from Worker bindings first, then the process environment."""
     env = source
     scope = getattr(source, "scope", None) if source is not None else None
     if isinstance(scope, dict) and "env" in scope:
@@ -718,6 +719,9 @@ def _env_setting(source: object | None, name: str) -> str | None:
         return None
     text = str(value)
     return text if text.strip() else None
+
+
+_env_setting = env_setting
 
 
 def payments_kill_switch_active(

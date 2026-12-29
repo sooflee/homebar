@@ -45,6 +45,13 @@ from payments import (
     resolve_payment_review,
 )
 from routes_public import reject_non_utf8_json
+from table_qr import (
+    QrEncodeError,
+    qr_png,
+    qr_svg,
+    resolve_public_base_url,
+    table_qr_url,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -781,6 +788,63 @@ async def deactivate_admin_table(
             (utc_now(), table_id, bar_id),
         )
     return Response(status_code=204)
+
+
+def _qr_filename(label: str, extension: str) -> str:
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", label).strip("._-") or "table"
+    return f"table-{slug}-qr.{extension}"
+
+
+@router.get("/tables/{table_id}/qr")
+async def admin_table_qr(
+    table_id: str,
+    request: Request,
+    db: DbSession,
+    qr_format: Literal["json", "svg", "png"] = Query("json", alias="format"),
+    download: bool = False,
+) -> Response:
+    user, error = await _admin_user(request, db)
+    if error is not None:
+        return error
+    row = await _fetch_admin_table(db, user["bar_id"], table_id)
+    if row is None:
+        return JSONResponse({"detail": "Table not found"}, status_code=404)
+    if not row["is_active"]:
+        return JSONResponse({"detail": "Table is inactive"}, status_code=409)
+    try:
+        url = table_qr_url(resolve_public_base_url(request), row["qr_token"])
+        svg = "" if qr_format == "png" else qr_svg(url, label=row["label"])
+        png = qr_png(url) if qr_format == "png" else b""
+    except QrEncodeError:
+        return JSONResponse({"detail": "Table QR URL is too long"}, status_code=422)
+    except ValueError:
+        return JSONResponse(
+            {"detail": "Public base URL is not configured"}, status_code=500
+        )
+    if qr_format == "json":
+        return JSONResponse(
+            {
+                "table": {
+                    "id": row["id"],
+                    "label": row["label"],
+                    "is_active": True,
+                },
+                "url": url,
+                "svg": svg,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+    disposition = "attachment" if download else "inline"
+    filename = _qr_filename(row["label"], qr_format)
+    headers = {
+        "Content-Disposition": f'{disposition}; filename="{filename}"',
+        "Cache-Control": "no-store",
+    }
+    if qr_format == "svg":
+        return Response(
+            content=svg, media_type="image/svg+xml", headers=headers
+        )
+    return Response(content=png, media_type="image/png", headers=headers)
 
 
 @router.post("/shift-codes", dependencies=[Depends(reject_non_utf8_json)])

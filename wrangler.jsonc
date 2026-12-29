@@ -5,7 +5,8 @@
   "compatibility_date": "2026-12-21",
   "compatibility_flags": ["python_workers"],
   "vars": {
-    "RELEASE": "dev"
+    "RELEASE": "dev",
+    "PUBLIC_BASE_URL": "https://homebar-8d5.pages.dev"
   },
   "assets": {
     "directory": "./frontend/dist",
