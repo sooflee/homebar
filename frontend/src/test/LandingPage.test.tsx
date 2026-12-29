@@ -24,6 +24,7 @@ function renderLandingWithRoutes() {
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/b/:slug" element={<LocationProbe />} />
+        <Route path="/t/:qrToken" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -119,6 +120,34 @@ describe('LandingPage', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
     expect(screen.queryByTestId('location')).toBeNull()
+  })
+
+  it('navigates to the table menu for pasted table QR links', () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }))
+    const inputs = [
+      'http://127.0.0.1:4173/t/demo-table-token',
+      'https://host/t/demo-table-token?x=1',
+      '/t/demo-table-token',
+      't/demo-table-token',
+      ' /t/demo-table-token/ ',
+      '/t/demo-table-token#top',
+    ]
+
+    for (const value of inputs) {
+      renderLandingWithRoutes()
+      fireEvent.change(screen.getByLabelText('Restaurant link or slug'), { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+      expect(screen.getByTestId('location').textContent).toBe('/t/demo-table-token')
+      cleanup()
+    }
+
+    for (const value of ['/t/', 't/']) {
+      renderLandingWithRoutes()
+      fireEvent.change(screen.getByLabelText('Restaurant link or slug'), { target: { value } })
+      fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+      expect(screen.queryByTestId('location')).toBeNull()
+      cleanup()
+    }
   })
 
   it('does not navigate on whitespace-only input', () => {
