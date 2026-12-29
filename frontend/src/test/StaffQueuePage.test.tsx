@@ -3497,6 +3497,113 @@ describe('StaffQueuePage new-order alert', () => {
     }
   })
 
+  it('preserves an unresolved walk-up draft when another walk-up is submitted', async () => {
+    vi.useFakeTimers()
+    try {
+      const first = createOrder({
+        id: 'order-first',
+        guest_name: 'First Walk-up',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      const second = createOrder({
+        id: 'order-second',
+        guest_name: 'Second Walk-up',
+        total_cents: 1100,
+        items: [
+          {
+            id: 'item-margarita',
+            drink_id: 'drink-margarita',
+            drink_name: 'Margarita',
+            unit_price_cents: 1100,
+            quantity: 1,
+            note: '',
+          },
+        ],
+      })
+      let postCount = 0
+      let includeOrders = false
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          return jsonResponse({ orders: includeOrders ? [first, second] : [] })
+        }
+        if (url === '/api/staff/orders' && method === 'POST') {
+          postCount += 1
+          if (postCount === 1) {
+            return {
+              ok: true,
+              status: 201,
+              json: async () => {
+                throw new Error('Unreadable body')
+              },
+            }
+          }
+          return jsonResponse(second, 201)
+        }
+        if (url === '/api/bars/demo-bar') return jsonResponse(menuPayload)
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'First Walk-up' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe('Order added')
+
+      fireEvent.click(screen.getByRole('button', { name: 'New walk-up order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.change(screen.getByLabelText('Guest name (optional)'), {
+        target: { value: 'Second Walk-up' },
+      })
+      fireEvent.change(screen.getByLabelText('Quantity for Margarita'), {
+        target: { value: '1' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status').textContent).toBe(
+        'Order added for Second Walk-up',
+      )
+
+      includeOrders = true
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByText('First Walk-up')).toBeTruthy()
+      expect(screen.getByRole('status').textContent).not.toContain('New order')
+      expect(document.title).toBe('Order queue — Opentap')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps a new-order alert when an older overlapping refresh resolves late', async () => {
     vi.useFakeTimers()
     try {

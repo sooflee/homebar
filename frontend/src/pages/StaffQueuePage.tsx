@@ -300,7 +300,7 @@ function WalkUpOrderForm({
   onCreated: (created: Order | null, draft: LocalOrderDraft) => Promise<void>
   onUnauthorized: () => void
   onSubmitStart: (draft: LocalOrderDraft) => void
-  onSubmitFailed: () => void
+  onSubmitFailed: (draft: LocalOrderDraft) => void
 }) {
   const [menuState, setMenuState] = useState<MenuState>({ kind: 'loading' })
   const [menuAttempt, setMenuAttempt] = useState(0)
@@ -456,7 +456,7 @@ function WalkUpOrderForm({
         setSubmitError('Could not create order')
       }
     } finally {
-      if (!settled) onSubmitFailed()
+      if (!settled) onSubmitFailed(draft)
       submittingRef.current = false
       if (aliveRef.current) {
         setSubmitting(false)
@@ -577,7 +577,7 @@ export default function StaffQueuePage() {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [newOrderIds, setNewOrderIds] = useState<string[]>([])
   const knownOrderIdsRef = useRef<Set<string> | null>(null)
-  const pendingLocalOrderRef = useRef<PendingLocalOrder | null>(null)
+  const pendingLocalOrdersRef = useRef<PendingLocalOrder[]>([])
   const refreshSeqRef = useRef(0)
   const lastAppliedRefreshSeqRef = useRef(0)
   const newOrderCount =
@@ -693,20 +693,32 @@ export default function StaffQueuePage() {
           if (known === null) {
             knownOrderIdsRef.current = new Set(data.orders.map((order) => order.id))
           } else {
-            const pending = pendingLocalOrderRef.current
+            const pendingRecords = pendingLocalOrdersRef.current
             const ordersById = new Map(data.orders.map((order) => [order.id, order]))
             const fresh: Order[] = []
             for (const order of data.orders) {
               if (known.has(order.id) || order.id === createdOrderIdRef.current) continue
-              if (pending && orderMatchesDraft(order, pending.draft)) {
-                if (!pending.matchedOrderIds.includes(order.id)) {
-                  pending.matchedOrderIds.push(order.id)
+              const matching = pendingRecords.filter((pending) =>
+                orderMatchesDraft(order, pending.draft),
+              )
+              if (matching.length > 0) {
+                const target = matching.reduce((best, candidate) => {
+                  if (candidate.matchedOrderIds.length !== best.matchedOrderIds.length) {
+                    return candidate.matchedOrderIds.length < best.matchedOrderIds.length
+                      ? candidate
+                      : best
+                  }
+                  return candidate.submittedAt < best.submittedAt ? candidate : best
+                })
+                if (!target.matchedOrderIds.includes(order.id)) {
+                  target.matchedOrderIds.push(order.id)
                 }
                 continue
               }
               if (order.status === 'pending') fresh.push(order)
             }
-            if (pending && pending.postSettled) {
+            for (const pending of [...pendingLocalOrdersRef.current]) {
+              if (!pending.postSettled) continue
               const localId = selectLocalPendingOrderId(pending, ordersById)
               if (localId !== null) {
                 for (const id of pending.matchedOrderIds) {
@@ -714,11 +726,15 @@ export default function StaffQueuePage() {
                   const order = ordersById.get(id)
                   if (order && order.status === 'pending') fresh.push(order)
                 }
-                pendingLocalOrderRef.current = null
+                pendingLocalOrdersRef.current = pendingLocalOrdersRef.current.filter(
+                  (record) => record !== pending,
+                )
               } else if (pending.postSettledChecksRemaining > 0) {
                 pending.postSettledChecksRemaining -= 1
               } else {
-                pendingLocalOrderRef.current = null
+                pendingLocalOrdersRef.current = pendingLocalOrdersRef.current.filter(
+                  (record) => record !== pending,
+                )
               }
             }
             for (const order of data.orders) known.add(order.id)
@@ -872,32 +888,43 @@ export default function StaffQueuePage() {
   function handleWalkUpSubmitStart(draft: LocalOrderDraft) {
     clearCreated()
     setWalkUpSubmitting(true)
-    pendingLocalOrderRef.current = {
+    pendingLocalOrdersRef.current.push({
       draft,
       submittedAt: Date.now(),
       matchedOrderIds: [],
       postSettled: false,
       postSettledChecksRemaining: 0,
-    }
+    })
   }
 
-  function handleWalkUpSubmitFailed() {
+  function handleWalkUpSubmitFailed(draft: LocalOrderDraft) {
     setWalkUpSubmitting(false)
-    const pending = pendingLocalOrderRef.current
-    pendingLocalOrderRef.current = null
-    releaseNewOrderAlerts(pending?.matchedOrderIds ?? [])
+    const pending = pendingLocalOrdersRef.current.find(
+      (record) => record.draft === draft,
+    )
+    if (!pending) return
+    pendingLocalOrdersRef.current = pendingLocalOrdersRef.current.filter(
+      (record) => record !== pending,
+    )
+    releaseNewOrderAlerts(pending.matchedOrderIds)
   }
 
   async function handleOrderCreated(created: Order | null, draft: LocalOrderDraft) {
     setFormOpen(false)
+    const pending = pendingLocalOrdersRef.current.find(
+      (record) => record.draft === draft,
+    )
+    if (pending) {
+      pendingLocalOrdersRef.current = pendingLocalOrdersRef.current.filter(
+        (record) => record !== pending,
+      )
+    }
     if (created) {
       const guestName = created.guest_name?.trim() || 'Guest'
       setCreatedMessage(`Order added for ${guestName}`)
       setCreatedOrderId(created.id)
       createdOrderIdRef.current = created.id
       knownOrderIdsRef.current?.add(created.id)
-      const pending = pendingLocalOrderRef.current
-      pendingLocalOrderRef.current = null
       const concurrentIds = (pending?.matchedOrderIds ?? []).filter(
         (id) => id !== created.id,
       )
@@ -912,18 +939,18 @@ export default function StaffQueuePage() {
       setCreatedMessage('Order added')
       setCreatedOrderId(null)
       createdOrderIdRef.current = null
-      const pending = pendingLocalOrderRef.current
       if (pending) {
         pending.postSettled = true
         pending.postSettledChecksRemaining = 2
+        pendingLocalOrdersRef.current.push(pending)
       } else {
-        pendingLocalOrderRef.current = {
+        pendingLocalOrdersRef.current.push({
           draft,
           submittedAt: Date.now(),
           matchedOrderIds: [],
           postSettled: true,
           postSettledChecksRemaining: 2,
-        }
+        })
       }
     }
     try {

@@ -1,6 +1,38 @@
 import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 import { screenshot } from './helpers'
+
+async function createIsolatedBar(page: Page, prefix: string) {
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+  const email = `${prefix}-${suffix}@example.com`
+  const slug = `${prefix}-${suffix}`
+  const signup = await page.request.post('/api/auth/signup', {
+    data: { email, password: 'password123', bar_name: `Walk-up ${suffix}`, slug },
+  })
+  expect(signup.status()).toBe(201)
+  const category = await page.request.post('/api/staff/menu/categories', {
+    data: { name: 'Classics', sort_order: 0 },
+  })
+  expect(category.status()).toBe(201)
+  const categoryId = ((await category.json()) as { category: { id: string } }).category.id
+  for (const [name, priceCents] of [
+    ['Margarita', 1100],
+    ['Sparkling Water', 0],
+    ['Negroni', 1200],
+  ] as const) {
+    const drink = await page.request.post('/api/staff/menu/drinks', {
+      data: { name, category_id: categoryId, price_cents: priceCents },
+    })
+    expect(drink.status()).toBe(201)
+  }
+  const shiftCode = await page.request.post('/api/admin/shift-codes', {
+    data: { label: 'Walk-up staff', role: 'server' },
+  })
+  expect(shiftCode.status()).toBe(201)
+  const code = ((await shiftCode.json()) as { code: string }).code
+  return { slug, code }
+}
 
 test.use({ viewport: { width: 768, height: 1024 } })
 // These tests share the seeded demo bar's live queue; run them in one worker so orders
@@ -8,11 +40,12 @@ test.use({ viewport: { width: 768, height: 1024 } })
 test.describe.configure({ mode: 'serial' })
 
 test('staff creates a walk-up order from the queue UI', async ({ page }) => {
+  const bar = await createIsolatedBar(page, 'walkup-create')
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const guestName = `Walk-up ${suffix}`
 
   const login = await page.request.post('/api/staff/session', {
-    data: { code: 'DEMO-2345-6789' },
+    data: { code: bar.code },
   })
   expect(login.status()).toBe(200)
 
@@ -90,8 +123,9 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
 test('walk-up confirmation banner clears once the created order is served or cancelled', async ({
   page,
 }) => {
+  const bar = await createIsolatedBar(page, 'walkup-banner')
   const login = await page.request.post('/api/staff/session', {
-    data: { code: 'DEMO-2345-6789' },
+    data: { code: bar.code },
   })
   expect(login.status()).toBe(200)
 
@@ -151,6 +185,7 @@ test('walk-up confirmation banner clears when another device serves or cancels t
   page,
   browser,
 }, testInfo) => {
+  const bar = await createIsolatedBar(page, 'walkup-cross')
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const servedGuest = `Cross Device Guest ${suffix}`
   const cancelledGuest = `Cross Device Cancel ${suffix}`
@@ -165,7 +200,7 @@ test('walk-up confirmation banner clears when another device serves or cancels t
 
   async function login(target: typeof page) {
     const loginRes = await target.request.post('/api/staff/session', {
-      data: { code: 'DEMO-2345-6789' },
+      data: { code: bar.code },
     })
     expect(loginRes.status()).toBe(200)
   }
@@ -258,14 +293,15 @@ test('walk-up confirmation banner clears when another device serves or cancels t
 })
 
 test('staff recovers from a walk-up menu load error with Retry', async ({ page }) => {
+  const bar = await createIsolatedBar(page, 'walkup-menu')
   const login = await page.request.post('/api/staff/session', {
-    data: { code: 'DEMO-2345-6789' },
+    data: { code: bar.code },
   })
   expect(login.status()).toBe(200)
 
   let allowLoad = false
   await page.route(
-    (url) => url.pathname === '/api/bars/demo-bar',
+    (url) => url.pathname === `/api/bars/${bar.slug}`,
     async (route) => {
       if (!allowLoad) {
         await route.fulfill({
@@ -298,8 +334,9 @@ test('staff recovers from a walk-up menu load error with Retry', async ({ page }
 })
 
 test('staff sees an inline error when order creation fails', async ({ page }) => {
+  const bar = await createIsolatedBar(page, 'walkup-error')
   const login = await page.request.post('/api/staff/session', {
-    data: { code: 'DEMO-2345-6789' },
+    data: { code: bar.code },
   })
   expect(login.status()).toBe(200)
 
