@@ -7,6 +7,8 @@ in ``src/main.py``. Use ``db: DbSession`` from ``deps`` for database access.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import re
@@ -50,6 +52,9 @@ FUNNEL_RATE_MAX_PER_CLIENT_PER_EVENT = 10
 FEEDBACK_RATE_WINDOW_SECONDS = 600
 FEEDBACK_RATE_MAX_PER_BAR = 5
 FEEDBACK_RATE_MAX_PER_CLIENT_PER_BAR = 2
+TABLE_ACCESS_RATE_WINDOW_SECONDS = 60
+TABLE_ACCESS_RATE_MAX_PER_IP = 120
+TABLE_TOKEN_RATE_MAX_PER_IP = 60
 
 TrimmedToken = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
@@ -62,6 +67,8 @@ OptionalBarSlug = Annotated[
 ]
 
 GUEST_TOKEN_RE = re.compile(r"guest_token=[^&\s\"']*", re.IGNORECASE)
+TABLE_ROUTE_TOKEN_RE = re.compile(r"(/t/)([^/?#\s\"']+)")
+TABLE_API_TOKEN_RE = re.compile(r"(/api/bars/_tables/)([^/?#\s\"']+)")
 CLIENT_ERROR_LOGGER = logging.getLogger("homebar.client_errors")
 ROUTE_RE = re.compile(r"/[A-Za-z0-9._~%/-]*")
 ERROR_NAME_RE = re.compile(r"[A-Za-z0-9_.$: -]+")
@@ -229,6 +236,11 @@ def _redact_guest_token(message: str) -> str:
     return GUEST_TOKEN_RE.sub("guest_token=[redacted]", message)
 
 
+def _redact_table_tokens(text: str) -> str:
+    text = TABLE_ROUTE_TOKEN_RE.sub(r"\1[redacted]", text)
+    return TABLE_API_TOKEN_RE.sub(r"\1[redacted]", text)
+
+
 @router.post("/client-errors", status_code=202, dependencies=[Depends(reject_non_utf8_json)])
 async def report_client_error(
     payload: ClientErrorReport, request: Request, db: DbSession
@@ -248,8 +260,8 @@ async def report_client_error(
 
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     error_id = uuid4().hex
-    route = _sanitize_route(payload.route)
-    error_message = _redact_guest_token(payload.error_message)
+    route = _redact_table_tokens(_sanitize_route(payload.route))
+    error_message = _redact_table_tokens(_redact_guest_token(payload.error_message))
     release = payload.release or release_id(request)
     await db.execute(
         "INSERT INTO client_errors (id, bar_id, route, error_name, error_message, "
@@ -335,13 +347,64 @@ def _normalize_qr_token(value: str) -> str | None:
     return token
 
 
+def _table_rate_limited() -> JSONResponse:
+    return JSONResponse(
+        {"detail": "Too many requests"},
+        status_code=429,
+        headers={"Retry-After": str(TABLE_ACCESS_RATE_WINDOW_SECONDS)},
+    )
+
+
+async def _allow_table_ip(db: DbSession, request: Request) -> JSONResponse | None:
+    """Shared per-IP cap, checked and counted before any per-token bucket row exists."""
+    allowed = await allow_public_event_write(
+        db,
+        scope="table_access",
+        bar_id=None,
+        event="ip",
+        client_ip=client_ip(request),
+        limit=TABLE_ACCESS_RATE_MAX_PER_IP,
+        window_seconds=TABLE_ACCESS_RATE_WINDOW_SECONDS,
+    )
+    return None if allowed else _table_rate_limited()
+
+
+async def _allow_table_token(
+    db: DbSession, request: Request, qr_token: str
+) -> JSONResponse | None:
+    """Per-IP+token cap keyed on the normalized token of a real table.
+
+    Only existing table tokens are counted, so attacker-chosen token strings cannot grow
+    the shared rate-limit table or evict other active buckets via its global row cap.
+    """
+    token_hash = hashlib.sha256(qr_token.encode("utf-8")).hexdigest()
+    allowed = await allow_public_event_write(
+        db,
+        scope="table_access",
+        bar_id=None,
+        event=f"token:{token_hash}",
+        client_ip=client_ip(request),
+        limit=TABLE_TOKEN_RATE_MAX_PER_IP,
+        window_seconds=TABLE_ACCESS_RATE_WINDOW_SECONDS,
+    )
+    return None if allowed else _table_rate_limited()
+
+
 async def _resolve_table(
-    db: DbSession, qr_token: str
+    db: DbSession, request: Request, qr_token: str
 ) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    limited = await _allow_table_ip(db, request)
+    if limited is not None:
+        return None, limited
     token = _normalize_qr_token(qr_token)
-    table = await fetch_table_by_qr_token(db, token) if token is not None else None
-    if table is None:
+    if token is None:
         return None, JSONResponse({"detail": "Table not found"}, status_code=404)
+    table = await fetch_table_by_qr_token(db, token)
+    if table is None or not hmac.compare_digest(str(table.get("qr_token") or ""), token):
+        return None, JSONResponse({"detail": "Table not found"}, status_code=404)
+    token_limited = await _allow_table_token(db, request, token)
+    if token_limited is not None:
+        return None, token_limited
     if not table["is_active"]:
         return None, JSONResponse({"detail": "Table is unavailable"}, status_code=410)
     return table, None
@@ -350,8 +413,8 @@ async def _resolve_table(
 # Table routes live under `/_tables` because bar slugs cannot contain `_`, so a bar whose
 # slug is `tables` still reaches `/{slug}/orders` instead of being shadowed here.
 @router.get("/_tables/{qr_token}")
-async def public_table_menu(qr_token: str, db: DbSession) -> JSONResponse:
-    table, error = await _resolve_table(db, qr_token)
+async def public_table_menu(qr_token: str, request: Request, db: DbSession) -> JSONResponse:
+    table, error = await _resolve_table(db, request, qr_token)
     if error is not None:
         return error
     assert table is not None
@@ -371,7 +434,7 @@ async def public_table_menu(qr_token: str, db: DbSession) -> JSONResponse:
 async def create_table_order(
     qr_token: str, payload: OrderCreate, request: Request, db: DbSession
 ) -> JSONResponse:
-    table, error = await _resolve_table(db, qr_token)
+    table, error = await _resolve_table(db, request, qr_token)
     if error is not None:
         return error
     assert table is not None
@@ -389,12 +452,12 @@ async def create_table_order(
 
 @router.get("/_tables/{qr_token}/orders")
 async def list_table_guest_orders(
-    qr_token: str, guest_token: str, db: DbSession
+    qr_token: str, guest_token: str, request: Request, db: DbSession
 ) -> JSONResponse:
     invalid = _invalid_guest_token(guest_token)
     if invalid is not None:
         return invalid
-    table, error = await _resolve_table(db, qr_token)
+    table, error = await _resolve_table(db, request, qr_token)
     if error is not None:
         return error
     assert table is not None
@@ -416,12 +479,12 @@ async def list_table_guest_orders(
 
 @router.get("/_tables/{qr_token}/orders/{order_id}")
 async def get_table_guest_order(
-    qr_token: str, order_id: str, guest_token: str, db: DbSession
+    qr_token: str, order_id: str, guest_token: str, request: Request, db: DbSession
 ) -> JSONResponse:
     invalid = _invalid_guest_token(guest_token)
     if invalid is not None:
         return invalid
-    table, error = await _resolve_table(db, qr_token)
+    table, error = await _resolve_table(db, request, qr_token)
     if error is not None:
         return error
     assert table is not None
@@ -436,6 +499,45 @@ async def get_table_guest_order(
     if order is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
     return JSONResponse(await order_json(db, order, table["bar_id"]))
+
+
+@router.post(
+    "/_tables/{qr_token}/orders/{order_id}/checkout-session",
+    dependencies=[Depends(reject_non_utf8_json)],
+)
+async def create_table_guest_checkout_session(
+    qr_token: str,
+    order_id: str,
+    payload: OrderCheckoutIn,
+    request: Request,
+    db: DbSession,
+) -> JSONResponse:
+    invalid = _invalid_guest_token(payload.guest_token)
+    if invalid is not None:
+        return invalid
+    table, error = await _resolve_table(db, request, qr_token)
+    if error is not None:
+        return error
+    assert table is not None
+    guest_token = payload.guest_token.strip()
+    order = await fetch_guest_order(
+        db,
+        table["bar_id"],
+        order_id,
+        guest_token,
+        table_id=table["id"],
+        table_session_epoch=table["session_epoch"],
+    )
+    if order is None:
+        return JSONResponse({"detail": "Order not found"}, status_code=404)
+    return await create_or_reuse_checkout_session(
+        db,
+        request,
+        bar_id=table["bar_id"],
+        order_id=order_id,
+        rate_identity=f"guest:{guest_token}",
+        guest_token=guest_token,
+    )
 
 
 @router.get("/{slug}")

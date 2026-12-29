@@ -8,6 +8,7 @@ in ``src/main.py``. Use ``db: DbSession`` from ``deps`` for database access.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import secrets
 from datetime import datetime
@@ -59,7 +60,9 @@ _EXPIRES_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2
 _DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 TABLE_LABEL_MAX = 80
+TABLE_QR_TOKEN_BYTES = 24
 TABLE_COLUMNS = "id, label, qr_token, is_active, created_at, updated_at"
+TABLE_AUDIT_LOGGER = logging.getLogger("homebar.table_audit")
 OrderStatus = Literal[
     "pending", "accepted", "preparing", "ready", "served", "cancelled"
 ]
@@ -122,6 +125,27 @@ def _clean_is_active(value: Any) -> tuple[bool | None, JSONResponse | None]:
             {"detail": "is_active must be a boolean"}, status_code=422
         )
     return value, None
+
+
+def _generate_table_qr_token() -> str:
+    """Return a fresh high-entropy opaque table QR token (192 bits, URL-safe)."""
+    return secrets.token_urlsafe(TABLE_QR_TOKEN_BYTES)
+
+
+def _audit_table_event(
+    action: str, *, bar_id: str, table_id: str, actor_admin_id: str
+) -> None:
+    """Emit a structured table lifecycle audit record without token/secrets/PII."""
+    record = {
+        "action": action,
+        "bar_id": bar_id,
+        "table_id": table_id,
+        "actor_admin_id": actor_admin_id,
+        "created_at": utc_now(),
+    }
+    TABLE_AUDIT_LOGGER.info(
+        "table_audit %s", json.dumps(record, sort_keys=True, separators=(",", ":"))
+    )
 
 
 async def _fetch_admin_table(
@@ -691,7 +715,7 @@ async def create_admin_table(
     table_id = uuid4().hex
     now = utc_now()
     for attempt in range(3):
-        qr_token = secrets.token_urlsafe(24)
+        qr_token = _generate_table_qr_token()
         try:
             await db.execute(
                 "INSERT INTO tables (id, bar_id, label, qr_token, is_active, created_at, "
@@ -748,16 +772,27 @@ async def update_admin_table(
         assert is_active is not None
         changes["is_active"] = int(is_active)
 
-    assignments = [f"{column} = ?" for column in changes]
-    params: list[Any] = list(changes.values())
-    assignments.append("updated_at = ?")
-    params.append(utc_now())
-    params.extend([table_id, bar_id])
-    try:
-        await db.execute(
-            f"UPDATE tables SET {', '.join(assignments)} WHERE id = ? AND bar_id = ?",
-            tuple(params),
+    now = utc_now()
+    statements: list[tuple[str, tuple[Any, ...]]] = []
+    if "label" in changes:
+        statements.append(
+            (
+                "UPDATE tables SET label = ?, updated_at = ? WHERE id = ? AND bar_id = ?",
+                (changes["label"], now, table_id, bar_id),
+            )
         )
+    active_index: int | None = None
+    if "is_active" in changes:
+        active_index = len(statements)
+        statements.append(
+            (
+                "UPDATE tables SET is_active = ?, updated_at = ? "
+                "WHERE id = ? AND bar_id = ? AND is_active != ?",
+                (changes["is_active"], now, table_id, bar_id, changes["is_active"]),
+            )
+        )
+    try:
+        counts = await db.batch_changes(statements)
     except Exception:
         if "label" in changes and await _table_label_exists(
             db, bar_id, changes["label"], exclude_id=table_id
@@ -766,6 +801,13 @@ async def update_admin_table(
                 {"detail": "Table label already exists"}, status_code=409
             )
         raise
+    if active_index is not None and counts[active_index] == 1:
+        _audit_table_event(
+            "table_activated" if changes["is_active"] else "table_deactivated",
+            bar_id=bar_id,
+            table_id=table_id,
+            actor_admin_id=user["id"],
+        )
     updated = await _fetch_admin_table(db, bar_id, table_id)
     assert updated is not None
     return JSONResponse({"table": _table_json(updated)})
@@ -782,10 +824,17 @@ async def deactivate_admin_table(
     row = await _fetch_admin_table(db, bar_id, table_id)
     if row is None:
         return JSONResponse({"detail": "Table not found"}, status_code=404)
-    if row["is_active"]:
-        await db.execute(
-            "UPDATE tables SET is_active = 0, updated_at = ? WHERE id = ? AND bar_id = ?",
-            (utc_now(), table_id, bar_id),
+    changed = await db.execute(
+        "UPDATE tables SET is_active = 0, updated_at = ? "
+        "WHERE id = ? AND bar_id = ? AND is_active = 1",
+        (utc_now(), table_id, bar_id),
+    )
+    if changed == 1:
+        _audit_table_event(
+            "table_deactivated",
+            bar_id=bar_id,
+            table_id=table_id,
+            actor_admin_id=user["id"],
         )
     return Response(status_code=204)
 
@@ -862,19 +911,27 @@ async def rotate_admin_table_qr(
         return JSONResponse({"detail": "Table is inactive"}, status_code=409)
     updated: dict[str, Any] | None = None
     for attempt in range(3):
-        qr_token = secrets.token_urlsafe(24)
+        qr_token = _generate_table_qr_token()
         try:
-            await db.execute(
+            changed = await db.execute(
                 "UPDATE tables SET qr_token = ?, updated_at = ? "
-                "WHERE id = ? AND bar_id = ?",
+                "WHERE id = ? AND bar_id = ? AND is_active = 1",
                 (qr_token, utc_now(), table_id, bar_id),
             )
+            if changed == 0:
+                return JSONResponse({"detail": "Table is inactive"}, status_code=409)
             updated = await _fetch_admin_table(db, bar_id, table_id)
             break
         except Exception:
             if attempt == 2:
                 raise
     assert updated is not None
+    _audit_table_event(
+        "table_qr_rotated",
+        bar_id=bar_id,
+        table_id=table_id,
+        actor_admin_id=user["id"],
+    )
     return JSONResponse({"table": _table_json(updated)})
 
 

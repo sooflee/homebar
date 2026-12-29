@@ -1904,8 +1904,11 @@
         "migrations/",
         "src/routes_admin.py",
         "src/routes_public.py",
+        "src/payments.py",
         "tests/test_tables.py",
+        "tests/test_table_security.py",
         "docs/kb/architecture/data-model.md",
+        "docs/kb/architecture/auth-model.md",
         "frontend/src/"
       ]
     },
@@ -1928,6 +1931,20 @@
         "frontend/e2e/admin-table-qr.spec.ts",
         "frontend/e2e/admin-tables.spec.ts",
         "docs/kb/product/overview.md"
+      ]
+    },
+    {
+      "id": "cap:table-qr-security",
+      "type": "capability",
+      "label": "Table QR token lifecycle (opaque tokens, rotate/deactivate with audit), public token-abuse throttling, table-order access isolation, and secret-free logs",
+      "status": "done",
+      "paths": [
+        "src/routes_admin.py",
+        "src/routes_public.py",
+        "src/payments.py",
+        "src/error_logging.py",
+        "tests/test_table_security.py",
+        "docs/kb/architecture/auth-model.md"
       ]
     },
     {
@@ -4917,6 +4934,26 @@
     {
       "from": "constraint:no-live-payments",
       "to": "cap:payment-webhook",
+      "rel": "constrains"
+    },
+    {
+      "from": "cap:table-qr-security",
+      "to": "issue:355",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:table-qr-security",
+      "to": "comp:backend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "goal:restaurant-table-ordering",
+      "to": "cap:table-qr-security",
+      "rel": "requires"
+    },
+    {
+      "from": "constraint:bar-isolation",
+      "to": "cap:table-qr-security",
       "rel": "constrains"
     }
   ]

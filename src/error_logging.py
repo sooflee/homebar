@@ -34,12 +34,16 @@ _SECRET_RE = re.compile(
     r"(\"[^\"]*\"|'[^']*'|(?!Bearer\s+\[redacted\])[^;\s&\"',]+)"
 )
 _BAR_PATH_RE = re.compile(r"^/api/bars/([^/]+)(?:/|$)")
+_TABLE_PATH_RE = re.compile(
+    r"(?i)(/(?:t|api/bars/_tables)/)([^/?#\s\"']+)"
+)
 
 
 def redact(text: str) -> str:
     """Replace sensitive key values and Bearer tokens with ``[redacted]``."""
     text = _BEARER_RE.sub("Bearer [redacted]", text)
-    return _SECRET_RE.sub(r"\1\2\3[redacted]", text)
+    text = _SECRET_RE.sub(r"\1\2\3[redacted]", text)
+    return _TABLE_PATH_RE.sub(r"\1[redacted]", text)
 
 
 def sanitize_path(raw_path: str) -> str:

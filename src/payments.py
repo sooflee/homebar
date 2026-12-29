@@ -1203,6 +1203,10 @@ async def create_payment(
     )
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    order_currency = await db.fetch_one(
+        "SELECT currency FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, bar_id),
+    )
     if order["status"] in ("cancelled", "served"):
         raise HTTPException(status_code=409, detail="Order is not payable")
     if order["total_cents"] == 0 and order["payment_status"] == "unpaid":
@@ -1251,7 +1255,7 @@ async def create_payment(
                         bar_id,
                         order_id,
                         order["total_cents"],
-                        bar["currency"],
+                        (order_currency or {}).get("currency") or bar["currency"],
                         provider,
                         provider_payment_id,
                         provider_checkout_session_id,
