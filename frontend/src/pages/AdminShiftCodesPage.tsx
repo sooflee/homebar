@@ -34,6 +34,31 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleString()
 }
 
+const LOCAL_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/
+
+function parseLocalDateTime(value: string): string | null {
+  const match = LOCAL_DATETIME_RE.exec(value)
+  if (match === null) {
+    return null
+  }
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hour = Number(match[4])
+  const minute = Number(match[5])
+  const date = new Date(year, month - 1, day, hour, minute, 0)
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day ||
+    date.getHours() !== hour ||
+    date.getMinutes() !== minute
+  ) {
+    return null
+  }
+  return date.toISOString().slice(0, 19) + 'Z'
+}
+
 async function fetchShiftCodes(): Promise<ShiftCode[] | null> {
   const response = await fetch('/api/admin/shift-codes')
   if (response.status === 401) {
@@ -106,12 +131,18 @@ export default function AdminShiftCodesPage() {
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submitting) return
-    setSubmitting(true)
     setFormError(null)
     const payload: Record<string, string> = { label, role }
-    if (expiresAt) {
-      payload.expires_at = new Date(expiresAt).toISOString().slice(0, 19) + 'Z'
+    const trimmedExpiry = expiresAt.trim()
+    if (trimmedExpiry !== '') {
+      const utcExpiry = parseLocalDateTime(trimmedExpiry)
+      if (utcExpiry === null) {
+        setFormError('Expires at must use YYYY-MM-DD HH:MM format.')
+        return
+      }
+      payload.expires_at = utcExpiry
     }
+    setSubmitting(true)
     try {
       const response = await fetch('/api/admin/shift-codes', {
         method: 'POST',
@@ -273,10 +304,16 @@ export default function AdminShiftCodesPage() {
               <label htmlFor="shift-code-expires">Expires at (optional)</label>
               <input
                 id="shift-code-expires"
-                type="datetime-local"
+                type="text"
+                placeholder="YYYY-MM-DD HH:MM"
+                autoComplete="off"
+                aria-describedby="shift-code-expires-hint"
                 value={expiresAt}
                 onChange={(event) => setExpiresAt(event.target.value)}
               />
+              <p id="shift-code-expires-hint" className="helper">
+                Leave blank for no expiry. Use YYYY-MM-DD HH:MM in your local time.
+              </p>
             </div>
             {formError !== null && (
               <p className="error" role="alert">

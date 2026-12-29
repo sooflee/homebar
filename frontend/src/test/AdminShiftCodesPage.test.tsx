@@ -13,12 +13,14 @@ function jsonResponse(body: unknown, status = 200) {
 
 function installFetch() {
   const createdCode = 'ABCD-EFGH-IJKL'
+  const postBodies: Record<string, unknown>[] = []
   const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url === '/api/admin/shift-codes' && (init?.method ?? 'GET') === 'GET') {
       return jsonResponse({ shift_codes: [] })
     }
     if (url === '/api/admin/shift-codes' && init?.method === 'POST') {
+      postBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
       return jsonResponse(
         {
           shift_code: {
@@ -37,7 +39,7 @@ function installFetch() {
     throw new Error(`Unexpected fetch: ${url}`)
   })
   vi.stubGlobal('fetch', mockFetch)
-  return { createdCode }
+  return { createdCode, postBodies }
 }
 
 function installClipboard(writeText: (text: string) => Promise<void>) {
@@ -58,6 +60,22 @@ function renderPage() {
 async function submitCreate() {
   fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Friday night' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create code' }))
+}
+
+const nodeEnv = (
+  globalThis as unknown as { process: { env: Record<string, string | undefined> } }
+).process.env
+
+function setTimezone(timezone: string): () => void {
+  const previous = nodeEnv.TZ
+  nodeEnv.TZ = timezone
+  return () => {
+    if (previous === undefined) {
+      delete nodeEnv.TZ
+    } else {
+      nodeEnv.TZ = previous
+    }
+  }
 }
 
 describe('AdminShiftCodesPage accessible names', () => {
@@ -154,5 +172,100 @@ describe('AdminShiftCodesPage announcements', () => {
       await within(panel).findByText('Could not copy code. Copy it manually.'),
     ).toBeTruthy()
     expect(within(panel).getByRole('button', { name: 'Copy failed' })).toBeTruthy()
+  })
+})
+
+describe('AdminShiftCodesPage expiry input', () => {
+  it('renders the optional expiry field as a text input with an explicit placeholder and helper text', async () => {
+    installFetch()
+    renderPage()
+    await screen.findByText('No shift codes yet.')
+
+    const input = screen.getByLabelText('Expires at (optional)') as HTMLInputElement
+    expect(input.type).toBe('text')
+    expect(input.placeholder).toBe('YYYY-MM-DD HH:MM')
+    expect(input.value).toBe('')
+    expect(input.getAttribute('autocomplete')).toBe('off')
+    const helper = screen.getByText(
+      'Leave blank for no expiry. Use YYYY-MM-DD HH:MM in your local time.',
+    )
+    expect(input.getAttribute('aria-describedby')).toBe(helper.id)
+    expect(
+      document.querySelectorAll('input[type="date"], input[type="datetime-local"]'),
+    ).toHaveLength(0)
+  })
+
+  it('omits expires_at when the expiry field is blank', async () => {
+    const { postBodies } = installFetch()
+    renderPage()
+    await screen.findByText('No shift codes yet.')
+
+    await submitCreate()
+
+    await waitFor(() => {
+      expect(postBodies).toHaveLength(1)
+    })
+    expect(postBodies[0]).toEqual({ label: 'Friday night', role: 'bartender' })
+  })
+
+  it('converts typed local YYYY-MM-DD HH:MM expiry to a UTC timestamp', async () => {
+    const restoreTz = setTimezone('America/Los_Angeles')
+    try {
+      const { postBodies } = installFetch()
+      renderPage()
+      await screen.findByText('No shift codes yet.')
+
+      fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Friday night' } })
+      fireEvent.change(screen.getByLabelText('Expires at (optional)'), {
+        target: { value: '2027-01-02 03:04' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Create code' }))
+
+      await waitFor(() => {
+        expect(postBodies).toHaveLength(1)
+      })
+      expect(postBodies[0]).toEqual({
+        label: 'Friday night',
+        role: 'bartender',
+        expires_at: '2027-01-02T11:04:00Z',
+      })
+      await screen.findByRole('region', { name: 'New shift code' })
+
+      fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'ISO style' } })
+      fireEvent.change(screen.getByLabelText('Expires at (optional)'), {
+        target: { value: '2027-01-02T03:04' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Create code' }))
+
+      await waitFor(() => {
+        expect(postBodies).toHaveLength(2)
+      })
+      expect(postBodies[1]).toEqual({
+        label: 'ISO style',
+        role: 'bartender',
+        expires_at: '2027-01-02T11:04:00Z',
+      })
+    } finally {
+      restoreTz()
+    }
+  })
+
+  it('rejects malformed expiry text client-side without posting', async () => {
+    const { postBodies } = installFetch()
+    renderPage()
+    await screen.findByText('No shift codes yet.')
+
+    for (const bad of ['2027-02-30 10:00', '2027-01-02 25:00', 'tomorrow']) {
+      fireEvent.change(screen.getByLabelText('Label'), { target: { value: 'Bad expiry' } })
+      fireEvent.change(screen.getByLabelText('Expires at (optional)'), {
+        target: { value: bad },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Create code' }))
+
+      const alert = await screen.findByRole('alert')
+      expect(alert.textContent).toBe('Expires at must use YYYY-MM-DD HH:MM format.')
+      expect(postBodies).toHaveLength(0)
+      expect(screen.queryByRole('region', { name: 'New shift code' })).toBeNull()
+    }
   })
 })

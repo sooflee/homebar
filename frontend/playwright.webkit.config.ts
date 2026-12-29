@@ -8,7 +8,7 @@ import { defineConfig } from '@playwright/test'
 // retries: 0 locally and in CI so WebKit-only failures are never hidden.
 export default defineConfig({
   testDir: './e2e',
-  testMatch: /(golden-path|accessibility|touch-targets|dialog-a11y|payment-display)\.spec\.ts$/,
+  testMatch: /(golden-path|accessibility|touch-targets|dialog-a11y|payment-display|admin-date-inputs)\.spec\.ts$/,
   timeout: 60_000,
   retries: 0,
   forbidOnly: !!process.env.CI,

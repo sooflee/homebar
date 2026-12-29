@@ -478,3 +478,82 @@ describe('AdminOrdersPage payment state and checkout link', () => {
     expect(screen.queryByRole('link', { name: 'Open checkout link' })).toBeNull()
   })
 })
+
+describe('AdminOrdersPage text date inputs', () => {
+  it('renders From and To date filters as text inputs with YYYY-MM-DD placeholders', async () => {
+    installFetch(() => ordersResponse([createOrder()], 1))
+    renderPage()
+    await screen.findByText('Recent Guest')
+
+    const from = screen.getByLabelText('From') as HTMLInputElement
+    const to = screen.getByLabelText('To') as HTMLInputElement
+    for (const input of [from, to]) {
+      expect(input.type).toBe('text')
+      expect(input.placeholder).toBe('YYYY-MM-DD')
+      expect(input.getAttribute('autocomplete')).toBe('off')
+      expect(input.value).toBe('')
+    }
+    expect(screen.getByText('Dates use your local time.')).toBeTruthy()
+    expect(
+      document.querySelectorAll('input[type="date"], input[type="datetime-local"]'),
+    ).toHaveLength(0)
+  })
+
+  it('shows a format error and skips the orders request for malformed dates', async () => {
+    const { calls } = installFetch(() => ordersResponse([createOrder()], 1))
+    renderPage()
+    await screen.findByText('Recent Guest')
+    const callsBefore = calls.length
+
+    const from = screen.getByLabelText('From') as HTMLInputElement
+    fireEvent.change(from, { target: { value: '12/01/2026' } })
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Dates must use YYYY-MM-DD format.',
+    )
+    expect(calls.length).toBe(callsBefore)
+    expect(screen.queryByRole('list', { name: 'Orders' })).toBeNull()
+    expect(screen.queryByText(/Showing/)).toBeNull()
+
+    fireEvent.change(from, { target: { value: '2026-02-30' } })
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Dates must use YYYY-MM-DD format.',
+    )
+    expect(calls.length).toBe(callsBefore)
+
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'served' } })
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Dates must use YYYY-MM-DD format.',
+    )
+    expect(calls.length).toBe(callsBefore)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear dates' }))
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(calls.length).toBeGreaterThan(callsBefore)
+      expect(last?.params.get('status')).toBe('served')
+      expect(last?.params.get('start')).toBeNull()
+      expect(last?.params.get('end')).toBeNull()
+      expect(last?.params.get('offset')).toBe('0')
+    })
+    await screen.findByText('Recent Guest')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect((screen.getByLabelText('From') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('To') as HTMLInputElement).value).toBe('')
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: 'bad' } })
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Dates must use YYYY-MM-DD format.',
+    )
+    const callsAfterBad = calls.length
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(calls.length).toBeGreaterThan(callsAfterBad)
+      expect(last?.params.get('status')).toBe('served')
+      expect(last?.params.get('start')).toBe(localDateBound('2026-12-01', false))
+      expect(last?.params.get('offset')).toBe('0')
+    })
+    await screen.findByText('Recent Guest')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})

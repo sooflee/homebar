@@ -72,8 +72,9 @@ server-side PNG downloads. Unknown or cross-bar tables return 404; inactive tabl
 `Table is unavailable` state. Unknown or rotated-away tokens return 404.
 
 Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
-status and an optional `From`/`To` date range. The UI's date inputs pick local calendar days
-in the browser's timezone and convert them to UTC timestamp bounds (`start`/`end`) for the
+status and an optional `From`/`To` date range. The UI's `From`/`To` text inputs accept typed
+local calendar days in `YYYY-MM-DD` format (the placeholder; blank means no bound) in the
+browser's timezone and convert them to UTC timestamp bounds (`start`/`end`) for the
 selected local days; the API accepts both bare `YYYY-MM-DD` UTC days and
 `YYYY-MM-DDTHH:MM:SSZ` timestamps. History rows expand via an explicit "Show items"/"Hide
 items" disclosure to reveal items, notes, and timestamps, which are displayed in the browser's
