@@ -295,6 +295,79 @@ describe('AdminPaymentsPage price re-entry', () => {
     ).toBe(true)
   })
 
+  it('cancels an optional re-entry form and clears inputs and errors', async () => {
+    const bar = barPayload({ currency: 'USD', payments_configured: true })
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/admin/bar' && method === 'GET') return jsonResponse(bar)
+      if (url === '/api/staff/menu/drinks') {
+        return jsonResponse(drinksPayload([{ id: 'drink-1', name: 'Negroni', price_cents: 1200 }]))
+      }
+      if (url.startsWith('/api/admin/payment-reviews')) {
+        return jsonResponse({ payment_reviews: [] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByRole('heading', { name: 'Price re-entry' })
+    expect(
+      screen.getByText(/Price re-entry is not required for this bar/i),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Re-enter menu prices (optional)' }))
+    const input = screen.getByLabelText('Price for Negroni') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'bad' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save menu prices' }))
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Enter a valid price for Negroni.',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('Price for Negroni')).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(
+      screen.getByRole('button', { name: 'Re-enter menu prices (optional)' }),
+    ).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-enter menu prices (optional)' }))
+    expect((screen.getByLabelText('Price for Negroni') as HTMLInputElement).value).toBe('')
+    expect(calls.filter((call) => call.url === '/api/admin/bar/price-reentry')).toHaveLength(0)
+  })
+
+  it('cancels a required re-entry form without changing the bar', async () => {
+    const bar = barPayload({
+      currency: 'JPY',
+      price_exponent_mode: 'legacy_100',
+      payments_configured: true,
+    })
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/admin/bar' && method === 'GET') return jsonResponse(bar)
+      if (url === '/api/staff/menu/drinks') {
+        return jsonResponse(drinksPayload([{ id: 'drink-1', name: 'Sake', price_cents: 1200 }]))
+      }
+      if (url.startsWith('/api/admin/payment-reviews')) {
+        return jsonResponse({ payment_reviews: [] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const input = await screen.findByLabelText('Price for Sake')
+    fireEvent.change(input, { target: { value: '500' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByLabelText('Price for Sake')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Re-enter menu prices' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Re-enter menu prices' }))
+    expect((screen.getByLabelText('Price for Sake') as HTMLInputElement).value).toBe('')
+    expect(
+      calls.filter(
+        (call) => call.method !== 'GET' && call.url.includes('/api/admin/bar'),
+      ),
+    ).toHaveLength(0)
+  })
+
   it('uses the shared minor_units parser for a requested two-decimal re-entry', async () => {
     const bar = barPayload({ currency: 'USD', payments_configured: true })
     const updated = barPayload({
@@ -324,7 +397,10 @@ describe('AdminPaymentsPage price re-entry', () => {
     renderPage()
     await screen.findByRole('heading', { name: 'Price re-entry' })
     expect(screen.queryByLabelText('Price for Negroni')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Re-enter menu prices' }))
+    expect(
+      screen.getByText(/Price re-entry is not required for this bar/i),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Re-enter menu prices (optional)' }))
     const input = screen.getByLabelText('Price for Negroni') as HTMLInputElement
     expect(input.getAttribute('step')).toBe('0.01')
     fireEvent.change(input, { target: { value: '12.50' } })

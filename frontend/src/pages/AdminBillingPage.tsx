@@ -247,6 +247,14 @@ export default function AdminBillingPage() {
     setReentryNotice(null)
   }
 
+  function handleReentryCancel() {
+    if (reentryBusy) return
+    setReentryOpen(false)
+    setPrices({})
+    setReentryError(null)
+    setReentryNotice(null)
+  }
+
   async function handleReentrySubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (bar === null || reentryBusy) return
@@ -482,7 +490,7 @@ export default function AdminBillingPage() {
           <h2 id="reentry-heading">Price re-entry</h2>
           {!reentryOpen && (
             <button type="button" onClick={() => setReentryOpen(true)}>
-              Re-enter menu prices
+              {reentryRequired ? 'Re-enter menu prices' : 'Re-enter menu prices (optional)'}
             </button>
           )}
         </div>
@@ -491,6 +499,12 @@ export default function AdminBillingPage() {
           confirming every menu price. Completing this form switches the bar to minor-unit
           display; enabling payments never changes the mode by itself.
         </p>
+        {!reentryRequired && (
+          <p className="reentry-intro">
+            Price re-entry is not required for this bar. This form is optional and changes
+            the bar to minor-unit display.
+          </p>
+        )}
         {reentryNotice && (
           <p className="payments-notice" role="status">
             {reentryNotice}
@@ -540,9 +554,19 @@ export default function AdminBillingPage() {
                 {reentryError}
               </p>
             )}
-            <button type="submit" disabled={reentryBusy}>
-              {reentryBusy ? 'Saving prices…' : 'Save menu prices'}
-            </button>
+            <div className="reentry-actions">
+              <button type="submit" disabled={reentryBusy}>
+                {reentryBusy ? 'Saving prices…' : 'Save menu prices'}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={reentryBusy}
+                onClick={handleReentryCancel}
+              >
+                Cancel
+              </button>
+            </div>
           </form>
         )}
       </section>
