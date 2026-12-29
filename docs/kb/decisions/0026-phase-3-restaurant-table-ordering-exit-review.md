@@ -32,9 +32,11 @@ live-mode gate in `docs/kb/operations/phase3-payments-readiness.md`.
 - **Adjacent launch extras shipped:** #407 bulk table creation/print-all QR sheet, #406
   staff new-order alert, and #405 guest Pay now UI (gated off while payments are disabled).
 - **Guest payments remain off.** All Phase 3 payment slices are merged (#281–#287,
-  #330–#339), but production remains fail-closed with `payments_enabled = 0` and provider env
-  unset until the owner records test-mode evidence, kill-switch rehearsal, and explicit
-  live-mode approval per decision 0025 and the payments readiness runbook.
+  #330–#339); their graph issue nodes remain open/in_progress tracking records per the
+  payments readiness runbook convention. Production remains fail-closed with
+  `payments_enabled = 0` and provider env unset until the owner records test-mode evidence,
+  kill-switch rehearsal, and explicit live-mode approval per decision 0025 and the payments
+  readiness runbook.
 
 ## Production note
 
