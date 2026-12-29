@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { adminLoginPath } from '../adminLoginRedirect'
 import { usePageTitle } from '../usePageTitle'
@@ -32,10 +33,18 @@ type QrState =
   | { status: 'error'; tableId: string }
   | { status: 'inactive'; tableId: string }
 
+type PrintAllState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'empty' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; cards: QrData[]; skipped: string[] }
+
 type Notice = { kind: 'status' | 'error'; message: string }
 type QrNotice = Notice & { tableId: string }
 
 const TABLE_LABEL_MAX = 80
+const BULK_MAX_COUNT = 50
 
 function displayName(table: Table): string {
   return `Table ${table.label.trim()}`
@@ -80,6 +89,13 @@ export default function AdminTablesPage() {
   const [actionNotice, setActionNotice] = useState<Notice | null>(null)
   const [qrNotice, setQrNotice] = useState<QrNotice | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [bulkStart, setBulkStart] = useState('1')
+  const [bulkCount, setBulkCount] = useState('1')
+  const [bulkSubmitting, setBulkSubmitting] = useState(false)
+  const [bulkError, setBulkError] = useState<string | null>(null)
+  const [printAllState, setPrintAllState] = useState<PrintAllState>({ status: 'idle' })
+  const printAllPendingRef = useRef(false)
+  const printAllRequestRef = useRef(0)
   const labelInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
@@ -121,6 +137,13 @@ export default function AdminTablesPage() {
   useEffect(() => {
     if (editingId !== null) labelInputRef.current?.focus()
   }, [editingId])
+
+  useEffect(() => {
+    if (printAllState.status === 'ready' && printAllPendingRef.current) {
+      printAllPendingRef.current = false
+      window.print()
+    }
+  }, [printAllState])
 
   const selectedTable =
     tablesState.status === 'ready'
@@ -305,12 +328,174 @@ export default function AdminTablesPage() {
         setQrNotice(null)
         setActionNotice({ kind: 'status', message: 'Table added.' })
       }
+      resetPrintAllSheet()
       resetForm()
     } catch {
       setFormError(isEditing ? 'Could not update table.' : 'Could not add table.')
     } finally {
       setSubmitting(false)
     }
+  }
+
+  function parseBulkInputs(): { start: number; count: number } | { error: string } {
+    const startText = bulkStart.trim()
+    if (!/^\d+$/.test(startText)) {
+      return { error: 'Starting number must be a whole number of at least 1.' }
+    }
+    const start = Number(startText)
+    if (!Number.isSafeInteger(start) || start < 1) {
+      return { error: 'Starting number must be a whole number of at least 1.' }
+    }
+    const countText = bulkCount.trim()
+    const countError = `Table count must be a whole number between 1 and ${BULK_MAX_COUNT}.`
+    if (!/^\d+$/.test(countText)) {
+      return { error: countError }
+    }
+    const count = Number(countText)
+    if (!Number.isSafeInteger(count) || count < 1 || count > BULK_MAX_COUNT) {
+      return { error: countError }
+    }
+    if (!Number.isSafeInteger(start + count - 1)) {
+      return { error: 'Starting number is too large for the selected table count.' }
+    }
+    return { start, count }
+  }
+
+  async function handleBulkSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (bulkSubmitting) return
+    setActionNotice(null)
+    setBulkError(null)
+    const parsed = parseBulkInputs()
+    if ('error' in parsed) {
+      setBulkError(parsed.error)
+      return
+    }
+    resetPrintAllSheet()
+    setBulkSubmitting(true)
+    let createdCount = 0
+    let lastCreated: Table | null = null
+    let failure: { label: string; message: string } | null = null
+    try {
+      for (let offset = 0; offset < parsed.count; offset += 1) {
+        const tableLabel = String(parsed.start + offset)
+        try {
+          const response = await fetch('/api/admin/tables', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ label: tableLabel }),
+          })
+          if (redirectIfUnauthorized(response)) return
+          if (!response.ok) {
+            failure = {
+              label: tableLabel,
+              message: await errorDetail(response, 'Could not add table.'),
+            }
+            break
+          }
+          const body = (await response.json()) as { table: Table }
+          createdCount += 1
+          lastCreated = body.table
+          setTablesState((current) =>
+            current.status === 'ready'
+              ? {
+                  status: 'ready',
+                  tables: sortTables([...current.tables, body.table]),
+                }
+              : current,
+          )
+        } catch {
+          failure = { label: tableLabel, message: 'Could not add table.' }
+          break
+        }
+      }
+    } finally {
+      setBulkSubmitting(false)
+    }
+    if (lastCreated !== null) {
+      setSelectedId(lastCreated.id)
+      setQrState(null)
+      setQrNotice(null)
+    }
+    if (failure !== null) {
+      setBulkError(
+        createdCount > 0
+          ? `Created ${createdCount} ${
+              createdCount === 1 ? 'table' : 'tables'
+            }, then stopped at Table ${failure.label}: ${failure.message}`
+          : `Could not add Table ${failure.label}: ${failure.message}`,
+      )
+      return
+    }
+    setActionNotice({
+      kind: 'status',
+      message: `Created ${createdCount} ${createdCount === 1 ? 'table' : 'tables'}.`,
+    })
+  }
+
+  function resetPrintAllSheet() {
+    printAllRequestRef.current += 1
+    printAllPendingRef.current = false
+    setPrintAllState({ status: 'idle' })
+  }
+
+  async function handlePrintAll() {
+    if (printAllState.status === 'loading') return
+    setActionNotice(null)
+    setBulkError(null)
+    const activeTables = tables.filter((table) => table.is_active)
+    if (activeTables.length === 0) {
+      resetPrintAllSheet()
+      setPrintAllState({ status: 'empty' })
+      return
+    }
+    resetPrintAllSheet()
+    const requestId = printAllRequestRef.current
+    setPrintAllState({ status: 'loading' })
+    printAllPendingRef.current = true
+    const cards: QrData[] = []
+    const skipped: string[] = []
+    for (const table of activeTables) {
+      try {
+        const response = await fetch(
+          `/api/admin/tables/${encodeURIComponent(table.id)}/qr`,
+        )
+        if (requestId !== printAllRequestRef.current) return
+        if (redirectIfUnauthorized(response)) {
+          printAllPendingRef.current = false
+          return
+        }
+        if (!response.ok) {
+          skipped.push(table.label)
+          continue
+        }
+        const card = (await response.json()) as QrData
+        if (requestId !== printAllRequestRef.current) return
+        cards.push(card)
+      } catch {
+        if (requestId !== printAllRequestRef.current) return
+        skipped.push(table.label)
+      }
+    }
+    if (requestId !== printAllRequestRef.current) return
+    if (cards.length === 0) {
+      printAllPendingRef.current = false
+      setPrintAllState({
+        status: 'error',
+        message: 'Could not load QR codes for any active tables.',
+      })
+      return
+    }
+    setPrintAllState({ status: 'ready', cards, skipped })
+  }
+
+  function handlePrintCard() {
+    printAllRequestRef.current += 1
+    printAllPendingRef.current = false
+    if (printAllState.status !== 'idle') {
+      flushSync(() => setPrintAllState({ status: 'idle' }))
+    }
+    window.print()
   }
 
   async function handleDeactivate(table: Table) {
@@ -347,6 +532,7 @@ export default function AdminTablesPage() {
         current !== null && current.tableId === table.id ? null : current,
       )
       if (editingId === table.id) resetForm()
+      resetPrintAllSheet()
       setActionNotice({ kind: 'status', message: 'Table deactivated.' })
     } catch {
       setActionNotice({ kind: 'error', message: 'Could not deactivate table.' })
@@ -392,6 +578,7 @@ export default function AdminTablesPage() {
         setQrState(null)
         setQrAttempt((attempt) => attempt + 1)
       }
+      resetPrintAllSheet()
       setActionNotice({ kind: 'status', message: 'Table reactivated.' })
     } catch {
       setActionNotice({ kind: 'error', message: 'Could not reactivate table.' })
@@ -442,6 +629,7 @@ export default function AdminTablesPage() {
         current !== null && current.tableId === body.table.id ? null : current,
       )
       setQrAttempt((attempt) => attempt + 1)
+      resetPrintAllSheet()
       setQrNotice({
         kind: 'status',
         message: 'QR code rotated. Old printed codes no longer work.',
@@ -461,7 +649,11 @@ export default function AdminTablesPage() {
   const tables = tablesState.status === 'ready' ? tablesState.tables : []
 
   return (
-    <main className="admin-table-qr">
+    <main
+      className={`admin-table-qr${
+        printAllState.status === 'ready' ? ' printing-all-qr' : ''
+      }`}
+    >
       <p className="back-link">
         <Link to="/admin">Back to admin</Link>
       </p>
@@ -536,6 +728,95 @@ export default function AdminTablesPage() {
                   )}
                 </div>
               </form>
+
+              <form className="table-form bulk-create-form" onSubmit={handleBulkSubmit} noValidate>
+                <h2>Bulk create</h2>
+                <div className="bulk-fields">
+                  <div className="field">
+                    <label htmlFor="bulk-start">Starting number</label>
+                    <input
+                      id="bulk-start"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      step={1}
+                      value={bulkStart}
+                      aria-describedby="bulk-create-hint"
+                      onChange={(event) => {
+                        setBulkStart(event.target.value)
+                        setBulkError(null)
+                      }}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="bulk-count">Number of tables</label>
+                    <input
+                      id="bulk-count"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={BULK_MAX_COUNT}
+                      step={1}
+                      value={bulkCount}
+                      aria-describedby="bulk-create-hint"
+                      onChange={(event) => {
+                        setBulkCount(event.target.value)
+                        setBulkError(null)
+                      }}
+                    />
+                  </div>
+                </div>
+                <p id="bulk-create-hint" className="field-hint">
+                  Creates sequential labels such as 1–20 (up to {BULK_MAX_COUNT} tables at a
+                  time).
+                </p>
+                {bulkError !== null && (
+                  <p className="error" role="alert">
+                    {bulkError}
+                  </p>
+                )}
+                <div className="form-actions">
+                  <button type="submit" disabled={bulkSubmitting}>
+                    Create tables
+                  </button>
+                </div>
+              </form>
+
+              <section className="print-all-controls" aria-label="Print all QR cards">
+                <h2>Print all QR cards</h2>
+                <p className="field-hint">
+                  Creates one printable card for every active table.
+                </p>
+                <button
+                  type="button"
+                  disabled={printAllState.status === 'loading'}
+                  onClick={() => void handlePrintAll()}
+                >
+                  Print all QR cards
+                </button>
+                {printAllState.status === 'loading' && (
+                  <p className="loading" role="status">
+                    Loading QR codes for all tables…
+                  </p>
+                )}
+                {printAllState.status === 'empty' && (
+                  <p className="empty" role="status">
+                    No active tables to print.
+                  </p>
+                )}
+                {printAllState.status === 'error' && (
+                  <p className="error" role="alert">
+                    {printAllState.message}
+                  </p>
+                )}
+                {printAllState.status === 'ready' &&
+                  printAllState.skipped.length > 0 && (
+                    <p className="notice" role="status">
+                      Skipped QR codes for{' '}
+                      {printAllState.skipped.map((label) => `Table ${label}`).join(', ')}.
+                    </p>
+                  )}
+              </section>
 
               <section className="table-list" aria-label="Tables list">
                 {tables.length === 0 ? (
@@ -685,7 +966,7 @@ export default function AdminTablesPage() {
                         type="button"
                         className="table-qr-action"
                         aria-label={`Print card for ${qrRef(selectedTable)}`}
-                        onClick={() => window.print()}
+                        onClick={handlePrintCard}
                       >
                         Print card
                       </button>
@@ -714,6 +995,31 @@ export default function AdminTablesPage() {
               </section>
             )}
           </div>
+
+          {printAllState.status === 'ready' && (
+            <section className="print-all-sheet" aria-label="Print all table QR cards">
+              <h2>All table QR cards</h2>
+              <div className="print-all-grid">
+                {printAllState.cards.map((card) => (
+                  <article
+                    key={card.table.id}
+                    className="table-qr-card print-all-card"
+                    aria-label={`QR code card for table ${card.table.label}`}
+                  >
+                    <p className="table-qr-kicker">Scan to order</p>
+                    <h2>Table {card.table.label}</h2>
+                    <div className="table-qr-image">
+                      <img
+                        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(card.svg)}`}
+                        alt={`QR code for table ${card.table.label}`}
+                      />
+                    </div>
+                    <p className="table-qr-url">{card.url}</p>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
     </main>

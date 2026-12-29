@@ -191,4 +191,45 @@ test('admin manages tables and table QR codes on mobile and desktop', async ({
   await expect(page.locator('.admin-table-qr > .notice')).toBeHidden()
   await screenshot(page, 'admin-tables-print.png')
   await page.emulateMedia({ media: 'screen' })
+
+  await page.getByLabel('Starting number').fill('7')
+  await page.getByLabel('Number of tables').fill('3')
+  await page.getByRole('button', { name: 'Create tables' }).click()
+  await expect(page.getByRole('status')).toHaveText('Created 3 tables.')
+  await expect(page.getByRole('radio', { name: 'Table 7' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Table 8' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Table 9' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Print all QR cards' }).click()
+  const printAllSheet = page.getByRole('region', {
+    name: 'Print all table QR cards',
+  })
+  await expect(printAllSheet).toBeVisible()
+  const printCards = printAllSheet.locator('.print-all-card')
+  await expect(printCards).toHaveCount(4)
+  for (const tableLabel of ['Terrace', '7', '8', '9']) {
+    const card = printCards.filter({ hasText: `Table ${tableLabel}` })
+    await expect(card).toBeVisible()
+    await expect(card.locator('.table-qr-url')).toContainText(/\/t\/[A-Za-z0-9_-]+$/)
+  }
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as Window & { __printCalls?: number }).__printCalls,
+      ),
+    )
+    .toBe(2)
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true)
+  await expectNoSeriousAxeViolations(page, 'admin tables bulk print-all state')
+  await screenshot(page, 'admin-tables-print-all.png')
+
+  await page.emulateMedia({ media: 'print' })
+  await expect(printAllSheet).toBeVisible()
+  await expect(printCards).toHaveCount(4)
+  await expect(printCards.first()).toBeVisible()
+  await expect(page.locator('.table-management')).toBeHidden()
+  await expect(page.locator('.table-qr-panel')).toBeHidden()
+  await page.emulateMedia({ media: 'screen' })
 })

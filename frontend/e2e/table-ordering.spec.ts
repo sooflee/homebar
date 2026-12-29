@@ -207,3 +207,138 @@ test('table menu shows an error state and recovers on retry', async ({ page }) =
   await expect(page.getByText('Table 4')).toBeVisible()
   await screenshot(page, 'table-menu-retry.png')
 })
+
+test('guest can start payment for an unpaid table order from My orders', async ({
+  page,
+}) => {
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  const guestName = `Pay Guest ${suffix}`
+  const secondGuestName = `Second Guest ${suffix}`
+  const order = {
+    id: `order-pay-${suffix}`,
+    guest_name: guestName,
+    status: 'preparing',
+    payment_status: 'unpaid',
+    payment_state: null,
+    total_cents: 1200,
+    currency: 'USD',
+    price_exponent_mode: 'legacy_100',
+    table_id: 'table-demo-4',
+    table_label: '4',
+    note: '',
+    created_at: '2026-12-29T06:00:00Z',
+    updated_at: '2026-12-29T06:05:00Z',
+    items: [
+      {
+        id: `item-pay-${suffix}`,
+        drink_id: 'drink-negroni',
+        drink_name: 'Negroni',
+        unit_price_cents: 1200,
+        quantity: 1,
+        note: '',
+      },
+    ],
+    status_history: [],
+  }
+  const secondOrder = {
+    ...order,
+    id: `order-pay-two-${suffix}`,
+    guest_name: secondGuestName,
+    total_cents: 900,
+    created_at: '2026-12-29T06:10:00Z',
+    items: [
+      {
+        id: `item-pay-two-${suffix}`,
+        drink_id: 'drink-margarita',
+        drink_name: 'Margarita',
+        unit_price_cents: 900,
+        quantity: 1,
+        note: '',
+      },
+    ],
+  }
+  const checkoutUrl = `https://checkout.example/session-${suffix}`
+
+  await page.route(/\/api\/bars\/_tables\/demo-table-token$/, async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as {
+      bar: { payments_enabled: boolean }
+    }
+    body.bar.payments_enabled = true
+    await route.fulfill({ response, json: body })
+  })
+  await page.route(
+    /\/api\/bars\/_tables\/demo-table-token\/orders\?guest_token=/,
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ orders: [order, secondOrder] }),
+      })
+    },
+  )
+  await page.route(
+    /\/api\/bars\/_tables\/demo-table-token\/orders\/[^/]+\/checkout-session$/,
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          payment_session_id: 'session-pay',
+          provider: 'stub',
+          checkout_url: checkoutUrl,
+          expires_at: '2099-01-01T00:00:00Z',
+          amount_cents: 1200,
+          currency: 'USD',
+        }),
+      })
+    },
+  )
+  await page.route('https://checkout.example/**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html',
+      body: '<!doctype html><title>Checkout</title><h1>Checkout</h1>',
+    })
+  })
+  await page.addInitScript(() => {
+    localStorage.setItem('homebar_guest_token', 'demo-guest-token')
+  })
+
+  const checkoutRequest = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      new RegExp(
+        `/api/bars/_tables/demo-table-token/orders/${order.id}/checkout-session$`,
+      ).test(request.url()),
+  )
+
+  await page.goto('/t/demo-table-token/orders')
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+  const card = page.locator('.order-card').filter({ hasText: guestName })
+  await expect(card.locator('.order-payment')).toHaveText('Payment: Unpaid')
+  const payButton = card.getByRole('button', { name: /^Pay now: / })
+  await expect(payButton).toBeVisible()
+  await expect(payButton).toHaveAccessibleName(
+    new RegExp(`^Pay now: Order for ${guestName} \\(Negroni × 1\\) placed `),
+  )
+  const secondButton = page
+    .locator('.order-card')
+    .filter({ hasText: secondGuestName })
+    .getByRole('button', { name: /^Pay now: / })
+  await expect(secondButton).toHaveAccessibleName(
+    new RegExp(`^Pay now: Order for ${secondGuestName} \\(Margarita × 1\\) placed `),
+  )
+  const payLabels = [
+    await payButton.getAttribute('aria-label'),
+    await secondButton.getAttribute('aria-label'),
+  ]
+  expect(payLabels[0]).not.toBe(payLabels[1])
+  await expectNoSeriousAxeViolations(page, 'unpaid guest order pay state')
+  await screenshot(page, 'guest-pay-order.png')
+
+  await payButton.click()
+  const request = await checkoutRequest
+  expect(request.postDataJSON()).toEqual({ guest_token: 'demo-guest-token' })
+  await expect(page).toHaveURL(checkoutUrl)
+})

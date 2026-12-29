@@ -1920,7 +1920,7 @@
     {
       "id": "cap:table-qr-code",
       "type": "capability",
-      "label": "Per-table QR URL contract, in-process SVG/PNG generation, and admin tables/QR management UI (CRUD, preview/download/print, confirmation-gated rotation)",
+      "label": "Per-table QR URL contract, in-process SVG/PNG generation, and admin tables/QR management UI (CRUD, bulk sequential creation, preview/download/print, print-all QR sheet, confirmation-gated rotation)",
       "status": "done",
       "paths": [
         "src/table_qr.py",
@@ -2026,6 +2026,13 @@
       "url": "https://github.com/sooflee/opentap/issues/356"
     },
     {
+      "id": "issue:407",
+      "type": "issue",
+      "label": "[feature] Bulk table creation and print-all QR sheet",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/407"
+    },
+    {
       "id": "issue:337",
       "type": "issue",
       "label": "Staff comp/void extensions: void cancel, session expiry, legacy recovery, and review races (ADR 0025 slice 6)",
@@ -2079,6 +2086,13 @@
         "docs/kb/product/overview.md",
         "docs/kb/architecture/data-model.md"
       ]
+    },
+    {
+      "id": "issue:405",
+      "type": "issue",
+      "label": "Implement guest pay button and checkout redirect on My orders",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/405"
     },
     {
       "id": "issue:406",
@@ -4891,6 +4905,21 @@
     },
     {
       "from": "cap:table-qr-code",
+      "to": "issue:407",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:407",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:407",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:table-qr-code",
       "to": "comp:backend",
       "rel": "implemented_in"
     },
@@ -5018,6 +5047,21 @@
       "from": "goal:restaurant-table-ordering",
       "to": "cap:table-order-compatibility",
       "rel": "requires"
+    },
+    {
+      "from": "cap:guest-payment-checkout",
+      "to": "issue:405",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:405",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:405",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
     },
     {
       "from": "cap:order-queue",
