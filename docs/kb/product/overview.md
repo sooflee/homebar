@@ -43,11 +43,7 @@ out; bars/restaurants are isolated by slug and staff sessions.
    announces them in the queue's `role="status"` live region (for example
    `New order received: <name>`), shows a dismissible banner, and prefixes the document title
    with the unresolved new-order count until dismissed or the order is acted on; initial
-   loading never alerts. Each active order card also has a **Print ticket** button that calls
-   `window.print()` with a compact print-only ticket (venue, table or walk-up label, short
-   order reference, guest name, item names/quantities/notes, order note, created time, and
-   status); print CSS hides the app chrome and every other card so only the selected ticket
-   prints.
+   loads never alert.
 3. Staff advance `pending → accepted → preparing → ready → served` (or `cancelled` before
    served). Cancelling an active order asks the staff member to confirm first, while forward
    actions stay one-tap. Each transition is recorded in `order_events`.

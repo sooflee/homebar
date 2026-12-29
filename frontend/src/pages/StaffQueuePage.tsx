@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { flushSync } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import { usePageTitle } from '../usePageTitle'
 import PayLink from '../PayLink'
@@ -508,7 +507,6 @@ export default function StaffQueuePage() {
   const [newOrderIds, setNewOrderIds] = useState<string[]>([])
   const knownOrderIdsRef = useRef<Set<string> | null>(null)
   const refreshSeqRef = useRef(0)
-  const [printOrderId, setPrintOrderId] = useState<string | null>(null)
   const newOrderCount =
     state.kind === 'ready'
       ? newOrderIds.filter((id) => state.orders.some((order) => order.id === id)).length
@@ -780,17 +778,6 @@ export default function StaffQueuePage() {
     heading?.focus({ preventScroll: true })
   }, [state, createdOrderId])
 
-  useEffect(() => {
-    const clearPrintOrder = () => setPrintOrderId(null)
-    window.addEventListener('afterprint', clearPrintOrder)
-    return () => window.removeEventListener('afterprint', clearPrintOrder)
-  }, [])
-
-  function printTicket(order: Order) {
-    flushSync(() => setPrintOrderId(order.id))
-    window.print()
-  }
-
   async function handleSignOut() {
     if (signingOut) return
     setSigningOut(true)
@@ -1057,9 +1044,6 @@ export default function StaffQueuePage() {
     if (tableFilter === 'unassigned') return !order.table_id
     return order.table_id === tableFilter
   })
-  const printOrder = printOrderId
-    ? state.orders.find((order) => order.id === printOrderId) ?? null
-    : null
   const newOrderAlertOrders = state.orders.filter((order) => newOrderIds.includes(order.id))
   const newOrderAlertMessage =
     newOrderAlertOrders.length > 0
@@ -1314,48 +1298,11 @@ export default function StaffQueuePage() {
                       {action.label}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    className="queue-print-button"
-                    aria-label={`Print ticket for ${names.labelSuffix}`}
-                    onClick={() => printTicket(order)}
-                  >
-                    Print ticket
-                  </button>
                 </div>
               </li>
             )
           })}
         </ul>
-      )}
-      {printOrder && (
-        <article
-          className="order-ticket"
-          aria-label={`Order ticket for ${baseDisplayName(printOrder)}`}
-        >
-          <p className="order-ticket-venue">{state.barName}</p>
-          <p className="order-ticket-table">
-            {printOrder.table_label ? `Table ${printOrder.table_label}` : 'Walk-up'}
-          </p>
-          <p>Order #{printOrder.id.slice(0, 6)}</p>
-          <p>Guest: {baseDisplayName(printOrder)}</p>
-          <p>
-            Created:{' '}
-            <time dateTime={printOrder.created_at}>{formatTime(printOrder.created_at)}</time>
-          </p>
-          <p>Status: {printOrder.status}</p>
-          {printOrder.items.length > 0 && (
-            <ul className="order-ticket-items">
-              {printOrder.items.map((item) => (
-                <li key={item.id}>
-                  {item.quantity} × {item.drink_name}
-                  {item.note && <span> — {item.note}</span>}
-                </li>
-              ))}
-            </ul>
-          )}
-          {printOrder.note && <p>Note: {printOrder.note}</p>}
-        </article>
       )}
     </main>
   )

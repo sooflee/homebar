@@ -602,7 +602,7 @@ test('staff signs out from the queue and returns to the sign-in page', async ({ 
   expect(me.status()).toBe(401)
 })
 
-test('staff gets a new-order alert and can print a ticket from the queue', async ({
+test('staff gets a new-order alert in the queue', async ({
   page,
   playwright,
 }, testInfo) => {
@@ -654,14 +654,6 @@ test('staff gets a new-order alert and can print a ticket from the queue', async
     const login = await page.request.post('/api/staff/session', { data: { code } })
     expect(login.status()).toBe(200)
 
-    await page.addInitScript(() => {
-      const state = window as unknown as { __printCalls?: number }
-      state.__printCalls = 0
-      window.print = () => {
-        state.__printCalls = (state.__printCalls ?? 0) + 1
-      }
-    })
-
     await page.goto('/staff/queue')
     await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
     await expect(
@@ -686,37 +678,7 @@ test('staff gets a new-order alert and can print a ticket from the queue', async
     await expect(page.getByRole('status')).toContainText(newName)
     await expect(page.getByRole('status')).toContainText(/new order/i)
     await expect(page).toHaveTitle(/new order.*Order queue/)
-    const printButton = newCard.getByRole('button', {
-      name: `Print ticket for ${newName}`,
-    })
-    await expect(printButton).toBeVisible()
-    await expect(printButton).toHaveText('Print ticket')
-    await screenshot(page, 'staff-new-order-ticket.png')
-
-    await printButton.click()
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => (window as unknown as { __printCalls?: number }).__printCalls ?? 0,
-        ),
-      )
-      .toBe(1)
-
-    await page.emulateMedia({ media: 'print' })
-    const ticket = page.locator('.order-ticket')
-    await expect(ticket).toBeVisible()
-    await expect(ticket).toContainText(barName)
-    await expect(ticket).toContainText(newName)
-    await expect(ticket).toContainText(`#${newOrderId.slice(0, 6)}`)
-    await expect(ticket).toContainText('2 × Negroni')
-    await expect(ticket).toContainText('extra orange')
-    await expect(ticket).toContainText('Note: Print me')
-    await expect(ticket).toContainText('pending')
-    await expect(page.locator('.queue-header')).toBeHidden()
-    await expect(page.locator('.queue-header')).toHaveCSS('display', 'none')
-    await expect(page.locator('.queue-list')).toHaveCSS('display', 'none')
-    await expect(page.locator('.queue-actions').first()).toBeHidden()
-    await page.emulateMedia({ media: 'screen' })
+    await screenshot(page, 'staff-new-order-alert.png')
 
     await page.getByRole('button', { name: 'Dismiss new order alert' }).click()
     await expect(page.getByRole('status')).toHaveText('')

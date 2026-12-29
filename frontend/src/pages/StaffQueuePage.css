@@ -371,12 +371,6 @@
   color: var(--ink);
 }
 
-.queue-actions button.queue-print-button {
-  background: #fffaf1;
-  border: 1px solid #d8c8b2;
-  color: var(--ink);
-}
-
 .queue-actions button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
@@ -690,59 +684,5 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-  }
-}
-
-.order-ticket {
-  display: none;
-}
-
-@media print {
-  body:has(.order-ticket) {
-    background: #fff;
-  }
-
-  body:has(.order-ticket) .staff-queue {
-    max-width: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  body:has(.order-ticket) .staff-queue > :not(.order-ticket) {
-    display: none !important;
-  }
-
-  .order-ticket {
-    display: block;
-    width: 100%;
-    max-width: 18rem;
-    margin: 0 auto;
-    padding: 0.5rem 0;
-    background: #fff;
-    color: #000;
-    font-size: 12pt;
-    page-break-inside: avoid;
-  }
-
-  .order-ticket p {
-    margin: 0.2rem 0;
-  }
-
-  .order-ticket-venue {
-    font-size: 1.15em;
-    font-weight: 700;
-  }
-
-  .order-ticket-table {
-    font-weight: 700;
-  }
-
-  .order-ticket-items {
-    margin: 0.5rem 0;
-    padding-left: 1.1rem;
-  }
-
-  .order-ticket-items li {
-    margin: 0.25rem 0;
   }
 }

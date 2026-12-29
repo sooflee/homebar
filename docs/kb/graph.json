@@ -2097,7 +2097,7 @@
     {
       "id": "issue:406",
       "type": "issue",
-      "label": "Staff printable order ticket and new-order alert",
+      "label": "Staff queue new-order alert",
       "status": "in_progress",
       "url": "https://github.com/sooflee/opentap/issues/406"
     }
