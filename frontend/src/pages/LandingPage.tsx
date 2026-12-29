@@ -5,9 +5,9 @@ import './LandingPage.css'
 
 export const path = '/'
 
-function normalizeSlug(value: string): string {
+function entryPath(value: string): string {
   const trimmed = value.trim()
-  let candidate = trimmed
+  let candidate: string
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
     try {
       candidate = new URL(trimmed).pathname
@@ -17,9 +17,15 @@ function normalizeSlug(value: string): string {
   } else {
     candidate = trimmed.split(/[?#]/, 1)[0]
   }
-  return candidate
-    .replace(/^\/+|\/+$/g, '')
-    .replace(/^b\//i, '')
+  const path = candidate.replace(/^\/+/, '')
+  const tableMatch = /^t\/(.*)$/i.exec(path)
+  if (tableMatch) {
+    const token = tableMatch[1].replace(/\/+$/, '')
+    return token ? '/t/' + encodeURIComponent(token) : ''
+  }
+  const barMatch = /^b\/(.*)$/i.exec(path)
+  const slug = (barMatch ? barMatch[1] : path).replace(/\/+$/, '')
+  return slug ? '/b/' + encodeURIComponent(slug) : ''
 }
 
 export default function LandingPage() {
@@ -36,11 +42,11 @@ export default function LandingPage() {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const normalized = normalizeSlug(slug)
-    if (!normalized) {
+    const target = entryPath(slug)
+    if (!target) {
       return
     }
-    navigate('/b/' + encodeURIComponent(normalized))
+    navigate(target)
   }
 
   return (
@@ -53,14 +59,14 @@ export default function LandingPage() {
       </p>
       <form className="guest-entry" onSubmit={handleSubmit}>
         <p className="guest-entry-copy">
-          Have a link or QR code from your restaurant? Paste the restaurant link or enter
-          its slug to open the menu.
+          Have a link or QR code from your restaurant? Paste the restaurant or table link,
+          or enter its slug to open the menu.
         </p>
         <label htmlFor="bar-slug">Restaurant link or slug</label>
         <input
           id="bar-slug"
           type="text"
-          placeholder="demo-bar or /b/demo-bar"
+          placeholder="demo-bar, /b/demo-bar, or /t/<table-token>"
           autoComplete="off"
           autoCapitalize="none"
           autoCorrect="off"

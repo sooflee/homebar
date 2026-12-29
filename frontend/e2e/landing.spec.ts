@@ -9,7 +9,7 @@ test('landing page shows Opentap and reaches the API', async ({ page }) => {
   await expect(page.getByLabel('Restaurant link or slug')).toBeVisible()
   await expect(page.getByLabel('Restaurant link or slug')).toHaveAttribute(
     'placeholder',
-    'demo-bar or /b/demo-bar',
+    'demo-bar, /b/demo-bar, or /t/<table-token>',
   )
   const openMenu = page.getByRole('button', { name: 'Open menu' })
   await expect(openMenu).toBeVisible()
@@ -51,4 +51,14 @@ test('landing page opens the demo bar menu from a pasted guest link', async ({ p
   await expect(page).toHaveURL(/\/b\/demo-bar$/)
   await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
   await screenshot(page, 'landing-guest-pasted-link.png')
+})
+
+test('landing page opens a table menu from a pasted table QR link', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Restaurant link or slug').fill('http://127.0.0.1:4173/t/demo-table-token')
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  await expect(page).toHaveURL(/\/t\/demo-table-token$/)
+  await expect(page.getByRole('heading', { name: 'The Home Bar' })).toBeVisible()
+  await expect(page.getByText('Table 4')).toBeVisible()
+  await screenshot(page, 'landing-table-navigated.png')
 })

@@ -20,7 +20,7 @@ out; bars/restaurants are isolated by slug and staff sessions.
 ## Flow
 
 1. Host signs up, gets a bar slug, adds categories and menu items (marked as food or drink; existing rows default to drink) and creates shift codes.
-2. Guests open the restaurant menu at `/b/{slug}` (or a table QR `/t/{qr_token}`), see clear Food and Drinks sections, and order; orders land in the queue as `pending`. If a drink becomes
+2. Guests open the restaurant menu at `/b/{slug}` (or a table QR `/t/{qr_token}`), see clear Food and Drinks sections, and order; orders land in the queue as `pending`. The landing page entry accepts a raw bar slug, `/b/{slug}`, `/t/{qr_token}`, or a full restaurant/table URL and opens the matching menu (table links route to `/t/{qr_token}`). If a drink becomes
    unavailable while it is in a guest's cart, `POST /api/bars/{slug}/orders` returns `409`
    with a named `detail` (`<Name> is not available`, or `<A> and <B> are not available` for
    several items) plus `unavailable_drink_ids`; the guest menu removes those cart lines, shows
