@@ -2073,7 +2073,8 @@
       "label": "Table-order payment/acceptance compatibility and restaurant-first Phase 3 docs",
       "status": "done",
       "paths": [
-        "tests/test_payments.py",
+        "tests/test_table_orders.py",
+        "tests/test_table_security.py",
         "docs/PRD.md",
         "docs/kb/product/overview.md",
         "docs/kb/architecture/data-model.md"
