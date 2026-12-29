@@ -166,13 +166,20 @@ function OrderCard({
     : `/b/${encodeURIComponent(slug)}`
   const [paying, setPaying] = useState(false)
   const orderPayKey = `${order.status}|${order.payment_status}|${order.payment_state ?? ''}`
+  const orderStatusKey = `${order.status}|${order.payment_status}`
   const [payMessage, setPayMessage] = useState<{
     kind: 'status' | 'error'
     message: string
     orderKey: string
   } | null>(null)
   const visiblePayMessage =
-    payMessage && payMessage.orderKey === orderPayKey ? payMessage : null
+    payMessage &&
+    (payMessage.kind === 'status'
+      ? payMessage.orderKey === orderStatusKey &&
+        (!order.payment_state || order.payment_state === 'creating')
+      : payMessage.orderKey === orderPayKey)
+      ? payMessage
+      : null
   const canPay =
     paymentsEnabled &&
     order.payment_status === 'unpaid' &&
@@ -204,7 +211,7 @@ function OrderCard({
           message:
             responseDetail(body) ||
             'Checkout session is being created — try again shortly.',
-          orderKey: orderPayKey,
+          orderKey: orderStatusKey,
         })
         onRefresh()
         return

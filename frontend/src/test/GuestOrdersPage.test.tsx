@@ -490,6 +490,41 @@ describe('GuestOrdersPage Pay now checkout', () => {
     })
   })
 
+  it('keeps the 202 status visible while the refreshed payment_state is creating', async () => {
+    const redirect = vi.fn()
+    let orders: unknown[] = [makeUnpaidOrder()]
+    const { calls } = installCheckoutFetch({
+      menuUrl: '/api/bars/demo-bar',
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      getOrders: () => orders,
+      checkoutUrl: '/api/bars/demo-bar/orders/order-unpaid/checkout-session',
+      checkoutResponse: () => {
+        orders = [makeUnpaidOrder({ payment_state: 'creating' })]
+        return jsonResponse({ detail: 'Checkout session is being created' }, 202)
+      },
+    })
+    renderGuestOrders({
+      entry: '/b/demo-bar/orders',
+      routePath: '/b/:slug/orders',
+      redirect,
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay now: / }))
+
+    expect(await screen.findByText('Checkout session is being created')).toBeTruthy()
+    await waitFor(() => {
+      expect(
+        calls.filter(
+          (call) =>
+            call.url === '/api/bars/demo-bar/orders?guest_token=secret-token',
+        ),
+      ).toHaveLength(2)
+    })
+    expect(screen.getByText('Payment state: Creating')).toBeTruthy()
+    expect(screen.getByText('Checkout session is being created')).toBeTruthy()
+    expect(redirect).not.toHaveBeenCalled()
+  })
+
   it('clears the 202 status once the refreshed order payment state updates', async () => {
     const redirect = vi.fn()
     let orders: unknown[] = [makeUnpaidOrder()]
