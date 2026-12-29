@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from auth import is_utf8_encodable
+from checkout import create_or_reuse_checkout_session
 from deps import DbSession
 from error_store import (
     allow_client_error_report,
@@ -212,6 +213,10 @@ class OrderCreate(BaseModel):
     guest_name: TrimmedShort = ""
     note: TrimmedNote = ""
     items: list[OrderItemIn] = Field(min_length=1, max_length=100)
+
+
+class OrderCheckoutIn(BaseModel):
+    guest_token: TrimmedToken
 
 
 def _sanitize_route(route: str) -> str:
@@ -669,6 +674,30 @@ async def create_order(
             headers={"Retry-After": "60"},
         )
     return await create_guest_order(db, slug, payload, bar=bar)
+
+
+@router.post(
+    "/{slug}/orders/{order_id}/checkout-session",
+    dependencies=[Depends(reject_non_utf8_json)],
+)
+async def create_guest_checkout_session(
+    slug: str,
+    order_id: str,
+    payload: OrderCheckoutIn,
+    request: Request,
+    db: DbSession,
+) -> JSONResponse:
+    bar = await fetch_bar_by_slug(db, slug)
+    if bar is None:
+        return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    return await create_or_reuse_checkout_session(
+        db,
+        request,
+        bar_id=bar["id"],
+        order_id=order_id,
+        rate_identity=f"guest:{payload.guest_token}",
+        guest_token=payload.guest_token,
+    )
 
 
 def _invalid_guest_token(guest_token: str) -> JSONResponse | None:

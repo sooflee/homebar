@@ -107,16 +107,18 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
 ### Remaining Phase 3 slices (not wired yet)
 
 The staff walk-up checkout-session endpoint and shared checkout helper shipped in issue #333
-(`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`).
+(`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`), and the guest
+checkout-session endpoint shipped in issue #283 (`POST
+/api/bars/{slug}/orders/{order_id}/checkout-session` in `src/routes_public.py`).
 The Stripe provider adapter and reconcile/expire maintenance helpers landed in #331
 (`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the admin
 price-reentry endpoint and currency-exponent guards are implemented in #338; the admin
 payment-review API is implemented in #335; staff comp/void extensions (void order
 cancellation, session-expiry arming, legacy cancelled recovery, and settlement-race
 review mirroring) are implemented in #337 (`src/payments.py`, `src/routes_staff.py`).
-The guest checkout endpoint (#283), public webhook route/state writes (#334), staff/admin
-comp/void UI controls, admin payment-reentry/settings UI (#339), and mixed-version
-NULL-backfill maintenance remain later slices.
+The public webhook route/state writes (#334), staff/admin comp/void UI controls, admin
+payment-reentry/settings UI (#339), and mixed-version NULL-backfill maintenance remain
+later slices.
 
 ## Conventions
 
@@ -187,6 +189,22 @@ NULL-backfill maintenance remain later slices.
   409; it never overwrites a terminal `paid` order or cancels a `succeeded` session.
   Duplicate-action and status-advance races return 409 without a review row or writes. No
   payment provider is called by comp/void and `paid → void`/refunds are out of scope.
+- **Guest checkout sessions (issue #283, ADR 0025 slice 4):**
+  `POST /api/bars/{slug}/orders/{order_id}/checkout-session` in `src/routes_public.py`
+  accepts only JSON `{"guest_token": "..."}` (client amount/currency/price/status fields are
+  ignored), matches the bar and order by `guest_token` (unknown bar/order or another
+  guest's/bar's token -> 404 before state or rate checks), and delegates to the shared
+  `src/checkout.py::create_or_reuse_checkout_session`. It returns 409 for disabled bars,
+  `cancelled`/`served` orders, non-`unpaid` payment states, and non-positive totals; 422
+  for currencies outside the ADR allowlist; 503 for the kill switch or
+  disabled/misconfigured provider; and 429 + `Retry-After` from
+  `error_store.allow_checkout_write` (10/60s per hashed guest-token+bar identity, 120/60s
+  per hashed IP+bar, so rotating guest tokens cannot bypass the IP cap). Success returns
+  `{payment_session_id, provider, checkout_url, expires_at, amount_cents, currency}` from
+  the immutable order snapshot, reusing an open unexpired session, expiring stale open
+  rows, and handling the 60s `creating` lease/retries as documented for the shared helper
+  below. It never calls a provider when a state/config guard rejects the request and never
+  marks a normal order `paid` (webhook/provider confirmation remains the source of truth).
 - **Staff walk-up checkout sessions (issue #333, ADR 0025 slice 4):**
   `POST /api/staff/orders/{order_id}/checkout-session` in `src/routes_staff.py` accepts an
   active bartender/server or admin session, is bar-scoped (cross-bar/unknown 404), requires
