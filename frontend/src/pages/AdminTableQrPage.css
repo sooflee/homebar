@@ -366,8 +366,8 @@
   .table-qr-selector,
   .table-qr-warning,
   .table-qr-controls,
-  .table-qr-panel .notice,
-  .table-qr-panel .error {
+  .admin-table-qr .notice,
+  .admin-table-qr .error {
     display: none !important;
   }
 

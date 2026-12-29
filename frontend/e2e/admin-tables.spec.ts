@@ -183,10 +183,12 @@ test('admin manages tables and table QR codes on mobile and desktop', async ({
   ).toBeVisible()
   await screenshot(page, 'admin-tables-reactivated.png')
 
+  await expect(page.locator('.admin-table-qr > .notice')).toBeVisible()
   await page.emulateMedia({ media: 'print' })
   await expect(page.locator('.table-qr-card')).toBeVisible()
   await expect(page.locator('.table-management')).toBeHidden()
   await expect(page.locator('.table-qr-controls')).toBeHidden()
+  await expect(page.locator('.admin-table-qr > .notice')).toBeHidden()
   await screenshot(page, 'admin-tables-print.png')
   await page.emulateMedia({ media: 'screen' })
 })

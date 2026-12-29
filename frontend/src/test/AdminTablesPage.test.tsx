@@ -275,6 +275,37 @@ describe('AdminTablesPage table management', () => {
     expect(screen.queryByRole('img', { name: 'QR code for table 12' })).toBeNull()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/admin/tables/t-12/qr')
   })
+
+  it('does not collapse labels that already start with Table ', async () => {
+    const tables = [
+      table({ id: 't-4', label: '4', qr_token: 'token-4' }),
+      table({ id: 't-table-4', label: 'Table 4', qr_token: 'token-table-4' }),
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url === '/api/admin/tables') return jsonResponse({ tables })
+        if (url === '/api/admin/tables/t-4/qr') {
+          return jsonResponse(qrPayload(tables[0]))
+        }
+        throw new Error(`Unexpected fetch ${url}`)
+      }),
+    )
+    renderPage()
+
+    const numeric = (await screen.findByRole('radio', {
+      name: 'Table 4',
+    })) as HTMLInputElement
+    const prefixed = screen.getByRole('radio', {
+      name: 'Table Table 4',
+    }) as HTMLInputElement
+    expect(numeric.checked).toBe(true)
+    expect(prefixed.checked).toBe(false)
+    expect(
+      screen.getByRole('button', { name: 'Edit Table Table 4' }),
+    ).toBeTruthy()
+  })
 })
 
 describe('AdminTablesPage states and auth', () => {

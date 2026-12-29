@@ -38,15 +38,11 @@ type QrNotice = Notice & { tableId: string }
 const TABLE_LABEL_MAX = 80
 
 function displayName(table: Table): string {
-  const label = table.label.trim()
-  return /^table\s/i.test(label) ? label : `Table ${label}`
+  return `Table ${table.label.trim()}`
 }
 
 function qrRef(table: Table): string {
-  const label = table.label.trim()
-  return /^table\s/i.test(label)
-    ? `table ${label.slice(label.indexOf(' ') + 1)}`
-    : `table ${label}`
+  return `table ${table.label.trim()}`
 }
 
 function sortTables(tables: Table[]): Table[] {
