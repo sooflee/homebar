@@ -826,6 +826,9 @@ def test_table_orders_follow_payment_acceptance_comp_void_rules(
         return body
 
     order_comp = place("guest-comp")
+    assert _count(db, "payments") == 0
+    assert _count(db, "payment_sessions") == 0
+    assert _count(db, "payment_action_events") == 0
     blocked = staff.patch(
         f"/api/staff/orders/{order_comp['id']}", json={"status": "accepted"}
     )
@@ -862,8 +865,56 @@ def test_table_orders_follow_payment_acceptance_comp_void_rules(
         )
     )
     assert [event["status"] for event in events] == ["pending", "cancelled"]
+    actions = asyncio.run(
+        db.fetch_all(
+            "SELECT action, to_status FROM payment_action_events ORDER BY rowid ASC"
+        )
+    )
+    assert actions == [
+        {"action": "comp", "to_status": "comped"},
+        {"action": "void", "to_status": "void"},
+    ]
 
 
+def test_table_checkout_rejects_ineligible_state_scope_and_cross_ids(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_stub_provider(monkeypatch)
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1, currency="USD")
+    _insert_bar(db, "bar-2", "other-bar", payments_enabled=1, currency="USD")
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
+    _insert_table(db, "table-a", "bar-1", "4", "qr-table-a")
+    _insert_table(db, "table-b", "bar-1", "5", "qr-table-b")
+    _insert_table(db, "table-c", "bar-2", "1", "qr-table-c")
+    calls: list[str] = []
+    monkeypatch.setattr(StubPaymentProvider, "create_checkout",
+        lambda self, **kw: calls.append("create_checkout") or (_ for _ in ()).throw(
+            AssertionError("provider must not be called")))
+    created = client.post("/api/bars/_tables/qr-table-a/orders", json={
+        "guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 1}]})
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+    assert (_count(db, "payments"), _count(db, "payment_sessions")) == (0, 0)
+    asyncio.run(db.execute("UPDATE orders SET payment_status='comped' WHERE id=?",
+        (order_id,)))
+    blocked = client.post(
+        f"/api/bars/_tables/qr-table-a/orders/{order_id}/checkout-session",
+        json={"guest_token": "guest-1"})
+    assert (blocked.status_code, blocked.json()) == (409, {"detail": "Order is not unpaid"})
+    asyncio.run(db.execute("UPDATE orders SET status='cancelled', payment_status='unpaid' "
+        "WHERE id=?", (order_id,)))
+    blocked = client.post(
+        f"/api/bars/_tables/qr-table-a/orders/{order_id}/checkout-session",
+        json={"guest_token": "guest-1"})
+    assert (blocked.status_code, blocked.json()) == (409, {"detail": "Order is not payable"})
+    asyncio.run(db.execute("UPDATE orders SET status='pending' WHERE id=?", (order_id,)))
+    for guest, token in (("wrong-guest", "qr-table-a"), ("guest-1", "qr-table-b"),
+                         ("guest-1", "qr-table-c")):
+        response = client.post(
+            f"/api/bars/_tables/{token}/orders/{order_id}/checkout-session",
+            json={"guest_token": guest})
+        assert (response.status_code, response.json()) == (404, {"detail": "Order not found"})
+    assert calls == [] and _count(db, "payment_sessions") == 0 and _count(db, "payments") == 0
 def test_create_payment_uses_order_currency_snapshot(
     db: LocalDatabase,
 ) -> None:

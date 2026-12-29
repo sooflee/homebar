@@ -34,8 +34,7 @@ def test_product_docs_links_and_phase3_claims_are_current() -> None:
             if target and not raw.startswith(("http://", "https://", "mailto:", "#")):
                 assert (doc.parent / target).exists(), (
                     f"{doc.relative_to(ROOT)}: broken local link {target!r}")
-    prd = PRODUCT_DOCS[0].read_text(encoding="utf-8").replace("\n", " ")
-    overview = PRODUCT_DOCS[1].read_text(encoding="utf-8").replace("\n", " ")
+    prd, overview = [PRODUCT_DOCS[i].read_text(encoding="utf-8").replace("\n", " ") for i in (0, 1)]
     assert "/t/{qr_token}" in prd and "Table-scoped orders follow" in prd
     assert "implemented, gated off" in prd and "All Phase 3 payment slices are shipped" in prd
     assert "All Phase 3 payment slices are shipped" in overview
@@ -46,8 +45,7 @@ def test_graph_tracks_table_order_compatibility_docs() -> None:
     edges = {(edge["from"], edge["to"], edge["rel"]) for edge in graph["edges"]}
     cap = nodes["cap:table-order-compatibility"]
     assert cap["type"] == "capability" and cap["status"] == "done"
-    for path in cap["paths"]:
-        assert (ROOT / path).exists(), f"missing capability path: {path}"
+    assert all((ROOT / path).exists() for path in cap["paths"])
     expected = {("cap:table-order-compatibility", "issue:356", "tracked_by"),
         ("cap:table-qr-ordering", "issue:356", "tracked_by"),
         ("goal:restaurant-table-ordering", "cap:table-order-compatibility", "requires"),

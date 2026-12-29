@@ -109,18 +109,19 @@ live in `frontend/e2e/desktop-layout.spec.ts`.
 
 Free today: `bars.payments_enabled = 0`, orders are created with `payment_status =
 'not_required'`. Prices (`price_cents`), totals (`total_cents`), and payment status are
-modeled now so a payment provider (Stripe / tap-to-pay) can be added later behind the flag.
+modeled now so Stripe/tap-to-pay payments are wired behind the flag (live mode off).
 The Phase 3 design is **accepted** in
 [ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, additive
 `payment_sessions`/`payment_webhook_events`/`payment_review_events`/`price_reentry_events`
 schema on the shipped #281 `payments`/`payment_events` ledger, webhooks, comp/void,
 stub-provider tests, human rollout gate). Shipped slices include #281/#282 (ledger + stub
-seam/toggle), #284 (guest payment-status display), #286 (staff comp/void actions), #287 (payment
-e2e + flag-off regression), #330 (schema migration), #331 (Stripe adapter, kill switch,
+seam/toggle), #283 (guest checkout API), #284 (guest payment-status display), #285 (webhook
+signature verification), #286/#337 (staff comp/void actions/extensions), #287 (payment e2e +
+flag-off regression), #330 (schema migration), #331 (Stripe adapter, kill switch,
 reconcile/expire helpers), #332 (order snapshots, acceptance gating, legacy fixups), #333
-(staff checkout-session endpoint + shared `src/checkout.py` helper), #335 (admin
-payment-review API), #336 (frontend money-mode migration), and #338 (admin price-reentry
-endpoint). #285 shipped Stripe webhook signature verification/parsing helpers only.
+(staff checkout-session endpoint + shared `src/checkout.py` helper), #334 (public webhook
+route + atomic state writes), #335 (admin payment-review API), #336 (frontend money-mode
+migration), #338 (admin price-reentry endpoint), and #339 (admin payments UI/ops digest).
 
 No live money moves yet: production provider env is unset (fail-closed), `payments_enabled
 = 0`, and the owner must approve live mode. All Phase 3 payment slices are shipped (#281-#287

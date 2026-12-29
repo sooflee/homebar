@@ -89,12 +89,11 @@ Payments are **not live**: production defaults to `payments_enabled = 0` and
 `payment_status = 'not_required'` with provider env unset, and no real money moves until
 the owner explicitly approves live mode.
 
-Shipped Phase 3 payments: #281 ledger; #282 stub seam/toggle; #283 guest checkout API;
-#284 payment-status display; #285 webhook verification; #286/#337 comp/void actions;
-#287 payment e2e/flag-off; #330 schema; #331 Stripe adapter/kill switch/reconcile helpers;
-#332 snapshots/acceptance/fixups; #333 staff checkout helper; #334 webhook route/atomic
-writes; #335 payment-review API; #336 money mode; #338 price-reentry endpoint; #339 admin
-payments settings/price-reentry/review UI + ops digest. All Phase 3 payment slices are shipped.
+Shipped Phase 3 payments: #281 ledger; #282 stub toggle; #283 guest checkout; #284 status UI;
+#285 webhook verification; #286/#337 comp/void; #287 payment e2e; #330 schema; #331 Stripe
+adapter/cron; #332 snapshots/acceptance; #333 staff checkout; #334 webhook route/atomic writes;
+#335 reviews API; #336 money mode; #338 price reentry; #339 admin payments UI + ops digest.
+All Phase 3 payment slices are shipped.
 
 - `orders.payment_status`: `not_required` (payments disabled — current default),
   `unpaid`, `paid`, `comped`, `void`.

@@ -444,3 +444,43 @@ def test_table_routes_do_not_shadow_bar_slug_named_tables(
     assert other_table.status_code == 200
     assert other_table.json()["bar"]["slug"] == "other-bar"
     assert other_table.json()["table"] == {"id": "table-other", "label": "9"}
+
+
+def test_table_order_flag_off_and_snapshot_contracts(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-1", "bar-1", "Poutine", price_cents=1200)
+    _insert_drink(db, "drink-free", "bar-1", "Tap Water", price_cents=0)
+    _insert_table(db, "table-1", "bar-1", "4", "qr-table-1")
+    def place(guest: str, drink_id: str = "drink-1") -> dict:
+        response = client.post("/api/bars/_tables/qr-table-1/orders", json={
+            "guest_token": guest, "items": [{"drink_id": drink_id, "quantity": 1}]})
+        assert response.status_code == 201
+        return response.json()
+    off = place("guest-off")
+    assert (off["payment_status"], off["table_id"], off["total_cents"]) == (
+        "not_required", "table-1", 1200)
+    checkout = client.post(
+        f"/api/bars/_tables/qr-table-1/orders/{off['id']}/checkout-session",
+        json={"guest_token": "guest-off"})
+    assert (checkout.status_code, checkout.json()) == (409, {"detail": "Payments are disabled"})
+    assert (_count(db, "payments"), _count(db, "payment_sessions")) == (0, 0)
+    asyncio.run(db.execute("UPDATE bars SET payments_enabled=1, currency='CAD', "
+        "price_exponent_mode='minor_units' WHERE id='bar-1'"))
+    paid = place("guest-paid")
+    free = place("guest-free", "drink-free")
+    assert (paid["payment_status"], paid["currency"], paid["price_exponent_mode"]) == (
+        "unpaid", "CAD", "minor_units")
+    assert (free["payment_status"], free["currency"]) == ("paid", "CAD")
+    asyncio.run(db.execute("UPDATE bars SET currency='USD', price_exponent_mode='legacy_100' "
+        "WHERE id='bar-1'"))
+    rows = asyncio.run(db.fetch_all(
+        "SELECT id, currency, price_exponent_mode, payment_status, table_id FROM orders "
+        "ORDER BY rowid DESC LIMIT 2"))
+    assert {(row["id"], row["currency"], row["price_exponent_mode"], row["payment_status"],
+             row["table_id"]) for row in rows} == {
+        (paid["id"], "CAD", "minor_units", "unpaid", "table-1"),
+        (free["id"], "CAD", "minor_units", "paid", "table-1"),
+    }
+    assert (_count(db, "payments"), _count(db, "payment_sessions")) == (0, 0)
