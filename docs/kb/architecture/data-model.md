@@ -327,9 +327,8 @@ orders). The guest UI reuses `GuestMenu`/`GuestOrdersPage` at `/t/{qr_token}` an
 `/t/{qr_token}/orders`, showing the table label and an unavailable state with a recovery link
 for invalid/inactive QR tokens.
 
-Table-scoped orders share existing order/payment contracts (issue #356): snapshots stay
-authoritative through bar changes; acceptance rejects unpaid orders, while comp/void and
-checkout reject cross-bar, cancelled, or non-unpaid orders without bypassing isolation rules.
+Table-scoped orders share order/payment contracts (#356): snapshots survive bar changes;
+acceptance rejects unpaid; comp/void/checkout reject cross-bar, cancelled, or non-unpaid orders.
 
 ### Staff table view, filter, and session close (issue #352)
 

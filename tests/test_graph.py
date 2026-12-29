@@ -18,11 +18,14 @@ STALE_RE = re.compile(r"Remaining slices.*#283|guest checkout API remains #283|l
     r"|still pending in #339|admin payment UI remains|remaining #283|\(later\) pay"
     r"|payment-review UI is under issue #339|live mode blocked by #283|— \*\*open\*\*")
 
+
 def test_knowledge_graph_is_valid() -> None:
     result = subprocess.run([sys.executable, "scripts/check_graph.py"], cwd=ROOT,
         capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     assert "Graph check OK" in result.stdout
+
+
 def test_product_docs_links_and_phase3_claims_are_current() -> None:
     for doc in STALE_DOCS:
         assert not STALE_RE.search(doc.read_text(encoding="utf-8")), (
@@ -39,6 +42,8 @@ def test_product_docs_links_and_phase3_claims_are_current() -> None:
     assert "implemented, gated off" in prd and "All Phase 3 payment slices are shipped" in prd
     assert "All Phase 3 payment slices are shipped" in overview
     assert "Table-scoped orders share" in PRODUCT_DOCS[3].read_text(encoding="utf-8")
+
+
 def test_graph_tracks_table_order_compatibility_docs() -> None:
     graph = json.loads((ROOT / "docs/kb/graph.json").read_text(encoding="utf-8"))
     nodes = {node["id"]: node for node in graph["nodes"]}
@@ -47,7 +52,5 @@ def test_graph_tracks_table_order_compatibility_docs() -> None:
     assert cap["type"] == "capability" and cap["status"] == "done"
     assert all((ROOT / path).exists() for path in cap["paths"])
     expected = {("cap:table-order-compatibility", "issue:356", "tracked_by"),
-        ("cap:table-qr-ordering", "issue:356", "tracked_by"),
-        ("goal:restaurant-table-ordering", "cap:table-order-compatibility", "requires"),
-        ("issue:356", "goal:payments-ready", "serves")}
+        ("goal:restaurant-table-ordering", "cap:table-order-compatibility", "requires")}
     assert expected <= edges

@@ -915,6 +915,8 @@ def test_table_checkout_rejects_ineligible_state_scope_and_cross_ids(
             json={"guest_token": guest})
         assert (response.status_code, response.json()) == (404, {"detail": "Order not found"})
     assert calls == [] and _count(db, "payment_sessions") == 0 and _count(db, "payments") == 0
+
+
 def test_create_payment_uses_order_currency_snapshot(
     db: LocalDatabase,
 ) -> None:

@@ -5011,16 +5011,6 @@
       "from": "goal:restaurant-table-ordering",
       "to": "cap:table-order-compatibility",
       "rel": "requires"
-    },
-    {
-      "from": "issue:356",
-      "to": "goal:payments-ready",
-      "rel": "serves"
-    },
-    {
-      "from": "cap:table-qr-ordering",
-      "to": "issue:356",
-      "rel": "tracked_by"
     }
   ]
 }
