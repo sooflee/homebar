@@ -80,9 +80,6 @@ const POLL_INTERVAL_MS = 3000
 const ACTIVE_STATUSES = new Set(['pending', 'accepted', 'preparing', 'ready'])
 const UNPAYABLE_STATUSES = new Set(['served', 'cancelled'])
 const STAFF_ROLES = new Set(['staff', 'server', 'bartender', 'admin'])
-const MAX_AUTO_RETRIES = 2
-const DEFAULT_RETRY_DELAY_SECONDS = 5
-const MAX_RETRY_DELAY_SECONDS = 60
 
 function actorLabel(role: string, status: string): string {
   if (role === 'guest') {
@@ -145,15 +142,6 @@ function defaultRedirect(url: string) {
   window.location.assign(url)
 }
 
-function retryDelayMs(response: Response): number {
-  const header = response.headers?.get('Retry-After') ?? null
-  const parsed = header === null ? Number.NaN : Number.parseInt(header, 10)
-  const seconds = Number.isFinite(parsed)
-    ? Math.min(MAX_RETRY_DELAY_SECONDS, Math.max(0, parsed))
-    : DEFAULT_RETRY_DELAY_SECONDS
-  return seconds * 1000
-}
-
 function OrderCard({
   order,
   currency,
@@ -183,7 +171,7 @@ function OrderCard({
     message: string
   } | null>(null)
   const inFlightRef = useRef(false)
-  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const mountedRef = useRef(true)
   const canPay =
     paymentsEnabled &&
     order.payment_status === 'unpaid' &&
@@ -201,32 +189,20 @@ function OrderCard({
       : null
 
   useEffect(() => {
+    mountedRef.current = true
     return () => {
-      if (retryTimer.current !== undefined) {
-        clearTimeout(retryTimer.current)
-        retryTimer.current = undefined
-      }
+      mountedRef.current = false
     }
   }, [])
 
   useEffect(() => {
-    if (!canPay) {
-      if (retryTimer.current !== undefined) {
-        clearTimeout(retryTimer.current)
-        retryTimer.current = undefined
-      }
-      return
-    }
+    if (!canPay) return
     if (!checkoutPending || order.payment_state !== 'open') return
     const target = order.checkout_url
     if (!isHttpUrl(target)) return
     if (order.expires_at) {
       const expiresAt = Date.parse(order.expires_at)
       if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return
-    }
-    if (retryTimer.current !== undefined) {
-      clearTimeout(retryTimer.current)
-      retryTimer.current = undefined
     }
     redirect(target)
   }, [
@@ -238,21 +214,12 @@ function OrderCard({
     redirect,
   ])
 
-  async function startPayment(
-    options: { auto?: boolean; retriesLeft?: number } = {},
-  ) {
+  async function startPayment() {
     if (inFlightRef.current) return
-    if (retryTimer.current !== undefined) {
-      clearTimeout(retryTimer.current)
-      retryTimer.current = undefined
-    }
     inFlightRef.current = true
     setPaying(true)
-    if (!options.auto) {
-      setPayMessage(null)
-      setCheckoutPending(false)
-    }
-    const retriesLeft = options.retriesLeft ?? MAX_AUTO_RETRIES
+    setPayMessage(null)
+    setCheckoutPending(false)
     const checkoutUrl = tableToken
       ? `/api/bars/_tables/${encodeURIComponent(tableToken)}/orders/${encodeURIComponent(order.id)}/checkout-session`
       : `/api/bars/${encodeURIComponent(slug)}/orders/${encodeURIComponent(order.id)}/checkout-session`
@@ -262,12 +229,14 @@ function OrderCard({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ guest_token: getGuestToken() }),
       })
+      if (!mountedRef.current) return
       let body: unknown = null
       try {
         body = await res.json()
       } catch {
         body = null
       }
+      if (!mountedRef.current) return
       if (res.status === 202) {
         setPayMessage({
           kind: 'status',
@@ -277,12 +246,6 @@ function OrderCard({
         })
         setCheckoutPending(true)
         onRefresh()
-        if (retriesLeft > 0) {
-          retryTimer.current = setTimeout(() => {
-            retryTimer.current = undefined
-            void startPayment({ auto: true, retriesLeft: retriesLeft - 1 })
-          }, retryDelayMs(res))
-        }
         return
       }
       setCheckoutPending(false)
@@ -310,6 +273,7 @@ function OrderCard({
       }
       redirect(target)
     } catch {
+      if (!mountedRef.current) return
       setCheckoutPending(false)
       setPayMessage({
         kind: 'error',
@@ -317,7 +281,7 @@ function OrderCard({
       })
     } finally {
       inFlightRef.current = false
-      setPaying(false)
+      if (mountedRef.current) setPaying(false)
     }
   }
 
