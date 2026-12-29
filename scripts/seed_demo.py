@@ -356,6 +356,19 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
                 NOW,
             ),
         ),
+        (
+            "INSERT INTO tables (id, bar_id, label, qr_token, is_active, created_at, "
+            "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                "history-table-7",
+                HISTORY_BAR_ID,
+                "7",
+                "qr-history-table-7",
+                1,
+                NOW,
+                NOW,
+            ),
+        ),
     ]
     orders = [
         (
@@ -364,6 +377,7 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
             "pending",
             900,
             "",
+            None,
             "2026-12-21T00:15:00Z",
             "2026-12-21T00:15:00Z",
         ),
@@ -373,6 +387,7 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
             "preparing",
             2300,
             "No ice please",
+            None,
             "2026-12-21T00:10:00Z",
             "2026-12-21T00:14:00Z",
         ),
@@ -382,6 +397,7 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
             "served",
             0,
             "",
+            "history-table-7",
             "2026-12-20T23:40:00Z",
             "2026-12-21T00:05:00Z",
         ),
@@ -392,6 +408,7 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
         status,
         total_cents,
         note,
+        table_id,
         created_at,
         updated_at,
     ) in orders:
@@ -399,8 +416,8 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
             (
                 "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
                 "payment_status, total_cents, note, currency, price_exponent_mode, "
-                "created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "table_id, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     order_id,
                     HISTORY_BAR_ID,
@@ -412,6 +429,7 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
                     note,
                     "USD",
                     "legacy_100",
+                    table_id,
                     created_at,
                     updated_at,
                 ),

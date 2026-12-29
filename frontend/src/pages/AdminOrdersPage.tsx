@@ -58,6 +58,12 @@ type Bar = {
   payments_enabled: boolean
 }
 
+type AdminTable = {
+  id: string
+  label: string
+  is_active?: boolean
+}
+
 const PAGE_SIZE = 20
 
 const STATUSES = ['pending', 'accepted', 'preparing', 'ready', 'served', 'cancelled']
@@ -114,6 +120,7 @@ type Filters = {
   status: string
   from: string
   to: string
+  table: string
 }
 
 function hasInvalidDateFilter(filters: Filters): boolean {
@@ -137,21 +144,57 @@ function ordersQuery(filters: Filters, offset: number): URLSearchParams {
   if (filters.to) {
     params.set('end', localDateToUtcBound(filters.to, true))
   }
+  if (filters.table) {
+    params.set('table_id', filters.table)
+  }
   return params
+}
+
+async function fetchTables(): Promise<AdminTable[]> {
+  try {
+    const response = await fetch('/api/admin/tables')
+    if (!response.ok) {
+      return []
+    }
+    const data = (await response.json()) as { tables?: unknown }
+    if (!Array.isArray(data.tables)) {
+      return []
+    }
+    return data.tables.filter((table): table is AdminTable => {
+      if (typeof table !== 'object' || table === null) {
+        return false
+      }
+      const record = table as Record<string, unknown>
+      return typeof record.id === 'string' && typeof record.label === 'string'
+    })
+  } catch {
+    return []
+  }
 }
 
 type FirstPageResult =
   | { kind: 'unauthorized' }
   | { kind: 'invalid' }
   | { kind: 'error' }
-  | { kind: 'ok'; orders: Order[]; total: number; bar: Bar | null }
+  | {
+      kind: 'ok'
+      orders: Order[]
+      total: number
+      bar: Bar | null
+      tables: AdminTable[] | null
+    }
 
 async function fetchFirstPage(filters: Filters, includeBar: boolean): Promise<FirstPageResult> {
   try {
     const params = ordersQuery(filters, 0)
     const ordersPromise = fetch(`/api/admin/orders?${params.toString()}`)
     const barPromise = includeBar ? fetch('/api/admin/bar') : null
-    const [ordersResponse, barResponse] = await Promise.all([ordersPromise, barPromise])
+    const tablesPromise = includeBar ? fetchTables() : null
+    const [ordersResponse, barResponse, tables] = await Promise.all([
+      ordersPromise,
+      barPromise,
+      tablesPromise,
+    ])
     if (ordersResponse.status === 401 || barResponse?.status === 401) {
       return { kind: 'unauthorized' }
     }
@@ -163,7 +206,7 @@ async function fetchFirstPage(filters: Filters, includeBar: boolean): Promise<Fi
     }
     const data = (await ordersResponse.json()) as OrdersResponse
     const barData = barResponse !== null ? ((await barResponse.json()) as Bar) : null
-    return { kind: 'ok', orders: data.orders, total: data.total, bar: barData }
+    return { kind: 'ok', orders: data.orders, total: data.total, bar: barData, tables }
   } catch {
     return { kind: 'error' }
   }
@@ -174,11 +217,13 @@ export default function AdminOrdersPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [bar, setBar] = useState<Bar | null>(null)
+  const [tables, setTables] = useState<AdminTable[]>([])
   const [orders, setOrders] = useState<Order[]>([])
   const [total, setTotal] = useState(0)
   const [offset, setOffset] = useState(0)
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('')
+  const [tableFilter, setTableFilter] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [error, setError] = useState<'load' | 'more' | 'range' | 'format' | null>(null)
@@ -217,6 +262,9 @@ export default function AdminOrdersPage() {
       if (result.bar !== null) {
         setBar(result.bar)
       }
+      if (result.tables !== null) {
+        setTables(result.tables)
+      }
       setOrders(result.orders)
       setTotal(result.total)
       setOffset(result.orders.length)
@@ -228,7 +276,7 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     aliveRef.current = true
     const requestId = ++requestRef.current
-    void fetchFirstPage({ status: '', from: '', to: '' }, true).then((result) => {
+    void fetchFirstPage({ status: '', from: '', to: '', table: '' }, true).then((result) => {
       if (!aliveRef.current || requestId !== requestRef.current) return
       if (result.kind === 'unauthorized') {
         navigate(adminLoginPath(location.pathname), { replace: true })
@@ -247,6 +295,9 @@ export default function AdminOrdersPage() {
       if (result.bar !== null) {
         setBar(result.bar)
       }
+      if (result.tables !== null) {
+        setTables(result.tables)
+      }
       setOrders(result.orders)
       setTotal(result.total)
       setOffset(result.orders.length)
@@ -259,39 +310,70 @@ export default function AdminOrdersPage() {
   }, [navigate, location.pathname])
 
   function retryLoad() {
-    void loadFirstPage({ status: statusFilter, from: fromDate, to: toDate }, bar === null)
+    void loadFirstPage(
+      { status: statusFilter, from: fromDate, to: toDate, table: tableFilter },
+      bar === null,
+    )
   }
 
   function handleFilterChange(value: string) {
     setStatusFilter(value)
-    void loadFirstPage({ status: value, from: fromDate, to: toDate }, false)
+    void loadFirstPage(
+      { status: value, from: fromDate, to: toDate, table: tableFilter },
+      false,
+    )
+  }
+
+  function handleTableChange(value: string) {
+    setTableFilter(value)
+    void loadFirstPage(
+      { status: statusFilter, from: fromDate, to: toDate, table: value },
+      false,
+    )
   }
 
   function handleFromChange(value: string) {
     setFromDate(value)
-    void loadFirstPage({ status: statusFilter, from: value, to: toDate }, false)
+    void loadFirstPage(
+      { status: statusFilter, from: value, to: toDate, table: tableFilter },
+      false,
+    )
   }
 
   function handleToChange(value: string) {
     setToDate(value)
-    void loadFirstPage({ status: statusFilter, from: fromDate, to: value }, false)
+    void loadFirstPage(
+      { status: statusFilter, from: fromDate, to: value, table: tableFilter },
+      false,
+    )
   }
 
   function handleClearDates() {
     setFromDate('')
     setToDate('')
-    void loadFirstPage({ status: statusFilter, from: '', to: '' }, false)
+    void loadFirstPage(
+      { status: statusFilter, from: '', to: '', table: tableFilter },
+      false,
+    )
   }
 
   async function handleLoadMore() {
     if (loading) return
-    if (hasInvalidDateFilter({ status: statusFilter, from: fromDate, to: toDate })) return
+    if (
+      hasInvalidDateFilter({
+        status: statusFilter,
+        from: fromDate,
+        to: toDate,
+        table: tableFilter,
+      })
+    )
+      return
     const requestId = ++requestRef.current
     setLoading(true)
     setError(null)
     try {
       const params = ordersQuery(
-        { status: statusFilter, from: fromDate, to: toDate },
+        { status: statusFilter, from: fromDate, to: toDate, table: tableFilter },
         offset,
       )
       const response = await fetch(`/api/admin/orders?${params.toString()}`)
@@ -328,11 +410,13 @@ export default function AdminOrdersPage() {
       bar !== null)
   const hasDateFilter = fromDate !== '' || toDate !== ''
   const emptyMessage =
-    statusFilter !== ''
-      ? 'No orders with this status.'
-      : hasDateFilter
-        ? 'No orders in this date range.'
-        : 'No orders yet.'
+    tableFilter !== ''
+      ? 'No orders for this table.'
+      : statusFilter !== ''
+        ? 'No orders with this status.'
+        : hasDateFilter
+          ? 'No orders in this date range.'
+          : 'No orders yet.'
 
   return (
     <main className="admin-orders">
@@ -355,6 +439,22 @@ export default function AdminOrdersPage() {
               {STATUSES.map((status) => (
                 <option key={status} value={status}>
                   {capitalize(status)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="filter-field">
+            <label htmlFor="order-table">Table</label>
+            <select
+              id="order-table"
+              value={tableFilter}
+              onChange={(event) => handleTableChange(event.target.value)}
+            >
+              <option value="">All tables</option>
+              <option value="walkup">Walk-up / unassigned</option>
+              {tables.map((table) => (
+                <option key={table.id} value={table.id}>
+                  Table {table.label}
                 </option>
               ))}
             </select>
@@ -444,6 +544,9 @@ export default function AdminOrdersPage() {
                 <details className="order-details">
                   <summary>
                     <span className="guest-name">{order.guest_name || 'Guest'}</span>
+                    {order.table_label && (
+                      <span className="table-badge">Table {order.table_label}</span>
+                    )}
                     <span className={`status-badge status-${order.status}`}>
                       {capitalize(order.status)}
                     </span>
@@ -477,9 +580,6 @@ export default function AdminOrdersPage() {
                         </li>
                       ))}
                     </ul>
-                    {order.table_label && (
-                      <p className="order-table">Table {order.table_label}</p>
-                    )}
                     {order.payment_state && (
                       <p className="order-payment-state">
                         {paymentStateLabel(order.payment_state)}

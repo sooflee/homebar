@@ -95,10 +95,18 @@ validation, and server error states are covered, and the UI never exposes admin 
 guest tokens.
 
 Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
-status and an optional `From`/`To` date range. The UI's `From`/`To` text inputs accept typed
-local calendar days in `YYYY-MM-DD` format (the placeholder; blank means no bound) in the
-browser's timezone and convert them to UTC timestamp bounds (`start`/`end`) for the
-selected local days; the API accepts both bare `YYYY-MM-DD` UTC days and
+status, a `Table` filter, and an optional `From`/`To` date range. Each row's summary shows a
+compact `Table {label}` badge when the order came from a table (walk-up/tableless orders show
+no badge); the label appears once per row, visible whether collapsed or expanded. The Table
+filter is populated from `GET /api/admin/tables` (all tables, including inactive ones, in the
+endpoint's order) plus `All tables` and `Walk-up / unassigned`; selecting a table sends
+`table_id` (a table id, or `walkup`/`unassigned` for tableless orders, matching the staff
+queue semantics) and combines with the status and date filters and load-more pagination. A
+failed tables fetch is non-fatal (the select keeps its two default options). An empty
+table-filtered result shows `No orders for this table.`. The UI's `From`/`To` text inputs
+accept typed local calendar days in `YYYY-MM-DD` format (the placeholder; blank means no
+bound) in the browser's timezone and convert them to UTC timestamp bounds (`start`/`end`) for
+the selected local days; the API accepts both bare `YYYY-MM-DD` UTC days and
 `YYYY-MM-DDTHH:MM:SSZ` timestamps. History rows expand via an explicit "Show items"/"Hide
 items" disclosure to reveal items, notes, and timestamps, which are displayed in the browser's
 local time.

@@ -206,6 +206,54 @@ test('host filters order history by date range, combines status, handles invalid
   await screenshot(page, 'admin-orders-date-cleared.png')
 })
 
+test('host filters order history by table and sees table labels in summaries', async ({
+  page,
+}) => {
+  await loginHistoryHost(page)
+  await page.getByRole('link', { name: 'Order history' }).click()
+  await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
+  await expect(page.getByText('Showing 20 of 24 orders')).toBeVisible()
+
+  const list = page.getByRole('list', { name: 'Orders' })
+  const rows = list.locator(':scope > li')
+  await expect(rows).toHaveCount(20)
+
+  const servedRow = rows.nth(2)
+  await expect(servedRow.locator('summary')).toContainText('Table 7')
+  await expect(rows.nth(0).locator('summary')).not.toContainText('Table')
+  await screenshot(page, 'admin-orders-table-label.png')
+
+  const tableSelect = page.getByLabel('Table', { exact: true })
+  await tableSelect.selectOption({ label: 'Table 7' })
+  await expect(page.getByText('Showing 1 of 1 orders')).toBeVisible()
+  await expect(rows).toHaveCount(1)
+  await expect(list).toContainText('Alex')
+  await expect(list).not.toContainText('Sam')
+
+  const onlyRow = rows.nth(0)
+  await onlyRow.locator('summary').click()
+  await expect(onlyRow.getByText('Table 7')).toHaveCount(1)
+  await expect(onlyRow.locator('.order-body .order-table')).toHaveCount(0)
+  await screenshot(page, 'admin-orders-table-filtered.png')
+
+  await page.getByLabel('Status').selectOption('pending')
+  await expect(page.getByText('No orders for this table.')).toBeVisible()
+  await expect(page.getByText('Showing 0 of 0 orders')).toBeVisible()
+  await page.getByLabel('Status').selectOption('')
+
+  await tableSelect.selectOption('walkup')
+  await expect(page.getByText('Showing 20 of 23 orders')).toBeVisible()
+  await expect(list).not.toContainText('Table 7')
+  await page.getByLabel('Status').selectOption('pending')
+  await expect(page.getByText('Showing 1 of 1 orders')).toBeVisible()
+  await expect(list).toContainText('Sam')
+  await screenshot(page, 'admin-orders-table-walkup.png')
+
+  await page.getByLabel('Status').selectOption('')
+  await tableSelect.selectOption('')
+  await expect(page.getByText('Showing 20 of 24 orders')).toBeVisible()
+})
+
 test.describe('admin order summary layout', () => {
   test.use({ viewport: { width: 1280, height: 800 } })
 
