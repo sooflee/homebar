@@ -206,6 +206,71 @@ test('host filters order history by date range, combines status, handles invalid
   await screenshot(page, 'admin-orders-date-cleared.png')
 })
 
+test.describe('admin order summary layout', () => {
+  test.use({ viewport: { width: 1280, height: 800 } })
+
+  test('admin order summary total and item rows are not affected by guest order styles', async ({
+    page,
+  }) => {
+    await loginHistoryHost(page)
+    await page.getByRole('link', { name: 'Order history' }).click()
+    await expect(page.getByRole('heading', { name: 'Order history' })).toBeVisible()
+    await expect(page.getByText('Showing 20 of 24 orders')).toBeVisible()
+
+    const list = page.getByRole('list', { name: 'Orders' })
+    const rows = list.locator(':scope > li')
+    const preparing = rows.nth(1)
+    await expect(preparing.locator('summary')).toContainText('Alex')
+    await expect(preparing.locator('summary')).toContainText('$23.00')
+
+    const summaryTotal = preparing.locator('summary .order-total')
+    const summaryStyles = await summaryTotal.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { borderTopWidth: style.borderTopWidth, paddingTop: style.paddingTop }
+    })
+    expect(summaryStyles.borderTopWidth).toBe('0px')
+    expect(summaryStyles.paddingTop).toBe('0px')
+
+    const guestNameBox = await preparing.locator('summary .guest-name').boundingBox()
+    const badgeBox = await preparing.locator('summary .status-badge').boundingBox()
+    const totalBox = await summaryTotal.boundingBox()
+    expect(guestNameBox).not.toBeNull()
+    expect(badgeBox).not.toBeNull()
+    expect(totalBox).not.toBeNull()
+    const centerY = (box: { y: number; height: number }) => box.y + box.height / 2
+    expect(Math.abs(centerY(totalBox!) - centerY(guestNameBox!))).toBeLessThan(4)
+    expect(Math.abs(centerY(badgeBox!) - centerY(guestNameBox!))).toBeLessThan(4)
+    await screenshot(page, 'admin-orders-summary-total-fixed.png')
+
+    await preparing.locator('summary').click()
+    await expect(preparing.getByText('Hide items')).toBeVisible()
+
+    const items = preparing.locator('.order-items')
+    const itemsMarginTop = await items.evaluate((el) => getComputedStyle(el).marginTop)
+    expect(itemsMarginTop).toBe('12px')
+
+    const firstItem = items.locator('.order-item').first()
+    const itemStyles = await firstItem.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { flexDirection: style.flexDirection, flexWrap: style.flexWrap }
+    })
+    expect(itemStyles.flexDirection).toBe('row')
+    expect(itemStyles.flexWrap).toBe('wrap')
+
+    const nameBox = await firstItem.locator('.item-name').boundingBox()
+    const qtyBox = await firstItem.locator('.item-qty').boundingBox()
+    const itemTotalBox = await firstItem.locator('.item-total').boundingBox()
+    expect(nameBox).not.toBeNull()
+    expect(qtyBox).not.toBeNull()
+    expect(itemTotalBox).not.toBeNull()
+    expect(Math.abs(nameBox!.y - qtyBox!.y)).toBeLessThan(6)
+    expect(Math.abs(nameBox!.y - itemTotalBox!.y)).toBeLessThan(6)
+    expect(nameBox!.x).toBeLessThan(qtyBox!.x)
+    expect(qtyBox!.x).toBeLessThan(itemTotalBox!.x)
+    await screenshot(page, 'admin-orders-items-row-fixed.png')
+  })
+})
+
 test.describe('local-timezone date filtering', () => {
   test.use({ timezoneId: 'America/Los_Angeles', locale: 'en-US' })
 

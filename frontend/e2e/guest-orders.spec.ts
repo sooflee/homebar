@@ -57,6 +57,35 @@ test('guest follows their orders from the menu and sees status states', async ({
   await screenshot(page, 'guest-orders-status.png')
 })
 
+test('guest order total and item rows keep guest styles', async ({ page }) => {
+  await page.addInitScript(DEMO_TOKEN_SCRIPT)
+  await page.goto('/b/demo-bar/orders')
+
+  await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+  const card = page.locator('.order-card').filter({ hasText: 'Negroni' })
+  await expect(card).toBeVisible()
+
+  const totalStyles = await card.locator('.order-total').evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { borderTopWidth: style.borderTopWidth, paddingTop: style.paddingTop }
+  })
+  expect(totalStyles.borderTopWidth).toBe('1px')
+  expect(totalStyles.paddingTop).toBe('8px')
+
+  const itemStyles = await card.locator('.order-item').first().evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { flexDirection: style.flexDirection }
+  })
+  expect(itemStyles.flexDirection).toBe('column')
+
+  const lineStyles = await card.locator('.order-item-line').first().evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { flexDirection: style.flexDirection }
+  })
+  expect(lineStyles.flexDirection).toBe('row')
+  await screenshot(page, 'guest-orders-total-styles.png')
+})
+
 test('shows the auto-update helper while an order is active', async ({ page }) => {
   await page.addInitScript(DEMO_TOKEN_SCRIPT)
   await page.goto('/b/demo-bar/orders')

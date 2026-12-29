@@ -84,8 +84,8 @@
   color: var(--ink-soft);
 }
 
-.orders-table,
-.order-table {
+.orders-page .orders-table,
+.orders-page .order-table {
   margin: 0.3rem 0 0;
   font-size: 0.9rem;
   font-weight: 700;
@@ -129,7 +129,7 @@
   gap: 1rem;
 }
 
-.order-card {
+.orders-page .order-card {
   padding: 1rem;
   border-radius: 0.75rem;
   background: #fffaf1;
@@ -139,19 +139,19 @@
   gap: 0.65rem;
 }
 
-.order-card-header {
+.orders-page .order-card-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
 }
 
-.order-guest-name {
+.orders-page .order-guest-name {
   font-weight: 700;
   color: var(--ink);
 }
 
-.order-status-badge {
+.orders-page .order-status-badge {
   display: inline-block;
   padding: 0.25rem 0.7rem;
   border-radius: 999px;
@@ -163,18 +163,18 @@
   letter-spacing: 0.08em;
 }
 
-.order-status-badge[data-status='ready'],
-.order-status-badge[data-status='served'] {
+.orders-page .order-status-badge[data-status='ready'],
+.orders-page .order-status-badge[data-status='served'] {
   background: #d7e8c7;
   color: #2f5a1f;
 }
 
-.order-status-badge[data-status='cancelled'] {
+.orders-page .order-status-badge[data-status='cancelled'] {
   background: #f7e1dd;
   color: #8a2f22;
 }
 
-.order-items {
+.orders-page .order-items {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -183,38 +183,38 @@
   gap: 0.4rem;
 }
 
-.order-item {
+.orders-page .order-item {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
 }
 
-.order-item-line {
+.orders-page .order-item-line {
   display: flex;
   justify-content: space-between;
   gap: 0.75rem;
   font-weight: 600;
 }
 
-.order-item-price {
+.orders-page .order-item-price {
   flex: none;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.order-item-note {
+.orders-page .order-item-note {
   margin: 0;
   font-size: 0.85rem;
   color: var(--ink-soft);
 }
 
-.order-note {
+.orders-page .order-note {
   margin: 0;
   font-size: 0.9rem;
   color: var(--ink-soft);
 }
 
-.order-total {
+.orders-page .order-total {
   margin: 0;
   padding-top: 0.5rem;
   border-top: 1px solid #eadbc6;
@@ -222,13 +222,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-.order-payment {
+.orders-page .order-payment {
   margin: 0;
   font-size: 0.9rem;
   color: var(--ink-soft);
 }
 
-.order-history {
+.orders-page .order-history {
   margin: 0;
   padding: 0 0 0 1.1rem;
   display: flex;
@@ -238,25 +238,25 @@
   color: var(--ink-soft);
 }
 
-.order-history-entry {
+.orders-page .order-history-entry {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
   align-items: baseline;
 }
 
-.order-history-status {
+.orders-page .order-history-status {
   font-weight: 600;
   color: var(--ink);
 }
 
-.order-card-actions {
+.orders-page .order-card-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
 
-.order-again-link {
+.orders-page .order-again-link {
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
