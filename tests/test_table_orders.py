@@ -477,7 +477,6 @@ def test_table_order_flag_off_and_snapshot_contracts(
         f"/api/bars/_tables/qr-table-1/orders/{off['id']}/checkout-session",
         json={"guest_token": "guest-off"})
     assert (checkout.status_code, checkout.json()) == (409, {"detail": "Payments are disabled"})
-    assert calls == []
     assert calls == [] and (_count(db, "payments"), _count(db, "payment_sessions")) == (0, 0)
     asyncio.run(db.execute("UPDATE bars SET payments_enabled=1, currency='CAD', "
         "price_exponent_mode='minor_units' WHERE id='bar-1'"))
