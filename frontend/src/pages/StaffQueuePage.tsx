@@ -148,6 +148,19 @@ const ACTIONS: Record<string, Action[]> = {
 }
 
 const TERMINAL_STATUSES = new Set(['served', 'cancelled'])
+const VOIDABLE_UNPAID_STATUSES = new Set(['pending', 'accepted', 'preparing'])
+
+async function readErrorDetail(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: unknown }
+    if (typeof body.detail === 'string' && body.detail.trim() !== '') {
+      return body.detail
+    }
+  } catch {
+    // Non-JSON error body falls back to the generic message.
+  }
+  return ''
+}
 
 function formatTime(timestamp: string): string {
   const date = new Date(timestamp)
@@ -998,6 +1011,26 @@ export default function StaffQueuePage() {
     setBusyIds(new Set(busyRef.current))
   }
 
+  async function applyUpdatedOrder(updated: Order) {
+    if (!aliveRef.current) return
+    if (updated.id === createdOrderId || TERMINAL_STATUSES.has(updated.status)) {
+      clearCreated()
+    }
+    setNewOrderIds((current) =>
+      current.includes(updated.id)
+        ? current.filter((id) => id !== updated.id)
+        : current,
+    )
+    setState((current) => {
+      if (current.kind !== 'ready') return current
+      const orders = TERMINAL_STATUSES.has(updated.status)
+        ? current.orders.filter((order) => order.id !== updated.id)
+        : current.orders.map((order) => (order.id === updated.id ? updated : order))
+      return { ...current, orders }
+    })
+    await refreshRef.current()
+  }
+
   async function updateStatus(orderId: string, target: string, label: string) {
     if (busyRef.current.has(orderId)) return
     if (target === 'cancelled' && !window.confirm(`Cancel order for ${label}?`)) return
@@ -1015,10 +1048,10 @@ export default function StaffQueuePage() {
         return
       }
       if (res.status === 409) {
-        setActionError('Order changed — refreshing')
-        if (await refreshRef.current()) {
-          if (aliveRef.current) setActionError(null)
-        }
+        const detail = await readErrorDetail(res)
+        if (!aliveRef.current) return
+        setActionError(detail || 'Order changed — refreshing')
+        await refreshRef.current()
         return
       }
       if (!res.ok) {
@@ -1026,26 +1059,52 @@ export default function StaffQueuePage() {
         return
       }
       const updated = (await res.json()) as Order
-      if (!aliveRef.current) return
-      if (updated.id === createdOrderId || TERMINAL_STATUSES.has(updated.status)) {
-        clearCreated()
-      }
-      setNewOrderIds((current) =>
-        current.includes(updated.id)
-          ? current.filter((id) => id !== updated.id)
-          : current,
-      )
-      setState((current) => {
-        if (current.kind !== 'ready') return current
-        const orders = TERMINAL_STATUSES.has(updated.status)
-          ? current.orders.filter((order) => order.id !== updated.id)
-          : current.orders.map((order) => (order.id === updated.id ? updated : order))
-        return { ...current, orders }
-      })
-      await refreshRef.current()
+      await applyUpdatedOrder(updated)
     } catch {
       if (aliveRef.current) {
         setActionError('Could not update order')
+      }
+    } finally {
+      setBusy(orderId, false)
+    }
+  }
+
+  async function updatePayment(orderId: string, action: 'comp' | 'void', label: string) {
+    if (busyRef.current.has(orderId)) return
+    const verb = action === 'comp' ? 'Comp' : 'Void'
+    if (!window.confirm(`${verb} order for ${label}?`)) return
+    setActionError(null)
+    setBusy(orderId, true)
+    try {
+      const res = await fetch(
+        `/api/staff/orders/${encodeURIComponent(orderId)}/payment`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action }),
+        },
+      )
+      if (!aliveRef.current) return
+      if (res.status === 401) {
+        handleUnauthorized()
+        return
+      }
+      if (res.status === 409) {
+        const detail = await readErrorDetail(res)
+        if (!aliveRef.current) return
+        setActionError(detail || 'Order changed — refreshing')
+        await refreshRef.current()
+        return
+      }
+      if (!res.ok) {
+        setActionError('Could not update payment')
+        return
+      }
+      const updated = (await res.json()) as Order
+      await applyUpdatedOrder(updated)
+    } catch {
+      if (aliveRef.current) {
+        setActionError('Could not update payment')
       }
     } finally {
       setBusy(orderId, false)
@@ -1399,7 +1458,19 @@ export default function StaffQueuePage() {
       ) : (
         <ul className="queue-list">
           {visibleOrders.map((order) => {
-            const actions = ACTIONS[order.status] ?? []
+            const paymentActionEligible =
+              state.paymentsEnabled &&
+              order.payment_status === 'unpaid' &&
+              !TERMINAL_STATUSES.has(order.status)
+            const actions = (ACTIONS[order.status] ?? []).filter(
+              (action) =>
+                !(
+                  paymentActionEligible &&
+                  (action.target === 'accepted' || action.target === 'cancelled')
+                ),
+            )
+            const canVoid =
+              paymentActionEligible && VOIDABLE_UNPAID_STATUSES.has(order.status)
             const busy = busyIds.has(order.id)
             const isNew = order.id === createdOrderId
             const orderCurrency = order.currency || state.currency
@@ -1482,22 +1553,49 @@ export default function StaffQueuePage() {
                     Create checkout link
                   </button>
                 ) : null}
-                <div className="queue-actions">
-                  {actions.map((action) => (
-                    <button
-                      key={action.target}
-                      type="button"
-                      aria-label={`${action.label} order for ${names.labelSuffix}`}
-                      className={action.target === 'cancelled' ? 'queue-cancel' : undefined}
-                      disabled={busy}
-                      onClick={() =>
-                        void updateStatus(order.id, action.target, names.labelSuffix)
-                      }
-                    >
-                      {action.label}
-                    </button>
-                  ))}
-                </div>
+                {(actions.length > 0 || paymentActionEligible) && (
+                  <div className="queue-actions">
+                    {actions.map((action) => (
+                      <button
+                        key={action.target}
+                        type="button"
+                        aria-label={`${action.label} order for ${names.labelSuffix}`}
+                        className={action.target === 'cancelled' ? 'queue-cancel' : undefined}
+                        disabled={busy}
+                        onClick={() =>
+                          void updateStatus(order.id, action.target, names.labelSuffix)
+                        }
+                      >
+                        {action.label}
+                      </button>
+                    ))}
+                    {paymentActionEligible && (
+                      <button
+                        type="button"
+                        aria-label={`Comp order for ${names.labelSuffix}`}
+                        disabled={busy}
+                        onClick={() =>
+                          void updatePayment(order.id, 'comp', names.labelSuffix)
+                        }
+                      >
+                        Comp
+                      </button>
+                    )}
+                    {canVoid && (
+                      <button
+                        type="button"
+                        aria-label={`Void order for ${names.labelSuffix}`}
+                        className="queue-cancel"
+                        disabled={busy}
+                        onClick={() =>
+                          void updatePayment(order.id, 'void', names.labelSuffix)
+                        }
+                      >
+                        Void
+                      </button>
+                    )}
+                  </div>
+                )}
               </li>
             )
           })}

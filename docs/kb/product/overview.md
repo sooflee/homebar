@@ -146,7 +146,9 @@ bounded reason, timestamp). When a #281 `payments` ledger row exists for the ord
 atomic batch updates its status and appends the matching `payment_events` row. `paid`
 transitions, refunds, and `paid → void` remain out of scope; comp/void makes no provider
 call itself (active `payment_sessions` rows are marked `cancelled` locally; provider session
-expiry and extensions shipped in #337); comp/void UI controls remain API-only for now.
+expiry and extensions shipped in #337); staff/admin comp/void UI controls shipped in the
+staff order queue (#412), which offers confirmed Comp and Void actions for unpaid active
+orders (Void only for `pending`/`accepted`/`preparing`) and surfaces `409` server details.
 
 Shared frontend display helpers live in `frontend/src/money.ts`: one `MoneyMode`
 (`legacy_100` default | `minor_units`) and `{ mode }` option drive `formatMoney`,
@@ -178,8 +180,8 @@ orders so polling tracks the payment state and keeps that status visible while
 unexpired `checkout_url` from refreshed order data, and shows inline alerts for
 `409`/`422`/`429`/`503` or invalid/non-http(s) checkout URLs without navigating away; `404`
 refreshes orders. The frontend contains no provider code or secrets; the guest
-pay button/checkout redirect shipped in #405, admin payments UI (#339) shipped, while
-staff/admin comp/void UI controls remain follow-ups.
+pay button/checkout redirect shipped in #405, admin payments UI (#339) shipped, and
+staff/admin comp/void UI controls shipped in the staff queue (#412).
 
 ## Non-goals (MVP)
 

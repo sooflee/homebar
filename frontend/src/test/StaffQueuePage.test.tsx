@@ -2374,16 +2374,17 @@ describe('StaffQueuePage table view and session close', () => {
     expect(tableGets).toBeGreaterThanOrEqual(2)
   })
 
-  it('clears an order 409 error when a newer poll supersedes the recovery refresh', async () => {
+  it('keeps the surfaced order 409 detail after the recovery refresh until the next action', async () => {
     vi.useFakeTimers()
     try {
       const order = createOrder({ id: 'order-1', guest_name: 'Alex' })
       let gets = 0
+      let patches = 0
       let releaseRecovery!: (response: ReturnType<typeof jsonResponse>) => void
       const recovery = new Promise<ReturnType<typeof jsonResponse>>((resolve) => {
         releaseRecovery = resolve
       })
-      installFetch((url, method) => {
+      installFetch((url, method, body) => {
         if (url === '/api/staff/me') return jsonResponse(mePayload)
         if (url === '/api/staff/orders' && method === 'GET') {
           gets += 1
@@ -2392,7 +2393,10 @@ describe('StaffQueuePage table view and session close', () => {
           return jsonResponse({ orders: [{ ...order, status: 'accepted' }] })
         }
         if (url === '/api/staff/orders/order-1' && method === 'PATCH') {
-          return jsonResponse({ detail: 'Order changed' }, 409)
+          patches += 1
+          if (patches === 1) return jsonResponse({ detail: 'Order changed' }, 409)
+          const target = (JSON.parse(body ?? '{}') as { status: string }).status
+          return jsonResponse({ ...order, status: target })
         }
         throw new Error(`Unexpected fetch: ${method} ${url}`)
       })
@@ -2405,7 +2409,7 @@ describe('StaffQueuePage table view and session close', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0)
       })
-      expect(screen.getByRole('alert').textContent).toBe('Order changed — refreshing')
+      expect(screen.getByRole('alert').textContent).toBe('Order changed')
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3000)
@@ -2414,6 +2418,14 @@ describe('StaffQueuePage table view and session close', () => {
 
       await act(async () => {
         releaseRecovery(jsonResponse({ orders: [order] }))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('alert').textContent).toBe('Order changed')
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Start preparing order for Alex' }),
+      )
+      await act(async () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(screen.queryByRole('alert')).toBeNull()
@@ -3658,5 +3670,328 @@ describe('StaffQueuePage new-order alert', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('StaffQueuePage payment actions', () => {
+  const paymentMe = {
+    ...mePayload,
+    bar: { ...mePayload.bar, payments_enabled: true },
+  }
+
+  it('shows Comp and Void and hides Accept and Cancel for unpaid orders when payments are enabled', async () => {
+    const order = createOrder({
+      id: 'order-unpaid',
+      guest_name: 'Unpaid Guest',
+      payment_status: 'unpaid',
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(paymentMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [order] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const card = (await screen.findByText('Unpaid Guest')).closest('li') as HTMLElement
+    expect(
+      within(card).getByRole('button', { name: 'Comp order for Unpaid Guest' })
+        .textContent,
+    ).toBe('Comp')
+    expect(
+      within(card).getByRole('button', { name: 'Void order for Unpaid Guest' })
+        .textContent,
+    ).toBe('Void')
+    expect(
+      within(card).getByRole('button', { name: 'Create checkout link' }),
+    ).toBeTruthy()
+    expect(
+      within(card).queryByRole('button', { name: 'Accept order for Unpaid Guest' }),
+    ).toBeNull()
+    expect(
+      within(card).queryByRole('button', { name: 'Cancel order for Unpaid Guest' }),
+    ).toBeNull()
+  })
+
+  it('hides Void for a ready unpaid order and keeps Mark served and Comp', async () => {
+    const order = createOrder({
+      id: 'order-ready',
+      guest_name: 'Ready Guest',
+      status: 'ready',
+      payment_status: 'unpaid',
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(paymentMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [order] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const card = (await screen.findByText('Ready Guest')).closest('li') as HTMLElement
+    expect(
+      within(card).getByRole('button', { name: 'Comp order for Ready Guest' }),
+    ).toBeTruthy()
+    expect(
+      within(card).getByRole('button', { name: 'Mark served order for Ready Guest' }),
+    ).toBeTruthy()
+    expect(
+      within(card).queryByRole('button', { name: 'Void order for Ready Guest' }),
+    ).toBeNull()
+  })
+
+  it('hides Comp and Void when payments are disabled and keeps Accept and Cancel', async () => {
+    const order = createOrder({
+      id: 'order-unpaid-disabled',
+      guest_name: 'Disabled Pay Guest',
+      payment_status: 'unpaid',
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [order] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const card = (await screen.findByText('Disabled Pay Guest')).closest('li') as HTMLElement
+    expect(
+      within(card).getByRole('button', { name: 'Accept order for Disabled Pay Guest' }),
+    ).toBeTruthy()
+    expect(
+      within(card).getByRole('button', { name: 'Cancel order for Disabled Pay Guest' }),
+    ).toBeTruthy()
+    expect(
+      within(card).queryByRole('button', { name: 'Comp order for Disabled Pay Guest' }),
+    ).toBeNull()
+    expect(
+      within(card).queryByRole('button', { name: 'Void order for Disabled Pay Guest' }),
+    ).toBeNull()
+  })
+
+  it('asks for confirmation before comping and keeps the order active with Payment: Comp', async () => {
+    const order = createOrder({
+      id: 'order-comp',
+      guest_name: 'Comp Guest',
+      payment_status: 'unpaid',
+    })
+    let current = order
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    const { calls } = installFetch((url, method, body) => {
+      if (url === '/api/staff/me') return jsonResponse(paymentMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [current] })
+      }
+      if (url === '/api/staff/orders/order-comp/payment' && method === 'POST') {
+        const action = (JSON.parse(body ?? '{}') as { action: string }).action
+        expect(action).toBe('comp')
+        current = { ...current, payment_status: 'comped' }
+        return jsonResponse(current)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Comp order for Comp Guest' }),
+    )
+    expect(confirm).toHaveBeenCalledWith('Comp order for Comp Guest?')
+    await waitFor(() => {
+      expect(screen.getByText('Comp Guest').closest('li')?.textContent).toContain(
+        'Payment: Comp',
+      )
+    })
+    const card = screen.getByText('Comp Guest').closest('li') as HTMLElement
+    expect(
+      within(card).queryByRole('button', { name: 'Comp order for Comp Guest' }),
+    ).toBeNull()
+    expect(
+      within(card).queryByRole('button', { name: 'Void order for Comp Guest' }),
+    ).toBeNull()
+    expect(
+      within(card).queryByRole('button', { name: 'Create checkout link' }),
+    ).toBeNull()
+    expect(
+      within(card).getByRole('button', { name: 'Accept order for Comp Guest' }),
+    ).toBeTruthy()
+    const posts = calls.filter(
+      (call) =>
+        call.method === 'POST' && call.url === '/api/staff/orders/order-comp/payment',
+    )
+    expect(posts).toHaveLength(1)
+    expect(JSON.parse(posts[0].body ?? '{}')).toEqual({ action: 'comp' })
+  })
+
+  it('asks for confirmation before voiding and removes the cancelled order', async () => {
+    const order = createOrder({
+      id: 'order-void',
+      guest_name: 'Void Guest',
+      payment_status: 'unpaid',
+    })
+    let current = order
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    const { calls } = installFetch((url, method, body) => {
+      if (url === '/api/staff/me') return jsonResponse(paymentMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: current.status === 'cancelled' ? [] : [current] })
+      }
+      if (url === '/api/staff/orders/order-void/payment' && method === 'POST') {
+        const action = (JSON.parse(body ?? '{}') as { action: string }).action
+        expect(action).toBe('void')
+        current = { ...current, status: 'cancelled', payment_status: 'void' }
+        return jsonResponse(current)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Void order for Void Guest' }),
+    )
+    expect(confirm).toHaveBeenCalledWith('Void order for Void Guest?')
+    await waitFor(() => {
+      expect(screen.queryByText('Void Guest')).toBeNull()
+    })
+    const posts = calls.filter(
+      (call) =>
+        call.method === 'POST' && call.url === '/api/staff/orders/order-void/payment',
+    )
+    expect(posts).toHaveLength(1)
+    expect(JSON.parse(posts[0].body ?? '{}')).toEqual({ action: 'void' })
+  })
+
+  it('does not post when the Comp or Void confirmation is dismissed', async () => {
+    const order = createOrder({
+      id: 'order-dismiss',
+      guest_name: 'Dismiss Guest',
+      payment_status: 'unpaid',
+    })
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(paymentMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [order] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Comp order for Dismiss Guest' }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Void order for Dismiss Guest' }))
+
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(confirm).toHaveBeenNthCalledWith(1, 'Comp order for Dismiss Guest?')
+    expect(confirm).toHaveBeenNthCalledWith(2, 'Void order for Dismiss Guest?')
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0)
+    expect(
+      screen.getByRole('button', { name: 'Comp order for Dismiss Guest' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Void order for Dismiss Guest' }),
+    ).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('surfaces the server detail on a 409 payment action and keeps it after refresh', async () => {
+    const order = createOrder({
+      id: 'order-pay-409',
+      guest_name: 'Pay 409 Guest',
+      payment_status: 'unpaid',
+    })
+    let gets = 0
+    let posts = 0
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(paymentMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        gets += 1
+        return jsonResponse({ orders: [order] })
+      }
+      if (url === '/api/staff/orders/order-pay-409/payment' && method === 'POST') {
+        posts += 1
+        if (posts === 1) {
+          return jsonResponse({ detail: 'Invalid payment transition' }, 409)
+        }
+        return jsonResponse({}, 409)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Comp order for Pay 409 Guest' }),
+    )
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Invalid payment transition',
+    )
+    await waitFor(() => {
+      expect(gets).toBeGreaterThanOrEqual(2)
+    })
+    expect(screen.getByRole('alert').textContent).toBe('Invalid payment transition')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Void order for Pay 409 Guest' }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe('Order changed — refreshing')
+    })
+  })
+
+  it('gives same-name unpaid orders distinct Comp and Void accessible names', async () => {
+    const rileyIsoA = '2026-12-26T03:31:47Z'
+    const rileyIsoB = '2026-12-26T03:32:14Z'
+    const rileyA = createOrder({
+      id: 'riley-pay-a',
+      guest_name: 'Riley',
+      payment_status: 'unpaid',
+      created_at: rileyIsoA,
+    })
+    const rileyB = createOrder({
+      id: 'riley-pay-b',
+      guest_name: 'Riley',
+      payment_status: 'unpaid',
+      created_at: rileyIsoB,
+    })
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(paymentMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [rileyA, rileyB] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const compA = await screen.findByRole('button', {
+      name: `Comp order for Riley placed ${localTime(rileyIsoA)}`,
+    })
+    const compB = screen.getByRole('button', {
+      name: `Comp order for Riley placed ${localTime(rileyIsoB)}`,
+    })
+    expect(compA).not.toBe(compB)
+    expect(
+      screen.getByRole('button', {
+        name: `Void order for Riley placed ${localTime(rileyIsoA)}`,
+      }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('button', {
+        name: `Void order for Riley placed ${localTime(rileyIsoB)}`,
+      }),
+    ).toBeTruthy()
+
+    fireEvent.click(compA)
+    expect(confirm).toHaveBeenCalledWith(
+      `Comp order for Riley placed ${localTime(rileyIsoA)}?`,
+    )
   })
 })
