@@ -32,7 +32,7 @@ test('guest follows their orders from the menu and sees status states', async ({
   await expect(preparingCard).toContainText('Margarita × 1')
   await expect(preparingCard.locator('.order-item-note')).toHaveText('Note: extra orange')
   await expect(preparingCard.locator('.order-note')).toHaveText('Note: No ice please')
-  await expect(preparingCard).toContainText('Total $23.00')
+  await expect(preparingCard.locator('.order-total')).toHaveText('Total: $23.00')
   const preparingHistory = preparingCard.locator('.order-history-entry')
   await expect(preparingHistory).toHaveCount(3)
   await expect(preparingCard.locator('.order-history')).toContainText('Accepted')
@@ -50,11 +50,12 @@ test('guest follows their orders from the menu and sees status states', async ({
   await expect(servedCard).toBeVisible()
   await expect(servedCard.locator('.order-status-badge')).toHaveText('Served')
   await expect(servedCard).toContainText('Sparkling Water × 2')
-  await expect(servedCard).toContainText('Total Free')
+  await expect(servedCard.locator('.order-total')).toHaveText('Total: Free')
   await expect(servedCard.locator('.order-history-entry')).toHaveCount(5)
 
   await expect(page.getByText('Red Wine')).toHaveCount(0)
   await screenshot(page, 'guest-orders-status.png')
+  await screenshot(page, 'guest-orders-free-total.png')
 })
 
 test('guest order total and item rows keep guest styles', async ({ page }) => {
@@ -65,6 +66,7 @@ test('guest order total and item rows keep guest styles', async ({ page }) => {
   const card = page.locator('.order-card').filter({ hasText: 'Negroni' })
   await expect(card).toBeVisible()
 
+  await expect(card.locator('.order-total')).toHaveText('Total: $23.00')
   const totalStyles = await card.locator('.order-total').evaluate((el) => {
     const style = getComputedStyle(el)
     return { borderTopWidth: style.borderTopWidth, paddingTop: style.paddingTop }

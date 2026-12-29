@@ -313,7 +313,7 @@ function OrderCard({
       </ul>
       {order.note && <p className="order-note">Note: {order.note}</p>}
       <p className="order-total">
-        Total {formatMoney(order.total_cents, orderCurrency, { mode: orderMode })}
+        Total: {formatMoney(order.total_cents, orderCurrency, { mode: orderMode })}
       </p>
       {paymentsEnabled && (
         <>
