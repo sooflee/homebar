@@ -540,6 +540,7 @@ async def create_table_guest_checkout_session(
         order_id=order_id,
         rate_identity=f"guest:{guest_token}",
         guest_token=guest_token,
+        table_binding=(str(table["id"]), int(table["session_epoch"]), str(table["qr_token"])),
     )
 
 
@@ -680,15 +681,38 @@ async def create_guest_order(
     else:
         payment_status = "not_required"
 
-    statements: list[tuple[str, tuple[Any, ...]]] = [
-        (
+    if table_id is not None and table is not None and table.get("qr_token"):
+        table_qr_token = str(table["qr_token"])
+        order_statement: tuple[str, tuple[Any, ...]] = (
             "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
             "total_cents, note, currency, price_exponent_mode, table_id, "
             "table_session_epoch, created_at, updated_at) "
             "SELECT ?, ?, ?, ?, 'pending', ?, ?, ?, b.currency, "
-            "COALESCE(b.price_exponent_mode, 'legacy_100'), ?, "
-            "COALESCE((SELECT t.session_epoch FROM tables t "
-            "WHERE t.id = ? AND t.bar_id = b.id), 0), ?, ? "
+            "COALESCE(b.price_exponent_mode, 'legacy_100'), t.id, t.session_epoch, ?, ? "
+            "FROM bars b JOIN tables t ON t.id = ? AND t.bar_id = b.id "
+            "WHERE b.id = ? AND t.is_active = 1 AND t.qr_token = ?",
+            (
+                order_id,
+                bar["id"],
+                payload.guest_token,
+                payload.guest_name,
+                payment_status,
+                total_cents,
+                payload.note,
+                now,
+                now,
+                table_id,
+                bar["id"],
+                table_qr_token,
+            ),
+        )
+    else:
+        order_statement = (
+            "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
+            "total_cents, note, currency, price_exponent_mode, table_id, "
+            "table_session_epoch, created_at, updated_at) "
+            "SELECT ?, ?, ?, ?, 'pending', ?, ?, ?, b.currency, "
+            "COALESCE(b.price_exponent_mode, 'legacy_100'), ?, 0, ?, ? "
             "FROM bars b WHERE b.id = ?",
             (
                 order_id,
@@ -699,20 +723,20 @@ async def create_guest_order(
                 total_cents,
                 payload.note,
                 table_id,
-                table_id,
                 now,
                 now,
                 bar["id"],
             ),
         )
-    ]
+    statements: list[tuple[str, tuple[Any, ...]]] = [order_statement]
     response_items = []
     for item, drink in resolved:
         item_id = uuid4().hex
         statements.append(
             (
                 "INSERT INTO order_items (id, order_id, drink_id, drink_name, "
-                "unit_price_cents, quantity, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "unit_price_cents, quantity, note) SELECT ?, ?, ?, ?, ?, ?, ? "
+                "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ?)",
                 (
                     item_id,
                     order_id,
@@ -721,6 +745,8 @@ async def create_guest_order(
                     drink["price_cents"],
                     item.quantity,
                     item.note,
+                    order_id,
+                    bar["id"],
                 ),
             )
         )
@@ -737,8 +763,9 @@ async def create_guest_order(
     statements.append(
         (
             "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
-            "VALUES (?, ?, 'pending', ?, ?)",
-            (uuid4().hex, order_id, actor_role, now),
+            "SELECT ?, ?, 'pending', ?, ? "
+            "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ?)",
+            (uuid4().hex, order_id, actor_role, now, order_id, bar["id"]),
         )
     )
     await db.batch(statements)
@@ -747,6 +774,8 @@ async def create_guest_order(
         "SELECT currency, price_exponent_mode FROM orders WHERE id = ? AND bar_id = ?",
         (order_id, bar["id"]),
     )
+    if table_id is not None and snapshot is None:
+        return JSONResponse({"detail": "Table is unavailable"}, status_code=410)
     currency = (snapshot or {}).get("currency") or bar.get("currency") or "USD"
     price_exponent_mode = (
         (snapshot or {}).get("price_exponent_mode") or "legacy_100"

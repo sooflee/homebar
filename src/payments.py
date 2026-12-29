@@ -1122,6 +1122,7 @@ def ensure_order_payment_ledger_statements(
     provider: str,
     now: str,
     require_no_active_session: bool = False,
+    table_binding: tuple[str, int, str] | None = None,
 ) -> list[tuple[str, tuple[Any, ...]]]:
     """Statements ensuring the order's single ledger row + initial event atomically.
 
@@ -1138,6 +1139,18 @@ def ensure_order_payment_ledger_statements(
         if require_no_active_session
         else ""
     )
+    if table_binding is None:
+        table_guard = " AND o.table_id IS NULL"
+        table_params: tuple[Any, ...] = ()
+    else:
+        bound_table_id, bound_epoch, bound_token = table_binding
+        table_guard = (
+            " AND o.table_id = ? AND o.table_session_epoch = ? "
+            "AND EXISTS (SELECT 1 FROM tables t WHERE t.id = o.table_id "
+            "AND t.bar_id = o.bar_id AND t.is_active = 1 AND t.qr_token = ? "
+            "AND t.session_epoch = o.table_session_epoch)"
+        )
+        table_params = (bound_table_id, bound_epoch, bound_token)
     payment_sql = (
         "INSERT INTO payments (id, bar_id, order_id, amount_cents, currency, status, "
         "provider, provider_payment_id, provider_checkout_session_id, idempotency_key, "
@@ -1153,6 +1166,7 @@ def ensure_order_payment_ledger_statements(
         "WHERE p.order_id = o.id AND p.bar_id = o.bar_id) "
         "AND NOT EXISTS (SELECT 1 FROM payment_action_events pae "
         "WHERE pae.order_id = o.id AND pae.bar_id = o.bar_id)"
+        + table_guard
         + active_guard
     )
     payment_params = (
@@ -1163,6 +1177,7 @@ def ensure_order_payment_ledger_statements(
         now,
         order_id,
         bar_id,
+        *table_params,
     )
     event_sql = (
         "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "

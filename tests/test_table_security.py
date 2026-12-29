@@ -884,3 +884,107 @@ def test_forged_table_order_fields_and_cross_ids_fail_closed(
     menu = client.get("/api/bars/_tables/qr-table-a")
     assert menu.status_code == 200
     assert "qr-table-a" not in menu.text
+
+
+def test_legacy_slug_checkout_cannot_checkout_table_order(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_stub_provider(monkeypatch)
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1, currency="USD")
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
+    _insert_table(db, "table-a", "bar-1", "4", "qr-table-a")
+    created = client.post(
+        "/api/bars/_tables/qr-table-a/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    legacy = client.post(
+        f"/api/bars/my-bar/orders/{order_id}/checkout-session",
+        json={"guest_token": "guest-1"},
+    )
+    assert legacy.status_code == 404
+    assert legacy.json() == {"detail": "Order not found"}
+    assert _count(db, "payment_sessions") == 0
+    assert _count(db, "payments") == 0
+
+    scoped = client.post(
+        f"/api/bars/_tables/qr-table-a/orders/{order_id}/checkout-session",
+        json={"guest_token": "guest-1"},
+    )
+    assert scoped.status_code == 200
+    assert _count(db, "payment_sessions") == 1
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "UPDATE tables SET is_active = 0 WHERE id = 'table-a'",
+        "UPDATE tables SET qr_token = 'rotated-token' WHERE id = 'table-a'",
+    ],
+)
+def test_table_order_insert_revalidates_active_token(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch, mutation: str
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=0, currency="USD")
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
+    _insert_table(db, "table-a", "bar-1", "4", "qr-table-a")
+    original_resolve = routes_public._resolve_table
+
+    async def stale_resolve(db_arg, request, qr_token):
+        table, error = await original_resolve(db_arg, request, qr_token)
+        if table is not None and error is None:
+            await db_arg.execute(mutation)
+        return table, error
+
+    monkeypatch.setattr(routes_public, "_resolve_table", stale_resolve)
+    response = client.post(
+        "/api/bars/_tables/qr-table-a/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 1}]},
+    )
+    assert response.status_code == 410
+    assert response.json() == {"detail": "Table is unavailable"}
+    assert _count(db, "orders") == 0
+    assert _count(db, "order_items") == 0
+    assert _count(db, "order_events") == 0
+
+
+def test_table_checkout_revalidates_binding_in_shared_write(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_stub_provider(monkeypatch)
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1, currency="USD")
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
+    _insert_table(db, "table-a", "bar-1", "4", "qr-table-a")
+    created = client.post(
+        "/api/bars/_tables/qr-table-a/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+    original_fetch = routes_public.fetch_guest_order
+
+    async def stale_fetch(
+        db_arg, bar_id, fetched_order_id, guest_token, *, table_id=None,
+        table_session_epoch=None,
+    ):
+        order = await original_fetch(
+            db_arg, bar_id, fetched_order_id, guest_token,
+            table_id=table_id, table_session_epoch=table_session_epoch,
+        )
+        if order is not None:
+            await db_arg.execute(
+                "UPDATE tables SET session_epoch = session_epoch + 1 WHERE id = 'table-a'"
+            )
+        return order
+
+    monkeypatch.setattr(routes_public, "fetch_guest_order", stale_fetch)
+    response = client.post(
+        f"/api/bars/_tables/qr-table-a/orders/{order_id}/checkout-session",
+        json={"guest_token": "guest-1"},
+    )
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Order not found"}
+    assert _count(db, "payment_sessions") == 0
+    assert _count(db, "payments") == 0
