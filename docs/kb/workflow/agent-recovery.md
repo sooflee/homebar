@@ -27,7 +27,9 @@ A PR is recovered only when **all** hold:
   or `blocked:dependency`;
 - all required checks `api`, `web`, `e2e`, `e2e-webkit`, `review`, `alignment` exist for the **current
   head SHA** and concluded `success` (same REST check-runs + commit-status source as
-  `.github/scripts/merge-gate.sh`, so stale checks from older commits are ignored).
+  `.github/scripts/merge-gate.sh`, so stale checks from older commits are ignored; duplicate
+  draft-skipped runs are ignored when the same check also succeeded, while all-skipped still
+  fails closed).
 
 Any `gh` lookup error skips that PR and logs to stderr without mutating labels (fail closed).
 Blocked states — conflicting branch, missing/failing check, `needs-revision`,

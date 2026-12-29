@@ -560,3 +560,31 @@ def test_workflow_declares_statuses_read_and_mutation_token() -> None:
     assert "checks: read" in workflow
     assert "RECOVER_MUTATE_TOKEN: ${{ secrets.AGENT_PUSH_TOKEN }}" in workflow
     assert "GH_TOKEN: ${{ github.token }}" in workflow
+
+
+def test_skipped_draft_check_duplicates_do_not_block_recovery(tmp_path: Path) -> None:
+    state = _state()
+    state["checks"][HEAD_SHA]["check_runs"].extend(
+        {"name": name, "status": "completed", "conclusion": "skipped"}
+        for name in REQUIRED_CHECKS
+    )
+    harness = Harness(tmp_path, state)
+    proc = harness.run()
+    assert proc.returncode == 0, proc.stderr
+    recovered = harness.read_state()
+    assert "agent:needs-human" not in _pr_labels(recovered)
+    assert len(recovered["prs"]["42"]["comments"]) == 1
+
+
+def test_all_skipped_required_checks_still_block_recovery(tmp_path: Path) -> None:
+    state = _state()
+    state["checks"][HEAD_SHA]["check_runs"] = [
+        {"name": name, "status": "completed", "conclusion": "skipped"}
+        for name in REQUIRED_CHECKS
+    ]
+    harness = Harness(tmp_path, state)
+    proc = harness.run()
+    assert proc.returncode == 0, proc.stderr
+    blocked = harness.read_state()
+    assert "agent:needs-human" in _pr_labels(blocked)
+    assert blocked["prs"]["42"]["comments"] == []

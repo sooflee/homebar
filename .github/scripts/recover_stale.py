@@ -124,9 +124,19 @@ def failing_required_checks(repo: str, head_sha: str) -> list[str]:
         if not matches:
             problems.append(f"{name}=missing")
             continue
+        # Draft PR events create skipped duplicate check-runs on the same SHA (CI/Review/
+        # Alignment guards); ignore those when a real run succeeded, fail closed if all skipped.
+        active = [
+            row
+            for row in matches
+            if not (row[1] == "completed" and row[2].lower() == "skipped")
+        ]
+        if not active:
+            problems.append(f"{name}=skipped")
+            continue
         bad = [
             f"{row[1]}/{row[2] or '?'}"
-            for row in matches
+            for row in active
             if not (row[1] == "completed" and row[2].lower() == "success")
         ]
         if bad:

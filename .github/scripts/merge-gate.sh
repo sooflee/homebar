@@ -131,10 +131,23 @@ rows = [line.split("\t") for line in open(path, encoding="utf-8").read().splitli
 matches = [r for r in rows if r and r[0] == name]
 if not matches:
     print("missing")
-elif all(len(r) >= 3 and r[1] == "completed" and r[2].lower() == "success" for r in matches):
+    sys.exit(0)
+# Draft PR events create skipped duplicate check-runs for the same SHA (CI/Review/Alignment
+# guards); ignore those when a real run succeeded. If every run is skipped, still fail closed.
+active = [
+    r for r in matches
+    if not (len(r) >= 3 and r[1] == "completed" and r[2].lower() == "skipped")
+]
+if not active:
+    print("skipped")
+elif all(len(r) >= 3 and r[1] == "completed" and r[2].lower() == "success" for r in active):
     print("success")
 else:
-    bad = [f"{r[1]}/{r[2] if len(r) > 2 else '?'}" for r in matches if not (len(r) >= 3 and r[1] == "completed" and r[2].lower() == "success")]
+    bad = [
+        f"{r[1]}/{r[2] if len(r) > 2 else '?'}"
+        for r in active
+        if not (len(r) >= 3 and r[1] == "completed" and r[2].lower() == "success")
+    ]
     print(",".join(bad) or "pending")
 PYCHECK
 )"

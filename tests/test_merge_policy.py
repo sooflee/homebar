@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -150,3 +152,33 @@ def test_merge_gate_and_open_pr_use_merge_policy() -> None:
     open_pr = (ROOT / ".github" / "scripts" / "open-pr.sh").read_text(encoding="utf-8")
     assert "--effective-risk --declared-risk" in open_pr
     assert 'git diff --name-only "origin/${BASE_BRANCH}...HEAD"' in open_pr
+
+
+def _run_merge_gate_check(tmp_path: Path, rows: list[tuple[str, str, str]]) -> str:
+    text = GATE.read_text(encoding="utf-8")
+    snippet = text.split("<<'PYCHECK'\n", 1)[1].split("\nPYCHECK", 1)[0]
+    checks = tmp_path / "checks.tsv"
+    checks.write_text(
+        "\n".join(f"{name}\t{status}\t{conclusion}" for name, status, conclusion in rows),
+        encoding="utf-8",
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", snippet, "api", str(checks)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def test_merge_gate_ignores_draft_skipped_duplicate_check_runs(tmp_path: Path) -> None:
+    rows = [
+        ("api", "completed", "skipped"),
+        ("api", "completed", "success"),
+        ("api", "completed", "success"),
+    ]
+    assert _run_merge_gate_check(tmp_path, rows) == "success"
+    assert _run_merge_gate_check(tmp_path, [("api", "completed", "skipped")]) == "skipped"
+    assert _run_merge_gate_check(
+        tmp_path, [("api", "completed", "skipped"), ("api", "completed", "failure")]
+    ) == "completed/failure"
