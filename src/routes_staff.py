@@ -578,6 +578,7 @@ async def create_staff_checkout_session(
         bar_id=session["bar_id"],
         order_id=order_id,
         rate_identity=f"staff:{identity}",
+        allow_table_orders=True,
     )
 
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import Request
@@ -25,6 +26,7 @@ SUPPORTED_CURRENCIES = frozenset(payments.CURRENCY_EXPONENTS)
 CHECKOUT_LEASE_SECONDS = 60
 CHECKOUT_SESSION_TTL_SECONDS = 30 * 60
 ACTIVE_SESSION_STATUSES = ("creating", "open", "processing")
+TableBinding = payments.TableBinding
 
 SESSION_COLUMNS = (
     "id, bar_id, order_id, provider, provider_session_id, amount_cents, currency, "
@@ -45,18 +47,31 @@ def _kill_switch_active(request: Request) -> bool:
 
 
 async def _fetch_order(
-    db: Database, bar_id: str, order_id: str, guest_token: str | None
+    db: Database,
+    bar_id: str,
+    order_id: str,
+    guest_token: str | None,
+    *,
+    table_binding: TableBinding | None = None,
+    allow_table_orders: bool = False,
 ) -> dict[str, Any] | None:
     sql = (
         "SELECT o.id, o.bar_id, o.status, o.payment_status, o.total_cents, "
-        "COALESCE(o.currency, b.currency) AS currency, b.payments_enabled, b.slug "
+        "COALESCE(o.currency, b.currency) AS currency, b.payments_enabled, b.slug, "
+        "o.table_id, t.qr_token AS table_qr_token "
         "FROM orders o JOIN bars b ON b.id = o.bar_id "
+        "LEFT JOIN tables t ON t.id = o.table_id AND t.bar_id = o.bar_id "
         "WHERE o.id = ? AND o.bar_id = ?"
     )
     params: list[Any] = [order_id, bar_id]
     if guest_token is not None:
         sql += " AND o.guest_token = ?"
         params.append(guest_token)
+    guard_sql, guard_params = payments.table_binding_guard(
+        "o", table_binding, allow_table_orders=allow_table_orders
+    )
+    sql += guard_sql
+    params.extend(guard_params)
     return await db.fetch_one(sql, tuple(params))
 
 
@@ -123,6 +138,8 @@ async def _ensure_ledger(
     provider_name: str,
     now: str,
     require_no_active: bool,
+    table_binding: TableBinding | None = None,
+    allow_table_orders: bool = False,
 ) -> None:
     await db.batch(
         payments.ensure_order_payment_ledger_statements(
@@ -131,6 +148,8 @@ async def _ensure_ledger(
             provider=provider_name,
             now=now,
             require_no_active_session=require_no_active,
+            table_binding=table_binding,
+            allow_table_orders=allow_table_orders,
         )
     )
 
@@ -154,6 +173,8 @@ async def _claim_new_session(
     provider_name: str,
     now: str,
     stale_open_id: str | None,
+    table_binding: TableBinding | None = None,
+    allow_table_orders: bool = False,
 ) -> dict[str, Any] | None:
     session_id = uuid4().hex
     token = uuid4().hex
@@ -174,7 +195,12 @@ async def _claim_new_session(
             provider=provider_name,
             now=now,
             require_no_active_session=True,
+            table_binding=table_binding,
+            allow_table_orders=allow_table_orders,
         )
+    )
+    table_sql, table_params = payments.table_binding_guard(
+        "o", table_binding, allow_table_orders=allow_table_orders
     )
     statements.append(
         (
@@ -183,7 +209,8 @@ async def _claim_new_session(
             "SELECT ?, ?, ?, ?, ?, ?, 'creating', ?, ?, ?, ? "
             "WHERE EXISTS (SELECT 1 FROM orders o WHERE o.id = ? AND o.bar_id = ? "
             "AND o.payment_status = 'unpaid' "
-            "AND o.status NOT IN ('cancelled', 'served') AND o.total_cents > 0) "
+            "AND o.status NOT IN ('cancelled', 'served') AND o.total_cents > 0"
+            + table_sql + ") "
             "AND EXISTS (SELECT 1 FROM bars b WHERE b.id = ? AND b.payments_enabled = 1) "
             "AND NOT EXISTS (SELECT 1 FROM payment_sessions ps "
             "WHERE ps.order_id = ? AND ps.bar_id = ? "
@@ -201,6 +228,7 @@ async def _claim_new_session(
                 now,
                 order_id,
                 bar_id,
+                *table_params,
                 bar_id,
                 order_id,
                 bar_id,
@@ -290,6 +318,9 @@ async def _drive_provider(
     guest_token: str | None,
     now_dt: datetime,
     slug: str,
+    table_binding: TableBinding | None = None,
+    allow_table_orders: bool = False,
+    redirect_qr_token: str | None = None,
 ) -> JSONResponse:
     session_id = session["id"]
     token = session["create_claim_token"]
@@ -302,7 +333,13 @@ async def _drive_provider(
     base_url = payments.validate_public_base_url(
         payments._env_setting(request, "PUBLIC_BASE_URL")
     ) or ""
-    success_url = f"{base_url}/b/{slug}/orders" if base_url and slug else ""
+    if base_url and redirect_qr_token:
+        encoded_token = quote(str(redirect_qr_token), safe="")
+        success_url = f"{base_url}/t/{encoded_token}/orders"
+    elif base_url and slug:
+        success_url = f"{base_url}/b/{slug}/orders"
+    else:
+        success_url = ""
     cancel_url = success_url
     default_expires_at = _iso(
         now_dt + timedelta(seconds=CHECKOUT_SESSION_TTL_SECONDS)
@@ -340,10 +377,14 @@ async def _drive_provider(
             headers={"Retry-After": str(_lease_retry_after(session, now_dt))},
         )
 
+    table_sql, table_params = payments.table_binding_guard(
+        "o", table_binding, allow_table_orders=allow_table_orders
+    )
     valid_sql = (
         "(EXISTS (SELECT 1 FROM orders o WHERE o.id = ? AND o.bar_id = ? "
         "AND o.payment_status = 'unpaid' "
-        "AND o.status NOT IN ('cancelled', 'served') AND o.total_cents > 0) "
+        "AND o.status NOT IN ('cancelled', 'served') AND o.total_cents > 0"
+        + table_sql + ") "
         "AND EXISTS (SELECT 1 FROM bars b WHERE b.id = ? AND b.payments_enabled = 1))"
     )
     inactive_sql = (
@@ -368,7 +409,7 @@ async def _drive_provider(
         "AND (create_claim_token = ? OR status = 'cancelled') "
         "AND status IN ('creating', 'cancelled')"
     )
-    valid_params = (order_id, bar_id, bar_id)
+    valid_params = (order_id, bar_id, *table_params, bar_id)
     update_params: list[Any] = [provider_session_id, checkout_url, expires_at]
     update_params.extend(valid_params)  # status
     update_params.extend(valid_params)  # provider_expire_pending
@@ -383,7 +424,14 @@ async def _drive_provider(
         # response) so the next retry re-drives the same idempotency key.
         return _retry_creating(session, now_dt)
 
-    order_now = await _fetch_order(db, bar_id, order_id, guest_token)
+    order_now = await _fetch_order(
+        db,
+        bar_id,
+        order_id,
+        guest_token,
+        table_binding=table_binding,
+        allow_table_orders=allow_table_orders,
+    )
     if order_now is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
     if order_now["status"] in ("cancelled", "served"):
@@ -416,9 +464,18 @@ async def create_or_reuse_checkout_session(
     order_id: str,
     rate_identity: str,
     guest_token: str | None = None,
+    table_binding: TableBinding | None = None,
+    allow_table_orders: bool = False,
 ) -> JSONResponse:
     """Create or reuse the order's single active provider Checkout Session."""
-    order = await _fetch_order(db, bar_id, order_id, guest_token)
+    order = await _fetch_order(
+        db,
+        bar_id,
+        order_id,
+        guest_token,
+        table_binding=table_binding,
+        allow_table_orders=allow_table_orders,
+    )
     if order is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
     await payments.backfill_order_snapshots(db, bar_id=bar_id, order_id=order_id)
@@ -466,6 +523,11 @@ async def create_or_reuse_checkout_session(
 
     cutoff = _iso(now_dt - timedelta(seconds=CHECKOUT_LEASE_SECONDS))
     slug = str(order.get("slug") or "")
+    redirect_qr_token = (
+        table_binding[2]
+        if table_binding is not None
+        else order.get("table_qr_token")
+    )
     for attempt in range(2):
         active = await _active_session(db, bar_id, order_id)
         if active is not None:
@@ -485,6 +547,8 @@ async def create_or_reuse_checkout_session(
                     provider_name=provider_name,
                     now=now,
                     stale_open_id=active["id"],
+                    table_binding=table_binding,
+                    allow_table_orders=allow_table_orders,
                 )
                 if created is not None:
                     return await _drive_provider(
@@ -497,6 +561,9 @@ async def create_or_reuse_checkout_session(
                         guest_token=guest_token,
                         now_dt=now_dt,
                         slug=slug,
+                        table_binding=table_binding,
+                        allow_table_orders=allow_table_orders,
+                        redirect_qr_token=redirect_qr_token,
                     )
                 await asyncio.sleep(0.01 * (attempt + 1))
                 continue
@@ -526,6 +593,8 @@ async def create_or_reuse_checkout_session(
                     provider_name=provider_name,
                     now=now,
                     require_no_active=False,
+                    table_binding=table_binding,
+                    allow_table_orders=allow_table_orders,
                 )
                 row = await _fetch_session(db, bar_id, active["id"])
                 if row is not None:
@@ -539,6 +608,9 @@ async def create_or_reuse_checkout_session(
                         guest_token=guest_token,
                         now_dt=now_dt,
                         slug=slug,
+                        table_binding=table_binding,
+                        allow_table_orders=allow_table_orders,
+                        redirect_qr_token=redirect_qr_token,
                     )
             await asyncio.sleep(0.01 * (attempt + 1))
             continue
@@ -551,6 +623,8 @@ async def create_or_reuse_checkout_session(
             provider_name=provider_name,
             now=now,
             stale_open_id=None,
+            table_binding=table_binding,
+            allow_table_orders=allow_table_orders,
         )
         if created is not None:
             return await _drive_provider(
@@ -563,6 +637,9 @@ async def create_or_reuse_checkout_session(
                 guest_token=guest_token,
                 now_dt=now_dt,
                 slug=slug,
+                table_binding=table_binding,
+                allow_table_orders=allow_table_orders,
+                redirect_qr_token=redirect_qr_token,
             )
         await asyncio.sleep(0.01 * (attempt + 1))
 
@@ -576,7 +653,14 @@ async def create_or_reuse_checkout_session(
             return _session_json(active)
         if active["status"] == "creating":
             return _retry_creating(active, now_dt)
-    latest = await _fetch_order(db, bar_id, order_id, guest_token)
+    latest = await _fetch_order(
+        db,
+        bar_id,
+        order_id,
+        guest_token,
+        table_binding=table_binding,
+        allow_table_orders=allow_table_orders,
+    )
     if latest is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
     if latest["status"] in ("cancelled", "served"):

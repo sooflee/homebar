@@ -7,6 +7,8 @@ in ``src/main.py``. Use ``db: DbSession`` from ``deps`` for database access.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import re
@@ -18,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+import error_logging
 import payments
 from auth import is_utf8_encodable
 from checkout import create_or_reuse_checkout_session
@@ -50,6 +53,12 @@ FUNNEL_RATE_MAX_PER_CLIENT_PER_EVENT = 10
 FEEDBACK_RATE_WINDOW_SECONDS = 600
 FEEDBACK_RATE_MAX_PER_BAR = 5
 FEEDBACK_RATE_MAX_PER_CLIENT_PER_BAR = 2
+TABLE_ACCESS_RATE_WINDOW_SECONDS = 60
+# The guest orders page polls every 3 s (~20 requests/min per active device). Keep ~2x
+# headroom above ~30 devices polling at one table (600/min) and ~180 devices behind one
+# shared NAT IP (3600/min) for menu loads, order creation, and checkout requests.
+TABLE_ACCESS_RATE_MAX_PER_IP = 7200
+TABLE_TOKEN_RATE_MAX_PER_IP = 1200
 
 TrimmedToken = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
@@ -248,8 +257,8 @@ async def report_client_error(
 
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     error_id = uuid4().hex
-    route = _sanitize_route(payload.route)
-    error_message = _redact_guest_token(payload.error_message)
+    route = error_logging.redact(_sanitize_route(payload.route))
+    error_message = error_logging.redact(_redact_guest_token(payload.error_message))
     release = payload.release or release_id(request)
     await db.execute(
         "INSERT INTO client_errors (id, bar_id, route, error_name, error_message, "
@@ -335,13 +344,64 @@ def _normalize_qr_token(value: str) -> str | None:
     return token
 
 
+def _table_rate_limited() -> JSONResponse:
+    return JSONResponse(
+        {"detail": "Too many requests"},
+        status_code=429,
+        headers={"Retry-After": str(TABLE_ACCESS_RATE_WINDOW_SECONDS)},
+    )
+
+
+async def _allow_table_ip(db: DbSession, request: Request) -> JSONResponse | None:
+    """Shared per-IP cap, checked and counted before any per-token bucket row exists."""
+    allowed = await allow_public_event_write(
+        db,
+        scope="table_access",
+        bar_id=None,
+        event="ip",
+        client_ip=client_ip(request),
+        limit=TABLE_ACCESS_RATE_MAX_PER_IP,
+        window_seconds=TABLE_ACCESS_RATE_WINDOW_SECONDS,
+    )
+    return None if allowed else _table_rate_limited()
+
+
+async def _allow_table_token(
+    db: DbSession, request: Request, qr_token: str
+) -> JSONResponse | None:
+    """Per-IP+token cap keyed on the normalized token of a real table.
+
+    Only existing table tokens are counted, so attacker-chosen token strings cannot grow
+    the shared rate-limit table or evict other active buckets via its global row cap.
+    """
+    token_hash = hashlib.sha256(qr_token.encode("utf-8")).hexdigest()
+    allowed = await allow_public_event_write(
+        db,
+        scope="table_access",
+        bar_id=None,
+        event=f"token:{token_hash}",
+        client_ip=client_ip(request),
+        limit=TABLE_TOKEN_RATE_MAX_PER_IP,
+        window_seconds=TABLE_ACCESS_RATE_WINDOW_SECONDS,
+    )
+    return None if allowed else _table_rate_limited()
+
+
 async def _resolve_table(
-    db: DbSession, qr_token: str
+    db: DbSession, request: Request, qr_token: str
 ) -> tuple[dict[str, Any] | None, JSONResponse | None]:
+    limited = await _allow_table_ip(db, request)
+    if limited is not None:
+        return None, limited
     token = _normalize_qr_token(qr_token)
-    table = await fetch_table_by_qr_token(db, token) if token is not None else None
-    if table is None:
+    if token is None:
         return None, JSONResponse({"detail": "Table not found"}, status_code=404)
+    table = await fetch_table_by_qr_token(db, token)
+    if table is None or not hmac.compare_digest(str(table.get("qr_token") or ""), token):
+        return None, JSONResponse({"detail": "Table not found"}, status_code=404)
+    token_limited = await _allow_table_token(db, request, token)
+    if token_limited is not None:
+        return None, token_limited
     if not table["is_active"]:
         return None, JSONResponse({"detail": "Table is unavailable"}, status_code=410)
     return table, None
@@ -350,8 +410,8 @@ async def _resolve_table(
 # Table routes live under `/_tables` because bar slugs cannot contain `_`, so a bar whose
 # slug is `tables` still reaches `/{slug}/orders` instead of being shadowed here.
 @router.get("/_tables/{qr_token}")
-async def public_table_menu(qr_token: str, db: DbSession) -> JSONResponse:
-    table, error = await _resolve_table(db, qr_token)
+async def public_table_menu(qr_token: str, request: Request, db: DbSession) -> JSONResponse:
+    table, error = await _resolve_table(db, request, qr_token)
     if error is not None:
         return error
     assert table is not None
@@ -371,7 +431,7 @@ async def public_table_menu(qr_token: str, db: DbSession) -> JSONResponse:
 async def create_table_order(
     qr_token: str, payload: OrderCreate, request: Request, db: DbSession
 ) -> JSONResponse:
-    table, error = await _resolve_table(db, qr_token)
+    table, error = await _resolve_table(db, request, qr_token)
     if error is not None:
         return error
     assert table is not None
@@ -389,12 +449,12 @@ async def create_table_order(
 
 @router.get("/_tables/{qr_token}/orders")
 async def list_table_guest_orders(
-    qr_token: str, guest_token: str, db: DbSession
+    qr_token: str, guest_token: str, request: Request, db: DbSession
 ) -> JSONResponse:
     invalid = _invalid_guest_token(guest_token)
     if invalid is not None:
         return invalid
-    table, error = await _resolve_table(db, qr_token)
+    table, error = await _resolve_table(db, request, qr_token)
     if error is not None:
         return error
     assert table is not None
@@ -416,12 +476,12 @@ async def list_table_guest_orders(
 
 @router.get("/_tables/{qr_token}/orders/{order_id}")
 async def get_table_guest_order(
-    qr_token: str, order_id: str, guest_token: str, db: DbSession
+    qr_token: str, order_id: str, guest_token: str, request: Request, db: DbSession
 ) -> JSONResponse:
     invalid = _invalid_guest_token(guest_token)
     if invalid is not None:
         return invalid
-    table, error = await _resolve_table(db, qr_token)
+    table, error = await _resolve_table(db, request, qr_token)
     if error is not None:
         return error
     assert table is not None
@@ -436,6 +496,46 @@ async def get_table_guest_order(
     if order is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
     return JSONResponse(await order_json(db, order, table["bar_id"]))
+
+
+@router.post(
+    "/_tables/{qr_token}/orders/{order_id}/checkout-session",
+    dependencies=[Depends(reject_non_utf8_json)],
+)
+async def create_table_guest_checkout_session(
+    qr_token: str,
+    order_id: str,
+    payload: OrderCheckoutIn,
+    request: Request,
+    db: DbSession,
+) -> JSONResponse:
+    invalid = _invalid_guest_token(payload.guest_token)
+    if invalid is not None:
+        return invalid
+    table, error = await _resolve_table(db, request, qr_token)
+    if error is not None:
+        return error
+    assert table is not None
+    guest_token = payload.guest_token.strip()
+    order = await fetch_guest_order(
+        db,
+        table["bar_id"],
+        order_id,
+        guest_token,
+        table_id=table["id"],
+        table_session_epoch=table["session_epoch"],
+    )
+    if order is None:
+        return JSONResponse({"detail": "Order not found"}, status_code=404)
+    return await create_or_reuse_checkout_session(
+        db,
+        request,
+        bar_id=table["bar_id"],
+        order_id=order_id,
+        rate_identity=f"guest:{guest_token}",
+        guest_token=guest_token,
+        table_binding=(str(table["id"]), int(table["session_epoch"]), str(table["qr_token"])),
+    )
 
 
 @router.get("/{slug}")
@@ -575,15 +675,38 @@ async def create_guest_order(
     else:
         payment_status = "not_required"
 
-    statements: list[tuple[str, tuple[Any, ...]]] = [
-        (
+    if table_id is not None and table is not None and table.get("qr_token"):
+        table_qr_token = str(table["qr_token"])
+        order_statement: tuple[str, tuple[Any, ...]] = (
             "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
             "total_cents, note, currency, price_exponent_mode, table_id, "
             "table_session_epoch, created_at, updated_at) "
             "SELECT ?, ?, ?, ?, 'pending', ?, ?, ?, b.currency, "
-            "COALESCE(b.price_exponent_mode, 'legacy_100'), ?, "
-            "COALESCE((SELECT t.session_epoch FROM tables t "
-            "WHERE t.id = ? AND t.bar_id = b.id), 0), ?, ? "
+            "COALESCE(b.price_exponent_mode, 'legacy_100'), t.id, t.session_epoch, ?, ? "
+            "FROM bars b JOIN tables t ON t.id = ? AND t.bar_id = b.id "
+            "WHERE b.id = ? AND t.is_active = 1 AND t.qr_token = ?",
+            (
+                order_id,
+                bar["id"],
+                payload.guest_token,
+                payload.guest_name,
+                payment_status,
+                total_cents,
+                payload.note,
+                now,
+                now,
+                table_id,
+                bar["id"],
+                table_qr_token,
+            ),
+        )
+    else:
+        order_statement = (
+            "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
+            "total_cents, note, currency, price_exponent_mode, table_id, "
+            "table_session_epoch, created_at, updated_at) "
+            "SELECT ?, ?, ?, ?, 'pending', ?, ?, ?, b.currency, "
+            "COALESCE(b.price_exponent_mode, 'legacy_100'), ?, 0, ?, ? "
             "FROM bars b WHERE b.id = ?",
             (
                 order_id,
@@ -594,20 +717,20 @@ async def create_guest_order(
                 total_cents,
                 payload.note,
                 table_id,
-                table_id,
                 now,
                 now,
                 bar["id"],
             ),
         )
-    ]
+    statements: list[tuple[str, tuple[Any, ...]]] = [order_statement]
     response_items = []
     for item, drink in resolved:
         item_id = uuid4().hex
         statements.append(
             (
                 "INSERT INTO order_items (id, order_id, drink_id, drink_name, "
-                "unit_price_cents, quantity, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "unit_price_cents, quantity, note) SELECT ?, ?, ?, ?, ?, ?, ? "
+                "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ?)",
                 (
                     item_id,
                     order_id,
@@ -616,6 +739,8 @@ async def create_guest_order(
                     drink["price_cents"],
                     item.quantity,
                     item.note,
+                    order_id,
+                    bar["id"],
                 ),
             )
         )
@@ -632,8 +757,9 @@ async def create_guest_order(
     statements.append(
         (
             "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
-            "VALUES (?, ?, 'pending', ?, ?)",
-            (uuid4().hex, order_id, actor_role, now),
+            "SELECT ?, ?, 'pending', ?, ? "
+            "WHERE EXISTS (SELECT 1 FROM orders WHERE id = ? AND bar_id = ?)",
+            (uuid4().hex, order_id, actor_role, now, order_id, bar["id"]),
         )
     )
     await db.batch(statements)
@@ -642,6 +768,8 @@ async def create_guest_order(
         "SELECT currency, price_exponent_mode FROM orders WHERE id = ? AND bar_id = ?",
         (order_id, bar["id"]),
     )
+    if table_id is not None and snapshot is None:
+        return JSONResponse({"detail": "Table is unavailable"}, status_code=410)
     currency = (snapshot or {}).get("currency") or bar.get("currency") or "USD"
     price_exponent_mode = (
         (snapshot or {}).get("price_exponent_mode") or "legacy_100"
@@ -749,9 +877,11 @@ async def fetch_guest_order(
     if table_id is not None:
         sql += " AND o.table_id = ?"
         params.append(table_id)
-    if table_session_epoch is not None:
-        sql += " AND o.table_session_epoch = ?"
-        params.append(table_session_epoch)
+        if table_session_epoch is not None:
+            sql += " AND o.table_session_epoch = ?"
+            params.append(table_session_epoch)
+    else:
+        sql += " AND o.table_id IS NULL"
     return await db.fetch_one(sql, tuple(params))
 
 
@@ -772,9 +902,11 @@ async def fetch_guest_orders(
     if table_id is not None:
         sql += " AND o.table_id = ?"
         params.append(table_id)
-    if table_session_epoch is not None:
-        sql += " AND o.table_session_epoch = ?"
-        params.append(table_session_epoch)
+        if table_session_epoch is not None:
+            sql += " AND o.table_session_epoch = ?"
+            params.append(table_session_epoch)
+    else:
+        sql += " AND o.table_id IS NULL"
     sql += " ORDER BY o.created_at DESC, o.rowid DESC LIMIT ?"
     params.append(RECENT_ORDERS_LIMIT)
     return await db.fetch_all(sql, tuple(params))

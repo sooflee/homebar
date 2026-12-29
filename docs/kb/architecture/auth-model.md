@@ -286,6 +286,58 @@ The plaintext code returned once by `POST /api/admin/shift-codes` is shown in a 
 A `401` from any admin call redirects to `adminLoginPath(location.pathname)` (login page with
 the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
 
+## Table QR token lifecycle and table-order isolation (issue #355)
+
+- **Opaque high-entropy tokens.** `POST /api/admin/tables` and
+  `POST /api/admin/tables/{id}/qr/rotate` mint `qr_token = secrets.token_urlsafe(24)`
+  (192 bits, 32 URL-safe characters) via `_generate_table_qr_token` in
+  `src/routes_admin.py`; tokens are never sequential IDs, labels, or slugs. The schema
+  enforces global `qr_token` uniqueness (retry up to 3 times on rare collisions) and
+  per-bar unique labels. Public lookup (`_resolve_table` in `src/routes_public.py`)
+  normalizes/rejects oversized tokens and confirms the stored value with
+  `hmac.compare_digest`; unknown or rotated old tokens return 404 `Table not found` and
+  inactive tables return 410 `Table is unavailable` (never leaking token/bar data).
+- **Rotation and deactivation.** `POST /api/admin/tables/{id}/qr/rotate` atomically
+  replaces `qr_token` only while the table is active (`is_active = 1`, else 409 `Table is
+  inactive`), so the old printed QR stops resolving immediately; `DELETE
+  /api/admin/tables/{id}` (and `PATCH {is_active: false}`) soft-deactivates immediately.
+  Both paths require an admin session and bar scope (cross-bar/unknown → 404), and emit a
+  warning-level structured audit record to the `homebar.table_audit` logger
+  (`table_audit {"action": "table_qr_rotated"|"table_deactivated"|"table_activated",
+  "bar_id", "table_id", "actor_admin_id", "created_at"}`) containing no token, password,
+  session cookie, or other PII. WARNING matches the existing production error loggers so
+  the record is emitted under the default root logging configuration. Activation/deactivation
+  audit records are emitted only on an actual row transition (guarded UPDATE rowcount), so
+  repeated/no-op PATCHes and racing DELETE/PATCH requests audit once.
+- **Guest table-order binding.** Public table routes under `/api/bars/_tables/{qr_token}`
+  derive `bar_id`, `table_id`, and the table's current `session_epoch` solely from the
+  resolved token on the server; client-supplied `bar_id`/`table_id`/`slug`/`status`/
+  `payment_status`/`total_cents`/`currency`/`price_exponent_mode` (and per-item prices)
+  are ignored. Order reads filter by `bar_id`, `guest_token`, `table_id`, and
+  `table_session_epoch`, so cross-table, cross-bar, cross-guest, and forged-order probes
+  all fail closed with 404 `Order not found` (or 404/410 for invalid/inactive tokens).
+  `POST /api/bars/_tables/{qr_token}/orders/{order_id}/checkout-session` adds the same
+  table+guest+epoch binding before delegating to the shared checkout helper; orders keep
+  their server-derived bar/table/currency/price-mode snapshots for payment, comp/void,
+  and acceptance rules (`src/payments.py` `create_payment` now also uses the order's
+  currency snapshot rather than the mutable bar currency).
+- **Abuse throttling and secret-free logs.** Every public `/api/bars/_tables/*` token
+  access is throttled before lookup via hashed fixed-window counters in
+  `public_event_rate_limits`: the shared per-IP cap (7200 requests/60 s per hashed IP) is
+  checked and counted first, before any per-token bucket row is created, and rotating
+  tokens cannot bypass the IP cap; overflow returns 429 `Too many requests` +
+  `Retry-After`. A second 1200 requests/60 s per hashed IP+token bucket is keyed on the
+  normalized token and counted only for tokens that resolve to a real table, keeping
+  token-keyed row growth bounded by the table inventory so unknown-token churn cannot
+  evict other active rate-limit buckets. The caps leave ~2x headroom above the guest orders
+  page's 3-second polling (~20 requests/min per active device) for ~30 devices at one table
+  and ~180 devices behind restaurant guest Wi-Fi NAT, covering menu/order/checkout requests.
+  Table order creation keeps the existing `allow_guest_order` per-guest-token/IP caps.
+  Public-table tokens are redacted case-insensitively from client-error routes/messages
+  and server-error paths/messages via the shared `error_logging.redact` helper
+  (`/t/<token>` and `/api/bars/_tables/<token>` → `[redacted]`); no table token is logged or
+  stored as PII.
+
 ## Identities
 
 - **Admin (`users`)** — email (unique, case-insensitive) + password hashed with
@@ -306,11 +358,18 @@ the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
 ## Authorization rules
 
 - Admin-only: bar settings (`GET/PATCH /api/admin/bar`), shift codes, order history,
-  payment reviews (`GET /api/admin/payment-reviews`, `PATCH /api/admin/payment-reviews/{review_id}`).
-- Any staff session or admin: staff queue, status transitions, menu CRUD, availability.
-- No session: public menu `GET /api/bars/{slug}`, create order, guest order reads (with token).
+  payment reviews (`GET /api/admin/payment-reviews`, `PATCH /api/admin/payment-reviews/{review_id}`),
+  and table/QR management (`/api/admin/tables*`, including rotate/deactivate).
+- Any staff session or admin: staff queue, status transitions, menu CRUD, availability,
+  table list/session close.
+- No session: public menu `GET /api/bars/{slug}`, create order, guest order reads (with token),
+  public table routes under `/api/bars/_tables/*` (with guest `guest_token` for orders), and
+  the verified payment webhook.
 - Every bar-scoped query filters by the session's `bar_id`; cross-bar access looks like 404.
   `load_admin_session` in `src/auth.py` is the reusable admin guard for admin endpoints;
   `require_staff_session` / `require_staff_roles` are the reusable staff guards (admin
   sessions are accepted as staff).
-- Rate/abuse hardening (e.g. order spam) is out of scope for the MVP specs; revisit later.
+- Rate/abuse throttling covers guest orders (`allow_guest_order`), public table token
+  access (hashed per-IP+token and per-IP windows in `public_event_rate_limits`), checkout
+  writes, public events/feedback/client errors, and auth/staff sign-in attempts. Other
+  bespoke rate hardening can be added per spec.

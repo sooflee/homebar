@@ -55,6 +55,8 @@ TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 MAX_WEBHOOK_BODY_BYTES = 64 * 1024
 STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300
 
+TableBinding = tuple[str, int, str]
+
 _HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 _MAX_TIMESTAMP_DIGITS = 20
 
@@ -1115,6 +1117,27 @@ async def backfill_order_snapshots(
     return await db.execute(sql, tuple(params))
 
 
+def table_binding_guard(
+    alias: str,
+    table_binding: TableBinding | None,
+    *,
+    allow_table_orders: bool = False,
+) -> tuple[str, tuple[Any, ...]]:
+    """SQL fragment restricting an order alias to walk-up, any, or a table-bound order."""
+    if table_binding is None:
+        if allow_table_orders:
+            return "", ()
+        return f" AND {alias}.table_id IS NULL", ()
+    table_id, table_session_epoch, qr_token = table_binding
+    return (
+        f" AND {alias}.table_id = ? AND {alias}.table_session_epoch = ? "
+        f"AND EXISTS (SELECT 1 FROM tables t WHERE t.id = {alias}.table_id "
+        f"AND t.bar_id = {alias}.bar_id AND t.is_active = 1 AND t.qr_token = ? "
+        f"AND t.session_epoch = {alias}.table_session_epoch)",
+        (table_id, table_session_epoch, qr_token),
+    )
+
+
 def ensure_order_payment_ledger_statements(
     *,
     bar_id: str,
@@ -1122,6 +1145,8 @@ def ensure_order_payment_ledger_statements(
     provider: str,
     now: str,
     require_no_active_session: bool = False,
+    table_binding: TableBinding | None = None,
+    allow_table_orders: bool = False,
 ) -> list[tuple[str, tuple[Any, ...]]]:
     """Statements ensuring the order's single ledger row + initial event atomically.
 
@@ -1138,6 +1163,9 @@ def ensure_order_payment_ledger_statements(
         if require_no_active_session
         else ""
     )
+    table_guard, table_params = table_binding_guard(
+        "o", table_binding, allow_table_orders=allow_table_orders
+    )
     payment_sql = (
         "INSERT INTO payments (id, bar_id, order_id, amount_cents, currency, status, "
         "provider, provider_payment_id, provider_checkout_session_id, idempotency_key, "
@@ -1153,6 +1181,7 @@ def ensure_order_payment_ledger_statements(
         "WHERE p.order_id = o.id AND p.bar_id = o.bar_id) "
         "AND NOT EXISTS (SELECT 1 FROM payment_action_events pae "
         "WHERE pae.order_id = o.id AND pae.bar_id = o.bar_id)"
+        + table_guard
         + active_guard
     )
     payment_params = (
@@ -1163,6 +1192,7 @@ def ensure_order_payment_ledger_statements(
         now,
         order_id,
         bar_id,
+        *table_params,
     )
     event_sql = (
         "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
@@ -1203,6 +1233,10 @@ async def create_payment(
     )
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    order_currency = await db.fetch_one(
+        "SELECT currency FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, bar_id),
+    )
     if order["status"] in ("cancelled", "served"):
         raise HTTPException(status_code=409, detail="Order is not payable")
     if order["total_cents"] == 0 and order["payment_status"] == "unpaid":
@@ -1251,7 +1285,7 @@ async def create_payment(
                         bar_id,
                         order_id,
                         order["total_cents"],
-                        bar["currency"],
+                        (order_currency or {}).get("currency") or bar["currency"],
                         provider,
                         provider_payment_id,
                         provider_checkout_session_id,

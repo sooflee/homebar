@@ -310,7 +310,15 @@ is never shadowed): `GET /api/bars/_tables/{qr_token}` returns the bar menu plus
 `table: {id, label}` (404 unknown, 410 inactive); `POST /api/bars/_tables/{qr_token}/orders`
 derives `bar_id` and `table_id` from the token and ignores client-supplied
 `bar_id`/`table_id` fields; `GET /api/bars/_tables/{qr_token}/orders[/{order_id}]`
-lists/fetches only that table's orders matching `guest_token`. Guest, staff, and admin order
+lists/fetches only that table's orders matching `guest_token`. Table-token access is
+throttled with hashed fixed-window buckets (7200/60s per IP and 1200/60s per hashed
+IP+normalized table token; overflow returns 429 + `Retry-After`), and rotate/deactivate immediately invalidates
+the old token and emits secret-free `homebar.table_audit` records. Table orders start checkout
+only through `POST /api/bars/_tables/{qr_token}/orders/{order_id}/checkout-session` with the
+matching guest token and current `session_epoch`; legacy bar-slug guest reads/lists and
+checkout reject table orders (404/tableless only), while authenticated staff checkout still
+supports table orders. Public table tokens are redacted case-insensitively from client/server
+error paths/messages and `qr_token`/`table_token` key values. Guest, staff, and admin order
 payloads include `table_id` and `table_label` (both `null` for existing bar-slug/walk-up
 orders). The guest UI reuses `GuestMenu`/`GuestOrdersPage` at `/t/{qr_token}` and
 `/t/{qr_token}/orders`, showing the table label and an unavailable state with a recovery link

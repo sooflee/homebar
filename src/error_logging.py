@@ -29,17 +29,21 @@ SERVER_ERROR_LOGGER = logging.getLogger("homebar.server_errors")
 
 _BEARER_RE = re.compile(r"(?i)\bBearer\s+[^\s;,&\"']+")
 _SECRET_RE = re.compile(
-    r"(?i)\b(guest_token|homebar_admin|homebar_staff|session|token|password|secret|"
-    r"authorization|code)\b(['\"]?)(\s*[:=]\s*)"
+    r"(?i)\b(guest_token|qr_token|table_token|homebar_admin|homebar_staff|session|token|"
+    r"password|secret|authorization|code)\b(['\"]?)(\s*[:=]\s*)"
     r"(\"[^\"]*\"|'[^']*'|(?!Bearer\s+\[redacted\])[^;\s&\"',]+)"
 )
 _BAR_PATH_RE = re.compile(r"^/api/bars/([^/]+)(?:/|$)")
+_TABLE_PATH_RE = re.compile(
+    r"(?i)(/(?:t|api/bars/_tables)/)\s*([^/?#\s\"']+)"
+)
 
 
 def redact(text: str) -> str:
     """Replace sensitive key values and Bearer tokens with ``[redacted]``."""
     text = _BEARER_RE.sub("Bearer [redacted]", text)
-    return _SECRET_RE.sub(r"\1\2\3[redacted]", text)
+    text = _SECRET_RE.sub(r"\1\2\3[redacted]", text)
+    return _TABLE_PATH_RE.sub(r"\1[redacted]", text)
 
 
 def sanitize_path(raw_path: str) -> str:
