@@ -365,6 +365,48 @@ test('admin sees a recoverable error for a cross-bar payment review update', asy
   await screenshot(page, 'admin-payments-review-cross-bar-error.png')
 })
 
+test('admin can open and cancel an optional price re-entry form without changing the bar', async ({
+  page,
+}) => {
+  const login = await page.request.post('/api/auth/login', {
+    data: { email: 'demo@example.com', password: 'demo-password' },
+  })
+  expect(login.status()).toBe(200)
+
+  const before = await loadBar(page)
+
+  await page.goto('/admin')
+  const paymentsLink = page
+    .getByRole('navigation', { name: 'Admin sections' })
+    .getByRole('link', { name: 'Payments' })
+  await paymentsLink.click()
+  await expect(page.getByRole('heading', { name: 'Payments' })).toBeVisible()
+  const facts = page.locator('.payments-facts')
+  await expect(facts).toContainText('Not required')
+  await expect(page.getByText(/Price re-entry is not required for this bar/i)).toBeVisible()
+
+  const trigger = page.getByRole('button', { name: 'Re-enter menu prices (optional)' })
+  await expect(trigger).toBeVisible()
+  await trigger.click()
+  await expect(page.locator('.reentry-form')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save menu prices' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+  await screenshot(page, 'admin-payments-reentry-optional-open.png')
+
+  await page.getByRole('button', { name: 'Save menu prices' }).click()
+  await expect(page.getByRole('alert')).toContainText('Enter a valid price for')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('.reentry-form')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(trigger).toBeVisible()
+  await screenshot(page, 'admin-payments-reentry-optional-cancelled.png')
+
+  const after = await loadBar(page)
+  expect(after.price_exponent_mode).toBe(before.price_exponent_mode)
+  expect(after.price_reentry_pending).toBe(before.price_reentry_pending)
+  expect(after.menu_version).toBe(before.menu_version)
+})
+
 test('staff walk-up order shows a checkout link and QR for an unpaid order', async ({
   page,
 }) => {

@@ -45,8 +45,11 @@ fields and never shows guest details, guest tokens, or provider secrets.
   `PATCH /api/admin/bar` with `{payments_enabled}` only (never a bare mode flag) and
   surfaces server 409/422 `detail` messages inline.
 - **Price re-entry:** when required (pending flag or zero-decimal bar still on
-  `legacy_100`) or requested via **Re-enter menu prices**, the form lists every menu item
-  with explicit minor-unit inputs parsed by the shared `{mode}` money helper. Submitting
+  `legacy_100`) or requested via **Re-enter menu prices** (labelled **Re-enter menu prices
+  (optional)** with an explanatory note when re-entry is not required), the form lists
+  every menu item with explicit minor-unit inputs parsed by the shared `{mode}` money
+  helper. A **Cancel** button next to **Save menu prices** closes the form and clears
+  inputs/messages without changing the bar (disabled while a save is in flight). Submitting
   sends the full manifest with the current `base_menu_version` and `base_menu_digest` to
   `POST /api/admin/bar/price-reentry`. A stale version/digest conflict reloads the bar and
   menu and requires the admin to review and confirm again; the mode only flips to
