@@ -443,6 +443,43 @@ def test_review_check_maps_prefetch_failure_to_exit_2(tmp_path: Path) -> None:
     assert not marker.exists()
 
 
+NEEDS_REVISION_CLAUDE_STUB = """#!/usr/bin/env bash
+cat >/dev/null
+printf '%s' '{"pr":42,"verdict":"needs_revision","summary":"needs fixes",' \
+  '"what_was_checked":"x","findings":[{"severity":"must_fix","category":"security",' \
+  '"title":"Close bypass","file":"src/routes_public.py","line":536,"body":"details"}]}'
+printf '\n'
+"""
+
+
+def test_review_check_logs_why_needs_revision_exits_1(tmp_path: Path) -> None:
+    _write_executable(tmp_path / "bin" / "claude", NEEDS_REVISION_CLAUDE_STUB)
+    summary = tmp_path / "step-summary.md"
+    env = _gh_env(
+        tmp_path,
+        pr_body="Closes #7",
+        AGENT="claude",
+        ANTHROPIC_API_KEY="dummy",
+        REVIEW_RESULT_FILE=str(tmp_path / "review-result.json"),
+        GITHUB_STEP_SUMMARY=str(summary),
+    )
+    review = subprocess.run(
+        ["bash", str(SCRIPTS / "review-check.sh"), "42"],
+        text=True,
+        capture_output=True,
+        env=env,
+        cwd=ROOT,
+    )
+    assert review.returncode == 1
+    assert "review: verdict=needs_revision findings=1 inline=0" in review.stdout
+    assert "review: must_fix src/routes_public.py:536 — Close bypass" in review.stdout
+    assert "::error title=Review needs revision::1 must-fix finding(s)" in review.stdout
+    assert "review: exit 1 — needs-revision blocks merge" in review.stdout
+    summary_text = summary.read_text(encoding="utf-8")
+    assert "## Review: needs_revision" in summary_text
+    assert "`src/routes_public.py:536` — Close bypass" in summary_text
+
+
 def test_pr_context_script_requires_keyword_word_boundary(tmp_path: Path) -> None:
     env = _gh_env(tmp_path, pr_body="This discloses #7, prefixes #8, and unresolves #9.")
     result = _run_pr_context(tmp_path, env)

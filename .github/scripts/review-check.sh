@@ -132,6 +132,7 @@ cp "$verdict_json" "$REVIEW_RESULT_FILE"
 set +e
 python3 - "$REVIEW_RESULT_FILE" "$pr_number" "$GITHUB_REPOSITORY" <<'PY'
 import json
+import os
 import re
 import subprocess
 import sys
@@ -264,7 +265,46 @@ for label in labels_add:
 for label in labels_remove:
     gh("api", "--method", "DELETE", f"repos/{repo}/issues/{pr_number}/labels/{label}")
 
+if posted.returncode == 0:
+    print(f"review: posted review with {len(inline_comments)} inline comment(s)")
+else:
+    print("review: posted fallback PR comment", file=sys.stderr)
+print(f"review: labels added={labels_add or 'none'} removed={labels_remove or 'none'}")
 print(f"review: verdict={verdict} findings={len(findings)} inline={len(inline_comments)}")
+must_fix = [f for f in findings if f["severity"] == "must_fix"]
+for finding in must_fix:
+    loc = (
+        f"{finding['file']}:{finding['line']}"
+        if finding.get("file") and finding.get("line") is not None
+        else (finding.get("file") or "—")
+    )
+    print(f"review: must_fix {loc} — {finding['title']}")
+if verdict == "needs_revision":
+    print(
+        f"::error title=Review needs revision::"
+        f"{len(must_fix)} must-fix finding(s) in PR #{pr_number} — see posted review comments"
+    )
+elif verdict != "clean":
+    print(f"::error title=Review blocked::reviewer verdict={verdict} for PR #{pr_number}")
+summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+if summary_path:
+    summary_lines = [
+        f"## Review: {verdict}",
+        "",
+        f"- Findings: {len(findings)}",
+        f"- Must fix: {len(must_fix)}",
+        f"- Inline comments: {len(inline_comments)}",
+    ]
+    if must_fix:
+        summary_lines += ["", "### Must-fix findings", ""]
+        summary_lines += [
+            f"- `{f['file']}:{f['line']}` — {f['title']}"
+            if f.get("file") and f.get("line") is not None
+            else f"- `{f.get('file') or '—'}` — {f['title']}"
+            for f in must_fix
+        ]
+    with open(summary_path, "a", encoding="utf-8") as fh:
+        fh.write("\n".join(summary_lines) + "\n")
 PY
 post_rc=$?
 set -e
@@ -275,7 +315,16 @@ fi
 
 verdict="$(jq -r '.verdict' "$REVIEW_RESULT_FILE")"
 case "$verdict" in
-  clean) exit 0 ;;
-  needs_revision) exit 1 ;;
-  *) exit 2 ;;
+  clean)
+    echo "review: exit 0 — clean review"
+    exit 0
+    ;;
+  needs_revision)
+    echo "review: exit 1 — needs-revision blocks merge until must-fix findings are resolved"
+    exit 1
+    ;;
+  *)
+    echo "review: exit 2 — reviewer verdict=${verdict:-unknown} (blocked/error)" >&2
+    exit 2
+    ;;
 esac
