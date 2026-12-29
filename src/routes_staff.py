@@ -596,7 +596,13 @@ async def create_staff_order(
         note=payload.note,
         items=payload.items,
     )
-    return await create_guest_order(db, bar["slug"], order, actor_role=session["role"])
+    return await create_guest_order(
+        db,
+        bar["slug"],
+        order,
+        request=request,
+        actor_role=session["role"],
+    )
 
 
 StaffSession = Annotated[
