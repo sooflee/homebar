@@ -1,0 +1,54 @@
+.staff-sign-in-required {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.staff-sign-in-required h1 {
+  margin: 0;
+  font-size: clamp(1.8rem, 7vw, 2.4rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.staff-sign-in-required p[role='alert'] {
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #f7e2dc;
+  color: #8c3527;
+  font-size: 0.9rem;
+}
+
+.staff-sign-in-required .staff-sign-in-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.staff-sign-in-required .staff-sign-in-links a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin-top: 0;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid #d8c8b2;
+  border-radius: 0.5rem;
+  background: #fffaf1;
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.staff-sign-in-required .staff-sign-in-links a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.menu-manager > .staff-sign-in-required {
+  grid-column: 1 / -1;
+}

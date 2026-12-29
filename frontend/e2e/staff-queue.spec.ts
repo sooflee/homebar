@@ -421,10 +421,13 @@ test('signed-out visitor sees a sign-in prompt on the queue page', async ({ page
   await expect(
     page.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
   ).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveText('Not signed in')
+  await expect(page.getByRole('alert')).toHaveText('Sign in as staff or admin to continue.')
   const link = page.getByRole('link', { name: 'Staff sign in' })
   await expect(link).toBeVisible()
   await expect(link).toHaveAttribute('href', '/staff')
+  const hostLink = page.getByRole('link', { name: 'Host log in' })
+  await expect(hostLink).toBeVisible()
+  await expect(hostLink).toHaveAttribute('href', '/login')
   expect(staffRequests.length).toBeGreaterThan(0)
   expect(staffRequests.every((request) => request === 'GET /api/staff/me')).toBe(true)
   expect(staffRequests.some((request) => request.includes('/api/staff/orders'))).toBe(false)
@@ -509,7 +512,13 @@ test('staff queue stops polling when the shift code is revoked mid-session', asy
     const countAtSignOut = orderRequests.length
     await page.waitForTimeout(6500)
     expect(orderRequests.length).toBe(countAtSignOut)
-    await expect(page.getByRole('alert')).toHaveText('Not signed in')
+    await expect(page.getByRole('alert')).toHaveText(
+      'Sign in as staff or admin to continue.',
+    )
+    await expect(page.getByRole('link', { name: 'Host log in' })).toHaveAttribute(
+      'href',
+      '/login',
+    )
     await screenshot(page, 'staff-queue-session-revoked.png')
   } finally {
     await adminContext.dispose()

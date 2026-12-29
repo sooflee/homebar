@@ -58,7 +58,7 @@ test('staff can send feedback from the queue page', async ({ page }) => {
 
 test('signed-out staff queue does not show the feedback control', async ({ page }) => {
   await page.goto('/staff/queue')
-  await expect(page.getByText('Not signed in')).toBeVisible()
+  await expect(page.getByText('Sign in as staff or admin to continue.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Send feedback' })).toHaveCount(0)
 })
 

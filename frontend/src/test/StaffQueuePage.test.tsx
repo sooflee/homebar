@@ -145,6 +145,12 @@ function renderPage() {
   )
 }
 
+function expectSignedOutGuard() {
+  expect(screen.getByRole('alert').textContent).toBe('Sign in as staff or admin to continue.')
+  expect(screen.getByRole('link', { name: 'Staff sign in' }).getAttribute('href')).toBe('/staff')
+  expect(screen.getByRole('link', { name: 'Host log in' }).getAttribute('href')).toBe('/login')
+}
+
 describe('StaffQueuePage header navigation', () => {
   it('shows a Menu link to the menu manager in the queue header', async () => {
     installFetch((url, method) => {
@@ -272,9 +278,7 @@ describe('StaffQueuePage auth and headings', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Staff sign in required' }),
     ).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toBe('Not signed in')
-    const link = screen.getByRole('link', { name: 'Staff sign in' })
-    expect(link.getAttribute('href')).toBe('/staff')
+    expectSignedOutGuard()
     expect(calls.filter((call) => call.method === 'GET')).toEqual([
       { url: '/api/staff/me', method: 'GET', body: undefined },
     ])
@@ -385,8 +389,7 @@ describe('StaffQueuePage auth and headings', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Staff sign in required' }),
     ).toBeTruthy()
-    expect(screen.getByRole('alert').textContent).toBe('Not signed in')
-    expect(screen.getByRole('link', { name: 'Staff sign in' })).toBeTruthy()
+    expectSignedOutGuard()
   })
 
   it('keeps the Retry button visible when a retry fails again', async () => {
@@ -500,10 +503,7 @@ describe('StaffQueuePage auth loading and timeout', () => {
       screen.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
     ).toBeTruthy()
     expect(document.title).toBe('Staff sign in required — Opentap')
-    expect(screen.getByRole('alert').textContent).toBe('Not signed in')
-    expect(screen.getByRole('link', { name: 'Staff sign in' }).getAttribute('href')).toBe(
-      '/staff',
-    )
+    expectSignedOutGuard()
     expect(calls.filter((call) => call.url === '/api/staff/me')).toHaveLength(2)
     signedOutRender.unmount()
 
@@ -1807,8 +1807,7 @@ describe('StaffQueuePage walk-up order form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit order' }))
 
     expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(screen.getByText('Not signed in')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Staff sign in' })).toBeTruthy()
+    expectSignedOutGuard()
     expect(screen.queryByRole('status')).toBeNull()
     expect(scrolled).toHaveLength(0)
     expect(document.activeElement?.tagName).not.toBe('H2')
