@@ -666,7 +666,6 @@ test('staff gets a new-order alert in the queue', async ({
       data: {
         guest_token: `queue-alert-new-${suffix}`,
         guest_name: newName,
-        note: 'Print me',
         items: [{ drink_id: drinkId, quantity: 2, note: 'extra orange' }],
       },
     })

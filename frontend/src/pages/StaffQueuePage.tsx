@@ -57,6 +57,12 @@ type OrdersResponse = {
   orders: Order[]
 }
 
+type LocalOrderDraft = {
+  guest_name: string
+  note: string
+  items: { drink_id: string; quantity: number; note: string }[]
+}
+
 type StaffTable = {
   id: string
   label: string
@@ -146,6 +152,21 @@ function baseDisplayName(order: Order): string {
   return order.guest_name.trim() || 'Guest'
 }
 
+function orderMatchesDraft(order: Order, draft: LocalOrderDraft): boolean {
+  if (order.guest_name.trim() !== draft.guest_name.trim()) return false
+  if (order.note.trim() !== draft.note.trim()) return false
+  if (order.items.length !== draft.items.length) return false
+  return draft.items.every((item, index) => {
+    const created = order.items[index]
+    return (
+      created !== undefined &&
+      created.drink_id === item.drink_id &&
+      created.quantity === item.quantity &&
+      created.note.trim() === item.note.trim()
+    )
+  })
+}
+
 function orderAccessibleNames(orders: Order[]): Map<string, OrderAccessibleName> {
   const baseCounts = new Map<string, number>()
   for (const order of orders) {
@@ -231,7 +252,7 @@ function WalkUpOrderForm({
   slug: string
   currency: string
   mode: MoneyMode
-  onCreated: (created: Order | null) => Promise<void>
+  onCreated: (created: Order | null, draft: LocalOrderDraft) => Promise<void>
   onUnauthorized: () => void
   onSubmitStart: () => void
 }) {
@@ -338,19 +359,20 @@ function WalkUpOrderForm({
     setSubmitting(true)
     setSubmitError('')
     onSubmitStart()
+    const draft: LocalOrderDraft = {
+      guest_name: guestName.trim(),
+      note: orderNote.trim(),
+      items: items.map((item) => ({
+        drink_id: item.drink.id,
+        quantity: item.quantity,
+        note: (itemNotes[item.drink.id] ?? '').trim(),
+      })),
+    }
     try {
       const res = await fetch('/api/staff/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          guest_name: guestName.trim(),
-          note: orderNote.trim(),
-          items: items.map((item) => ({
-            drink_id: item.drink.id,
-            quantity: item.quantity,
-            note: (itemNotes[item.drink.id] ?? '').trim(),
-          })),
-        }),
+        body: JSON.stringify(draft),
       })
       if (res.status === 401) {
         onUnauthorized()
@@ -366,7 +388,7 @@ function WalkUpOrderForm({
         } catch {
           // Unreadable success body falls back to a generic confirmation.
         }
-        await onCreated(created)
+        await onCreated(created, draft)
         return
       }
       let detail = ''
@@ -506,6 +528,7 @@ export default function StaffQueuePage() {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [newOrderIds, setNewOrderIds] = useState<string[]>([])
   const knownOrderIdsRef = useRef<Set<string> | null>(null)
+  const pendingLocalDraftRef = useRef<LocalOrderDraft | null>(null)
   const refreshSeqRef = useRef(0)
   const newOrderCount =
     state.kind === 'ready'
@@ -617,15 +640,27 @@ export default function StaffQueuePage() {
         if (known === null) {
           knownOrderIdsRef.current = new Set(data.orders.map((order) => order.id))
         } else {
-          const fresh = data.orders.filter(
-            (order) => !known.has(order.id) && order.id !== createdOrderIdRef.current,
-          )
+          const draft = pendingLocalDraftRef.current
+          let matchedLocal = false
+          const fresh: Order[] = []
+          for (const order of data.orders) {
+            if (known.has(order.id) || order.id === createdOrderIdRef.current) continue
+            if (draft && !matchedLocal && orderMatchesDraft(order, draft)) {
+              matchedLocal = true
+              continue
+            }
+            if (order.status === 'pending') fresh.push(order)
+          }
+          if (matchedLocal) pendingLocalDraftRef.current = null
           for (const order of data.orders) known.add(order.id)
+          const pendingIds = new Set(
+            data.orders
+              .filter((order) => order.status === 'pending')
+              .map((order) => order.id),
+          )
           setNewOrderIds((current) => {
             if (current.length === 0 && fresh.length === 0) return current
-            const next = current.filter((id) =>
-              data.orders.some((order) => order.id === id),
-            )
+            const next = current.filter((id) => pendingIds.has(id))
             for (const order of fresh) {
               if (!next.includes(order.id)) next.push(order.id)
             }
@@ -748,7 +783,7 @@ export default function StaffQueuePage() {
     revealedOrderRef.current = null
   }
 
-  async function handleOrderCreated(created: Order | null) {
+  async function handleOrderCreated(created: Order | null, draft: LocalOrderDraft) {
     setFormOpen(false)
     if (created) {
       const guestName = created.guest_name?.trim() || 'Guest'
@@ -756,11 +791,13 @@ export default function StaffQueuePage() {
       setCreatedOrderId(created.id)
       createdOrderIdRef.current = created.id
       knownOrderIdsRef.current?.add(created.id)
+      pendingLocalDraftRef.current = null
       setNewOrderIds((current) => current.filter((id) => id !== created.id))
     } else {
       setCreatedMessage('Order added')
       setCreatedOrderId(null)
       createdOrderIdRef.current = null
+      pendingLocalDraftRef.current = draft
     }
     await refreshRef.current({ reconcileCreated: false })
   }
