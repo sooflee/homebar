@@ -68,6 +68,7 @@ type PendingLocalOrder = {
   submittedAt: number
   matchedOrderIds: string[]
   postSettled: boolean
+  postSettledChecksRemaining: number
 }
 
 type StaffTable = {
@@ -578,7 +579,7 @@ export default function StaffQueuePage() {
   const knownOrderIdsRef = useRef<Set<string> | null>(null)
   const pendingLocalOrderRef = useRef<PendingLocalOrder | null>(null)
   const refreshSeqRef = useRef(0)
-  const latestRefreshRef = useRef<{ seq: number; promise: Promise<boolean> } | null>(null)
+  const lastAppliedRefreshSeqRef = useRef(0)
   const newOrderCount =
     state.kind === 'ready'
       ? newOrderIds.filter((id) =>
@@ -670,10 +671,6 @@ export default function StaffQueuePage() {
       const seq = ++refreshSeqRef.current
       const trackedAtStart =
         options.reconcileCreated === false ? null : createdOrderIdRef.current
-      const supersededResult = (): Promise<boolean> | false => {
-        const latest = latestRefreshRef.current
-        return latest && latest.seq > seq ? latest.promise : false
-      }
       const promise = (async () => {
         try {
           const [res, loadedTables] = await Promise.all([
@@ -681,7 +678,7 @@ export default function StaffQueuePage() {
             fetchStaffTables(),
           ])
           if (cancelled || pollingStoppedRef.current) return false
-          if (seq !== refreshSeqRef.current) return supersededResult()
+          if (seq < lastAppliedRefreshSeqRef.current) return true
           if (res.status === 401 || loadedTables === 'unauthorized') {
             handleUnauthorized()
             return false
@@ -689,7 +686,8 @@ export default function StaffQueuePage() {
           if (!res.ok) return false
           const data = (await res.json()) as OrdersResponse
           if (cancelled || pollingStoppedRef.current) return false
-          if (seq !== refreshSeqRef.current) return supersededResult()
+          if (seq < lastAppliedRefreshSeqRef.current) return true
+          lastAppliedRefreshSeqRef.current = seq
           if (Array.isArray(loadedTables)) applyTables(loadedTables)
           const known = knownOrderIdsRef.current
           if (known === null) {
@@ -710,12 +708,18 @@ export default function StaffQueuePage() {
             }
             if (pending && pending.postSettled) {
               const localId = selectLocalPendingOrderId(pending, ordersById)
-              for (const id of pending.matchedOrderIds) {
-                if (id === localId) continue
-                const order = ordersById.get(id)
-                if (order && order.status === 'pending') fresh.push(order)
+              if (localId !== null) {
+                for (const id of pending.matchedOrderIds) {
+                  if (id === localId) continue
+                  const order = ordersById.get(id)
+                  if (order && order.status === 'pending') fresh.push(order)
+                }
+                pendingLocalOrderRef.current = null
+              } else if (pending.postSettledChecksRemaining > 0) {
+                pending.postSettledChecksRemaining -= 1
+              } else {
+                pendingLocalOrderRef.current = null
               }
-              pendingLocalOrderRef.current = null
             }
             for (const order of data.orders) known.add(order.id)
             const pendingIds = new Set(
@@ -745,10 +749,9 @@ export default function StaffQueuePage() {
           return true
         } catch {
           // Keep the current queue on transient polling failures.
-          return false
+          return lastAppliedRefreshSeqRef.current > seq
         }
       })()
-      latestRefreshRef.current = { seq, promise }
       return promise
     }
     refreshRef.current = refresh
@@ -874,6 +877,7 @@ export default function StaffQueuePage() {
       submittedAt: Date.now(),
       matchedOrderIds: [],
       postSettled: false,
+      postSettledChecksRemaining: 0,
     }
   }
 
@@ -911,12 +915,14 @@ export default function StaffQueuePage() {
       const pending = pendingLocalOrderRef.current
       if (pending) {
         pending.postSettled = true
+        pending.postSettledChecksRemaining = 2
       } else {
         pendingLocalOrderRef.current = {
           draft,
           submittedAt: Date.now(),
           matchedOrderIds: [],
           postSettled: true,
+          postSettledChecksRemaining: 2,
         }
       }
     }
