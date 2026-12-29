@@ -146,6 +146,12 @@ def _count(db: LocalDatabase, table: str) -> int:
     return int(row["count"])
 
 
+def _use_small_table_rate_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep rate-limit behavioral tests fast and independent of UTC minute boundaries."""
+    monkeypatch.setattr(routes_public, "TABLE_ACCESS_RATE_MAX_PER_IP", 12)
+    monkeypatch.setattr(routes_public, "TABLE_TOKEN_RATE_MAX_PER_IP", 6)
+
+
 def _audit_logs(caplog: pytest.LogCaptureFixture) -> list[dict]:
     records = []
     for record in caplog.records:
@@ -210,7 +216,8 @@ def test_table_tokens_are_opaque_unique_and_rotation_deactivation_invalidate(
 def test_table_rotation_and_deactivation_audit_without_tokens(
     client: TestClient, db: LocalDatabase, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO)
+    # Default/root logging is WARNING; audit records must survive it.
+    caplog.set_level(logging.WARNING)
     _, token = _signup(client)
     headers = _headers(token)
     created = client.post(
@@ -279,6 +286,11 @@ def test_table_rotation_and_deactivation_audit_without_tokens(
         assert record["table_id"] == created["id"]
         assert record["bar_id"]
         assert UUID4_HEX.match(record["actor_admin_id"])
+    assert all(
+        record.levelno >= logging.WARNING
+        for record in caplog.records
+        if record.name == "homebar.table_audit"
+    )
     serialized = json.dumps(audit)
     assert old_token not in serialized
     assert new_token not in serialized
@@ -330,8 +342,9 @@ def test_table_audit_ignores_stale_reads_when_row_unchanged(
 
 
 def test_public_table_token_lookups_are_rate_limited_and_store_only_hashes(
-    client: TestClient, db: LocalDatabase
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _use_small_table_rate_limits(monkeypatch)
     ip = "203.0.113.5"
     token = "valid-table-token-for-rate-limit"
     _insert_bar(db, "bar-1", "my-bar")
@@ -369,8 +382,9 @@ def test_public_table_token_lookups_are_rate_limited_and_store_only_hashes(
 
 
 def test_table_token_probe_ip_cap_resists_token_rotation(
-    client: TestClient, db: LocalDatabase
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _use_small_table_rate_limits(monkeypatch)
     ip = "198.51.100.20"
     headers = {"CF-Connecting-IP": ip}
     for index in range(routes_public.TABLE_ACCESS_RATE_MAX_PER_IP):
@@ -389,8 +403,9 @@ def test_table_token_probe_ip_cap_resists_token_rotation(
 
 
 def test_whitespace_padded_tokens_share_the_normalized_token_bucket(
-    client: TestClient, db: LocalDatabase
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _use_small_table_rate_limits(monkeypatch)
     _insert_bar(db, "bar-1", "my-bar")
     _insert_table(db, "table-a", "bar-1", "4", "padded-table-token")
     headers = {"CF-Connecting-IP": "203.0.113.44"}
@@ -457,28 +472,48 @@ def test_unknown_token_churn_does_not_evict_active_rate_limit_buckets(
 
 
 def test_blocked_ip_does_not_create_new_token_buckets(
-    client: TestClient, db: LocalDatabase
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _use_small_table_rate_limits(monkeypatch)
     _insert_bar(db, "bar-1", "my-bar")
-    tokens = [f"existing-table-token-{index}" for index in range(4)]
+    ip_cap = routes_public.TABLE_ACCESS_RATE_MAX_PER_IP
+    per_token = routes_public.TABLE_TOKEN_RATE_MAX_PER_IP
+    bucket_count = (ip_cap + per_token - 1) // per_token
+    tokens = [f"existing-table-token-{index}" for index in range(bucket_count + 1)]
     for index, token in enumerate(tokens):
         _insert_table(db, f"table-{index}", "bar-1", str(index + 1), token)
     headers = {"CF-Connecting-IP": "198.51.100.33"}
-    per_token = routes_public.TABLE_TOKEN_RATE_MAX_PER_IP
-    for token in tokens[:2]:
-        for _ in range(per_token):
+    remaining = ip_cap
+    for token in tokens[:bucket_count]:
+        calls = min(per_token, remaining)
+        for _ in range(calls):
             assert (
                 client.get(f"/api/bars/_tables/{token}", headers=headers).status_code
                 == 200
             )
-    # The per-IP cap (120) is reached before the per-token caps (60 each) can block.
-    blocked = client.get(f"/api/bars/_tables/{tokens[2]}", headers=headers)
+        remaining -= calls
+    # The per-IP cap is reached before the final per-token bucket is created.
+    blocked = client.get(
+        f"/api/bars/_tables/{tokens[bucket_count]}", headers=headers
+    )
     assert blocked.status_code == 429
     rows = asyncio.run(
         db.fetch_all("SELECT key, count FROM public_event_rate_limits")
     )
-    # Only the per-IP row plus the two already-accessed token buckets exist.
-    assert len(rows) == 3
+    # Only the per-IP row plus the already-accessed token buckets exist.
+    assert len(rows) == bucket_count + 1
+
+
+def test_table_rate_limits_allow_normal_guest_polling() -> None:
+    # GuestOrdersPage polls every 3 s (20 requests/min per active device).
+    poll_per_device_per_minute = 60_000 // 3000
+    assert (
+        poll_per_device_per_minute * 10 <= routes_public.TABLE_TOKEN_RATE_MAX_PER_IP
+    )
+    assert (
+        poll_per_device_per_minute * 60
+        <= routes_public.TABLE_ACCESS_RATE_MAX_PER_IP
+    )
 
 
 def test_table_tokens_are_redacted_from_error_reports_and_logs(

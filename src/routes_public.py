@@ -53,8 +53,11 @@ FEEDBACK_RATE_WINDOW_SECONDS = 600
 FEEDBACK_RATE_MAX_PER_BAR = 5
 FEEDBACK_RATE_MAX_PER_CLIENT_PER_BAR = 2
 TABLE_ACCESS_RATE_WINDOW_SECONDS = 60
-TABLE_ACCESS_RATE_MAX_PER_IP = 120
-TABLE_TOKEN_RATE_MAX_PER_IP = 60
+# The guest orders page polls every 3 s (~20 requests/min per active device), and many
+# tables/devices behind restaurant Wi-Fi share one NAT IP. Keep the caps high enough for
+# ~30 devices at one table and ~180 devices per shared IP while still bounding probing.
+TABLE_ACCESS_RATE_MAX_PER_IP = 3600
+TABLE_TOKEN_RATE_MAX_PER_IP = 600
 
 TrimmedToken = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)

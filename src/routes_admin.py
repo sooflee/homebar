@@ -143,7 +143,9 @@ def _audit_table_event(
         "actor_admin_id": actor_admin_id,
         "created_at": utc_now(),
     }
-    TABLE_AUDIT_LOGGER.info(
+    # Use WARNING so audit records are emitted under Python's default logging config
+    # (matching the existing client/server error loggers).
+    TABLE_AUDIT_LOGGER.warning(
         "table_audit %s", json.dumps(record, sort_keys=True, separators=(",", ":"))
     )
 

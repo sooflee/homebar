@@ -302,12 +302,13 @@ the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
   inactive`), so the old printed QR stops resolving immediately; `DELETE
   /api/admin/tables/{id}` (and `PATCH {is_active: false}`) soft-deactivates immediately.
   Both paths require an admin session and bar scope (cross-bar/unknown → 404), and emit a
-  structured audit record to the `homebar.table_audit` logger
+  warning-level structured audit record to the `homebar.table_audit` logger
   (`table_audit {"action": "table_qr_rotated"|"table_deactivated"|"table_activated",
   "bar_id", "table_id", "actor_admin_id", "created_at"}`) containing no token, password,
-  session cookie, or other PII. Activation/deactivation audit records are emitted only on
-  an actual row transition (guarded UPDATE rowcount), so repeated/no-op PATCHes and racing
-  DELETE/PATCH requests audit once.
+  session cookie, or other PII. WARNING matches the existing production error loggers so
+  the record is emitted under the default root logging configuration. Activation/deactivation
+  audit records are emitted only on an actual row transition (guarded UPDATE rowcount), so
+  repeated/no-op PATCHes and racing DELETE/PATCH requests audit once.
 - **Guest table-order binding.** Public table routes under `/api/bars/_tables/{qr_token}`
   derive `bar_id`, `table_id`, and the table's current `session_epoch` solely from the
   resolved token on the server; client-supplied `bar_id`/`table_id`/`slug`/`status`/
@@ -322,13 +323,15 @@ the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
   currency snapshot rather than the mutable bar currency).
 - **Abuse throttling and secret-free logs.** Every public `/api/bars/_tables/*` token
   access is throttled before lookup via hashed fixed-window counters in
-  `public_event_rate_limits`: the shared per-IP cap (120 requests/60 s per hashed IP) is
+  `public_event_rate_limits`: the shared per-IP cap (3600 requests/60 s per hashed IP) is
   checked and counted first, before any per-token bucket row is created, and rotating
   tokens cannot bypass the IP cap; overflow returns 429 `Too many requests` +
-  `Retry-After`. A second 60 requests/60 s per hashed IP+token bucket is keyed on the
+  `Retry-After`. A second 600 requests/60 s per hashed IP+token bucket is keyed on the
   normalized token and counted only for tokens that resolve to a real table, keeping
   token-keyed row growth bounded by the table inventory so unknown-token churn cannot
-  evict other active rate-limit buckets. Table order creation keeps the existing
+  evict other active rate-limit buckets. The caps leave headroom above the guest orders
+  page's 3-second polling (~20 requests/min per active device) for a full table and many
+  devices behind restaurant guest Wi-Fi NAT. Table order creation keeps the existing
   `allow_guest_order` per-guest-token/IP caps. Public-table tokens are redacted from
   client-error routes/messages (`src/routes_public.py`) and server-error paths/messages
   (`src/error_logging.py`: `/t/<token>` and `/api/bars/_tables/<token>` → `[redacted]`);
