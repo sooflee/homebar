@@ -155,9 +155,21 @@ rather than the mutable bar mode. The menu manager hydrates/saves prices with th
 persisted mode and shared parser. Guests see the same payment status on My orders cards
 and the order confirmation card only when the bar payload's `payments_enabled` is true;
 when payments are disabled the guest pages render no payment-status text, no pay controls,
-and make no payment or provider requests. The frontend contains no provider code, pay
-button, or secrets; the guest checkout API (#283) and admin payments UI (#339) shipped, while
-the guest pay UI and staff/admin comp/void UI controls remain follow-ups.
+and make no payment or provider requests. When payments are enabled, an `unpaid` order card
+on `/b/{slug}/orders` and `/t/{qr_token}/orders` shows an accessible `Pay now` button
+(hidden for non-`unpaid` orders, served/cancelled orders the checkout API rejects, and
+while a `processing` payment state is shown) with an order-specific accessible name
+(`Pay now: <described order> placed <time>`). Pay now posts `{guest_token}` to the matching
+guest checkout-session endpoint (`/api/bars/{slug}/orders/{id}/checkout-session` or
+`/api/bars/_tables/{qr_token}/orders/{id}/checkout-session`), redirects to a valid http(s)
+`checkout_url`, shows accessible inline status for `202` (session being created), refreshes
+orders so polling tracks the payment state and keeps that status visible while
+`payment_state` is `null`/`creating`, clears it once payment state changes, resumes an open
+unexpired `checkout_url` from refreshed order data, and shows inline alerts for
+`409`/`422`/`429`/`503` or invalid/non-http(s) checkout URLs without navigating away; `404`
+refreshes orders. The frontend contains no provider code or secrets; the guest
+pay button/checkout redirect shipped in #405, admin payments UI (#339) shipped, while
+staff/admin comp/void UI controls remain follow-ups.
 
 ## Non-goals (MVP)
 

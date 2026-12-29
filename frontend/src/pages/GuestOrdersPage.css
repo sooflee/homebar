@@ -228,6 +228,28 @@
   color: var(--ink-soft);
 }
 
+.orders-page .order-payment-state {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.orders-page .order-pay-status,
+.orders-page .order-pay-error {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+
+.orders-page .order-pay-status {
+  color: var(--ink-soft);
+}
+
+.orders-page .order-pay-error {
+  color: #8a2f22;
+  font-weight: 600;
+}
+
 .orders-page .order-history {
   margin: 0;
   padding: 0 0 0 1.1rem;
@@ -268,6 +290,30 @@
   font-size: 0.9rem;
   font-weight: 600;
   text-decoration: none;
+}
+
+.orders-page .order-pay-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.4rem 1.1rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.orders-page .order-pay-button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.orders-page .order-pay-button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 @media (max-width: 600px) {

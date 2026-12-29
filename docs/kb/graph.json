@@ -2079,6 +2079,13 @@
         "docs/kb/product/overview.md",
         "docs/kb/architecture/data-model.md"
       ]
+    },
+    {
+      "id": "issue:405",
+      "type": "issue",
+      "label": "Implement guest pay button and checkout redirect on My orders",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/405"
     }
   ],
   "edges": [
@@ -5011,6 +5018,21 @@
       "from": "goal:restaurant-table-ordering",
       "to": "cap:table-order-compatibility",
       "rel": "requires"
+    },
+    {
+      "from": "cap:guest-payment-checkout",
+      "to": "issue:405",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:405",
+      "to": "goal:payments-ready",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:405",
+      "to": "goal:party-ready-ordering",
+      "rel": "serves"
     }
   ]
 }

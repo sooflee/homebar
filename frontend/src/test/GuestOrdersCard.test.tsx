@@ -141,6 +141,64 @@ describe('GuestOrdersPage order card', () => {
     expect(container.textContent).not.toContain('Payment:')
   })
 
+  it('shows Pay now only for unpaid orders when payments are enabled', async () => {
+    const unpaid = makeOrder('order-unpaid', 'Alex')
+    unpaid.payment_status = 'unpaid'
+    const paid = makeOrder('order-paid', 'Blake')
+    paid.payment_status = 'paid'
+    const processing = {
+      ...makeOrder('order-processing', 'Casey'),
+      payment_status: 'unpaid',
+      payment_state: 'processing',
+    }
+    const { container } = await renderOrders([unpaid, paid, processing], true)
+
+    const cards = Array.from(container.querySelectorAll('.order-card'))
+    expect(cards[0].querySelector('button')?.textContent).toBe('Pay now')
+    expect(cards[1].querySelector('button')).toBeNull()
+    expect(cards[2].querySelector('button')).toBeNull()
+    expect(cards[2].textContent).toContain('Payment state: Processing')
+  })
+
+  it('hides Pay now for served and cancelled unpaid orders', async () => {
+    const served = { ...makeOrder('order-served', 'Alex'), payment_status: 'unpaid', status: 'served' }
+    const cancelled = {
+      ...makeOrder('order-cancelled', 'Blake'),
+      payment_status: 'unpaid',
+      status: 'cancelled',
+    }
+    const { container } = await renderOrders([served, cancelled], true)
+
+    expect(container.querySelectorAll('.order-pay-button')).toHaveLength(0)
+    expect(container.textContent).toContain('Payment: Unpaid')
+  })
+
+  it('gives each Pay now button a distinct order-specific accessible name', async () => {
+    const first = { ...makeOrder('order-1', 'Alex'), payment_status: 'unpaid' }
+    const second = { ...makeOrder('order-2', 'Blake'), payment_status: 'unpaid' }
+    const { container } = await renderOrders([first, second], true)
+
+    const labels = Array.from(container.querySelectorAll('.order-pay-button')).map(
+      (button) => button.getAttribute('aria-label'),
+    )
+    expect(labels).toHaveLength(2)
+    expect(labels[0]).toMatch(/^Pay now: Order for Alex \(Negroni × 1\) placed /)
+    expect(labels[1]).toMatch(/^Pay now: Order for Blake \(Negroni × 1\) placed /)
+    expect(new Set(labels).size).toBe(2)
+    for (const button of Array.from(container.querySelectorAll('.order-pay-button'))) {
+      expect(button.textContent).toBe('Pay now')
+    }
+  })
+
+  it('hides Pay now when payments are disabled', async () => {
+    const unpaid = makeOrder('order-unpaid', 'Alex')
+    unpaid.payment_status = 'unpaid'
+    const { container } = await renderOrders([unpaid], false)
+
+    expect(container.querySelectorAll('.order-pay-button')).toHaveLength(0)
+    expect(container.textContent).not.toContain('Payment:')
+  })
+
   it('shows labeled payment status on order cards when payments are enabled', async () => {
     const statuses = ['unpaid', 'paid', 'comped', 'void', 'not_required', 'refunded']
     const orders = statuses.map((paymentStatus, index) => {
