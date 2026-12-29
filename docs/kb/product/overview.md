@@ -75,7 +75,13 @@ Admins manage tables and their QR codes at `/admin/tables` (linked from the admi
 `/admin/tables/qr` remains a QR-focused entry to the same view). The page lists each table
 with Active/Inactive and QR ready/QR disabled badges, creates and edits table labels
 (1–80 characters, unique per bar, with inline validation and server error messages), and
-deactivates or reactivates tables after confirmation. Creating a table generates its QR
+deactivates or reactivates tables after confirmation. A bulk-create form accepts a starting
+number and count (1–50) and creates sequential labels (for example `1`…`20`) through the
+existing `POST /api/admin/tables` endpoint, stopping on the first duplicate or invalid label
+while keeping already-created tables in the list. A **Print all QR cards** action fetches QR
+data for every active table and renders a print-only sheet with one card per active table
+(label, QR code, and URL), hiding the app chrome in print media and skipping individual QR
+fetch failures. Creating a table generates its QR
 token immediately; the selected active table shows its QR card preview, SVG/PNG download
 links, and a print-friendly card. Rotating a QR code requires confirmation warning that old
 printed codes stop working immediately and calls the admin-only, bar-scoped

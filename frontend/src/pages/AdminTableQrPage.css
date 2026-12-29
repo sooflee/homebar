@@ -156,6 +156,41 @@
   gap: 0.75rem;
 }
 
+.bulk-create-form .bulk-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.print-all-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 1rem;
+  border: 1px solid #d9cdbb;
+  border-radius: 0.75rem;
+  background: #fffdf8;
+}
+
+.print-all-controls h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.print-all-controls .field-hint {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.print-all-controls .notice,
+.print-all-controls .loading,
+.print-all-controls .empty,
+.print-all-controls .error {
+  margin: 0;
+}
+
 .table-qr-selector {
   margin: 0;
   padding: 1rem;
@@ -330,6 +365,34 @@
   margin: 0.75rem 0 0;
 }
 
+.print-all-sheet {
+  margin-top: 1.5rem;
+}
+
+.print-all-sheet > h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+}
+
+.print-all-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.print-all-card {
+  margin: 0;
+}
+
+.print-all-card h2 {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 1.15rem;
+}
+
+.print-all-card .table-qr-image img {
+  max-width: 180px;
+}
+
 @media (min-width: 1024px) {
   .admin-table-qr {
     max-width: 72rem;
@@ -345,6 +408,12 @@
 
   .table-qr-panel {
     margin-top: 0;
+  }
+}
+
+@media (min-width: 640px) {
+  .print-all-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -366,6 +435,8 @@
   .table-qr-selector,
   .table-qr-warning,
   .table-qr-controls,
+  .print-all-controls,
+  .print-all-sheet > h2,
   .admin-table-qr .notice,
   .admin-table-qr .error {
     display: none !important;
@@ -373,6 +444,10 @@
 
   .table-qr-layout {
     display: block;
+  }
+
+  .admin-table-qr.printing-all-qr .table-qr-layout {
+    display: none !important;
   }
 
   .table-qr-panel {
@@ -383,5 +458,22 @@
     margin: 0 auto;
     border: none;
     page-break-inside: avoid;
+  }
+
+  .print-all-sheet {
+    margin: 0;
+  }
+
+  .print-all-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .print-all-card {
+    margin: 0;
+    border: 1px solid #d9cdbb;
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
 }

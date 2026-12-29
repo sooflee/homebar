@@ -1920,7 +1920,7 @@
     {
       "id": "cap:table-qr-code",
       "type": "capability",
-      "label": "Per-table QR URL contract, in-process SVG/PNG generation, and admin tables/QR management UI (CRUD, preview/download/print, confirmation-gated rotation)",
+      "label": "Per-table QR URL contract, in-process SVG/PNG generation, and admin tables/QR management UI (CRUD, bulk sequential creation, preview/download/print, print-all QR sheet, confirmation-gated rotation)",
       "status": "done",
       "paths": [
         "src/table_qr.py",
@@ -2024,6 +2024,13 @@
       "label": "[ops] Table order compatibility with existing payment/acceptance flows and docs",
       "status": "open",
       "url": "https://github.com/sooflee/opentap/issues/356"
+    },
+    {
+      "id": "issue:407",
+      "type": "issue",
+      "label": "[feature] Bulk table creation and print-all QR sheet",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/407"
     },
     {
       "id": "issue:337",
@@ -4888,6 +4895,21 @@
       "from": "cap:table-qr-code",
       "to": "issue:353",
       "rel": "tracked_by"
+    },
+    {
+      "from": "cap:table-qr-code",
+      "to": "issue:407",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:407",
+      "to": "goal:restaurant-table-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:407",
+      "to": "goal:host-control",
+      "rel": "serves"
     },
     {
       "from": "cap:table-qr-code",
