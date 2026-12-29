@@ -19,7 +19,7 @@ import routes_public
 from auth import SESSION_COOKIE, hash_shift_code
 from error_store import PUBLIC_EVENT_RATE_LIMIT_MAX_ROWS, allow_public_event_write
 from local_db import LocalDatabase
-from payments import create_payment
+from payments import StubPaymentProvider, create_payment
 
 SECRET = "test-session-secret"
 NOW = "2026-12-21T00:00:00Z"
@@ -631,6 +631,15 @@ def test_table_scoped_checkout_is_bound_to_table_guest_bar_and_snapshot(
     client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _configure_stub_provider(monkeypatch)
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://app.example/")
+    checkout_calls: list[dict] = []
+    original_create = StubPaymentProvider.create_checkout
+
+    def recording_create(self, **kwargs):
+        checkout_calls.append(dict(kwargs))
+        return original_create(self, **kwargs)
+
+    monkeypatch.setattr(StubPaymentProvider, "create_checkout", recording_create)
     _insert_bar(db, "bar-1", "my-bar", payments_enabled=1, currency="USD")
     _insert_bar(db, "bar-2", "other-bar", payments_enabled=1, currency="USD")
     _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
@@ -694,6 +703,9 @@ def test_table_scoped_checkout_is_bound_to_table_guest_bar_and_snapshot(
     assert session["currency"] == "USD"
     assert session["provider"] == "stub"
     assert session["checkout_url"].startswith("stub://checkout/")
+    assert checkout_calls
+    assert checkout_calls[0]["success_url"] == "https://app.example/t/qr-table-a/orders"
+    assert checkout_calls[0]["cancel_url"] == "https://app.example/t/qr-table-a/orders"
     ledger = asyncio.run(
         db.fetch_one(
             "SELECT currency, amount_cents FROM payments WHERE order_id = ?",
@@ -756,6 +768,16 @@ def test_table_checkout_rejects_orders_from_closed_session(
     assert closed.status_code == 404
     assert closed.json() == {"detail": "Order not found"}
     assert _count(db, "payment_sessions") == 0
+    old_read = client.get(
+        f"/api/bars/_tables/qr-table-a/orders/{old_order_id}",
+        params={"guest_token": "guest-1"},
+    )
+    assert old_read.status_code == 404
+    old_list = client.get(
+        "/api/bars/_tables/qr-table-a/orders", params={"guest_token": "guest-1"}
+    )
+    assert old_list.status_code == 200
+    assert old_list.json() == {"orders": []}
 
     new_order_id = place_order()
     checkout = client.post(
@@ -765,6 +787,17 @@ def test_table_checkout_rejects_orders_from_closed_session(
     assert checkout.status_code == 200
     assert checkout.json()["amount_cents"] == 1200
     assert _count(db, "payment_sessions") == 1
+    new_list = client.get(
+        "/api/bars/_tables/qr-table-a/orders", params={"guest_token": "guest-1"}
+    )
+    assert new_list.status_code == 200
+    assert [order["id"] for order in new_list.json()["orders"]] == [new_order_id]
+    new_read = client.get(
+        f"/api/bars/_tables/qr-table-a/orders/{new_order_id}",
+        params={"guest_token": "guest-1"},
+    )
+    assert new_read.status_code == 200
+    assert new_read.json()["id"] == new_order_id
 
 
 def test_table_orders_follow_payment_acceptance_comp_void_rules(

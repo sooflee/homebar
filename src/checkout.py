@@ -329,7 +329,12 @@ async def _drive_provider(
     base_url = payments.validate_public_base_url(
         payments._env_setting(request, "PUBLIC_BASE_URL")
     ) or ""
-    success_url = f"{base_url}/b/{slug}/orders" if base_url and slug else ""
+    if base_url and table_binding is not None:
+        success_url = f"{base_url}/t/{table_binding[2]}/orders"
+    elif base_url and slug:
+        success_url = f"{base_url}/b/{slug}/orders"
+    else:
+        success_url = ""
     cancel_url = success_url
     default_expires_at = _iso(
         now_dt + timedelta(seconds=CHECKOUT_SESSION_TTL_SECONDS)
