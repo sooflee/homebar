@@ -9,6 +9,8 @@ import {
   parseMoneyToMinorUnits,
 } from './money'
 import type { MoneyMode } from './money'
+import StaffSignInRequired from './StaffSignInRequired'
+import { usePageTitle } from './usePageTitle'
 import './MenuManager.css'
 
 type Bar = {
@@ -67,6 +69,7 @@ function groupDrinks(categories: Category[], drinks: Drink[]): DrinkGroup[] {
 export default function MenuManager() {
   const navigate = useNavigate()
   const [status, setStatus] = useState<LoadStatus>('loading')
+  usePageTitle(status === 'unauthenticated' ? 'Staff sign in required' : 'Menu manager')
   const [bar, setBar] = useState<Bar | null>(null)
   const currency = bar?.currency ?? 'USD'
   const moneyMode = normalizeMoneyMode(bar?.price_exponent_mode)
@@ -394,6 +397,14 @@ export default function MenuManager() {
     navigate(role === 'admin' ? '/login' : '/staff', { replace: true })
   }
 
+  if (status === 'unauthenticated') {
+    return (
+      <main className="menu-manager">
+        <StaffSignInRequired />
+      </main>
+    )
+  }
+
   const sortedCategories = sortCategories(categories)
   const defaultCategoryId = sortedCategories[0]?.id ?? ''
   const effectiveCategoryId =
@@ -433,18 +444,6 @@ export default function MenuManager() {
       </header>
 
       {status === 'loading' && <p className="loading">Loading menu…</p>}
-
-      {status === 'unauthenticated' && (
-        <div className="load-error">
-          <p role="alert">Sign in as staff or admin to manage the menu.</p>
-          <Link to="/staff" className="menu-nav-link">
-            Staff sign in
-          </Link>
-          <Link to="/login" className="menu-nav-link">
-            Host log in
-          </Link>
-        </div>
-      )}
 
       {status === 'error' && (
         <div className="load-error">

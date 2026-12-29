@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { usePageTitle } from '../usePageTitle'
 import PayLink from '../PayLink'
 import FeedbackForm from '../FeedbackForm'
+import StaffSignInRequired from '../StaffSignInRequired'
 import {
   formatMoney,
   formatMoneyAmount,
@@ -958,15 +959,7 @@ export default function StaffQueuePage() {
   if (state.kind === 'signed-out') {
     return (
       <main className="staff-queue">
-        <header className="queue-header">
-          <div className="queue-header-text">
-            <h1>Staff sign in required</h1>
-          </div>
-        </header>
-        <p className="queue-alert" role="alert">
-          Not signed in
-        </p>
-        <Link to="/staff">Staff sign in</Link>
+        <StaffSignInRequired />
       </main>
     )
   }

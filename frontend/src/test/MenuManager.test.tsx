@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import MenuManager from '../MenuManager'
 
 type MePayload = {
@@ -173,12 +173,21 @@ describe('MenuManager header navigation and sign out', () => {
 })
 
 describe('MenuManager signed-out guard', () => {
+  afterEach(() => {
+    document.title = 'Opentap'
+  })
+
   it('shows both staff and host sign-in links when signed out', async () => {
     installFetch({ bar: { name: 'The Home Bar', currency: 'USD' } }, { meStatus: 401 })
     renderPage()
 
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Staff sign in required' }),
+    ).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Menu manager' })).toBeNull()
+    expect(document.title).toBe('Staff sign in required — Opentap')
     const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toBe('Sign in as staff or admin to manage the menu.')
+    expect(alert.textContent).toBe('Sign in as staff or admin to continue.')
     const staffLink = screen.getByRole('link', { name: 'Staff sign in' })
     expect(staffLink.getAttribute('href')).toBe('/staff')
     const hostLink = screen.getByRole('link', { name: 'Host log in' })

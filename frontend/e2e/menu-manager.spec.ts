@@ -503,10 +503,12 @@ test('admin signs out from the staff queue and returns to the login page', async
 
 test('signed-out visitor sees a sign-in prompt on the menu manager', async ({ page }) => {
   await page.goto('/staff/menu')
-  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
-  await expect(page.getByRole('alert')).toHaveText(
-    'Sign in as staff or admin to manage the menu.',
-  )
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
+  ).toBeVisible()
+  await expect(page).toHaveTitle('Staff sign in required — Opentap')
+  await expect(page.getByRole('heading', { name: 'Menu manager' })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveText('Sign in as staff or admin to continue.')
   const staffLink = page.getByRole('link', { name: 'Staff sign in' })
   await expect(staffLink).toBeVisible()
   await expect(staffLink).toHaveAttribute('href', '/staff')
@@ -525,7 +527,9 @@ test('signed-out visitor sees a sign-in prompt on the menu manager', async ({ pa
   await screenshot(page, 'menu-manager-signed-out-host-login.png')
 
   await page.goto('/staff/menu')
-  await expect(page.getByRole('heading', { name: 'Menu manager' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Staff sign in required' }),
+  ).toBeVisible()
   await page.getByRole('link', { name: 'Staff sign in' }).click()
   await page.waitForURL('**/staff')
   await expect(page.getByRole('heading', { name: 'Staff sign in' })).toBeVisible()
