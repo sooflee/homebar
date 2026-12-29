@@ -323,19 +323,20 @@ the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
   currency snapshot rather than the mutable bar currency).
 - **Abuse throttling and secret-free logs.** Every public `/api/bars/_tables/*` token
   access is throttled before lookup via hashed fixed-window counters in
-  `public_event_rate_limits`: the shared per-IP cap (3600 requests/60 s per hashed IP) is
+  `public_event_rate_limits`: the shared per-IP cap (7200 requests/60 s per hashed IP) is
   checked and counted first, before any per-token bucket row is created, and rotating
   tokens cannot bypass the IP cap; overflow returns 429 `Too many requests` +
-  `Retry-After`. A second 600 requests/60 s per hashed IP+token bucket is keyed on the
+  `Retry-After`. A second 1200 requests/60 s per hashed IP+token bucket is keyed on the
   normalized token and counted only for tokens that resolve to a real table, keeping
   token-keyed row growth bounded by the table inventory so unknown-token churn cannot
-  evict other active rate-limit buckets. The caps leave headroom above the guest orders
-  page's 3-second polling (~20 requests/min per active device) for a full table and many
-  devices behind restaurant guest Wi-Fi NAT. Table order creation keeps the existing
-  `allow_guest_order` per-guest-token/IP caps. Public-table tokens are redacted from
-  client-error routes/messages (`src/routes_public.py`) and server-error paths/messages
-  (`src/error_logging.py`: `/t/<token>` and `/api/bars/_tables/<token>` → `[redacted]`);
-  no table token is logged or stored as PII.
+  evict other active rate-limit buckets. The caps leave ~2x headroom above the guest orders
+  page's 3-second polling (~20 requests/min per active device) for ~30 devices at one table
+  and ~180 devices behind restaurant guest Wi-Fi NAT, covering menu/order/checkout requests.
+  Table order creation keeps the existing `allow_guest_order` per-guest-token/IP caps.
+  Public-table tokens are redacted case-insensitively from client-error routes/messages
+  and server-error paths/messages via the shared `error_logging.redact` helper
+  (`/t/<token>` and `/api/bars/_tables/<token>` → `[redacted]`); no table token is logged or
+  stored as PII.
 
 ## Identities
 

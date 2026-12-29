@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+import error_logging
 import payments
 from auth import is_utf8_encodable
 from checkout import create_or_reuse_checkout_session
@@ -53,11 +54,11 @@ FEEDBACK_RATE_WINDOW_SECONDS = 600
 FEEDBACK_RATE_MAX_PER_BAR = 5
 FEEDBACK_RATE_MAX_PER_CLIENT_PER_BAR = 2
 TABLE_ACCESS_RATE_WINDOW_SECONDS = 60
-# The guest orders page polls every 3 s (~20 requests/min per active device), and many
-# tables/devices behind restaurant Wi-Fi share one NAT IP. Keep the caps high enough for
-# ~30 devices at one table and ~180 devices per shared IP while still bounding probing.
-TABLE_ACCESS_RATE_MAX_PER_IP = 3600
-TABLE_TOKEN_RATE_MAX_PER_IP = 600
+# The guest orders page polls every 3 s (~20 requests/min per active device). Keep ~2x
+# headroom above ~30 devices polling at one table (600/min) and ~180 devices behind one
+# shared NAT IP (3600/min) for menu loads, order creation, and checkout requests.
+TABLE_ACCESS_RATE_MAX_PER_IP = 7200
+TABLE_TOKEN_RATE_MAX_PER_IP = 1200
 
 TrimmedToken = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
@@ -70,8 +71,6 @@ OptionalBarSlug = Annotated[
 ]
 
 GUEST_TOKEN_RE = re.compile(r"guest_token=[^&\s\"']*", re.IGNORECASE)
-TABLE_ROUTE_TOKEN_RE = re.compile(r"(/t/)([^/?#\s\"']+)")
-TABLE_API_TOKEN_RE = re.compile(r"(/api/bars/_tables/)([^/?#\s\"']+)")
 CLIENT_ERROR_LOGGER = logging.getLogger("homebar.client_errors")
 ROUTE_RE = re.compile(r"/[A-Za-z0-9._~%/-]*")
 ERROR_NAME_RE = re.compile(r"[A-Za-z0-9_.$: -]+")
@@ -239,11 +238,6 @@ def _redact_guest_token(message: str) -> str:
     return GUEST_TOKEN_RE.sub("guest_token=[redacted]", message)
 
 
-def _redact_table_tokens(text: str) -> str:
-    text = TABLE_ROUTE_TOKEN_RE.sub(r"\1[redacted]", text)
-    return TABLE_API_TOKEN_RE.sub(r"\1[redacted]", text)
-
-
 @router.post("/client-errors", status_code=202, dependencies=[Depends(reject_non_utf8_json)])
 async def report_client_error(
     payload: ClientErrorReport, request: Request, db: DbSession
@@ -263,8 +257,8 @@ async def report_client_error(
 
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     error_id = uuid4().hex
-    route = _redact_table_tokens(_sanitize_route(payload.route))
-    error_message = _redact_table_tokens(_redact_guest_token(payload.error_message))
+    route = error_logging.redact(_sanitize_route(payload.route))
+    error_message = error_logging.redact(_redact_guest_token(payload.error_message))
     release = payload.release or release_id(request)
     await db.execute(
         "INSERT INTO client_errors (id, bar_id, route, error_name, error_message, "

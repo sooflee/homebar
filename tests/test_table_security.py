@@ -6,11 +6,13 @@ import asyncio
 import json
 import logging
 import re
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
 
 import error_logging
+import error_store
 import routes_admin
 import routes_public
 from auth import SESSION_COOKIE, hash_shift_code
@@ -20,6 +22,7 @@ from payments import create_payment
 
 SECRET = "test-session-secret"
 NOW = "2026-12-21T00:00:00Z"
+CLOCK_START = datetime(2026, 12, 21, 12, 0, 0, tzinfo=UTC)
 SIGNUP = {
     "email": "host@example.com",
     "password": "correct horse",
@@ -34,6 +37,7 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", SECRET)
+    monkeypatch.setattr(error_store, "_utcnow", lambda: CLOCK_START)
     for name in (
         "HOMEBAR_LOCAL_DB",
         "HOMEBAR_E2E_DISABLE_RATE_LIMITS",
@@ -147,7 +151,7 @@ def _count(db: LocalDatabase, table: str) -> int:
 
 
 def _use_small_table_rate_limits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep rate-limit behavioral tests fast and independent of UTC minute boundaries."""
+    """Keep rate-limit behavioral tests fast with the autouse frozen clock."""
     monkeypatch.setattr(routes_public, "TABLE_ACCESS_RATE_MAX_PER_IP", 12)
     monkeypatch.setattr(routes_public, "TABLE_TOKEN_RATE_MAX_PER_IP", 6)
 
@@ -518,13 +522,8 @@ def test_blocked_ip_does_not_create_new_token_buckets(
 def test_table_rate_limits_allow_normal_guest_polling() -> None:
     # GuestOrdersPage polls every 3 s (20 requests/min per active device).
     poll_per_device_per_minute = 60_000 // 3000
-    assert (
-        poll_per_device_per_minute * 10 <= routes_public.TABLE_TOKEN_RATE_MAX_PER_IP
-    )
-    assert (
-        poll_per_device_per_minute * 60
-        <= routes_public.TABLE_ACCESS_RATE_MAX_PER_IP
-    )
+    assert poll_per_device_per_minute * 30 < routes_public.TABLE_TOKEN_RATE_MAX_PER_IP
+    assert poll_per_device_per_minute * 180 < routes_public.TABLE_ACCESS_RATE_MAX_PER_IP
 
 
 def test_table_tokens_are_redacted_from_error_reports_and_logs(
@@ -570,6 +569,28 @@ def test_table_tokens_are_redacted_from_error_reports_and_logs(
     assert secret_token not in error_logging.redact(
         f"failed at /api/bars/_tables/{secret_token}"
     )
+
+    upper = client.post(
+        "/api/bars/client-errors",
+        json={
+            "route": f"/T/{secret_token}",
+            "error_name": "Error",
+            "error_message": f"boom /API/BARS/_TABLES/{secret_token}",
+            "bar_slug": "my-bar",
+        },
+    )
+    assert upper.status_code == 202
+    upper_row = asyncio.run(
+        db.fetch_one(
+            "SELECT route, error_message FROM client_errors WHERE id = ?",
+            (upper.json()["id"],),
+        )
+    )
+    assert upper_row == {
+        "route": "/T/[redacted]",
+        "error_message": "boom /API/BARS/_TABLES/[redacted]",
+    }
+    assert secret_token not in "\n".join(record.getMessage() for record in caplog.records)
 
 
 def test_table_scoped_checkout_is_bound_to_table_guest_bar_and_snapshot(
@@ -1013,8 +1034,16 @@ def test_table_order_insert_revalidates_active_token(
     assert _count(db, "order_events") == 0
 
 
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "UPDATE tables SET session_epoch = session_epoch + 1 WHERE id = 'table-a'",
+        "UPDATE tables SET is_active = 0 WHERE id = 'table-a'",
+        "UPDATE tables SET qr_token = 'rotated-token' WHERE id = 'table-a'",
+    ],
+)
 def test_table_checkout_revalidates_binding_in_shared_write(
-    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
     _configure_stub_provider(monkeypatch)
     _insert_bar(db, "bar-1", "my-bar", payments_enabled=1, currency="USD")
@@ -1037,9 +1066,7 @@ def test_table_checkout_revalidates_binding_in_shared_write(
             table_id=table_id, table_session_epoch=table_session_epoch,
         )
         if order is not None:
-            await db_arg.execute(
-                "UPDATE tables SET session_epoch = session_epoch + 1 WHERE id = 'table-a'"
-            )
+            await db_arg.execute(mutation)
         return order
 
     monkeypatch.setattr(routes_public, "fetch_guest_order", stale_fetch)
