@@ -95,7 +95,8 @@ test('admin completes required JPY price re-entry, recovers from stale menu, and
   await page.getByLabel('Currency').fill('JPY')
   const warning = page.locator('#settings-currency-change')
   await expect(warning).toBeVisible()
-  await expect(warning).toContainText('USD to JPY crosses currency exponent groups')
+  await expect(warning).toContainText('USD to JPY changes the number of decimal places used for prices')
+  await expect(warning).not.toContainText('exponent groups')
   await screenshot(page, 'admin-settings-currency-exponent-warning.png')
   await page.getByRole('button', { name: 'Save settings' }).click()
   await expect(page.getByRole('status')).toHaveText('Settings saved.')
@@ -112,8 +113,8 @@ test('admin completes required JPY price re-entry, recovers from stale menu, and
   await expect(facts).toContainText('Disabled')
   await expect(facts).toContainText('Not configured')
   await expect(facts).toContainText('JPY')
-  await expect(facts).toContainText('Legacy (/100)')
-  await expect(facts).toContainText('Required')
+  await expect(facts).toContainText('Standard')
+  await expect(facts).toContainText('Needed')
   await expect(
     page.getByText('Price re-entry is required before enabling payments.'),
   ).toBeVisible()
@@ -135,10 +136,10 @@ test('admin completes required JPY price re-entry, recovers from stale menu, and
 
   await page.getByRole('button', { name: 'Save menu prices' }).click()
   await expect(page.getByRole('status')).toHaveText(
-    'Prices saved. Display mode is now minor units.',
+    'Prices saved. Your menu prices are now updated.',
   )
-  await expect(facts).toContainText('Minor units')
-  await expect(facts).toContainText('Complete')
+  await expect(facts).toContainText('Updated for payments')
+  await expect(facts).toContainText('Done')
   const reenteredBar = await loadBar(page)
   expect(reenteredBar.price_exponent_mode).toBe('minor_units')
   expect(reenteredBar.price_reentry_pending).toBe(false)
@@ -180,7 +181,7 @@ test('admin completes required KRW price re-entry with zero-decimal minor units'
   await page.getByLabel('Price for Soju').fill('5000')
   await page.getByRole('button', { name: 'Save menu prices' }).click()
   await expect(page.getByRole('status')).toHaveText(
-    'Prices saved. Display mode is now minor units.',
+    'Prices saved. Your menu prices are now updated.',
   )
   const bar = await loadBar(page)
   expect(bar.currency).toBe('KRW')
@@ -192,6 +193,35 @@ test('admin completes required KRW price re-entry with zero-decimal minor units'
   expect(drinks.drinks.find((drink) => drink.name === 'Soju')?.price_cents).toBe(5000)
   await expect(page.locator('.payments-facts')).toContainText('KRW')
   await screenshot(page, 'admin-payments-krw-reentry.png')
+})
+
+test('admin payments page explains price display settings in plain language', async ({
+  page,
+}) => {
+  const login = await page.request.post('/api/auth/login', {
+    data: { email: 'demo@example.com', password: 'demo-password' },
+  })
+  expect(login.status()).toBe(200)
+
+  await page.goto('/admin/payments')
+  await expect(page.getByRole('heading', { name: 'Payments' })).toBeVisible()
+  const facts = page.locator('.payments-facts')
+  await expect(facts).toContainText('Price display')
+  await expect(facts).toContainText('Standard')
+  await expect(facts).toContainText('Price re-entry')
+  await expect(facts).toContainText('Not needed')
+  const body = page.locator('body')
+  await expect(body).not.toContainText('Legacy (/100)')
+  await expect(body).not.toContainText('Minor units')
+  await expect(body).not.toContainText('exponent groups')
+  await expect(page.locator('.reentry-intro')).toContainText('not needed for this bar')
+
+  await page.getByRole('button', { name: 'Re-enter menu prices (optional)' }).click()
+  const hint = page.locator('.reentry-hint')
+  await expect(hint).toContainText('USD')
+  await expect(hint).toContainText('for example 12.50')
+  await expect(body).not.toContainText('integer minor units')
+  await screenshot(page, 'admin-payments-plain-language.png')
 })
 
 test('admin lists, filters, resolves, and ignores payment reviews without leaking guest data', async ({
@@ -382,8 +412,8 @@ test('admin can open and cancel an optional price re-entry form without changing
   await paymentsLink.click()
   await expect(page.getByRole('heading', { name: 'Payments' })).toBeVisible()
   const facts = page.locator('.payments-facts')
-  await expect(facts).toContainText('Not required')
-  await expect(page.getByText(/Price re-entry is not required for this bar/i)).toBeVisible()
+  await expect(facts).toContainText('Not needed')
+  await expect(page.getByText(/not needed for this bar/i)).toBeVisible()
 
   const trigger = page.getByRole('button', { name: 'Re-enter menu prices (optional)' })
   await expect(trigger).toBeVisible()
