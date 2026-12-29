@@ -444,3 +444,50 @@ def test_table_routes_do_not_shadow_bar_slug_named_tables(
     assert other_table.status_code == 200
     assert other_table.json()["bar"]["slug"] == "other-bar"
     assert other_table.json()["table"] == {"id": "table-other", "label": "9"}
+
+
+def test_table_order_flag_off_and_snapshot_contracts(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from payments import StubPaymentProvider
+
+    monkeypatch.setenv("HOMEBAR_LOCAL_DB", "/tmp/homebar-table-orders-test.db")
+    monkeypatch.setenv("PAYMENT_PROVIDER", "stub")
+    monkeypatch.setenv("PAYMENT_PROVIDER_SECRET", "stub-secret")
+    calls: list[str] = []
+
+    def forbidden_create_checkout(self, **kwargs):
+        calls.append("create_checkout")
+        raise AssertionError("provider must not be called")
+
+    monkeypatch.setattr(StubPaymentProvider, "create_checkout", forbidden_create_checkout)
+    _insert_bar(db, "bar-1", "my-bar")
+    _insert_drink(db, "drink-1", "bar-1", "Poutine", price_cents=1200)
+    _insert_table(db, "table-1", "bar-1", "4", "qr-table-1")
+
+    def place(guest: str, drink_id: str = "drink-1") -> dict:
+        response = client.post("/api/bars/_tables/qr-table-1/orders", json={
+            "guest_token": guest, "items": [{"drink_id": drink_id, "quantity": 1}]})
+        assert response.status_code == 201
+        return response.json()
+    off = place("guest-off")
+    assert (off["payment_status"], off["table_id"], off["total_cents"]) == (
+        "not_required", "table-1", 1200)
+    checkout = client.post(
+        f"/api/bars/_tables/qr-table-1/orders/{off['id']}/checkout-session",
+        json={"guest_token": "guest-off"})
+    assert (checkout.status_code, checkout.json()) == (409, {"detail": "Payments are disabled"})
+    assert calls == [] and (_count(db, "payments"), _count(db, "payment_sessions")) == (0, 0)
+    asyncio.run(db.execute("UPDATE bars SET payments_enabled=1, currency='CAD', "
+        "price_exponent_mode='minor_units' WHERE id='bar-1'"))
+    paid = place("guest-paid")
+    assert (paid["payment_status"], paid["currency"], paid["price_exponent_mode"]) == (
+        "unpaid", "CAD", "minor_units")
+    asyncio.run(db.execute("UPDATE bars SET currency='USD', price_exponent_mode='legacy_100' "
+        "WHERE id='bar-1'"))
+    row = asyncio.run(db.fetch_one(
+        "SELECT currency, price_exponent_mode, payment_status, table_id FROM orders "
+        "WHERE id=?", (paid["id"],)))
+    assert row == {"currency": "CAD", "price_exponent_mode": "minor_units",
+        "payment_status": "unpaid", "table_id": "table-1"}
+    assert (_count(db, "payments"), _count(db, "payment_sessions")) == (0, 0)

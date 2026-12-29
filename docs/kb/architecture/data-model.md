@@ -72,7 +72,7 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
   helpers in `src/payments.py`); `record_payment_review_event` mirrors outcomes with
   `INSERT ... ON CONFLICT DO NOTHING` so replay after resolution/ignore never reopens a row,
   and `detail` is bounded to 500 chars in writes/responses. Surfaced in the admin UI/ops
-  digest in later slices.
+  digest shipped in #339.
 - Existing `payments` (`unpaid|paid|comped|void`) and `payment_events` (status transition
   log) are updated in the same atomic webhook/comp-void batch when a `payments` row exists;
   staff action metadata uses #286's distinct `payment_action_events` table.
@@ -145,8 +145,8 @@ cancellation, session-expiry arming, legacy cancelled recovery, and settlement-r
 review mirroring) are implemented in #337 (`src/payments.py`, `src/routes_staff.py`).
 The mixed-version NULL order-snapshot follow-up backfill is implemented in #378 via
 `payments.backfill_order_snapshots` (scheduled Cron maintenance + guarded checkout access).
-Staff/admin comp/void UI controls remain a later slice (the admin payment-reentry/settings
-UI shipped in #339).
+The admin payment-reentry/settings/review UI shipped in #339; staff/admin comp/void UI
+controls are API-only for now (not part of the Phase 3 payment slices).
 
 ## Conventions
 
@@ -326,6 +326,10 @@ payloads include `table_id` and `table_label` (both `null` for existing bar-slug
 orders). The guest UI reuses `GuestMenu`/`GuestOrdersPage` at `/t/{qr_token}` and
 `/t/{qr_token}/orders`, showing the table label and an unavailable state with a recovery link
 for invalid/inactive QR tokens.
+
+Table-scoped orders share order/payment contracts (#356): snapshots survive bar changes;
+acceptance rejects unpaid; checkout rejects cross-bar/cancelled/served/non-unpaid orders, while
+comp/void reject cross-bar/non-unpaid orders and void intentionally accepts already-cancelled legacy orders.
 
 ### Staff table view, filter, and session close (issue #352)
 

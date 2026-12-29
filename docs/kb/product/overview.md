@@ -15,7 +15,7 @@ out; bars/restaurants are isolated by slug and staff sessions.
 |---|---|---|
 | Guest | none (`guest_token` in localStorage) | view menu, place orders, track own orders |
 | Server / Bartender | shift code → staff session cookie | order queue + status transitions, place orders for guests, manage categories/menu items (food or drink)/availability |
-| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, order history, and admin payment-review API access (Phase 3 settings/re-entry/review UI is still pending in #339) |
+| Admin (host) | email + password → admin session cookie | everything staff can do, plus bar settings, shift codes, order history, and admin payments settings/price-reentry/review UI (#339) |
 
 ## Flow
 
@@ -109,24 +109,23 @@ live in `frontend/e2e/desktop-layout.spec.ts`.
 
 Free today: `bars.payments_enabled = 0`, orders are created with `payment_status =
 'not_required'`. Prices (`price_cents`), totals (`total_cents`), and payment status are
-modeled now so a payment provider (Stripe / tap-to-pay) can be added later behind the flag.
+modeled now so Stripe/tap-to-pay payments are wired behind the flag (live mode off).
 The Phase 3 design is **accepted** in
 [ADR 0025](../decisions/0025-phase-3-payments-design.md) (hosted Stripe Checkout, additive
 `payment_sessions`/`payment_webhook_events`/`payment_review_events`/`price_reentry_events`
 schema on the shipped #281 `payments`/`payment_events` ledger, webhooks, comp/void,
 stub-provider tests, human rollout gate). Shipped slices include #281/#282 (ledger + stub
-seam/toggle), #284 (guest payment-status display), #286 (staff comp/void actions), #287 (payment
-e2e + flag-off regression), #330 (schema migration), #331 (Stripe adapter, kill switch,
+seam/toggle), #283 (guest checkout API), #284 (guest payment-status display), #285 (webhook
+signature verification), #286/#337 (staff comp/void actions/extensions), #287 (payment e2e +
+flag-off regression), #330 (schema migration), #331 (Stripe adapter, kill switch,
 reconcile/expire helpers), #332 (order snapshots, acceptance gating, legacy fixups), #333
-(staff checkout-session endpoint + shared `src/checkout.py` helper), #335 (admin
-payment-review API), #336 (frontend money-mode migration), and #338 (admin price-reentry
-endpoint). #285 shipped Stripe webhook signature verification/parsing helpers only.
+(staff checkout-session endpoint + shared `src/checkout.py` helper), #334 (public webhook
+route + atomic state writes), #335 (admin payment-review API), #336 (frontend money-mode
+migration), #338 (admin price-reentry endpoint), and #339 (admin payments UI/ops digest).
 
 No live money moves yet: production provider env is unset (fail-closed), `payments_enabled
-= 0`, and the owner must approve live mode. Remaining slices are #283 guest checkout, #334
-public webhook route + atomic state writes, #337 comp/void extensions, and #339 admin
-payment settings/price-reentry/review UI + ops digest — see `docs/PRD.md` "Payments
-(Phase 3 — partially wired, gated off)".
+= 0`, and the owner must approve live mode. All Phase 3 payment slices are shipped (#281-#287
+and #330-#339) — see `docs/PRD.md` "Payments (Phase 3 — implemented, gated off)".
 
 Staff and admins can mark an `unpaid` order as `comped` or `void` via
 `POST /api/staff/orders/{order_id}/payment` (`{action: "comp"|"void", reason?}`, reason
@@ -137,7 +136,7 @@ bounded reason, timestamp). When a #281 `payments` ledger row exists for the ord
 atomic batch updates its status and appends the matching `payment_events` row. `paid`
 transitions, refunds, and `paid → void` remain out of scope; comp/void makes no provider
 call itself (active `payment_sessions` rows are marked `cancelled` locally; provider session
-expiry and extensions are tracked in #337), and the staff/admin comp/void UI is a follow-up.
+expiry and extensions shipped in #337); comp/void UI controls remain API-only for now.
 
 Shared frontend display helpers live in `frontend/src/money.ts`: one `MoneyMode`
 (`legacy_100` default | `minor_units`) and `{ mode }` option drive `formatMoney`,
@@ -158,18 +157,18 @@ and the order confirmation card only when the bar payload's `payments_enabled` i
 when payments are disabled the guest pages render no payment-status text, no pay controls,
 and make no payment or provider requests. When payments are enabled, an `unpaid` order card
 on `/b/{slug}/orders` and `/t/{qr_token}/orders` shows an accessible `Pay now` button
-(hidden for non-`unpaid` orders, `served`/`cancelled` orders the checkout API rejects, and
+(hidden for non-`unpaid` orders, served/cancelled orders the checkout API rejects, and
 while a `processing` payment state is shown) with an order-specific accessible name
-(`Pay now: <described order> placed <time>`). Pay now
-posts `{guest_token}` to the matching guest checkout-session endpoint
-(`/api/bars/{slug}/orders/{id}/checkout-session` or
-`/api/bars/_tables/{qr_token}/orders/{id}/checkout-session`), redirects to a valid
-http(s) `checkout_url`, shows accessible inline status for `202` (session being created),
-refreshes orders so polling tracks the payment state and clears the status once it
-updates, and shows inline alerts for `409`/`422`/`429`/`503` or invalid/non-http(s)
-checkout URLs without navigating away; `404` refreshes orders. The frontend contains no
-provider code or secrets; the guest pay button/checkout redirect shipped in #405 and the
-admin payment UI remains #339.
+(`Pay now: <described order> placed <time>`). Pay now posts `{guest_token}` to the matching
+guest checkout-session endpoint (`/api/bars/{slug}/orders/{id}/checkout-session` or
+`/api/bars/_tables/{qr_token}/orders/{id}/checkout-session`), redirects to a valid http(s)
+`checkout_url`, shows accessible inline status for `202` (session being created), refreshes
+orders so polling tracks the payment state and keeps that status visible while
+`payment_state` is `null`/`creating`, clears it once payment state changes, and shows inline
+alerts for `409`/`422`/`429`/`503` or invalid/non-http(s) checkout URLs without navigating
+away; `404` refreshes orders. The frontend contains no provider code or secrets; the guest
+pay button/checkout redirect shipped in #405, admin payments UI (#339) shipped, while
+staff/admin comp/void UI controls remain follow-ups.
 
 ## Non-goals (MVP)
 

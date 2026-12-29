@@ -1842,27 +1842,14 @@
     {
       "id": "cap:guest-payment-checkout",
       "type": "capability",
-      "label": "Guest checkout-session endpoint and My orders Pay now button/redirect for unpaid orders (local stub, no live charges)",
+      "label": "Guest checkout-session endpoint for unpaid orders (local stub, no live charges)",
       "status": "done",
       "paths": [
         "src/routes_public.py",
         "src/checkout.py",
         "src/error_store.py",
-        "tests/test_checkout.py",
-        "frontend/src/pages/GuestOrdersPage.tsx",
-        "frontend/src/pages/GuestOrdersPage.css",
-        "frontend/src/test/GuestOrdersCard.test.tsx",
-        "frontend/src/test/GuestOrdersPage.test.tsx",
-        "frontend/e2e/table-ordering.spec.ts",
-        "docs/kb/product/overview.md"
+        "tests/test_checkout.py"
       ]
-    },
-    {
-      "id": "issue:405",
-      "type": "issue",
-      "label": "Implement guest pay button and checkout redirect on My orders",
-      "status": "open",
-      "url": "https://github.com/sooflee/opentap/issues/405"
     },
     {
       "id": "issue:333",
@@ -2079,6 +2066,26 @@
         "tests/test_payment_webhook.py",
         "docs/kb/architecture/data-model.md"
       ]
+    },
+    {
+      "id": "cap:table-order-compatibility",
+      "type": "capability",
+      "label": "Table-order payment/acceptance compatibility and restaurant-first Phase 3 docs",
+      "status": "done",
+      "paths": [
+        "tests/test_table_orders.py",
+        "tests/test_table_security.py",
+        "docs/PRD.md",
+        "docs/kb/product/overview.md",
+        "docs/kb/architecture/data-model.md"
+      ]
+    },
+    {
+      "id": "issue:405",
+      "type": "issue",
+      "label": "Implement guest pay button and checkout redirect on My orders",
+      "status": "open",
+      "url": "https://github.com/sooflee/opentap/issues/405"
     }
   ],
   "edges": [
@@ -5001,6 +5008,16 @@
       "from": "issue:354",
       "to": "goal:staff-operations",
       "rel": "serves"
+    },
+    {
+      "from": "cap:table-order-compatibility",
+      "to": "issue:356",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "goal:restaurant-table-ordering",
+      "to": "cap:table-order-compatibility",
+      "rel": "requires"
     },
     {
       "from": "cap:guest-payment-checkout",
