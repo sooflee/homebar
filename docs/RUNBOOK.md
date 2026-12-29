@@ -161,8 +161,11 @@ npx wrangler whoami
 npx wrangler secret put SESSION_SECRET
 ```
 
-`SESSION_SECRET` is required before auth ships. Never commit `.env` or `.dev.vars`, and never
-print or paste secret values.
+`SESSION_SECRET` is required before auth ships. `PUBLIC_BASE_URL` is a non-secret Worker var
+configured in `wrangler.jsonc` (`https://homebar-8d5.pages.dev`, the public app origin) and is
+used for table QR payloads and payment redirect URLs; keep it aligned with the public app
+origin and never derive it from the request `Host` header. Never commit `.env` or `.dev.vars`,
+and never print or paste secret values.
 
 ### Manual deploy
 

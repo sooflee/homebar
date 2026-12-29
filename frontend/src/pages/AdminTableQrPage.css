@@ -1,0 +1,241 @@
+.admin-table-qr {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 3rem;
+  color: var(--ink);
+}
+
+.admin-table-qr .back-link {
+  margin: 0 0 1rem;
+}
+
+.admin-table-qr .back-link a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.admin-table-qr h1 {
+  margin: 0 0 0.75rem;
+  font-size: clamp(2rem, 8vw, 3rem);
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+
+.admin-table-qr .helper,
+.admin-table-qr .loading,
+.admin-table-qr .empty,
+.admin-table-qr .inactive-notice {
+  color: var(--ink-soft);
+}
+
+.admin-table-qr .load-error {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.admin-table-qr p[role='alert'] {
+  margin: 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #f7e2dc;
+  color: #8c3527;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-table-qr button,
+.admin-table-qr .table-qr-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0.65rem 1rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: #fffdf8;
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.admin-table-qr button:focus-visible,
+.admin-table-qr input:focus-visible,
+.admin-table-qr a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.table-qr-selector {
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid #d9cdbb;
+  border-radius: 0.75rem;
+  background: #fffdf8;
+}
+
+.table-qr-selector legend {
+  padding: 0 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.table-qr-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.table-qr-option {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid #d9cdbb;
+  border-radius: 0.5rem;
+  background: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.table-qr-option.is-inactive {
+  color: var(--ink-soft);
+}
+
+.table-qr-option input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.table-qr-badge {
+  margin-left: auto;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #eadfe4;
+  color: #655a6b;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.table-qr-panel {
+  margin-top: 1.25rem;
+}
+
+.table-qr-card {
+  padding: 1.25rem;
+  border: 1px solid #d9cdbb;
+  border-radius: 0.75rem;
+  background: #fff;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.table-qr-kicker {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.table-qr-card h2 {
+  margin: 0.25rem 0 1rem;
+  font-size: 1.5rem;
+}
+
+.table-qr-image {
+  display: flex;
+  justify-content: center;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.table-qr-image img {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  height: auto;
+  aspect-ratio: 1 / 1;
+}
+
+.table-qr-url {
+  margin: 0.75rem 0 0.25rem;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.table-qr-instructions {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.table-qr-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+@media (min-width: 1024px) {
+  .admin-table-qr {
+    max-width: 72rem;
+    padding: 2rem 2rem 3rem;
+  }
+
+  .table-qr-layout {
+    display: grid;
+    grid-template-columns: minmax(14rem, 1fr) minmax(0, 1.4fr);
+    gap: 2rem;
+    align-items: start;
+  }
+
+  .table-qr-panel {
+    margin-top: 0;
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  .admin-table-qr {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .admin-table-qr .back-link,
+  .admin-table-qr h1,
+  .admin-table-qr .helper,
+  .table-qr-selector,
+  .table-qr-controls {
+    display: none !important;
+  }
+
+  .table-qr-layout {
+    display: block;
+  }
+
+  .table-qr-panel {
+    margin: 0;
+  }
+
+  .table-qr-card {
+    margin: 0 auto;
+    border: none;
+    page-break-inside: avoid;
+  }
+}
