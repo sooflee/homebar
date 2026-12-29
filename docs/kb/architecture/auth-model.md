@@ -302,6 +302,13 @@ the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
   replaces `qr_token` only while the table is active (`is_active = 1`, else 409 `Table is
   inactive`), so the old printed QR stops resolving immediately; `DELETE
   /api/admin/tables/{id}` (and `PATCH {is_active: false}`) soft-deactivates immediately.
+  Rotation and deactivation are rejected with 409 `Table has active orders` (leaving the
+  table, token, and audit log unchanged) while the table has any `pending`, `accepted`,
+  `preparing`, or `ready` order; `served`/`cancelled` orders and orders on other tables or
+  bars do not block. The guard is enforced both as a pre-check and atomically in each
+  write via a bar/table-scoped `NOT EXISTS` subquery on `orders`, so a concurrent order
+  insert still blocks the update. `PATCH` renames and reactivation remain allowed
+  regardless of orders.
   Both paths require an admin session and bar scope (cross-bar/unknown → 404), and emit a
   warning-level structured audit record to the `homebar.table_audit` logger
   (`table_audit {"action": "table_qr_rotated"|"table_deactivated"|"table_activated",

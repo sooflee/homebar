@@ -79,7 +79,10 @@ Admins manage tables and their QR codes at `/admin/tables` (linked from the admi
 `/admin/tables/qr` remains a QR-focused entry to the same view). The page lists each table
 with Active/Inactive and QR ready/QR disabled badges, creates and edits table labels
 (1–80 characters, unique per bar, with inline validation and server error messages), and
-deactivates or reactivates tables after confirmation. A bulk-create form accepts a starting
+deactivates or reactivates tables after confirmation. Rotating or deactivating a table is
+rejected with 409 `Table has active orders` (shown inline without changing the row or QR)
+while the table has `pending`/`accepted`/`preparing`/`ready` orders; the guard is applied
+atomically in the write. A bulk-create form accepts a starting
 number and count (1–50) and creates sequential labels (for example `1`…`20`) through the
 existing `POST /api/admin/tables` endpoint, stopping on the first duplicate or invalid label
 while keeping already-created tables in the list. A **Print all QR cards** action fetches QR
@@ -88,7 +91,8 @@ data for every active table and renders a print-only sheet with one card per act
 fetch failures. Creating a table generates its QR
 token immediately; the selected active table shows its QR card preview, SVG/PNG download
 links, and a print-friendly card. Rotating a QR code requires confirmation warning that old
-printed codes stop working immediately and calls the admin-only, bar-scoped
+printed codes stop working immediately and that tables with active orders can't be rotated,
+and calls the admin-only, bar-scoped
 `POST /api/admin/tables/{table_id}/qr/rotate` endpoint; the old `/t/{qr_token}` URL returns
 404 right away, while inactive tables return 410 until reactivated. Loading, empty,
 validation, and server error states are covered, and the UI never exposes admin sessions or
