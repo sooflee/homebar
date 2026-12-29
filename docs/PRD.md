@@ -131,8 +131,9 @@ All Phase 3 payment slices are shipped.
   reconcile/expire Cron handler runs every 15 minutes (`*/15 * * * *`).
 - MVP UI shows prices and totals plus payment status/mode snapshots; if `payments_enabled`
   is off, no pay button or provider call happens. The guest payment-status display shipped in
-  #284 and the guest checkout API shipped in #283; the guest UI still does not surface a pay
-  button/checkout flow, and the admin settings/reentry/review UI shipped in #339.
+  #284, the guest checkout API shipped in #283, and the guest `Pay now` button/checkout flow
+  shipped in #405 (hidden while `payments_enabled = 0`); the admin settings/reentry/review UI
+  shipped in #339.
 
 ## Data model
 
