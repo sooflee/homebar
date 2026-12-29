@@ -65,7 +65,8 @@ type LocalOrderDraft = {
 
 type PendingLocalOrder = {
   draft: LocalOrderDraft
-  matched: boolean
+  matchedOrderIds: string[]
+  postSettled: boolean
 }
 
 type StaffTable = {
@@ -540,6 +541,7 @@ export default function StaffQueuePage() {
   const knownOrderIdsRef = useRef<Set<string> | null>(null)
   const pendingLocalOrderRef = useRef<PendingLocalOrder | null>(null)
   const refreshSeqRef = useRef(0)
+  const latestRefreshRef = useRef<{ seq: number; promise: Promise<boolean> } | null>(null)
   const newOrderCount =
     state.kind === 'ready'
       ? newOrderIds.filter((id) => state.orders.some((order) => order.id === id)).length
@@ -621,79 +623,102 @@ export default function StaffQueuePage() {
       setTables(next)
     }
 
-    async function refresh(
+    function refresh(
       options: { reconcileCreated?: boolean } = {},
     ): Promise<boolean> {
-      if (cancelled || pollingStoppedRef.current) return false
+      if (cancelled || pollingStoppedRef.current) return Promise.resolve(false)
       const seq = ++refreshSeqRef.current
       const trackedAtStart =
         options.reconcileCreated === false ? null : createdOrderIdRef.current
-      try {
-        const [res, loadedTables] = await Promise.all([
-          fetch('/api/staff/orders'),
-          fetchStaffTables(),
-        ])
-        if (cancelled || pollingStoppedRef.current || seq !== refreshSeqRef.current) {
-          return false
-        }
-        if (res.status === 401 || loadedTables === 'unauthorized') {
-          handleUnauthorized()
-          return false
-        }
-        if (!res.ok) return false
-        const data = (await res.json()) as OrdersResponse
-        if (cancelled || pollingStoppedRef.current || seq !== refreshSeqRef.current) {
-          return false
-        }
-        if (Array.isArray(loadedTables)) applyTables(loadedTables)
-        const known = knownOrderIdsRef.current
-        if (known === null) {
-          knownOrderIdsRef.current = new Set(data.orders.map((order) => order.id))
-        } else {
-          const pending = pendingLocalOrderRef.current
-          const fresh: Order[] = []
-          for (const order of data.orders) {
-            if (known.has(order.id) || order.id === createdOrderIdRef.current) continue
+      const supersededResult = (): Promise<boolean> | false => {
+        const latest = latestRefreshRef.current
+        return latest && latest.seq > seq ? latest.promise : false
+      }
+      const promise = (async () => {
+        try {
+          const [res, loadedTables] = await Promise.all([
+            fetch('/api/staff/orders'),
+            fetchStaffTables(),
+          ])
+          if (cancelled || pollingStoppedRef.current) return false
+          if (seq !== refreshSeqRef.current) return supersededResult()
+          if (res.status === 401 || loadedTables === 'unauthorized') {
+            handleUnauthorized()
+            return false
+          }
+          if (!res.ok) return false
+          const data = (await res.json()) as OrdersResponse
+          if (cancelled || pollingStoppedRef.current) return false
+          if (seq !== refreshSeqRef.current) return supersededResult()
+          if (Array.isArray(loadedTables)) applyTables(loadedTables)
+          const known = knownOrderIdsRef.current
+          if (known === null) {
+            knownOrderIdsRef.current = new Set(data.orders.map((order) => order.id))
+          } else {
+            const pending = pendingLocalOrderRef.current
+            const ordersById = new Map(data.orders.map((order) => [order.id, order]))
+            const fresh: Order[] = []
+            for (const order of data.orders) {
+              if (known.has(order.id) || order.id === createdOrderIdRef.current) continue
+              if (
+                pending &&
+                order.status === 'pending' &&
+                orderMatchesDraft(order, pending.draft)
+              ) {
+                if (!pending.matchedOrderIds.includes(order.id)) {
+                  pending.matchedOrderIds.push(order.id)
+                }
+                continue
+              }
+              if (order.status === 'pending') fresh.push(order)
+            }
             if (
               pending &&
-              !pending.matched &&
-              orderMatchesDraft(order, pending.draft)
+              pending.postSettled &&
+              pending.matchedOrderIds.length > 0
             ) {
-              pending.matched = true
-              continue
+              const localId =
+                pending.matchedOrderIds[pending.matchedOrderIds.length - 1]
+              for (const id of pending.matchedOrderIds) {
+                if (id === localId) continue
+                const order = ordersById.get(id)
+                if (order && order.status === 'pending') fresh.push(order)
+              }
+              pendingLocalOrderRef.current = null
             }
-            if (order.status === 'pending') fresh.push(order)
+            for (const order of data.orders) known.add(order.id)
+            const pendingIds = new Set(
+              data.orders
+                .filter((order) => order.status === 'pending')
+                .map((order) => order.id),
+            )
+            setNewOrderIds((current) => {
+              if (current.length === 0 && fresh.length === 0) return current
+              const next = current.filter((id) => pendingIds.has(id))
+              for (const order of fresh) {
+                if (!next.includes(order.id)) next.push(order.id)
+              }
+              return next
+            })
           }
-          for (const order of data.orders) known.add(order.id)
-          const pendingIds = new Set(
-            data.orders
-              .filter((order) => order.status === 'pending')
-              .map((order) => order.id),
+          setState((current) =>
+            current.kind === 'ready' ? { ...current, orders: data.orders } : current,
           )
-          setNewOrderIds((current) => {
-            if (current.length === 0 && fresh.length === 0) return current
-            const next = current.filter((id) => pendingIds.has(id))
-            for (const order of fresh) {
-              if (!next.includes(order.id)) next.push(order.id)
-            }
-            return next
-          })
+          if (
+            trackedAtStart !== null &&
+            createdOrderIdRef.current === trackedAtStart &&
+            !data.orders.some((order) => order.id === trackedAtStart)
+          ) {
+            clearCreated()
+          }
+          return true
+        } catch {
+          // Keep the current queue on transient polling failures.
+          return false
         }
-        setState((current) =>
-          current.kind === 'ready' ? { ...current, orders: data.orders } : current,
-        )
-        if (
-          trackedAtStart !== null &&
-          createdOrderIdRef.current === trackedAtStart &&
-          !data.orders.some((order) => order.id === trackedAtStart)
-        ) {
-          clearCreated()
-        }
-        return true
-      } catch {
-        // Keep the current queue on transient polling failures.
-        return false
-      }
+      })()
+      latestRefreshRef.current = { seq, promise }
+      return promise
     }
     refreshRef.current = refresh
 
@@ -795,13 +820,30 @@ export default function StaffQueuePage() {
     revealedOrderRef.current = null
   }
 
+  function releaseNewOrderAlerts(ids: string[]) {
+    if (ids.length === 0) return
+    setNewOrderIds((current) => {
+      let changed = false
+      const next = [...current]
+      for (const id of ids) {
+        if (!next.includes(id)) {
+          next.push(id)
+          changed = true
+        }
+      }
+      return changed ? next : current
+    })
+  }
+
   function handleWalkUpSubmitStart(draft: LocalOrderDraft) {
     clearCreated()
-    pendingLocalOrderRef.current = { draft, matched: false }
+    pendingLocalOrderRef.current = { draft, matchedOrderIds: [], postSettled: false }
   }
 
   function handleWalkUpSubmitFailed() {
+    const pending = pendingLocalOrderRef.current
     pendingLocalOrderRef.current = null
+    releaseNewOrderAlerts(pending?.matchedOrderIds ?? [])
   }
 
   async function handleOrderCreated(created: Order | null, draft: LocalOrderDraft) {
@@ -812,14 +854,32 @@ export default function StaffQueuePage() {
       setCreatedOrderId(created.id)
       createdOrderIdRef.current = created.id
       knownOrderIdsRef.current?.add(created.id)
+      const pending = pendingLocalOrderRef.current
       pendingLocalOrderRef.current = null
-      setNewOrderIds((current) => current.filter((id) => id !== created.id))
+      const concurrentIds = (pending?.matchedOrderIds ?? []).filter(
+        (id) => id !== created.id,
+      )
+      setNewOrderIds((current) => {
+        const next = current.filter((id) => id !== created.id)
+        for (const id of concurrentIds) {
+          if (!next.includes(id)) next.push(id)
+        }
+        return next
+      })
     } else {
       setCreatedMessage('Order added')
       setCreatedOrderId(null)
       createdOrderIdRef.current = null
-      const alreadyMatched = pendingLocalOrderRef.current?.matched ?? false
-      pendingLocalOrderRef.current = alreadyMatched ? null : { draft, matched: false }
+      const pending = pendingLocalOrderRef.current
+      if (pending) {
+        pending.postSettled = true
+      } else {
+        pendingLocalOrderRef.current = {
+          draft,
+          matchedOrderIds: [],
+          postSettled: true,
+        }
+      }
     }
     await refreshRef.current({ reconcileCreated: false })
   }
