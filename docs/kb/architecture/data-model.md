@@ -146,7 +146,8 @@ review mirroring) are implemented in #337 (`src/payments.py`, `src/routes_staff.
 The mixed-version NULL order-snapshot follow-up backfill is implemented in #378 via
 `payments.backfill_order_snapshots` (scheduled Cron maintenance + guarded checkout access).
 The admin payment-reentry/settings/review UI shipped in #339; staff/admin comp/void UI
-controls are API-only for now (not part of the Phase 3 payment slices).
+controls shipped in the staff order queue (#412) for unpaid active orders, with Void gated
+to `pending`/`accepted`/`preparing` and `409` server details surfaced in the queue alert.
 
 ## Conventions
 
