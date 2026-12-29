@@ -63,6 +63,11 @@ type LocalOrderDraft = {
   items: { drink_id: string; quantity: number; note: string }[]
 }
 
+type PendingLocalOrder = {
+  draft: LocalOrderDraft
+  matched: boolean
+}
+
 type StaffTable = {
   id: string
   label: string
@@ -248,13 +253,15 @@ function WalkUpOrderForm({
   onCreated,
   onUnauthorized,
   onSubmitStart,
+  onSubmitFailed,
 }: {
   slug: string
   currency: string
   mode: MoneyMode
   onCreated: (created: Order | null, draft: LocalOrderDraft) => Promise<void>
   onUnauthorized: () => void
-  onSubmitStart: () => void
+  onSubmitStart: (draft: LocalOrderDraft) => void
+  onSubmitFailed: () => void
 }) {
   const [menuState, setMenuState] = useState<MenuState>({ kind: 'loading' })
   const [menuAttempt, setMenuAttempt] = useState(0)
@@ -358,7 +365,6 @@ function WalkUpOrderForm({
     submittingRef.current = true
     setSubmitting(true)
     setSubmitError('')
-    onSubmitStart()
     const draft: LocalOrderDraft = {
       guest_name: guestName.trim(),
       note: orderNote.trim(),
@@ -368,6 +374,8 @@ function WalkUpOrderForm({
         note: (itemNotes[item.drink.id] ?? '').trim(),
       })),
     }
+    onSubmitStart(draft)
+    let settled = false
     try {
       const res = await fetch('/api/staff/orders', {
         method: 'POST',
@@ -388,6 +396,7 @@ function WalkUpOrderForm({
         } catch {
           // Unreadable success body falls back to a generic confirmation.
         }
+        settled = true
         await onCreated(created, draft)
         return
       }
@@ -408,6 +417,7 @@ function WalkUpOrderForm({
         setSubmitError('Could not create order')
       }
     } finally {
+      if (!settled) onSubmitFailed()
       submittingRef.current = false
       if (aliveRef.current) {
         setSubmitting(false)
@@ -528,7 +538,7 @@ export default function StaffQueuePage() {
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [newOrderIds, setNewOrderIds] = useState<string[]>([])
   const knownOrderIdsRef = useRef<Set<string> | null>(null)
-  const pendingLocalDraftRef = useRef<LocalOrderDraft | null>(null)
+  const pendingLocalOrderRef = useRef<PendingLocalOrder | null>(null)
   const refreshSeqRef = useRef(0)
   const newOrderCount =
     state.kind === 'ready'
@@ -640,18 +650,20 @@ export default function StaffQueuePage() {
         if (known === null) {
           knownOrderIdsRef.current = new Set(data.orders.map((order) => order.id))
         } else {
-          const draft = pendingLocalDraftRef.current
-          let matchedLocal = false
+          const pending = pendingLocalOrderRef.current
           const fresh: Order[] = []
           for (const order of data.orders) {
             if (known.has(order.id) || order.id === createdOrderIdRef.current) continue
-            if (draft && !matchedLocal && orderMatchesDraft(order, draft)) {
-              matchedLocal = true
+            if (
+              pending &&
+              !pending.matched &&
+              orderMatchesDraft(order, pending.draft)
+            ) {
+              pending.matched = true
               continue
             }
             if (order.status === 'pending') fresh.push(order)
           }
-          if (matchedLocal) pendingLocalDraftRef.current = null
           for (const order of data.orders) known.add(order.id)
           const pendingIds = new Set(
             data.orders
@@ -783,6 +795,15 @@ export default function StaffQueuePage() {
     revealedOrderRef.current = null
   }
 
+  function handleWalkUpSubmitStart(draft: LocalOrderDraft) {
+    clearCreated()
+    pendingLocalOrderRef.current = { draft, matched: false }
+  }
+
+  function handleWalkUpSubmitFailed() {
+    pendingLocalOrderRef.current = null
+  }
+
   async function handleOrderCreated(created: Order | null, draft: LocalOrderDraft) {
     setFormOpen(false)
     if (created) {
@@ -791,13 +812,14 @@ export default function StaffQueuePage() {
       setCreatedOrderId(created.id)
       createdOrderIdRef.current = created.id
       knownOrderIdsRef.current?.add(created.id)
-      pendingLocalDraftRef.current = null
+      pendingLocalOrderRef.current = null
       setNewOrderIds((current) => current.filter((id) => id !== created.id))
     } else {
       setCreatedMessage('Order added')
       setCreatedOrderId(null)
       createdOrderIdRef.current = null
-      pendingLocalDraftRef.current = draft
+      const alreadyMatched = pendingLocalOrderRef.current?.matched ?? false
+      pendingLocalOrderRef.current = alreadyMatched ? null : { draft, matched: false }
     }
     await refreshRef.current({ reconcileCreated: false })
   }
@@ -1188,7 +1210,8 @@ export default function StaffQueuePage() {
           mode={state.priceExponentMode}
           onCreated={handleOrderCreated}
           onUnauthorized={handleUnauthorized}
-          onSubmitStart={clearCreated}
+          onSubmitStart={handleWalkUpSubmitStart}
+          onSubmitFailed={handleWalkUpSubmitFailed}
         />
       )}
       <div
