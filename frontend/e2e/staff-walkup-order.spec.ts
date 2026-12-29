@@ -48,7 +48,7 @@ test('staff creates a walk-up order from the queue UI', async ({ page }) => {
   await form.getByRole('button', { name: 'Submit order' }).click()
 
   await expect(form).toHaveCount(0)
-  await expect(page.locator('.queue-created-message')).toHaveText(`Order added for ${guestName}`)
+  await expect(page.getByRole('status')).toHaveText(`Order added for ${guestName}`)
   const card = page.locator('.queue-list .queue-card').filter({ hasText: guestName })
   await expect(card).toBeVisible()
   await expect(card).toHaveClass(/queue-card-new/)
@@ -106,7 +106,7 @@ test('walk-up confirmation banner clears once the created order is served or can
     await form.getByLabel('Quantity for Margarita').fill('1')
     await form.getByRole('button', { name: 'Submit order' }).click()
     await expect(form).toHaveCount(0)
-    await expect(page.locator('.queue-created-message')).toHaveText(`Order added for ${guestName}`)
+    await expect(page.getByRole('status')).toHaveText(`Order added for ${guestName}`)
     const card = page.locator('.queue-list .queue-card').filter({ hasText: guestName })
     await expect(card).toBeVisible()
     return card
@@ -130,7 +130,7 @@ test('walk-up confirmation banner clears once the created order is served or can
       await expect(servedCard.locator('.queue-status')).toHaveText(status)
     }
   }
-  await expect(page.locator('.queue-created-message')).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('')
   await screenshot(page, 'staff-walkup-banner-cleared.png')
 
   const cancelledGuest = `Cancelled Guest ${suffix}`
@@ -143,7 +143,7 @@ test('walk-up confirmation banner clears once the created order is served or can
     .getByRole('button', { name: `Cancel order for ${cancelledGuest}` })
     .click()
   await expect(cancelledCard).toHaveCount(0)
-  await expect(page.locator('.queue-created-message')).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('')
   await screenshot(page, 'staff-walkup-cancelled-banner-cleared.png')
 })
 
@@ -177,7 +177,7 @@ test('walk-up confirmation banner clears when another device serves or cancels t
     await form.getByLabel('Quantity for Margarita').fill('1')
     await form.getByRole('button', { name: 'Submit order' }).click()
     await expect(form).toHaveCount(0)
-    await expect(page.locator('.queue-created-message')).toHaveText(`Order added for ${guestName}`)
+    await expect(page.getByRole('status')).toHaveText(`Order added for ${guestName}`)
     const card = page.locator('.queue-list .queue-card').filter({ hasText: guestName })
     await expect(card).toBeVisible()
     await expect(card).toHaveClass(/queue-card-new/)
@@ -217,7 +217,7 @@ test('walk-up confirmation banner clears when another device serves or cancels t
       }
     }
     await expect(servedCardOnA).toHaveCount(0, { timeout: 10000 })
-    await expect(page.locator('.queue-created-message')).toHaveCount(0, { timeout: 10000 })
+    await expect(page.getByRole('status')).toHaveText('', { timeout: 10000 })
     await screenshot(page, 'staff-walkup-cross-device-served.png')
 
     const cancelledCardOnA = await createWalkUp(cancelledGuest)
@@ -234,7 +234,7 @@ test('walk-up confirmation banner clears when another device serves or cancels t
       .click()
     await expect(cancelledCardOnB).toHaveCount(0)
     await expect(cancelledCardOnA).toHaveCount(0, { timeout: 10000 })
-    await expect(page.locator('.queue-created-message')).toHaveCount(0, { timeout: 10000 })
+    await expect(page.getByRole('status')).toHaveText('', { timeout: 10000 })
     await screenshot(page, 'staff-walkup-cross-device-cancelled.png')
   } finally {
     try {
@@ -326,7 +326,7 @@ test('staff sees an inline error when order creation fails', async ({ page }) =>
   await form.getByRole('button', { name: 'Submit order' }).click()
 
   await expect(form.getByRole('alert')).toHaveText('Drink is not available')
-  await expect(page.locator('.queue-created-message')).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('')
   await expect(form).toBeVisible()
   await expect(form.getByLabel('Guest name (optional)')).toHaveValue('Retry Guest')
   await expect(form.getByLabel('Quantity for Negroni')).toHaveValue('1')
