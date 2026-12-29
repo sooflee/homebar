@@ -5094,6 +5094,16 @@
       "from": "decision:0026-phase-3-restaurant-table-ordering-exit-review",
       "to": "decision:0024-phase-2-exit-review",
       "rel": "affects"
+    },
+    {
+      "from": "decision:0026-phase-3-restaurant-table-ordering-exit-review",
+      "to": "cap:table-qr-ordering",
+      "rel": "documents"
+    },
+    {
+      "from": "decision:0026-phase-3-restaurant-table-ordering-exit-review",
+      "to": "issue:347",
+      "rel": "affects"
     }
   ]
 }
