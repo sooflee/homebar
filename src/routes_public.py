@@ -883,9 +883,11 @@ async def fetch_guest_order(
     if table_id is not None:
         sql += " AND o.table_id = ?"
         params.append(table_id)
-    if table_session_epoch is not None:
-        sql += " AND o.table_session_epoch = ?"
-        params.append(table_session_epoch)
+        if table_session_epoch is not None:
+            sql += " AND o.table_session_epoch = ?"
+            params.append(table_session_epoch)
+    else:
+        sql += " AND o.table_id IS NULL"
     return await db.fetch_one(sql, tuple(params))
 
 
@@ -906,9 +908,11 @@ async def fetch_guest_orders(
     if table_id is not None:
         sql += " AND o.table_id = ?"
         params.append(table_id)
-    if table_session_epoch is not None:
-        sql += " AND o.table_session_epoch = ?"
-        params.append(table_session_epoch)
+        if table_session_epoch is not None:
+            sql += " AND o.table_session_epoch = ?"
+            params.append(table_session_epoch)
+    else:
+        sql += " AND o.table_id IS NULL"
     sql += " ORDER BY o.created_at DESC, o.rowid DESC LIMIT ?"
     params.append(RECENT_ORDERS_LIMIT)
     return await db.fetch_all(sql, tuple(params))

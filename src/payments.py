@@ -55,6 +55,8 @@ TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 MAX_WEBHOOK_BODY_BYTES = 64 * 1024
 STRIPE_SIGNATURE_TOLERANCE_SECONDS = 300
 
+TableBinding = tuple[str, int, str]
+
 _HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 _MAX_TIMESTAMP_DIGITS = 20
 
@@ -1115,6 +1117,27 @@ async def backfill_order_snapshots(
     return await db.execute(sql, tuple(params))
 
 
+def table_binding_guard(
+    alias: str,
+    table_binding: TableBinding | None,
+    *,
+    allow_table_orders: bool = False,
+) -> tuple[str, tuple[Any, ...]]:
+    """SQL fragment restricting an order alias to walk-up, any, or a table-bound order."""
+    if table_binding is None:
+        if allow_table_orders:
+            return "", ()
+        return f" AND {alias}.table_id IS NULL", ()
+    table_id, table_session_epoch, qr_token = table_binding
+    return (
+        f" AND {alias}.table_id = ? AND {alias}.table_session_epoch = ? "
+        f"AND EXISTS (SELECT 1 FROM tables t WHERE t.id = {alias}.table_id "
+        f"AND t.bar_id = {alias}.bar_id AND t.is_active = 1 AND t.qr_token = ? "
+        f"AND t.session_epoch = {alias}.table_session_epoch)",
+        (table_id, table_session_epoch, qr_token),
+    )
+
+
 def ensure_order_payment_ledger_statements(
     *,
     bar_id: str,
@@ -1122,7 +1145,8 @@ def ensure_order_payment_ledger_statements(
     provider: str,
     now: str,
     require_no_active_session: bool = False,
-    table_binding: tuple[str, int, str] | None = None,
+    table_binding: TableBinding | None = None,
+    allow_table_orders: bool = False,
 ) -> list[tuple[str, tuple[Any, ...]]]:
     """Statements ensuring the order's single ledger row + initial event atomically.
 
@@ -1139,18 +1163,9 @@ def ensure_order_payment_ledger_statements(
         if require_no_active_session
         else ""
     )
-    if table_binding is None:
-        table_guard = " AND o.table_id IS NULL"
-        table_params: tuple[Any, ...] = ()
-    else:
-        bound_table_id, bound_epoch, bound_token = table_binding
-        table_guard = (
-            " AND o.table_id = ? AND o.table_session_epoch = ? "
-            "AND EXISTS (SELECT 1 FROM tables t WHERE t.id = o.table_id "
-            "AND t.bar_id = o.bar_id AND t.is_active = 1 AND t.qr_token = ? "
-            "AND t.session_epoch = o.table_session_epoch)"
-        )
-        table_params = (bound_table_id, bound_epoch, bound_token)
+    table_guard, table_params = table_binding_guard(
+        "o", table_binding, allow_table_orders=allow_table_orders
+    )
     payment_sql = (
         "INSERT INTO payments (id, bar_id, order_id, amount_cents, currency, status, "
         "provider, provider_payment_id, provider_checkout_session_id, idempotency_key, "

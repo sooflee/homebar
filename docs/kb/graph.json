@@ -1946,6 +1946,8 @@
       "paths": [
         "src/routes_admin.py",
         "src/routes_public.py",
+        "src/routes_staff.py",
+        "src/checkout.py",
         "src/payments.py",
         "src/error_logging.py",
         "tests/test_table_security.py",

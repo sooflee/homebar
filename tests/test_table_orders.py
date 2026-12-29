@@ -263,8 +263,8 @@ def test_table_order_derives_bar_and_table_server_side_and_ignores_tampering(
     slug_status = client.get(
         f"/api/bars/my-bar/orders/{body['id']}", params={"guest_token": "guest-1"}
     )
-    assert slug_status.status_code == 200
-    assert slug_status.json()["table_label"] == "4"
+    assert slug_status.status_code == 404
+    assert slug_status.json() == {"detail": "Order not found"}
 
 
 def test_table_order_rejects_other_bar_drink_and_unavailable_drink(

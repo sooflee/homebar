@@ -920,6 +920,69 @@ def test_legacy_slug_checkout_cannot_checkout_table_order(
 @pytest.mark.parametrize(
     "mutation",
     [
+        None,
+        "UPDATE tables SET is_active = 0 WHERE id = 'table-a'",
+        "UPDATE tables SET qr_token = 'rotated-token' WHERE id = 'table-a'",
+        "UPDATE tables SET session_epoch = session_epoch + 1 WHERE id = 'table-a'",
+    ],
+)
+def test_legacy_slug_reads_cannot_access_table_orders(
+    client: TestClient, db: LocalDatabase, mutation: str | None
+) -> None:
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=0, currency="USD")
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
+    _insert_table(db, "table-a", "bar-1", "4", "qr-table-a")
+    created = client.post(
+        "/api/bars/_tables/qr-table-a/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+    if mutation is not None:
+        asyncio.run(db.execute(mutation))
+
+    legacy_order = client.get(
+        f"/api/bars/my-bar/orders/{order_id}", params={"guest_token": "guest-1"}
+    )
+    assert legacy_order.status_code == 404
+    assert legacy_order.json() == {"detail": "Order not found"}
+    legacy_list = client.get(
+        "/api/bars/my-bar/orders", params={"guest_token": "guest-1"}
+    )
+    assert legacy_list.status_code == 200
+    assert legacy_list.json() == {"orders": []}
+
+
+def test_staff_checkout_session_allows_table_orders(
+    client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_stub_provider(monkeypatch)
+    _insert_bar(db, "bar-1", "my-bar", payments_enabled=1, currency="USD")
+    _insert_drink(db, "drink-1", "bar-1", "Negroni", price_cents=1200)
+    _insert_table(db, "table-a", "bar-1", "4", "qr-table-a")
+    _insert_shift_code(db, "bar-1", "ABCD-EFGH-JKLM")
+    created = client.post(
+        "/api/bars/_tables/qr-table-a/orders",
+        json={"guest_token": "guest-1", "items": [{"drink_id": "drink-1", "quantity": 1}]},
+    )
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+    staff = _staff_client(db, "ABCD-EFGH-JKLM")
+
+    response = staff.post(f"/api/staff/orders/{order_id}/checkout-session")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["amount_cents"] == 1200
+    assert body["currency"] == "USD"
+    assert body["provider"] == "stub"
+    assert _count(db, "payment_sessions") == 1
+    assert _count(db, "payments") == 1
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
         "UPDATE tables SET is_active = 0 WHERE id = 'table-a'",
         "UPDATE tables SET qr_token = 'rotated-token' WHERE id = 'table-a'",
     ],
