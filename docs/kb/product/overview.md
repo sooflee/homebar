@@ -5,9 +5,9 @@
 Opentap is a restaurant table-ordering app for food and drinks. An operator (admin) runs a
 venue; guests scan a table QR code (or open a bar's `/b/{slug}` guest link) on their phone,
 browse the menu, build a cart, and submit an order without an account. Bartenders/servers
-work the live order queue from a shift-code session and keep the menu up to date. Existing
-bar-ordering flows remain supported while restaurant table ordering (G9, #347–#356) rolls
-out; bars/restaurants are isolated by slug and staff sessions.
+work the live order queue from a shift-code session and keep the menu up to date.
+Restaurant table ordering (G9, #347–#356) is shipped; existing bar-ordering flows remain
+supported, and bars/restaurants are isolated by slug and staff sessions.
 
 ## Roles at a glance
 

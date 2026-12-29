@@ -6,8 +6,8 @@ Opentap is a restaurant table-ordering app for food and drinks: guests scan a ta
 (or open a bar's guest link `/b/{slug}`) on their phone, browse the menu, build a cart, and
 submit an order; staff work the live queue and keep the menu current; and the admin runs the
 venue. The same deployment hosts multiple bars/restaurants, each isolated by its own URL
-slug and staff. Existing home-bar ordering remains supported while Phase 3 restaurant table
-ordering (G9, #347–#356) rolls out.
+slug and staff. Existing home-bar ordering remains supported alongside shipped Phase 3
+restaurant table ordering (G9, #347–#356; exit review decision 0026).
 
 Everything is free today. Guests will be able to pay for drinks later (e.g. Stripe or
 tap-to-pay), so prices, order totals, and payment status are part of the data model now even
@@ -40,11 +40,12 @@ Multi-bar: each admin signs up and creates a bar with a unique slug. Bars are fu
    (`pending → accepted → preparing → ready → served`, or `cancelled`) by polling
    `/api/bars/{slug}/orders/{id}` with the same `guest_token`.
 
-### Restaurant tables (Phase 3, G9 — in progress)
+### Restaurant tables (Phase 3, G9 — shipped)
 Restaurant operators can create tables, generate/print per-table QR codes, and let guests
 scan `/t/{qr_token}` to open that venue's menu and place table-scoped orders. Staff and admin
 tools add table labels/filters, table-session close/clear, and QR token lifecycle management
-(issues #347–#356; G9). Table-scoped orders follow the same payment/acceptance/comp/void rules.
+(issues #347–#356; G9; exit review decision 0026). Table-scoped orders follow the same
+payment/acceptance/comp/void rules.
 
 ### Staff queue
 - Staff enter a shift code at `/staff`; the code identifies the bar and the role
@@ -130,8 +131,9 @@ All Phase 3 payment slices are shipped.
   reconcile/expire Cron handler runs every 15 minutes (`*/15 * * * *`).
 - MVP UI shows prices and totals plus payment status/mode snapshots; if `payments_enabled`
   is off, no pay button or provider call happens. The guest payment-status display shipped in
-  #284 and the guest checkout API shipped in #283; the guest UI still does not surface a pay
-  button/checkout flow, and the admin settings/reentry/review UI shipped in #339.
+  #284, the guest checkout API shipped in #283, and the guest `Pay now` button/checkout flow
+  shipped in #405 (hidden while `payments_enabled = 0`); the admin settings/reentry/review UI
+  shipped in #339.
 
 ## Data model
 
