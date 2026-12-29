@@ -1077,6 +1077,37 @@ async def normalize_legacy_zero_total_order(
     return True
 
 
+async def backfill_order_snapshots(
+    db: Database,
+    *,
+    bar_id: str | None = None,
+    order_id: str | None = None,
+) -> int:
+    """Fill NULL order currency/price-mode snapshots left by mixed-version deploys.
+
+    Idempotent and bar-safe: only rows with a missing snapshot are updated, a NULL
+    ``currency`` copies the order's bar currency, and a NULL ``price_exponent_mode``
+    always becomes ``legacy_100`` (never the bar's current mode). Returns rows changed.
+    """
+    sql = (
+        "UPDATE orders SET "
+        "currency = CASE WHEN currency IS NULL THEN "
+        "(SELECT b.currency FROM bars b WHERE b.id = orders.bar_id) ELSE currency END, "
+        "price_exponent_mode = CASE WHEN price_exponent_mode IS NULL THEN 'legacy_100' "
+        "ELSE price_exponent_mode END "
+        "WHERE (currency IS NULL OR price_exponent_mode IS NULL) "
+        "AND EXISTS (SELECT 1 FROM bars b WHERE b.id = orders.bar_id)"
+    )
+    params: list[Any] = []
+    if bar_id is not None:
+        sql += " AND orders.bar_id = ?"
+        params.append(bar_id)
+    if order_id is not None:
+        sql += " AND orders.id = ?"
+        params.append(order_id)
+    return await db.execute(sql, tuple(params))
+
+
 def ensure_order_payment_ledger_statements(
     *,
     bar_id: str,
@@ -2132,6 +2163,16 @@ async def run_scheduled_payments(
     now: str | None = None,
 ) -> dict[str, Any]:
     """Worker Cron Trigger entrypoint helper; fails closed when unconfigured."""
+    target_db = db
+    if target_db is None:
+        binding = getattr(env, "DB", None)
+        if binding is not None:
+            from db import D1Database
+
+            target_db = D1Database(binding)
+    updated = 0
+    if target_db is not None:
+        updated = await backfill_order_snapshots(target_db)
     provider = resolve_payment_provider(env=env)
     if provider is None or not provider.is_configured():
         return {"skipped": "provider_unavailable"}
@@ -2139,14 +2180,10 @@ async def run_scheduled_payments(
         minutes = resolve_payments_reconcile_minutes(env=env)
     except PaymentConfigError:
         return {"skipped": "invalid_reconcile_minutes"}
-    target_db = db
     if target_db is None:
-        binding = getattr(env, "DB", None)
-        if binding is None:
-            return {"skipped": "database_unavailable"}
-        from db import D1Database
-
-        target_db = D1Database(binding)
-    return await run_payment_maintenance(
+        return {"skipped": "database_unavailable"}
+    result = await run_payment_maintenance(
         target_db, provider, now=now, reconcile_minutes=minutes
     )
+    result["backfill"] = {"orders_updated": updated}
+    return result

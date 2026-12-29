@@ -1331,3 +1331,53 @@ def test_claim_new_session_only_swallows_active_session_contention(
                 stale_open_id=None,
             )
         )
+
+
+def test_checkout_session_backfills_null_order_snapshot_and_uses_order_currency(
+    db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_stub_provider(monkeypatch)
+    _insert_bar(db, "bar-1", "my-bar", currency="USD", payments_enabled=1)
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET price_exponent_mode = 'minor_units' WHERE id = 'bar-1'"
+        )
+    )
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
+            "payment_status, total_cents, note, created_at, updated_at) "
+            "VALUES ('order-null', 'bar-1', 'hidden-guest-token', 'Guest', 'pending', "
+            "'unpaid', 2400, '', ?, ?)",
+            (NOW, NOW),
+        )
+    )
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-BACKFILL")
+    staff = _staff_client(db, "BAR1-CODE-BACKFILL")
+
+    response = staff.post("/api/staff/orders/order-null/checkout-session")
+    assert response.status_code == 200
+    assert response.json()["currency"] == "USD"
+    order = _fetch_one(
+        db,
+        "SELECT currency, price_exponent_mode FROM orders WHERE id = 'order-null'",
+    )
+    assert order == {"currency": "USD", "price_exponent_mode": "legacy_100"}
+    payment = _fetch_one(
+        db, "SELECT currency FROM payments WHERE order_id = 'order-null'"
+    )
+    assert payment == {"currency": "USD"}
+
+    asyncio.run(
+        db.execute(
+            "UPDATE bars SET currency = 'EUR', price_exponent_mode = 'legacy_100' "
+            "WHERE id = 'bar-1'"
+        )
+    )
+    assert _fetch_one(
+        db, "SELECT currency FROM payments WHERE order_id = 'order-null'"
+    ) == {"currency": "USD"}
+    assert _fetch_one(
+        db,
+        "SELECT currency, price_exponent_mode FROM orders WHERE id = 'order-null'",
+    ) == {"currency": "USD", "price_exponent_mode": "legacy_100"}

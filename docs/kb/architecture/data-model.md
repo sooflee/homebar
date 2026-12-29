@@ -78,7 +78,14 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
   staff action metadata uses #286's distinct `payment_action_events` table.
 - `orders.currency` — per-order currency snapshot from `bars.currency` at order creation
   (existing rows backfilled by the #330 migration; new guest/staff orders snapshot the bar
-  at creation and seeded demo/history orders populate it). `LocalDatabase.apply_migrations`
+  at creation and seeded demo/history orders populate it). Orders inserted by the old Worker
+  during the mixed-version deploy window can still have NULL `currency`/`price_exponent_mode`
+  snapshots after the #330 migration; the idempotent follow-up backfill is implemented in
+  `payments.backfill_order_snapshots` (#378), run by the scheduled Cron maintenance
+  (`run_scheduled_payments`, even when the payment provider is disabled) and scoped on
+  checkout access (`create_or_reuse_checkout_session`). A NULL `currency` copies the order's
+  bar currency and a NULL `price_exponent_mode` becomes `legacy_100` (never the bar's
+  current mode); non-NULL snapshots are untouched. `LocalDatabase.apply_migrations`
   records each applied filename + UTC timestamp in `schema_migrations` and skips recorded
   files on reopen so the one-time `ALTER TABLE`s run once locally; D1 already tracks
   applied migrations with Wrangler.
@@ -117,9 +124,10 @@ price-reentry endpoint and currency-exponent guards are implemented in #338; the
 payment-review API is implemented in #335; staff comp/void extensions (void order
 cancellation, session-expiry arming, legacy cancelled recovery, and settlement-race
 review mirroring) are implemented in #337 (`src/payments.py`, `src/routes_staff.py`).
-The public webhook route/state writes (#334), staff/admin comp/void UI controls, admin
-payment-reentry/settings UI (#339), and mixed-version NULL-backfill maintenance remain
-later slices.
+The mixed-version NULL order-snapshot follow-up backfill is implemented in #378 via
+`payments.backfill_order_snapshots` (scheduled Cron maintenance + guarded checkout access).
+The public webhook route/state writes (#334), staff/admin comp/void UI controls, and admin
+payment-reentry/settings UI (#339) remain later slices.
 
 ## Conventions
 
