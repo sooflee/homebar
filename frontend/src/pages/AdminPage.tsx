@@ -137,6 +137,7 @@ export default function AdminPage() {
         <Link to="/staff/menu">Menu management</Link>
         <Link to="/staff/queue">Order queue</Link>
         <Link to="/admin/orders">Order history</Link>
+        <Link to="/admin/tables">Tables</Link>
         <Link to="/admin/tables/qr">Table QR codes</Link>
         <Link to="/admin/shift-codes">Shift codes</Link>
       </nav>

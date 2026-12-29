@@ -71,6 +71,19 @@ server-side PNG downloads. Unknown or cross-bar tables return 404; inactive tabl
 (`Table is inactive`) and their `/t/{qr_token}` URL resolves to the public 410
 `Table is unavailable` state. Unknown or rotated-away tokens return 404.
 
+Admins manage tables and their QR codes at `/admin/tables` (linked from the admin dashboard;
+`/admin/tables/qr` remains a QR-focused entry to the same view). The page lists each table
+with Active/Inactive and QR ready/QR disabled badges, creates and edits table labels
+(1–80 characters, unique per bar, with inline validation and server error messages), and
+deactivates or reactivates tables after confirmation. Creating a table generates its QR
+token immediately; the selected active table shows its QR card preview, SVG/PNG download
+links, and a print-friendly card. Rotating a QR code requires confirmation warning that old
+printed codes stop working immediately and calls the admin-only, bar-scoped
+`POST /api/admin/tables/{table_id}/qr/rotate` endpoint; the old `/t/{qr_token}` URL returns
+404 right away, while inactive tables return 410 until reactivated. Loading, empty,
+validation, and server error states are covered, and the UI never exposes admin sessions or
+guest tokens.
+
 Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
 status and an optional `From`/`To` date range. The UI's `From`/`To` text inputs accept typed
 local calendar days in `YYYY-MM-DD` format (the placeholder; blank means no bound) in the

@@ -1912,17 +1912,21 @@
     {
       "id": "cap:table-qr-code",
       "type": "capability",
-      "label": "Per-table QR URL contract, in-process SVG/PNG generation, and admin preview/download/print UI",
+      "label": "Per-table QR URL contract, in-process SVG/PNG generation, and admin tables/QR management UI (CRUD, preview/download/print, confirmation-gated rotation)",
       "status": "done",
       "paths": [
         "src/table_qr.py",
         "src/routes_admin.py",
         "tests/test_table_qr.py",
+        "tests/test_tables.py",
         "frontend/src/pages/AdminTableQrPage.tsx",
         "frontend/src/pages/AdminTableQrPage.css",
+        "frontend/src/pages/AdminTablesPage.tsx",
         "frontend/src/pages/AdminPage.tsx",
         "frontend/src/test/AdminTableQrPage.test.tsx",
+        "frontend/src/test/AdminTablesPage.test.tsx",
         "frontend/e2e/admin-table-qr.spec.ts",
+        "frontend/e2e/admin-tables.spec.ts",
         "docs/kb/product/overview.md"
       ]
     },
@@ -4833,6 +4837,11 @@
     {
       "from": "cap:table-qr-code",
       "to": "issue:349",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "cap:table-qr-code",
+      "to": "issue:353",
       "rel": "tracked_by"
     },
     {
