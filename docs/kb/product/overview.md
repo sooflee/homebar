@@ -164,9 +164,11 @@ guest checkout-session endpoint (`/api/bars/{slug}/orders/{id}/checkout-session`
 `/api/bars/_tables/{qr_token}/orders/{id}/checkout-session`), redirects to a valid http(s)
 `checkout_url`, shows accessible inline status for `202` (session being created), refreshes
 orders so polling tracks the payment state and keeps that status visible while
-`payment_state` is `null`/`creating`, clears it once payment state changes, and shows inline
-alerts for `409`/`422`/`429`/`503` or invalid/non-http(s) checkout URLs without navigating
-away; `404` refreshes orders. The frontend contains no provider code or secrets; the guest
+`payment_state` is `null`/`creating`, clears it once payment state changes, retries the
+idempotent checkout POST after the `202` `Retry-After` delay (bounded) or resumes an open
+unexpired `checkout_url` from refreshed order data, and shows inline alerts for
+`409`/`422`/`429`/`503` or invalid/non-http(s) checkout URLs without navigating away; `404`
+refreshes orders. The frontend contains no provider code or secrets; the guest
 pay button/checkout redirect shipped in #405, admin payments UI (#339) shipped, while
 staff/admin comp/void UI controls remain follow-ups.
 

@@ -80,6 +80,9 @@ const POLL_INTERVAL_MS = 3000
 const ACTIVE_STATUSES = new Set(['pending', 'accepted', 'preparing', 'ready'])
 const UNPAYABLE_STATUSES = new Set(['served', 'cancelled'])
 const STAFF_ROLES = new Set(['staff', 'server', 'bartender', 'admin'])
+const MAX_AUTO_RETRIES = 2
+const DEFAULT_RETRY_DELAY_SECONDS = 5
+const MAX_RETRY_DELAY_SECONDS = 60
 
 function actorLabel(role: string, status: string): string {
   if (role === 'guest') {
@@ -142,6 +145,15 @@ function defaultRedirect(url: string) {
   window.location.assign(url)
 }
 
+function retryDelayMs(response: Response): number {
+  const header = response.headers?.get('Retry-After') ?? null
+  const parsed = header === null ? Number.NaN : Number.parseInt(header, 10)
+  const seconds = Number.isFinite(parsed)
+    ? Math.min(MAX_RETRY_DELAY_SECONDS, Math.max(0, parsed))
+    : DEFAULT_RETRY_DELAY_SECONDS
+  return seconds * 1000
+}
+
 function OrderCard({
   order,
   currency,
@@ -165,31 +177,82 @@ function OrderCard({
     ? `/t/${encodeURIComponent(tableToken)}`
     : `/b/${encodeURIComponent(slug)}`
   const [paying, setPaying] = useState(false)
-  const orderPayKey = `${order.status}|${order.payment_status}|${order.payment_state ?? ''}`
-  const orderStatusKey = `${order.status}|${order.payment_status}`
+  const [checkoutPending, setCheckoutPending] = useState(false)
   const [payMessage, setPayMessage] = useState<{
     kind: 'status' | 'error'
     message: string
-    orderKey: string
   } | null>(null)
-  const visiblePayMessage =
-    payMessage &&
-    (payMessage.kind === 'status'
-      ? payMessage.orderKey === orderStatusKey &&
-        (!order.payment_state || order.payment_state === 'creating')
-      : payMessage.orderKey === orderPayKey)
-      ? payMessage
-      : null
+  const inFlightRef = useRef(false)
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const canPay =
     paymentsEnabled &&
     order.payment_status === 'unpaid' &&
     !UNPAYABLE_STATUSES.has(order.status) &&
     order.payment_state !== 'processing'
+  const orderPayable =
+    order.payment_status === 'unpaid' && !UNPAYABLE_STATUSES.has(order.status)
+  const visiblePayMessage =
+    payMessage &&
+    orderPayable &&
+    (payMessage.kind === 'error' ||
+      !order.payment_state ||
+      order.payment_state === 'creating')
+      ? payMessage
+      : null
 
-  async function startPayment() {
-    if (paying) return
+  useEffect(() => {
+    return () => {
+      if (retryTimer.current !== undefined) {
+        clearTimeout(retryTimer.current)
+        retryTimer.current = undefined
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!canPay) {
+      if (retryTimer.current !== undefined) {
+        clearTimeout(retryTimer.current)
+        retryTimer.current = undefined
+      }
+      return
+    }
+    if (!checkoutPending || order.payment_state !== 'open') return
+    const target = order.checkout_url
+    if (!isHttpUrl(target)) return
+    if (order.expires_at) {
+      const expiresAt = Date.parse(order.expires_at)
+      if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) return
+    }
+    if (retryTimer.current !== undefined) {
+      clearTimeout(retryTimer.current)
+      retryTimer.current = undefined
+    }
+    redirect(target)
+  }, [
+    canPay,
+    checkoutPending,
+    order.checkout_url,
+    order.expires_at,
+    order.payment_state,
+    redirect,
+  ])
+
+  async function startPayment(
+    options: { auto?: boolean; retriesLeft?: number } = {},
+  ) {
+    if (inFlightRef.current) return
+    if (retryTimer.current !== undefined) {
+      clearTimeout(retryTimer.current)
+      retryTimer.current = undefined
+    }
+    inFlightRef.current = true
     setPaying(true)
-    setPayMessage(null)
+    if (!options.auto) {
+      setPayMessage(null)
+      setCheckoutPending(false)
+    }
+    const retriesLeft = options.retriesLeft ?? MAX_AUTO_RETRIES
     const checkoutUrl = tableToken
       ? `/api/bars/_tables/${encodeURIComponent(tableToken)}/orders/${encodeURIComponent(order.id)}/checkout-session`
       : `/api/bars/${encodeURIComponent(slug)}/orders/${encodeURIComponent(order.id)}/checkout-session`
@@ -211,11 +274,18 @@ function OrderCard({
           message:
             responseDetail(body) ||
             'Checkout session is being created — try again shortly.',
-          orderKey: orderStatusKey,
         })
+        setCheckoutPending(true)
         onRefresh()
+        if (retriesLeft > 0) {
+          retryTimer.current = setTimeout(() => {
+            retryTimer.current = undefined
+            void startPayment({ auto: true, retriesLeft: retriesLeft - 1 })
+          }, retryDelayMs(res))
+        }
         return
       }
+      setCheckoutPending(false)
       if (res.status === 404) {
         onRefresh()
         return
@@ -224,7 +294,6 @@ function OrderCard({
         setPayMessage({
           kind: 'error',
           message: responseDetail(body) || 'Could not start payment. Please try again.',
-          orderKey: orderPayKey,
         })
         return
       }
@@ -236,18 +305,18 @@ function OrderCard({
         setPayMessage({
           kind: 'error',
           message: 'Invalid checkout link',
-          orderKey: orderPayKey,
         })
         return
       }
       redirect(target)
     } catch {
+      setCheckoutPending(false)
       setPayMessage({
         kind: 'error',
         message: 'Could not start payment. Please try again.',
-        orderKey: orderPayKey,
       })
     } finally {
+      inFlightRef.current = false
       setPaying(false)
     }
   }
