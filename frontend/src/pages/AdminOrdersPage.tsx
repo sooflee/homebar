@@ -73,29 +73,40 @@ function formatTime(timestamp: string): string {
 
 const LOCAL_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 
-function localDateToUtcBound(value: string, endOfDay: boolean): string {
+type LocalDateParts = { year: number; month: number; day: number }
+
+function parseLocalDate(value: string): LocalDateParts | null {
   const match = LOCAL_DATE_RE.exec(value)
   if (match === null) {
-    return value
+    return null
   }
   const year = Number(match[1])
   const month = Number(match[2])
   const day = Number(match[3])
-  const date = new Date(
-    year,
-    month - 1,
-    day,
-    endOfDay ? 23 : 0,
-    endOfDay ? 59 : 0,
-    endOfDay ? 59 : 0,
-  )
+  const date = new Date(year, month - 1, day)
   if (
     date.getFullYear() !== year ||
     date.getMonth() !== month - 1 ||
     date.getDate() !== day
   ) {
+    return null
+  }
+  return { year, month, day }
+}
+
+function localDateToUtcBound(value: string, endOfDay: boolean): string {
+  const parsed = parseLocalDate(value)
+  if (parsed === null) {
     return value
   }
+  const date = new Date(
+    parsed.year,
+    parsed.month - 1,
+    parsed.day,
+    endOfDay ? 23 : 0,
+    endOfDay ? 59 : 0,
+    endOfDay ? 59 : 0,
+  )
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
@@ -103,6 +114,13 @@ type Filters = {
   status: string
   from: string
   to: string
+}
+
+function hasInvalidDateFilter(filters: Filters): boolean {
+  return (
+    (filters.from !== '' && parseLocalDate(filters.from) === null) ||
+    (filters.to !== '' && parseLocalDate(filters.to) === null)
+  )
 }
 
 function ordersQuery(filters: Filters, offset: number): URLSearchParams {
@@ -163,7 +181,7 @@ export default function AdminOrdersPage() {
   const [statusFilter, setStatusFilter] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
-  const [error, setError] = useState<'load' | 'more' | 'range' | null>(null)
+  const [error, setError] = useState<'load' | 'more' | 'range' | 'format' | null>(null)
   const aliveRef = useRef(true)
   const requestRef = useRef(0)
 
@@ -175,6 +193,11 @@ export default function AdminOrdersPage() {
       setOrders([])
       setTotal(0)
       setOffset(0)
+      if (hasInvalidDateFilter(filters)) {
+        setError('format')
+        setLoading(false)
+        return
+      }
       const result = await fetchFirstPage(filters, includeBar)
       if (!aliveRef.current || requestId !== requestRef.current) return
       if (result.kind === 'unauthorized') {
@@ -262,6 +285,7 @@ export default function AdminOrdersPage() {
 
   async function handleLoadMore() {
     if (loading) return
+    if (hasInvalidDateFilter({ status: statusFilter, from: fromDate, to: toDate })) return
     const requestId = ++requestRef.current
     setLoading(true)
     setError(null)
@@ -297,7 +321,11 @@ export default function AdminOrdersPage() {
   const currency = bar?.currency ?? 'USD'
   const showCount =
     orders.length > 0 ||
-    (!loading && error !== 'load' && error !== 'range' && bar !== null)
+    (!loading &&
+      error !== 'load' &&
+      error !== 'range' &&
+      error !== 'format' &&
+      bar !== null)
   const hasDateFilter = fromDate !== '' || toDate !== ''
   const emptyMessage =
     statusFilter !== ''
@@ -335,7 +363,9 @@ export default function AdminOrdersPage() {
             <label htmlFor="order-from">From</label>
             <input
               id="order-from"
-              type="date"
+              type="text"
+              placeholder="YYYY-MM-DD"
+              autoComplete="off"
               value={fromDate}
               onChange={(event) => handleFromChange(event.target.value)}
             />
@@ -344,7 +374,9 @@ export default function AdminOrdersPage() {
             <label htmlFor="order-to">To</label>
             <input
               id="order-to"
-              type="date"
+              type="text"
+              placeholder="YYYY-MM-DD"
+              autoComplete="off"
               value={toDate}
               onChange={(event) => handleToChange(event.target.value)}
             />
@@ -373,6 +405,12 @@ export default function AdminOrdersPage() {
         </p>
       )}
 
+      {error === 'format' && (
+        <p className="error" role="alert">
+          Dates must use YYYY-MM-DD format.
+        </p>
+      )}
+
       {error === 'more' && (
         <p className="error" role="alert">
           Could not load more orders
@@ -390,6 +428,7 @@ export default function AdminOrdersPage() {
       {!loading &&
         error !== 'load' &&
         error !== 'range' &&
+        error !== 'format' &&
         bar !== null &&
         orders.length === 0 &&
         total === 0 && <p className="empty">{emptyMessage}</p>}
