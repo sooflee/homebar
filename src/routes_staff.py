@@ -276,29 +276,165 @@ async def list_staff_orders(
     request: Request,
     db: DbSession,
     status: QueueStatus | None = None,
+    table_id: str | None = Query(default=None, max_length=100),
     limit: int | None = Query(default=None, ge=1, le=200),
 ) -> JSONResponse:
     session = await require_staff_session(request, db)
+    filters = ["bar_id = ?"]
+    params: list[Any] = [session["bar_id"]]
+    if table_id is not None:
+        if table_id in ("walkup", "unassigned"):
+            filters.append("table_id IS NULL")
+        else:
+            filters.append("table_id = ?")
+            params.append(table_id)
     if status is None:
         placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
+        filters.append(f"status IN ({placeholders})")
+        params.extend(ACTIVE_STATUSES)
         sql = (
-            f"SELECT {ORDER_COLUMNS} FROM orders WHERE bar_id = ? "
-            f"AND status IN ({placeholders}) ORDER BY created_at ASC, rowid ASC"
+            f"SELECT {ORDER_COLUMNS} FROM orders WHERE {' AND '.join(filters)} "
+            "ORDER BY created_at ASC, rowid ASC"
         )
-        params: list[Any] = [session["bar_id"], *ACTIVE_STATUSES]
         if limit is not None:
             sql += " LIMIT ?"
             params.append(limit)
     else:
-        sql = f"SELECT {ORDER_COLUMNS} FROM orders WHERE bar_id = ?"
-        params = [session["bar_id"]]
         if status != "all":
-            sql += " AND status = ?"
+            filters.append("status = ?")
             params.append(status)
-        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
+        sql = (
+            f"SELECT {ORDER_COLUMNS} FROM orders WHERE {' AND '.join(filters)} "
+            "ORDER BY created_at DESC, rowid DESC LIMIT ?"
+        )
         params.append(limit if limit is not None else 50)
     orders = await db.fetch_all(sql, tuple(params))
     return JSONResponse({"orders": await _orders_json(db, orders, session["bar_id"])})
+
+
+@router.get("/orders/{order_id}")
+async def get_staff_order(order_id: str, request: Request, db: DbSession) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    order = await db.fetch_one(
+        f"SELECT {ORDER_COLUMNS} FROM orders WHERE id = ? AND bar_id = ?",
+        (order_id, session["bar_id"]),
+    )
+    if order is None:
+        return JSONResponse({"detail": "Order not found"}, status_code=404)
+    return JSONResponse((await _orders_json(db, [order], session["bar_id"]))[0])
+
+
+def _staff_table_json(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "label": row["label"],
+        "is_active": bool(row["is_active"]),
+        "session_epoch": int(row["session_epoch"]),
+        "session_closed_at": row.get("session_closed_at"),
+        "active_order_count": int(row.get("active_order_count") or 0),
+    }
+
+
+@router.get("/tables")
+async def list_staff_tables(request: Request, db: DbSession) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
+    rows = await db.fetch_all(
+        "SELECT t.id, t.label, t.is_active, t.session_epoch, t.session_closed_at, "
+        "(SELECT COUNT(*) FROM orders o WHERE o.bar_id = t.bar_id AND o.table_id = t.id "
+        f"AND o.status IN ({placeholders})) AS active_order_count "
+        "FROM tables t WHERE t.bar_id = ? ORDER BY t.label COLLATE NOCASE ASC, t.id ASC",
+        (*ACTIVE_STATUSES, session["bar_id"]),
+    )
+    return JSONResponse({"tables": [_staff_table_json(row) for row in rows]})
+
+
+@router.post("/tables/{table_id}/close")
+async def close_staff_table_session(
+    table_id: str, request: Request, db: DbSession
+) -> JSONResponse:
+    session = await require_staff_session(request, db)
+    bar_id = session["bar_id"]
+    table = await db.fetch_one(
+        "SELECT id, label, is_active, session_epoch, session_closed_at FROM tables "
+        "WHERE id = ? AND bar_id = ?",
+        (table_id, bar_id),
+    )
+    if table is None:
+        return JSONResponse({"detail": "Table not found"}, status_code=404)
+    placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
+    active = await db.fetch_one(
+        "SELECT COUNT(*) AS count FROM orders WHERE bar_id = ? AND table_id = ? "
+        f"AND status IN ({placeholders})",
+        (bar_id, table_id, *ACTIVE_STATUSES),
+    )
+    if active is not None and active["count"] > 0:
+        return JSONResponse({"detail": "Table has active orders"}, status_code=409)
+
+    now = utc_now()
+    current_epoch = int(table["session_epoch"])
+    next_epoch = current_epoch + 1
+    event_id = uuid4().hex
+    await db.batch(
+        [
+            (
+                "UPDATE tables SET session_epoch = session_epoch + 1, "
+                "session_closed_at = ?, updated_at = ? "
+                "WHERE id = ? AND bar_id = ? AND session_epoch = ? "
+                "AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.bar_id = tables.bar_id "
+                f"AND o.table_id = tables.id AND o.status IN ({placeholders}))",
+                (now, now, table_id, bar_id, current_epoch, *ACTIVE_STATUSES),
+            ),
+            (
+                "INSERT INTO table_session_events (id, bar_id, table_id, action, "
+                "session_epoch, actor_role, actor_id, created_at) "
+                "SELECT ?, ?, ?, 'closed', ?, ?, ?, ? FROM tables "
+                "WHERE id = ? AND bar_id = ? AND session_epoch = ? "
+                "AND NOT EXISTS (SELECT 1 FROM table_session_events e "
+                "WHERE e.bar_id = tables.bar_id AND e.table_id = tables.id "
+                "AND e.session_epoch = ?)",
+                (
+                    event_id,
+                    bar_id,
+                    table_id,
+                    next_epoch,
+                    session["role"],
+                    session.get("shift_code_id"),
+                    now,
+                    table_id,
+                    bar_id,
+                    next_epoch,
+                    next_epoch,
+                ),
+            ),
+        ]
+    )
+    updated = await db.fetch_one(
+        "SELECT t.id, t.label, t.is_active, t.session_epoch, t.session_closed_at, "
+        "(SELECT COUNT(*) FROM orders o WHERE o.bar_id = t.bar_id AND o.table_id = t.id "
+        f"AND o.status IN ({placeholders})) AS active_order_count "
+        "FROM tables t WHERE t.id = ? AND t.bar_id = ?",
+        (*ACTIVE_STATUSES, table_id, bar_id),
+    )
+    if updated is None:
+        return JSONResponse({"detail": "Table not found"}, status_code=404)
+    event = await db.fetch_one(
+        "SELECT id FROM table_session_events WHERE id = ? AND bar_id = ?",
+        (event_id, bar_id),
+    )
+    if event is None:
+        active_after = await db.fetch_one(
+            "SELECT COUNT(*) AS count FROM orders WHERE bar_id = ? AND table_id = ? "
+            f"AND status IN ({placeholders})",
+            (bar_id, table_id, *ACTIVE_STATUSES),
+        )
+        detail = (
+            "Table has active orders"
+            if active_after is not None and active_after["count"] > 0
+            else "Table session changed — refresh and retry"
+        )
+        return JSONResponse({"detail": detail}, status_code=409)
+    return JSONResponse({"table": _staff_table_json(updated)})
 
 
 def _order_payment_guard_detail(

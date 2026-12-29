@@ -2091,3 +2091,334 @@ describe('StaffQueuePage payment fields and checkout link', () => {
     )
   })
 })
+
+describe('StaffQueuePage table view and session close', () => {
+  const tablePayload: Array<{
+    id: string
+    label: string
+    is_active: boolean
+    session_epoch: number
+    session_closed_at: string | null
+    active_order_count: number
+  }> = [
+    {
+      id: 'table-1',
+      label: '4',
+      is_active: true,
+      session_epoch: 0,
+      session_closed_at: null,
+      active_order_count: 1,
+    },
+    {
+      id: 'table-2',
+      label: 'Patio 5',
+      is_active: true,
+      session_epoch: 0,
+      session_closed_at: null,
+      active_order_count: 0,
+    },
+  ]
+
+  it('shows table labels prominently and filters by table and walk-up orders', async () => {
+    const tableOrder = createOrder({
+      id: 'order-table',
+      guest_name: 'Table Guest',
+      table_id: 'table-1',
+      table_label: '4',
+    })
+    const walkupOrder = createOrder({
+      id: 'order-walkup',
+      guest_name: 'Bar Guest',
+      table_id: null,
+      table_label: null,
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [tableOrder, walkupOrder] })
+      }
+      if (url === '/api/staff/tables' && method === 'GET') {
+        return jsonResponse({ tables: tablePayload })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const tableCard = (await screen.findByText('Table Guest')).closest('li')
+    expect(
+      tableCard?.querySelector('.queue-card-header .queue-table')?.textContent,
+    ).toBe('Table 4')
+    const walkupCard = screen.getByText('Bar Guest').closest('li')
+    expect(walkupCard?.querySelector('.queue-table')).toBeNull()
+
+    const filter = await screen.findByLabelText('Filter by table')
+    fireEvent.change(filter, { target: { value: 'table-1' } })
+    expect(screen.getByText('Table Guest')).toBeTruthy()
+    expect(screen.queryByText('Bar Guest')).toBeNull()
+
+    fireEvent.change(filter, { target: { value: 'unassigned' } })
+    expect(screen.getByText('Bar Guest')).toBeTruthy()
+    expect(screen.queryByText('Table Guest')).toBeNull()
+
+    fireEvent.change(filter, { target: { value: 'table-2' } })
+    expect(screen.getByText('No active orders for this filter')).toBeTruthy()
+
+    fireEvent.change(filter, { target: { value: 'all' } })
+    expect(screen.getByText('Table Guest')).toBeTruthy()
+    expect(screen.getByText('Bar Guest')).toBeTruthy()
+  })
+
+  it('closes a table session after confirmation and shows the reset visit', async () => {
+    let tables = tablePayload
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [] })
+      }
+      if (url === '/api/staff/tables' && method === 'GET') {
+        return jsonResponse({ tables })
+      }
+      if (url === '/api/staff/tables/table-1/close' && method === 'POST') {
+        tables = [
+          {
+            ...tablePayload[0],
+            session_epoch: 1,
+            session_closed_at: '2026-12-29T00:00:00Z',
+            active_order_count: 0,
+          },
+          tablePayload[1],
+        ]
+        return jsonResponse({ table: tables[0] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Close table 4 session' }))
+
+    expect(confirm).toHaveBeenCalledWith(
+      'Close table 4 session? Guests will start a new visit.',
+    )
+    expect(await screen.findByRole('status')).toHaveProperty(
+      'textContent',
+      'Table 4 session closed — next visit starts fresh',
+    )
+    expect(
+      calls.some(
+        (call) =>
+          call.method === 'POST' && call.url === '/api/staff/tables/table-1/close',
+      ),
+    ).toBe(true)
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Close table 4 session' })).toBeTruthy()
+    })
+  })
+
+  it('does not close a table session when confirmation is dismissed', async () => {
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [] })
+      }
+      if (url === '/api/staff/tables' && method === 'GET') {
+        return jsonResponse({ tables: tablePayload })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Close table 4 session' }))
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('shows the active-order guard detail when closing is rejected', async () => {
+    const tableOrder = createOrder({
+      id: 'order-active',
+      guest_name: 'Active Table Guest',
+      table_id: 'table-1',
+      table_label: '4',
+    })
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [tableOrder] })
+      }
+      if (url === '/api/staff/tables' && method === 'GET') {
+        return jsonResponse({ tables: tablePayload })
+      }
+      if (url === '/api/staff/tables/table-1/close' && method === 'POST') {
+        return jsonResponse({ detail: 'Table has active orders' }, 409)
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Close table 4 session' }))
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'Table has active orders',
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByText('Active Table Guest')).toBeTruthy()
+  })
+
+  it('refreshes table sessions during polling and uses the server active count', async () => {
+    vi.useFakeTimers()
+    try {
+      let tableGets = 0
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          return jsonResponse({ orders: [] })
+        }
+        if (url === '/api/staff/tables' && method === 'GET') {
+          tableGets += 1
+          if (tableGets === 1) {
+            return jsonResponse({
+              tables: [
+                {
+                  id: 'table-1',
+                  label: '4',
+                  is_active: true,
+                  session_epoch: 0,
+                  session_closed_at: null,
+                  active_order_count: 2,
+                },
+              ],
+            })
+          }
+          return jsonResponse({
+            tables: [
+              {
+                id: 'table-1',
+                label: '4',
+                is_active: false,
+                session_epoch: 1,
+                session_closed_at: '2026-12-29T00:05:00Z',
+                active_order_count: 0,
+              },
+            ],
+          })
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByText(/2 active orders/)).toBeTruthy()
+      expect(screen.queryByText(/Inactive/)).toBeNull()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.getByText(/Inactive/)).toBeTruthy()
+      expect(document.querySelector('.table-session-meta')?.textContent).toContain(
+        'No active orders',
+      )
+      expect(screen.getByText(/Last closed/)).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('refreshes table sessions and clears the error on a session-changed 409', async () => {
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    let tables = tablePayload
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [] })
+      }
+      if (url === '/api/staff/tables' && method === 'GET') {
+        return jsonResponse({ tables })
+      }
+      if (url === '/api/staff/tables/table-1/close' && method === 'POST') {
+        tables = [
+          {
+            ...tablePayload[0],
+            session_epoch: 1,
+            session_closed_at: '2026-12-29T00:05:00Z',
+            active_order_count: 0,
+          },
+          tablePayload[1],
+        ]
+        return jsonResponse(
+          { detail: 'Table session changed — refresh and retry' },
+          409,
+        )
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    fireEvent.click(await screen.findByRole('button', { name: 'Close table 4 session' }))
+    expect(await screen.findByText(/Last closed/)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    const tableGets = calls.filter(
+      (call) => call.method === 'GET' && call.url === '/api/staff/tables',
+    ).length
+    expect(tableGets).toBeGreaterThanOrEqual(2)
+  })
+
+  it('clears the active-order guard error once polling shows the table empty', async () => {
+    vi.useFakeTimers()
+    try {
+      const confirm = vi.fn(() => true)
+      vi.stubGlobal('confirm', confirm)
+      let tableGets = 0
+      installFetch((url, method) => {
+        if (url === '/api/staff/me') return jsonResponse(mePayload)
+        if (url === '/api/staff/orders' && method === 'GET') {
+          return jsonResponse({ orders: [] })
+        }
+        if (url === '/api/staff/tables' && method === 'GET') {
+          tableGets += 1
+          return jsonResponse({
+            tables: [
+              {
+                ...tablePayload[0],
+                active_order_count: tableGets <= 2 ? 1 : 0,
+              },
+              tablePayload[1],
+            ],
+          })
+        }
+        if (url === '/api/staff/tables/table-1/close' && method === 'POST') {
+          return jsonResponse({ detail: 'Table has active orders' }, 409)
+        }
+        throw new Error(`Unexpected fetch: ${method} ${url}`)
+      })
+
+      renderPage()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Close table 4 session' }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('alert').textContent).toBe('Table has active orders')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(document.querySelector('.table-session-meta')?.textContent).toContain(
+        'No active orders',
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

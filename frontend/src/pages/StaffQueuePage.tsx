@@ -39,6 +39,7 @@ type Order = {
   total_cents: number
   currency?: string | null
   price_exponent_mode?: MoneyMode | null
+  table_id?: string | null
   table_label?: string | null
   payment_state?: string | null
   checkout_url?: string | null
@@ -51,6 +52,15 @@ type Order = {
 
 type OrdersResponse = {
   orders: Order[]
+}
+
+type StaffTable = {
+  id: string
+  label: string
+  is_active: boolean
+  session_epoch: number
+  session_closed_at?: string | null
+  active_order_count?: number
 }
 
 type QueueState =
@@ -100,6 +110,8 @@ type Action = { label: string; target: string }
 
 const POLL_MS = 3000
 const LOAD_TIMEOUT_MS = 10_000
+const SESSION_CHANGED_DETAIL = 'Table session changed — refresh and retry'
+const ACTIVE_ORDERS_DETAIL = 'Table has active orders'
 
 const ACTIONS: Record<string, Action[]> = {
   pending: [
@@ -161,6 +173,20 @@ function orderAccessibleNames(orders: Order[]): Map<string, OrderAccessibleName>
     })
   }
   return names
+}
+
+function mergeTableOptions(
+  tables: StaffTable[],
+  orders: Order[],
+): { id: string; label: string }[] {
+  const byId = new Map<string, string>()
+  for (const table of tables) byId.set(table.id, table.label)
+  for (const order of orders) {
+    if (order.table_id && order.table_label) byId.set(order.table_id, order.table_label)
+  }
+  return Array.from(byId, ([id, label]) => ({ id, label })).sort((a, b) =>
+    a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }),
+  )
 }
 
 function parseQuantity(raw: string): number {
@@ -482,6 +508,11 @@ export default function StaffQueuePage() {
   )
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [actionError, setActionError] = useState<string | null>(null)
+  const [tables, setTables] = useState<StaffTable[]>([])
+  const tablesRef = useRef<StaffTable[]>([])
+  const closeBlockedTableRef = useRef<string | null>(null)
+  const [tableFilter, setTableFilter] = useState('all')
+  const [closingTableId, setClosingTableId] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [createdMessage, setCreatedMessage] = useState<string | null>(null)
   const [createdOrderId, setCreatedOrderId] = useState<string | null>(null)
@@ -524,20 +555,43 @@ export default function StaffQueuePage() {
       }
     }
 
+    async function fetchStaffTables(
+      signal?: AbortSignal,
+    ): Promise<StaffTable[] | 'unauthorized' | null> {
+      try {
+        const res = await fetch('/api/staff/tables', signal ? { signal } : undefined)
+        if (res.status === 401) return 'unauthorized'
+        if (!res.ok) return null
+        const data = (await res.json()) as { tables?: unknown }
+        return Array.isArray(data.tables) ? (data.tables as StaffTable[]) : null
+      } catch {
+        return null
+      }
+    }
+
+    function applyTables(next: StaffTable[]) {
+      tablesRef.current = next
+      setTables(next)
+    }
+
     async function refresh(options: { reconcileCreated?: boolean } = {}): Promise<boolean> {
       if (cancelled || pollingStoppedRef.current) return false
       const trackedAtStart =
         options.reconcileCreated === false ? null : createdOrderIdRef.current
       try {
-        const res = await fetch('/api/staff/orders')
+        const [res, loadedTables] = await Promise.all([
+          fetch('/api/staff/orders'),
+          fetchStaffTables(),
+        ])
         if (cancelled || pollingStoppedRef.current) return false
-        if (res.status === 401) {
+        if (res.status === 401 || loadedTables === 'unauthorized') {
           handleUnauthorized()
           return false
         }
         if (!res.ok) return false
         const data = (await res.json()) as OrdersResponse
         if (cancelled || pollingStoppedRef.current) return false
+        if (Array.isArray(loadedTables)) applyTables(loadedTables)
         setState((current) =>
           current.kind === 'ready' ? { ...current, orders: data.orders } : current,
         )
@@ -593,7 +647,15 @@ export default function StaffQueuePage() {
         }
         const data = (await ordersRes.json()) as OrdersResponse
         if (cancelled || pollingStoppedRef.current || controller.signal.aborted) return
+        const loadedTables = await fetchStaffTables(controller.signal)
+        if (cancelled || pollingStoppedRef.current || controller.signal.aborted) return
+        if (loadedTables === 'unauthorized') {
+          clearLoadTimeout()
+          handleUnauthorized()
+          return
+        }
         clearLoadTimeout()
+        applyTables(Array.isArray(loadedTables) ? loadedTables : [])
         setState({
           kind: 'ready',
           barSlug: me.bar.slug,
@@ -627,6 +689,15 @@ export default function StaffQueuePage() {
       }
     }
   }, [loadAttempt])
+
+  useEffect(() => {
+    const blockedId = closeBlockedTableRef.current
+    if (!blockedId) return
+    const blocked = tables.find((table) => table.id === blockedId)
+    if (blocked && (blocked.active_order_count ?? 0) > 0) return
+    closeBlockedTableRef.current = null
+    setActionError((current) => (current === ACTIVE_ORDERS_DETAIL ? null : current))
+  }, [tables])
 
   function clearCreated() {
     setCreatedMessage(null)
@@ -734,6 +805,66 @@ export default function StaffQueuePage() {
       }
     } finally {
       setBusy(orderId, false)
+    }
+  }
+
+  async function closeTableSession(table: StaffTable) {
+    if (closingTableId !== null) return
+    if (
+      !window.confirm(
+        `Close table ${table.label} session? Guests will start a new visit.`,
+      )
+    ) {
+      return
+    }
+    setActionError(null)
+    setClosingTableId(table.id)
+    try {
+      const res = await fetch(`/api/staff/tables/${encodeURIComponent(table.id)}/close`, {
+        method: 'POST',
+      })
+      if (!aliveRef.current) return
+      if (res.status === 401) {
+        handleUnauthorized()
+        return
+      }
+      if (!res.ok) {
+        let detail = ''
+        try {
+          const body = (await res.json()) as { detail?: unknown }
+          if (typeof body.detail === 'string') detail = body.detail
+        } catch {
+          // Non-JSON error body falls back to the generic message.
+        }
+        if (!aliveRef.current) return
+        setActionError(detail || 'Could not close table session')
+        if (res.status === 409) {
+          if (detail === ACTIVE_ORDERS_DETAIL) {
+            closeBlockedTableRef.current = table.id
+          }
+          const refreshed = await refreshRef.current()
+          if (aliveRef.current && refreshed && detail === SESSION_CHANGED_DETAIL) {
+            setActionError(null)
+          }
+        }
+        return
+      }
+      const body = (await res.json()) as { table?: StaffTable }
+      if (!aliveRef.current) return
+      if (body.table) {
+        const updated = body.table
+        const next = tablesRef.current.map((item) =>
+          item.id === updated.id ? { ...item, ...updated } : item,
+        )
+        tablesRef.current = next
+        setTables(next)
+      }
+      setCreatedMessage(`Table ${table.label} session closed — next visit starts fresh`)
+      await refreshRef.current()
+    } catch {
+      if (aliveRef.current) setActionError('Could not close table session')
+    } finally {
+      if (aliveRef.current) setClosingTableId(null)
     }
   }
 
@@ -866,6 +997,12 @@ export default function StaffQueuePage() {
   }
 
   const orderNames = orderAccessibleNames(state.orders)
+  const tableOptions = mergeTableOptions(tables, state.orders)
+  const visibleOrders = state.orders.filter((order) => {
+    if (tableFilter === 'all') return true
+    if (tableFilter === 'unassigned') return !order.table_id
+    return order.table_id === tableFilter
+  })
 
   return (
     <main className="staff-queue">
@@ -906,6 +1043,57 @@ export default function StaffQueuePage() {
           </button>
         </div>
       </header>
+      <div className="queue-toolbar">
+        <label htmlFor="queue-table-filter">Filter by table</label>
+        <select
+          id="queue-table-filter"
+          value={tableFilter}
+          onChange={(event) => setTableFilter(event.target.value)}
+        >
+          <option value="all">All tables</option>
+          <option value="unassigned">Walk-up / unassigned</option>
+          {tableOptions.map((table) => (
+            <option key={table.id} value={table.id}>
+              Table {table.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {tables.length > 0 && (
+        <section className="table-sessions" aria-labelledby="table-sessions-heading">
+          <h2 id="table-sessions-heading">Table sessions</h2>
+          <ul className="table-sessions-list">
+            {tables.map((table) => {
+              const activeCount = table.active_order_count ?? 0
+              const closing = closingTableId === table.id
+              return (
+                <li key={table.id} className="table-session">
+                  <div className="table-session-info">
+                    <span className="table-session-label">Table {table.label}</span>
+                    <span className="table-session-meta">
+                      {!table.is_active && 'Inactive · '}
+                      {activeCount > 0
+                        ? `${activeCount} active order${activeCount === 1 ? '' : 's'}`
+                        : 'No active orders'}
+                      {table.session_closed_at
+                        ? ` · Last closed ${formatTime(table.session_closed_at)}`
+                        : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="table-session-close"
+                    disabled={closing}
+                    onClick={() => void closeTableSession(table)}
+                  >
+                    {closing ? 'Closing…' : `Close table ${table.label} session`}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
       {formOpen && (
         <WalkUpOrderForm
           slug={state.barSlug}
@@ -928,9 +1116,11 @@ export default function StaffQueuePage() {
       )}
       {state.orders.length === 0 ? (
         <p className="queue-empty">No active orders</p>
+      ) : visibleOrders.length === 0 ? (
+        <p className="queue-empty">No active orders for this filter</p>
       ) : (
         <ul className="queue-list">
-          {state.orders.map((order) => {
+          {visibleOrders.map((order) => {
             const actions = ACTIONS[order.status] ?? []
             const busy = busyIds.has(order.id)
             const isNew = order.id === createdOrderId
@@ -953,6 +1143,9 @@ export default function StaffQueuePage() {
               >
                 <div className="queue-card-header">
                   <div>
+                    {order.table_label && (
+                      <p className="queue-table">Table {order.table_label}</p>
+                    )}
                     <h2 tabIndex={-1}>
                       {names.heading}
                       {names.headingDetail && (
@@ -988,9 +1181,6 @@ export default function StaffQueuePage() {
                   </ul>
                 )}
                 {order.note && <p className="queue-note">Note: {order.note}</p>}
-                {order.table_label && (
-                  <p className="queue-table">Table {order.table_label}</p>
-                )}
                 <p className="queue-total">
                   Total: {formatMoney(order.total_cents, orderCurrency, { mode: orderMode })}
                 </p>
