@@ -398,7 +398,11 @@ async def list_table_guest_orders(
         return error
     assert table is not None
     orders = await fetch_guest_orders(
-        db, table["bar_id"], guest_token.strip(), table_id=table["id"]
+        db,
+        table["bar_id"],
+        guest_token.strip(),
+        table_id=table["id"],
+        table_session_epoch=table["session_epoch"],
     )
     return JSONResponse(
         {
@@ -426,6 +430,7 @@ async def get_table_guest_order(
         order_id,
         guest_token.strip(),
         table_id=table["id"],
+        table_session_epoch=table["session_epoch"],
     )
     if order is None:
         return JSONResponse({"detail": "Order not found"}, status_code=404)
@@ -572,10 +577,12 @@ async def create_guest_order(
     statements: list[tuple[str, tuple[Any, ...]]] = [
         (
             "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, payment_status, "
-            "total_cents, note, currency, price_exponent_mode, table_id, created_at, "
-            "updated_at) "
+            "total_cents, note, currency, price_exponent_mode, table_id, "
+            "table_session_epoch, created_at, updated_at) "
             "SELECT ?, ?, ?, ?, 'pending', ?, ?, ?, b.currency, "
-            "COALESCE(b.price_exponent_mode, 'legacy_100'), ?, ?, ? "
+            "COALESCE(b.price_exponent_mode, 'legacy_100'), ?, "
+            "COALESCE((SELECT t.session_epoch FROM tables t "
+            "WHERE t.id = ? AND t.bar_id = b.id), 0), ?, ? "
             "FROM bars b WHERE b.id = ?",
             (
                 order_id,
@@ -585,6 +592,7 @@ async def create_guest_order(
                 payment_status,
                 total_cents,
                 payload.note,
+                table_id,
                 table_id,
                 now,
                 now,
@@ -724,6 +732,7 @@ async def fetch_guest_order(
     guest_token: str,
     *,
     table_id: str | None = None,
+    table_session_epoch: int | None = None,
 ) -> dict[str, Any] | None:
     sql = (
         f"SELECT {GUEST_ORDER_COLUMNS} FROM orders o "
@@ -734,6 +743,9 @@ async def fetch_guest_order(
     if table_id is not None:
         sql += " AND o.table_id = ?"
         params.append(table_id)
+    if table_session_epoch is not None:
+        sql += " AND o.table_session_epoch = ?"
+        params.append(table_session_epoch)
     return await db.fetch_one(sql, tuple(params))
 
 
@@ -743,6 +755,7 @@ async def fetch_guest_orders(
     guest_token: str,
     *,
     table_id: str | None = None,
+    table_session_epoch: int | None = None,
 ) -> list[dict[str, Any]]:
     sql = (
         f"SELECT {GUEST_ORDER_COLUMNS} FROM orders o "
@@ -753,6 +766,9 @@ async def fetch_guest_orders(
     if table_id is not None:
         sql += " AND o.table_id = ?"
         params.append(table_id)
+    if table_session_epoch is not None:
+        sql += " AND o.table_session_epoch = ?"
+        params.append(table_session_epoch)
     sql += " ORDER BY o.created_at DESC, o.rowid DESC LIMIT ?"
     params.append(RECENT_ORDERS_LIMIT)
     return await db.fetch_all(sql, tuple(params))

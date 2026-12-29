@@ -79,7 +79,8 @@ async def fetch_table_by_qr_token(
 ) -> dict[str, Any] | None:
     """Return the dining table row for ``qr_token``, or ``None`` if unknown."""
     return await db.fetch_one(
-        "SELECT id, bar_id, label, qr_token, is_active FROM tables WHERE qr_token = ?",
+        "SELECT id, bar_id, label, qr_token, is_active, session_epoch "
+        "FROM tables WHERE qr_token = ?",
         (qr_token,),
     )
 

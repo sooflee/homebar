@@ -14,8 +14,9 @@ corresponding specs ship)
 | `shift_codes` | Staff shift credentials | `id`, `bar_id`, `code_hash` (unique), `label`, `role` (`bartender`\|`server`), `created_by`, `expires_at`, `revoked_at` |
 | `categories` | Menu sections | `id`, `bar_id`, `name`, `sort_order`, timestamps |
 | `drinks` | Menu items | `id`, `bar_id`, `category_id`, `name`, `description`, `price_cents`, `image_url`, `is_available` (0/1), `sort_order`, timestamps |
-| `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, `table_id` (optional, SET NULL; issue #350), timestamps |
-| `tables` | Dining tables with per-table QR tokens (issues #348/#350) | `id`, `bar_id` (CASCADE), `label` (unique per bar), `qr_token` (unique), `is_active` (0/1), timestamps |
+| `orders` | Guest orders | `id`, `bar_id`, `guest_token`, `guest_name`, `status`, `payment_status`, `total_cents`, `note`, `currency` snapshot, `price_exponent_mode` snapshot, `table_id` (optional, SET NULL; issue #350), `table_session_epoch` (visit epoch for table orders; issue #352), timestamps |
+| `tables` | Dining tables with per-table QR tokens (issues #348/#350/#352) | `id`, `bar_id` (CASCADE), `label` (unique per bar), `qr_token` (unique), `is_active` (0/1), `session_epoch` (current visit, default 0), `session_closed_at`, timestamps |
+| `table_session_events` | Audit trail for staff/admin table session closes (issue #352) | `id`, `bar_id` (CASCADE), `table_id` (CASCADE), `action` (`closed`), `session_epoch` (new epoch), `actor_role`, `actor_id`, `created_at` |
 | `order_items` | Line items snapshot | `id`, `order_id`, `drink_id` (SET NULL), `drink_name`, `unit_price_cents`, `quantity`, `note` |
 | `order_events` | Status audit trail | `id`, `order_id`, `status`, `actor_role`, `created_at` |
 | `payment_action_events` | Payment comp/void audit trail (issue #286; never stores guest tokens or names) | `id`, `bar_id` (CASCADE), `order_id` (CASCADE), `action` (`comp`\|`void`), `from_status`, `to_status`, `actor_role` (`bartender`\|`server`\|`admin`), `reason` (trimmed, 0–200 chars), `created_at` |
@@ -285,3 +286,26 @@ payloads include `table_id` and `table_label` (both `null` for existing bar-slug
 orders). The guest UI reuses `GuestMenu`/`GuestOrdersPage` at `/t/{qr_token}` and
 `/t/{qr_token}/orders`, showing the table label and an unavailable state with a recovery link
 for invalid/inactive QR tokens.
+
+### Staff table view, filter, and session close (issue #352)
+
+`migrations/202612290900_issue-352_table_sessions.sql` adds `tables.session_epoch` and
+`tables.session_closed_at`, `orders.table_session_epoch`, and the bar-scoped
+`table_session_events` audit table. Table-scoped guest order creation stamps the table's
+current `session_epoch`; table-scoped guest reads (`GET /api/bars/_tables/{qr_token}/orders`
+and `.../orders/{order_id}`) only return orders from the current epoch, so the same QR code
+starts a fresh visit after a close. Existing/legacy orders default to epoch 0 and are never
+deleted.
+
+Staff/admin endpoints in `src/routes_staff.py` (bar-scoped, active staff or admin session):
+`GET /api/staff/orders` accepts an optional `table_id` filter (`walkup`/`unassigned` selects
+orders with `table_id IS NULL`); `GET /api/staff/orders/{order_id}` returns the order detail
+with `table_id`/`table_label`; `GET /api/staff/tables` lists the bar's tables with
+`session_epoch`, `session_closed_at`, and `active_order_count`; `POST
+/api/staff/tables/{table_id}/close` advances the table's `session_epoch`, records
+`session_closed_at`, and appends a `table_session_events` row with the closing actor's
+`actor_role`/`actor_id` (`shift_code_id`, null for admin). Closing is rejected with 409 when
+the table has active non-terminal orders (`pending|accepted|preparing|ready`), guarded in the
+same atomic batch as the epoch bump; unknown or cross-bar tables return 404. The staff queue
+shows table labels on order cards, filters by table or walk-up/unassigned orders, and exposes a
+confirmed "Close session" action per table.

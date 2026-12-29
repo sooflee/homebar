@@ -521,6 +521,110 @@
   cursor: not-allowed;
 }
 
+.queue-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 1rem;
+}
+
+.queue-toolbar label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.queue-toolbar select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #d8c8b2;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.queue-card-header .queue-table {
+  display: inline-block;
+  margin: 0 0 0.25rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: #f4ecdf;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.table-sessions {
+  margin-top: 1rem;
+  padding: 0.85rem;
+  border-radius: 0.75rem;
+  background: #fffaf1;
+  border: 1px solid #eadbc6;
+}
+
+.table-sessions h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+}
+
+.table-sessions-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.table-session {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.table-session-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.table-session-label {
+  font-weight: 700;
+}
+
+.table-session-meta {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.table-session-close {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid #d8c8b2;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.table-session-close:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.queue-toolbar select:focus-visible,
+.table-session-close:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 @media (min-width: 1024px) {
   .staff-queue {
     max-width: 72rem;
