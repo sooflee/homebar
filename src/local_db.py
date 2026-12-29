@@ -94,5 +94,18 @@ class LocalDatabase:
         """Run several write statements atomically (D1 ``batch`` equivalent)."""
         await self.execute_many(statements)
 
+    async def batch_changes(self, statements: Sequence[tuple[str, Params]]) -> list[int]:
+        """Run write statements atomically and return each statement's row count."""
+        changes: list[int] = []
+        try:
+            for sql, params in statements:
+                cur = self._conn.execute(sql, tuple(params))
+                changes.append(int(cur.rowcount))
+        except Exception:
+            self._conn.rollback()
+            raise
+        self._conn.commit()
+        return changes
+
     def close(self) -> None:
         self._conn.close()

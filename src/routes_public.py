@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
+import payments
 from auth import is_utf8_encodable
 from checkout import create_or_reuse_checkout_session
 from deps import DbSession
@@ -666,6 +667,11 @@ async def create_guest_order(
         },
         status_code=201,
     )
+
+
+@router.post("/payments/webhook")
+async def payment_webhook(request: Request, db: DbSession) -> JSONResponse:
+    return await payments.handle_webhook_request(db, request)
 
 
 @router.post("/{slug}/orders", status_code=201, dependencies=[Depends(reject_non_utf8_json)])

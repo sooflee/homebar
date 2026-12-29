@@ -17,8 +17,8 @@ follow-ups also shipped: #330 Phase 3 schema migration + local migration trackin
 #331 Stripe adapter/kill switch/reconcile+expire helpers, #332 order snapshots/acceptance
 gating/legacy fixups, #333 staff walk-up checkout-session endpoint + shared helper, #335
 admin payment-review API, #336 frontend exponent-aware money mode, and #338 admin
-price-reentry endpoint/currency guards. Remaining slices: #283 guest checkout, #334 public
-webhook route + atomic state writes, #337 comp/void extensions, and #339 admin payment
+price-reentry endpoint/currency guards, and #334 public webhook route + atomic state writes.
+Remaining slices: #283 guest checkout, #337 comp/void extensions, and #339 admin payment
 settings/price-reentry/review UI + ops digest. Real
 payments remain an
 MVP non-goal until the human owner explicitly approves Phase 3 and live mode. The production
@@ -81,8 +81,8 @@ Every dependency must be closed (merged and verified) before go-live gates can b
   extended by ADR follow-up)
 - #283 — guest checkout API — **open** (remaining implementation slice)
 - #284 — guest payment-status display — **merged** (`cap:payment-display` done)
-- #285 — verified webhook — **merged** (verification core; route/state-write slice follows
-  ADR 0025)
+- #285 — verified webhook — **merged** (verification core; atomic route/state writes
+  shipped in #334)
 - #286 — staff comp/void actions — **merged** (`cap:payment-actions` done; extensions per
   ADR 0025)
 - #287 — payment e2e + flag-off regression — **merged**
@@ -97,7 +97,7 @@ ADR 0025 follow-up slices:
 - #336 — frontend exponent-aware money-mode migration — **merged**
 - #338 — admin price-reentry endpoint + currency-exponent guards — **merged**
 - #283 — guest checkout API — **open**
-- #334 — public webhook route + atomic state writes — **open**
+- #334 — public webhook route + atomic state writes — **merged**
 - #337 — staff comp/void extensions — **open**
 - #339 — admin payment settings/price-reentry/review UI + ops digest — **open**
 

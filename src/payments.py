@@ -7,8 +7,10 @@ secrets are never logged, returned, or exposed in provider ``repr``. Providers a
 network-free local/test ``stub`` (gated by ``HOMEBAR_LOCAL_DB``) and a stdlib HTTPS/REST
 ``stripe`` adapter (no SDK, injectable transport for tests, no redirects so the bearer key
 is never forwarded). Reconcile/expire maintenance helpers are called by the Worker Cron
-Trigger (``run_scheduled_payments``); no checkout/webhook route is wired in this slice, no
-live charges move, and tests/CI never call Stripe.
+Trigger (``run_scheduled_payments``). The public webhook route
+(``handle_webhook_request``, wired at ``POST /api/bars/payments/webhook``) verifies raw-body
+signatures and applies the ADR 0025 atomic updates. No live charges move and tests/CI never
+call Stripe.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse
 
 from auth import utc_now
 from db import Database
@@ -90,6 +93,10 @@ class StripeWebhookError(ValueError):
 
 class StripeWebhookConfigError(RuntimeError):
     """Missing or blank Stripe webhook signing secret."""
+
+
+class UnsupportedStripeEventError(StripeWebhookError):
+    """A validly signed event whose type is outside the supported set."""
 
 
 def _is_ascii_digits(value: str) -> bool:
@@ -170,7 +177,7 @@ def verify_stripe_signature(
 
 def parse_stripe_event(
     payload: bytes,
-    allowed_types: frozenset[str] | set[str],
+    allowed_types: frozenset[str] | set[str] | None = None,
     *,
     max_bytes: int = MAX_WEBHOOK_BODY_BYTES,
 ) -> dict[str, Any]:
@@ -196,8 +203,8 @@ def parse_stripe_event(
         raise StripeWebhookError("Invalid Stripe webhook event")
     if not isinstance(event_type, str) or not event_type.strip():
         raise StripeWebhookError("Invalid Stripe webhook event")
-    if event_type not in allowed_types:
-        raise StripeWebhookError("Unsupported Stripe webhook event")
+    if allowed_types is not None and event_type not in allowed_types:
+        raise UnsupportedStripeEventError("Unsupported Stripe webhook event")
     return parsed
 
 
@@ -205,7 +212,7 @@ def verify_and_parse_stripe_event(
     payload: bytes,
     signature_header: str | None,
     secret: str | None,
-    allowed_types: frozenset[str] | set[str],
+    allowed_types: frozenset[str] | set[str] | None = None,
     *,
     tolerance_seconds: int = STRIPE_SIGNATURE_TOLERANCE_SECONDS,
     now: int | None = None,
@@ -1683,6 +1690,719 @@ async def transition_payment(
     return updated
 
 
+SUPPORTED_WEBHOOK_EVENT_TYPES = frozenset(
+    {
+        "checkout.session.completed",
+        "checkout.session.async_payment_succeeded",
+        "checkout.session.async_payment_failed",
+        "checkout.session.expired",
+    }
+)
+_WEBHOOK_EVENT_COLUMNS = (
+    "id, bar_id, payment_session_id, order_id, provider_event_id, event_type, "
+    "payment_status, amount_cents, currency, base_outcome, review_reason, "
+    "transition_applied, outcome, created_at"
+)
+
+
+def _metadata_disagrees(metadata: dict[str, Any], session: dict[str, Any]) -> bool:
+    for key, expected in (
+        ("payment_session_id", session["id"]),
+        ("order_id", session["order_id"]),
+    ):
+        if (
+            key in metadata
+            and metadata[key] is not None
+            and str(metadata[key]) != str(expected)
+        ):
+            return True
+    return False
+
+
+def _metadata_value(metadata: dict[str, Any], key: str) -> str | None:
+    if key not in metadata or metadata[key] is None:
+        return None
+    return str(metadata[key])
+
+
+def _ledger_has_conflict(
+    ledger: dict[str, Any] | None,
+    *,
+    paid_event_exists: bool,
+    session_amount: int,
+    session_currency: str,
+    already_settled: bool,
+) -> bool:
+    if ledger is None:
+        return False
+    if int(ledger["amount_cents"]) != session_amount:
+        return True
+    if str(ledger["currency"]).strip().upper() != session_currency:
+        return True
+    if already_settled:
+        return ledger["status"] != "paid"
+    return ledger["status"] != "unpaid" or paid_event_exists
+
+
+def _order_unpaid_guard(alias: str) -> str:
+    return (
+        f" AND EXISTS (SELECT 1 FROM orders o WHERE o.id = {alias}.order_id "
+        f"AND o.bar_id = {alias}.bar_id AND o.payment_status = 'unpaid')"
+    )
+
+
+def _ledger_compatible_guard(alias: str) -> str:
+    return (
+        " AND NOT EXISTS (SELECT 1 FROM payments p "
+        f"WHERE p.order_id = {alias}.order_id AND p.bar_id = {alias}.bar_id "
+        f"AND (p.status != 'unpaid' OR p.amount_cents != {alias}.amount_cents "
+        f"OR upper(p.currency) != upper({alias}.currency) "
+        "OR EXISTS (SELECT 1 FROM payment_events pe "
+        "JOIN payments p2 ON p2.id = pe.payment_id "
+        "WHERE p2.order_id = p.order_id AND pe.status = 'paid')))"
+    )
+
+
+def _success_session_statement(
+    *,
+    session_id: Any,
+    bar_id: Any,
+    order_id: Any,
+    provider_session_id: Any,
+    amount_cents: Any,
+    currency: Any,
+    statuses: tuple[str, ...],
+    now: str,
+    extra_sql: str = "",
+    extra_params: tuple[Any, ...] = (),
+) -> tuple[str, tuple[Any, ...]]:
+    placeholders = ", ".join("?" for _ in statuses)
+    sql = (
+        "UPDATE payment_sessions SET status = 'succeeded', paid_at = ?, updated_at = ? "
+        "WHERE id = ? AND bar_id = ? AND order_id = ? "
+        f"AND status IN ({placeholders}) "
+        "AND provider_session_id = ? AND amount_cents = ? AND upper(currency) = upper(?)"
+        + _order_unpaid_guard("payment_sessions")
+        + _ledger_compatible_guard("payment_sessions")
+        + extra_sql
+    )
+    params = (
+        now,
+        now,
+        session_id,
+        bar_id,
+        order_id,
+        *statuses,
+        provider_session_id,
+        amount_cents,
+        currency,
+        *extra_params,
+    )
+    return sql, params
+
+
+def _success_order_statement(
+    *,
+    order_id: Any,
+    bar_id: Any,
+    session_id: Any,
+    amount_cents: Any,
+    currency: Any,
+    now: str,
+    extra_sql: str = "",
+    extra_params: tuple[Any, ...] = (),
+) -> tuple[str, tuple[Any, ...]]:
+    sql = (
+        "UPDATE orders SET payment_status = 'paid', updated_at = ? "
+        "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid'"
+        + extra_sql
+        + " AND EXISTS (SELECT 1 FROM payment_sessions ps "
+        "WHERE ps.id = ? AND ps.bar_id = ? AND ps.status = 'succeeded' "
+        "AND ps.amount_cents = ? AND upper(ps.currency) = upper(?))"
+    )
+    params = (
+        now,
+        order_id,
+        bar_id,
+        *extra_params,
+        session_id,
+        bar_id,
+        amount_cents,
+        currency,
+    )
+    return sql, params
+
+
+def _success_ledger_update_statement(
+    *,
+    order_id: Any,
+    bar_id: Any,
+    session_id: Any,
+    amount_cents: Any,
+    currency: Any,
+    now: str,
+    extra_sql: str = "",
+    extra_params: tuple[Any, ...] = (),
+) -> tuple[str, tuple[Any, ...]]:
+    sql = (
+        "UPDATE payments SET status = 'paid', updated_at = ? "
+        "WHERE order_id = ? AND bar_id = ? AND status = 'unpaid' "
+        "AND amount_cents = ? AND upper(currency) = upper(?)"
+        + extra_sql
+        + " AND EXISTS (SELECT 1 FROM payment_sessions ps "
+        "WHERE ps.id = ? AND ps.bar_id = ? AND ps.status = 'succeeded' "
+        "AND ps.amount_cents = ? AND upper(ps.currency) = upper(?))"
+    )
+    params = (
+        now,
+        order_id,
+        bar_id,
+        amount_cents,
+        currency,
+        *extra_params,
+        session_id,
+        bar_id,
+        amount_cents,
+        currency,
+    )
+    return sql, params
+
+
+def _success_ledger_event_statement(
+    *,
+    event_id: str,
+    order_id: Any,
+    bar_id: Any,
+    session_id: Any,
+    amount_cents: Any,
+    currency: Any,
+    now: str,
+    extra_sql: str = "",
+    extra_params: tuple[Any, ...] = (),
+) -> tuple[str, tuple[Any, ...]]:
+    sql = (
+        "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
+        "provider_event_id, created_at) "
+        "SELECT ?, p.bar_id, p.id, 'paid', 'system', NULL, ? FROM payments p "
+        "WHERE p.order_id = ? AND p.bar_id = ? AND p.status = 'paid' "
+        "AND p.amount_cents = ? AND upper(p.currency) = upper(?)"
+        + extra_sql
+        + " AND EXISTS (SELECT 1 FROM payment_sessions ps "
+        "WHERE ps.id = ? AND ps.bar_id = ? AND ps.status = 'succeeded')"
+        + " AND NOT EXISTS (SELECT 1 FROM payment_events pe "
+        "WHERE pe.payment_id = p.id AND pe.status = 'paid')"
+    )
+    params = (
+        event_id,
+        now,
+        order_id,
+        bar_id,
+        amount_cents,
+        currency,
+        *extra_params,
+        session_id,
+        bar_id,
+    )
+    return sql, params
+
+
+def _provider_event_unique_error(exc: BaseException) -> bool:
+    message = f"{type(exc).__name__} {exc}".lower()
+    return "provider_event_id" in message and (
+        "unique" in message or "constraint" in message or "duplicate" in message
+    )
+
+
+def _webhook_review_statement(
+    row: dict[str, Any], *, reason: str, now: str
+) -> tuple[str, tuple[Any, ...]]:
+    return _payment_review_insert_statement(
+        row["bar_id"],
+        source="webhook",
+        reason=reason,
+        order_id=row.get("order_id"),
+        payment_session_id=row.get("payment_session_id"),
+        provider_event_id=row.get("provider_event_id"),
+        detail="",
+        now=now,
+    )
+
+
+async def _ensure_webhook_review_mirror(
+    db: Database, row: dict[str, Any], *, now: str
+) -> bool:
+    reason = row.get("review_reason")
+    if reason not in PAYMENT_REVIEW_REASONS:
+        return False
+    statement = _webhook_review_statement(row, reason=reason, now=now)
+    return await db.execute(*statement) > 0
+
+
+async def _finalize_webhook_event(
+    db: Database, row: dict[str, Any], outcome: str, *, now: str
+) -> None:
+    statements: list[tuple[str, tuple[Any, ...]]] = [
+        (
+            "UPDATE payment_webhook_events SET outcome = ? "
+            "WHERE id = ? AND bar_id = ? AND outcome = 'received'",
+            (outcome, row["id"], row["bar_id"]),
+        )
+    ]
+    if outcome == "needs_review":
+        reason = row.get("review_reason")
+        if reason not in PAYMENT_REVIEW_REASONS:
+            reason = "late_settlement"
+        statements.append(_webhook_review_statement(row, reason=reason, now=now))
+    await db.batch(statements)
+
+
+async def _duplicate_webhook_outcome(
+    db: Database, provider_event_id: str, *, now: str
+) -> str:
+    existing = await db.fetch_one(
+        f"SELECT {_WEBHOOK_EVENT_COLUMNS} FROM payment_webhook_events "
+        "WHERE provider_event_id = ?",
+        (provider_event_id,),
+    )
+    if existing is None:
+        return "ignored"
+    stored_outcome = existing["outcome"]
+    if stored_outcome != "received":
+        if stored_outcome == "needs_review":
+            await _ensure_webhook_review_mirror(db, existing, now=now)
+        return stored_outcome
+    if int(existing["transition_applied"] or 0) == 1:
+        outcome = "processed"
+    else:
+        outcome = existing["base_outcome"]
+        if outcome not in ("processed", "ignored", "needs_review"):
+            outcome = "ignored"
+    await _finalize_webhook_event(db, existing, outcome, now=now)
+    return outcome
+
+
+async def process_webhook_event(
+    db: Database,
+    event: dict[str, Any],
+    *,
+    provider_name: str | None = None,
+    now: str | None = None,
+) -> str | None:
+    """Apply one verified, supported Checkout webhook event atomically.
+
+    Returns the final outcome (``processed``, ``ignored``, or ``needs_review``) or
+    ``None`` for an unmatched event, which is acknowledged without persisting anything.
+    """
+    event_type = event.get("type")
+    if event_type not in SUPPORTED_WEBHOOK_EVENT_TYPES:
+        return None
+    data = event.get("data")
+    obj = data.get("object") if isinstance(data, dict) else None
+    if not isinstance(obj, dict):
+        raise StripeWebhookError("Malformed Stripe webhook event")
+    provider_session_id = obj.get("id")
+    if not isinstance(provider_session_id, str) or not provider_session_id.strip():
+        raise StripeWebhookError("Malformed Stripe webhook event")
+    provider_event_id = event.get("id")
+    if not isinstance(provider_event_id, str) or not provider_event_id.strip():
+        raise StripeWebhookError("Invalid Stripe webhook event")
+
+    raw_payment_status = obj.get("payment_status")
+    payment_status = (
+        raw_payment_status.strip().lower()
+        if isinstance(raw_payment_status, str) and raw_payment_status.strip()
+        else None
+    )
+    if event_type == "checkout.session.completed" and payment_status not in ("paid", "unpaid"):
+        raise StripeWebhookError("Malformed Stripe webhook event")
+    if payment_status is None:
+        if event_type == "checkout.session.async_payment_succeeded":
+            payment_status = "paid"
+        elif event_type == "checkout.session.async_payment_failed":
+            payment_status = "unpaid"
+    amount_total = obj.get("amount_total")
+    if not isinstance(amount_total, int) or isinstance(amount_total, bool) or amount_total < 0:
+        raise StripeWebhookError("Malformed Stripe webhook event")
+    raw_currency = obj.get("currency")
+    if not isinstance(raw_currency, str) or len(raw_currency.strip()) != 3:
+        raise StripeWebhookError("Malformed Stripe webhook event")
+    provider_currency = raw_currency.strip().upper()
+    metadata_obj = obj.get("metadata")
+    if metadata_obj is None:
+        metadata_obj = {}
+    if not isinstance(metadata_obj, dict):
+        raise StripeWebhookError("Malformed Stripe webhook event")
+
+    is_settlement = event_type == "checkout.session.async_payment_succeeded" or (
+        event_type == "checkout.session.completed" and payment_status == "paid"
+    )
+    if event_type == "checkout.session.completed":
+        target_status = "succeeded" if payment_status == "paid" else "processing"
+        source_statuses = ("open", "processing") if payment_status == "paid" else ("open",)
+    elif event_type == "checkout.session.async_payment_succeeded":
+        target_status = "succeeded"
+        source_statuses = ("open", "processing")
+    elif event_type == "checkout.session.async_payment_failed":
+        target_status = "failed"
+        source_statuses = ("open", "processing")
+    else:
+        target_status = "expired"
+        source_statuses = ("open", "processing")
+    requires_order_unpaid = target_status in ("succeeded", "processing")
+
+    session = await db.fetch_one(
+        "SELECT id, bar_id, order_id, provider, provider_session_id, amount_cents, "
+        "currency, status FROM payment_sessions WHERE provider_session_id = ?",
+        (provider_session_id,),
+    )
+    if session is None:
+        return None
+    if provider_name is not None and session["provider"] != provider_name:
+        return None
+    order = await db.fetch_one(
+        "SELECT id, payment_status FROM orders WHERE id = ? AND bar_id = ?",
+        (session["order_id"], session["bar_id"]),
+    )
+    if order is None:
+        return None
+
+    metadata_mismatch = _metadata_disagrees(metadata_obj, session)
+    meta_session_id = _metadata_value(metadata_obj, "payment_session_id")
+    meta_order_id = _metadata_value(metadata_obj, "order_id")
+    session_amount = int(session["amount_cents"])
+    session_currency = str(session["currency"]).strip().upper()
+    amount_currency_match = (
+        amount_total == session_amount and provider_currency == session_currency
+    )
+    already_settled = (
+        session["status"] == "succeeded" and order["payment_status"] == "paid"
+    )
+
+    ledger: dict[str, Any] | None = None
+    paid_event_exists = False
+    if is_settlement and not metadata_mismatch:
+        ledger = await db.fetch_one(
+            "SELECT id, status, amount_cents, currency FROM payments "
+            "WHERE order_id = ? AND bar_id = ? LIMIT 1",
+            (session["order_id"], session["bar_id"]),
+        )
+        paid_event = await db.fetch_one(
+            "SELECT 1 AS found FROM payment_events pe "
+            "JOIN payments p ON p.id = pe.payment_id "
+            "WHERE p.order_id = ? AND p.bar_id = ? AND pe.status = 'paid' LIMIT 1",
+            (session["order_id"], session["bar_id"]),
+        )
+        paid_event_exists = paid_event is not None
+    ledger_conflict = (
+        is_settlement
+        and not metadata_mismatch
+        and _ledger_has_conflict(
+            ledger,
+            paid_event_exists=paid_event_exists,
+            session_amount=session_amount,
+            session_currency=session_currency,
+            already_settled=already_settled,
+        )
+    )
+    if is_settlement:
+        if metadata_mismatch:
+            base_outcome, review_reason = "needs_review", "metadata_mismatch"
+        elif ledger_conflict:
+            base_outcome, review_reason = "needs_review", "ledger_conflict"
+        elif not amount_currency_match:
+            base_outcome, review_reason = "needs_review", "amount_currency_mismatch"
+        elif already_settled:
+            base_outcome, review_reason = "ignored", None
+        else:
+            base_outcome, review_reason = "needs_review", "late_settlement"
+    else:
+        base_outcome, review_reason = "ignored", None
+
+    timestamp = now or utc_now()
+    new_event_id = uuid4().hex
+    statements: list[tuple[str, tuple[Any, ...]]] = [
+        (
+            "INSERT INTO payment_webhook_events (id, bar_id, payment_session_id, order_id, "
+            "provider_event_id, event_type, payment_status, amount_cents, currency, "
+            "base_outcome, review_reason, transition_applied, outcome, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'received', ?) "
+            "ON CONFLICT(provider_event_id) DO NOTHING",
+            (
+                new_event_id,
+                session["bar_id"],
+                session["id"],
+                session["order_id"],
+                provider_event_id,
+                event_type,
+                payment_status,
+                amount_total,
+                provider_currency,
+                base_outcome,
+                review_reason,
+                timestamp,
+            ),
+        )
+    ]
+    marker_idx = session_idx = order_idx = ledger_update_idx = ledger_event_idx = None
+    meta_sql = " AND (? IS NULL OR ? = ?) AND (? IS NULL OR ? = ?)"
+    meta_params = (
+        meta_session_id,
+        meta_session_id,
+        session["id"],
+        meta_order_id,
+        meta_order_id,
+        session["order_id"],
+    )
+    status_placeholders = ", ".join("?" for _ in source_statuses)
+
+    if not metadata_mismatch:
+        marker_sql = (
+            "UPDATE payment_webhook_events SET transition_applied = 1 "
+            "WHERE id = ? AND outcome = 'received'"
+            + meta_sql
+            + " AND EXISTS (SELECT 1 FROM payment_sessions ps "
+            "WHERE ps.id = ? AND ps.bar_id = ? AND ps.order_id = ? "
+            "AND ps.provider_session_id = ? "
+            f"AND ps.status IN ({status_placeholders}) "
+            "AND ps.amount_cents = ? AND upper(ps.currency) = ?"
+            + (_order_unpaid_guard("ps") if requires_order_unpaid else "")
+            + (_ledger_compatible_guard("ps") if is_settlement else "")
+            + " AND NOT EXISTS (SELECT 1 FROM payment_webhook_events e "
+            "WHERE e.provider_event_id = ? AND e.id != ?))"
+        )
+        marker_params = (
+            new_event_id,
+            *meta_params,
+            session["id"],
+            session["bar_id"],
+            session["order_id"],
+            provider_session_id,
+            *source_statuses,
+            amount_total,
+            provider_currency,
+            provider_event_id,
+            new_event_id,
+        )
+        marker_idx = len(statements)
+        statements.append((marker_sql, marker_params))
+
+        if is_settlement:
+            session_idx = len(statements)
+            statements.append(
+                _success_session_statement(
+                    session_id=session["id"],
+                    bar_id=session["bar_id"],
+                    order_id=session["order_id"],
+                    provider_session_id=provider_session_id,
+                    amount_cents=amount_total,
+                    currency=provider_currency,
+                    statuses=source_statuses,
+                    now=timestamp,
+                    extra_sql=(
+                        " AND NOT EXISTS (SELECT 1 FROM payment_webhook_events e "
+                        "WHERE e.provider_event_id = ? AND e.id != ?)"
+                        + meta_sql
+                        + " AND EXISTS (SELECT 1 FROM payment_webhook_events e "
+                        "WHERE e.id = ? AND e.transition_applied = 1)"
+                    ),
+                    extra_params=(
+                        provider_event_id,
+                        new_event_id,
+                        *meta_params,
+                        new_event_id,
+                    ),
+                )
+            )
+        else:
+            session_sql = (
+                "UPDATE payment_sessions SET status = ?, updated_at = ? "
+                "WHERE id = ? AND bar_id = ? AND order_id = ? AND provider_session_id = ? "
+                f"AND status IN ({status_placeholders}) "
+                "AND amount_cents = ? AND upper(currency) = ?"
+                + (_order_unpaid_guard("payment_sessions") if requires_order_unpaid else "")
+                + " AND NOT EXISTS (SELECT 1 FROM payment_webhook_events e "
+                "WHERE e.provider_event_id = ? AND e.id != ?)"
+                + meta_sql
+                + " AND EXISTS (SELECT 1 FROM payment_webhook_events e "
+                "WHERE e.id = ? AND e.transition_applied = 1)"
+            )
+            session_params = (
+                target_status,
+                timestamp,
+                session["id"],
+                session["bar_id"],
+                session["order_id"],
+                provider_session_id,
+                *source_statuses,
+                amount_total,
+                provider_currency,
+                provider_event_id,
+                new_event_id,
+                *meta_params,
+                new_event_id,
+            )
+            session_idx = len(statements)
+            statements.append((session_sql, session_params))
+
+        if is_settlement:
+            marker_extra_sql = meta_sql + (
+                " AND EXISTS (SELECT 1 FROM payment_webhook_events e "
+                "WHERE e.id = ? AND e.transition_applied = 1)"
+            )
+            marker_extra_params = (*meta_params, new_event_id)
+            order_idx = len(statements)
+            statements.append(
+                _success_order_statement(
+                    order_id=session["order_id"],
+                    bar_id=session["bar_id"],
+                    session_id=session["id"],
+                    amount_cents=amount_total,
+                    currency=provider_currency,
+                    now=timestamp,
+                    extra_sql=marker_extra_sql,
+                    extra_params=marker_extra_params,
+                )
+            )
+
+            if ledger is not None:
+                ledger_update_idx = len(statements)
+                statements.append(
+                    _success_ledger_update_statement(
+                        order_id=session["order_id"],
+                        bar_id=session["bar_id"],
+                        session_id=session["id"],
+                        amount_cents=amount_total,
+                        currency=provider_currency,
+                        now=timestamp,
+                        extra_sql=marker_extra_sql,
+                        extra_params=marker_extra_params,
+                    )
+                )
+                ledger_event_idx = len(statements)
+                statements.append(
+                    _success_ledger_event_statement(
+                        event_id=uuid4().hex,
+                        order_id=session["order_id"],
+                        bar_id=session["bar_id"],
+                        session_id=session["id"],
+                        amount_cents=amount_total,
+                        currency=provider_currency,
+                        now=timestamp,
+                        extra_sql=marker_extra_sql,
+                        extra_params=marker_extra_params,
+                    )
+                )
+
+    try:
+        counts = await db.batch_changes(statements)
+    except Exception as exc:
+        if _provider_event_unique_error(exc):
+            return await _duplicate_webhook_outcome(db, provider_event_id, now=timestamp)
+        raise
+
+    def _count(index: int | None) -> int:
+        if index is None or counts is None or index >= len(counts):
+            return 0
+        return int(counts[index])
+
+    if _count(0) == 0:
+        return await _duplicate_webhook_outcome(db, provider_event_id, now=timestamp)
+
+    marker_count = _count(marker_idx)
+    session_count = _count(session_idx)
+    order_count = _count(order_idx)
+    ledger_count = _count(ledger_update_idx) + _count(ledger_event_idx)
+    if metadata_mismatch:
+        final_outcome = "needs_review" if is_settlement else "ignored"
+    elif is_settlement:
+        ledger_ok = ledger is None or ledger_count == 2
+        if (
+            marker_count == 1
+            and session_count == 1
+            and order_count == 1
+            and ledger_ok
+        ):
+            final_outcome = "processed"
+        else:
+            final_outcome = base_outcome
+    else:
+        final_outcome = "processed" if marker_count == 1 and session_count == 1 else "ignored"
+
+    await _finalize_webhook_event(
+        db,
+        {
+            "id": new_event_id,
+            "bar_id": session["bar_id"],
+            "payment_session_id": session["id"],
+            "order_id": session["order_id"],
+            "provider_event_id": provider_event_id,
+            "review_reason": review_reason,
+        },
+        final_outcome,
+        now=timestamp,
+    )
+    return final_outcome
+
+
+async def handle_webhook_request(
+    db: Database, request: Request, *, now: str | None = None
+) -> JSONResponse:
+    """Public webhook route logic: size/signature/parse checks then dispatch."""
+    content_length = request.headers.get("content-length")
+    if (
+        isinstance(content_length, str)
+        and content_length.strip().isdigit()
+        and int(content_length.strip()) > MAX_WEBHOOK_BODY_BYTES
+    ):
+        return JSONResponse({"detail": "Request body too large"}, status_code=413)
+    try:
+        body = await request.body()
+    except Exception:
+        return JSONResponse({"detail": "Invalid request body"}, status_code=400)
+    if len(body) > MAX_WEBHOOK_BODY_BYTES:
+        return JSONResponse({"detail": "Request body too large"}, status_code=413)
+
+    provider = resolve_payment_provider(request)
+    if provider is None or not provider.is_configured():
+        return JSONResponse(
+            {"detail": "Payments provider is not configured"}, status_code=503
+        )
+    if getattr(provider, "name", "") == "stripe":
+        secret = getattr(provider, "webhook_secret", "")
+    else:
+        secret = getattr(provider, "secret", "")
+    if not isinstance(secret, str) or not secret.strip():
+        return JSONResponse(
+            {"detail": "Stripe webhook secret is not configured"}, status_code=503
+        )
+    signature_header = request.headers.get("stripe-signature")
+    try:
+        verify_stripe_signature(body, signature_header, secret)
+    except StripeWebhookConfigError:
+        return JSONResponse(
+            {"detail": "Stripe webhook secret is not configured"}, status_code=503
+        )
+    except StripeWebhookError:
+        return JSONResponse({"detail": "Invalid Stripe signature"}, status_code=400)
+    try:
+        event = parse_stripe_event(body, SUPPORTED_WEBHOOK_EVENT_TYPES)
+    except UnsupportedStripeEventError:
+        return JSONResponse({"received": True, "outcome": "ignored"})
+    except StripeWebhookError:
+        return JSONResponse(
+            {"detail": "Malformed Stripe webhook payload"}, status_code=400
+        )
+    try:
+        outcome = await process_webhook_event(
+            db, event, provider_name=provider.name, now=now
+        )
+    except StripeWebhookError:
+        return JSONResponse(
+            {"detail": "Malformed Stripe webhook payload"}, status_code=400
+        )
+    return JSONResponse({"received": True, "outcome": outcome or "ignored"})
+
+
 def map_provider_session_status(result: dict[str, Any] | None) -> str:
     """Map a retrieved provider session to a reconciliation outcome.
 
@@ -1885,59 +2605,24 @@ async def _apply_reconciled_success(
     session_id = row["id"]
     bar_id = row["bar_id"]
     order_id = row["order_id"]
-    session_update = (
-        "UPDATE payment_sessions SET status = 'succeeded', paid_at = ?, updated_at = ? "
-        "WHERE id = ? AND bar_id = ? AND status = 'processing' "
-        "AND provider_session_id = ? AND amount_cents = ? AND upper(currency) = upper(?) "
-        "AND EXISTS (SELECT 1 FROM orders o WHERE o.id = payment_sessions.order_id "
-        "AND o.bar_id = payment_sessions.bar_id AND o.payment_status = 'unpaid') "
-        "AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = payment_sessions.order_id "
-        "AND p.bar_id = payment_sessions.bar_id AND (p.status != 'unpaid' "
-        "OR p.amount_cents != payment_sessions.amount_cents "
-        "OR upper(p.currency) != upper(payment_sessions.currency) "
-        "OR EXISTS (SELECT 1 FROM payment_events pe JOIN payments p2 ON p2.id = pe.payment_id "
-        "WHERE p2.order_id = p.order_id AND pe.status = 'paid')))"
-    )
-    session_params = (
-        now,
-        now,
-        session_id,
-        bar_id,
-        row["provider_session_id"],
-        row["amount_cents"],
-        row["currency"],
-    )
-    order_update = (
-        "UPDATE orders SET payment_status = 'paid', updated_at = ? "
-        "WHERE id = ? AND bar_id = ? AND payment_status = 'unpaid' "
-        "AND EXISTS (SELECT 1 FROM payment_sessions WHERE id = ? AND bar_id = ? "
-        "AND status = 'succeeded')"
-    )
-    order_params = (now, order_id, bar_id, session_id, bar_id)
-    ledger_update = (
-        "UPDATE payments SET status = 'paid', updated_at = ? "
-        "WHERE order_id = ? AND bar_id = ? AND status = 'unpaid' "
-        "AND EXISTS (SELECT 1 FROM payment_sessions WHERE id = ? AND bar_id = ? "
-        "AND status = 'succeeded')"
-    )
-    ledger_params = (now, order_id, bar_id, session_id, bar_id)
-    ledger_event = (
-        "INSERT INTO payment_events (id, bar_id, payment_id, status, actor_role, "
-        "provider_event_id, created_at) "
-        "SELECT ?, p.bar_id, p.id, 'paid', 'system', NULL, ? FROM payments p "
-        "WHERE p.order_id = ? AND p.bar_id = ? AND p.status = 'paid' "
-        "AND EXISTS (SELECT 1 FROM payment_sessions WHERE id = ? AND bar_id = ? "
-        "AND status = 'succeeded') "
-        "AND NOT EXISTS (SELECT 1 FROM payment_events pe WHERE pe.payment_id = p.id "
-        "AND pe.status = 'paid')"
-    )
-    ledger_event_params = (uuid4().hex, now, order_id, bar_id, session_id, bar_id)
+    common = {
+        "order_id": order_id,
+        "bar_id": bar_id,
+        "session_id": session_id,
+        "amount_cents": row["amount_cents"],
+        "currency": row["currency"],
+        "now": now,
+    }
     await db.batch(
         [
-            (session_update, session_params),
-            (order_update, order_params),
-            (ledger_update, ledger_params),
-            (ledger_event, ledger_event_params),
+            _success_session_statement(
+                **common,
+                provider_session_id=row["provider_session_id"],
+                statuses=("processing",),
+            ),
+            _success_order_statement(**common),
+            _success_ledger_update_statement(**common),
+            _success_ledger_event_statement(**common, event_id=uuid4().hex),
         ]
     )
     session = await db.fetch_one(

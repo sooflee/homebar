@@ -112,12 +112,31 @@ indexes, plus the `bars`/`orders` snapshot columns, backfills, and menu-version 
   `idx_payment_review_events_provider_dedupe`, `idx_payment_review_events_internal_dedupe`,
   `idx_payment_review_events_open`, and `idx_price_reentry_events_bar`.
 
-### Remaining Phase 3 slices (not wired yet)
+### Phase 3 endpoints and slices
 
-The staff walk-up checkout-session endpoint and shared checkout helper shipped in issue #333
-(`src/checkout.py`, `POST /api/staff/orders/{order_id}/checkout-session`), and the guest
-checkout-session endpoint shipped in issue #283 (`POST
-/api/bars/{slug}/orders/{order_id}/checkout-session` in `src/routes_public.py`).
+- **Public payment webhook (issue #334, ADR 0025 slice 5):** `POST
+  /api/bars/payments/webhook` in `src/routes_public.py` (logic in `src/payments.py`) reads
+  the raw body, returns 413 over 64 KiB, resolves the configured provider/secret (503 when
+  unconfigured; kill switch does not block reconciliation webhooks), verifies
+  `Stripe-Signature` before parsing (400 for bad signatures/malformed payloads), and
+  acknowledges validly signed unknown event types and unmatched provider sessions 2xx
+  without persisting. Supported Checkout events map
+  `checkout.session.completed` (`paid` -> settled, `unpaid` -> processing),
+  `checkout.session.async_payment_succeeded` (settled),
+  `checkout.session.async_payment_failed`, and `checkout.session.expired`. Each mapped event
+  runs one atomic `batch_changes()` batch with an event insert (`outcome='received'`), a
+  `transition_applied` proof marker gated on source-status/amount/currency/order/duplicate/
+  ledger/metadata SQL predicates, and guarded `payment_sessions`/`orders`/#281
+  `payments`/`payment_events` updates; then one atomic finalize batch writes the final
+  outcome and, for `needs_review`, the `payment_review_events` mirror (`source='webhook'`)
+  using the stored deterministic `review_reason`. Metadata mismatches never mutate state
+  (`metadata_mismatch`); ledger/amount/currency conflicts become `needs_review`;
+  duplicate/late/crash replays finalize idempotently from stored `base_outcome`/
+  `transition_applied`. No secret or raw body is logged.
+- **Staff walk-up checkout-session:** shipped in issue #333 (`src/checkout.py`, `POST
+  /api/staff/orders/{order_id}/checkout-session`), and the guest checkout-session endpoint
+  shipped in issue #283 (`POST /api/bars/{slug}/orders/{order_id}/checkout-session` in
+  `src/routes_public.py`).
 The Stripe provider adapter and reconcile/expire maintenance helpers landed in #331
 (`src/payments.py`, `src/worker.py` Cron `scheduled` entrypoint); the admin
 price-reentry endpoint and currency-exponent guards are implemented in #338; the admin
@@ -126,8 +145,8 @@ cancellation, session-expiry arming, legacy cancelled recovery, and settlement-r
 review mirroring) are implemented in #337 (`src/payments.py`, `src/routes_staff.py`).
 The mixed-version NULL order-snapshot follow-up backfill is implemented in #378 via
 `payments.backfill_order_snapshots` (scheduled Cron maintenance + guarded checkout access).
-The public webhook route/state writes (#334), staff/admin comp/void UI controls, and admin
-payment-reentry/settings UI (#339) remain later slices.
+Staff/admin comp/void UI controls remain a later slice (the admin payment-reentry/settings
+UI shipped in #339).
 
 ## Conventions
 
@@ -267,9 +286,11 @@ payment-reentry/settings UI (#339) remain later slices.
   D1 tracks applied migrations with Wrangler. Apply remote: `make db-migrate-remote`
   (wrangler D1 migrations).
 - **Access layer:** no ORM. `Database` protocol: `fetch_all`, `fetch_one`, `execute`,
-  `execute_many`, `batch`; `?` placeholders; dict rows. `batch(statements)` runs atomic
-  multi-statement writes: D1's `batch()` / `LocalDatabase.execute_many` (one transaction;
-  any failure rolls the whole batch back).
+  `execute_many`, `batch`, `batch_changes`; `?` placeholders; dict rows.
+  `batch(statements)` runs atomic multi-statement writes: D1's `batch()` /
+  `LocalDatabase.execute_many` (one transaction; any failure rolls the whole batch back).
+  `batch_changes(statements)` returns each statement's changed-row count (`cursor.rowcount`
+  locally, per-statement D1 `meta.changes`) for the atomic webhook proof-marker protocol.
 
 ## Table QR ordering (issues #348/#350)
 
