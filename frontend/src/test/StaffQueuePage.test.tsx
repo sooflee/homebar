@@ -3742,6 +3742,56 @@ describe('StaffQueuePage payment actions', () => {
     ).toBeNull()
   })
 
+  it('hides Cancel for paid positive-total orders', async () => {
+    const order = createOrder({
+      id: 'order-paid-positive',
+      guest_name: 'Paid Guest',
+      payment_status: 'paid',
+      total_cents: 1200,
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(paymentMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [order] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const card = (await screen.findByText('Paid Guest')).closest('li') as HTMLElement
+    expect(
+      within(card).queryByRole('button', { name: 'Cancel order for Paid Guest' }),
+    ).toBeNull()
+    expect(
+      within(card).getByRole('button', { name: 'Accept order for Paid Guest' }),
+    ).toBeTruthy()
+  })
+
+  it('keeps Cancel for zero-total paid orders', async () => {
+    const order = createOrder({
+      id: 'order-paid-zero',
+      guest_name: 'Free Paid Guest',
+      payment_status: 'paid',
+      total_cents: 0,
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(paymentMe)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [order] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const card = (await screen.findByText('Free Paid Guest')).closest('li') as HTMLElement
+    expect(
+      within(card).getByRole('button', { name: 'Cancel order for Free Paid Guest' }),
+    ).toBeTruthy()
+    expect(
+      within(card).getByRole('button', { name: 'Accept order for Free Paid Guest' }),
+    ).toBeTruthy()
+  })
+
   it('hides Comp and Void when payments are disabled and keeps Accept and Cancel', async () => {
     const order = createOrder({
       id: 'order-unpaid-disabled',

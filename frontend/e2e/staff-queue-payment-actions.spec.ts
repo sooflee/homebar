@@ -211,16 +211,87 @@ test('staff comps and voids unpaid orders from the queue', async ({ page }) => {
   await screenshot(page, 'staff-queue-payment-comped.png')
 })
 
+test('hides Cancel for paid positive-total orders while keeping it for zero-total paid orders', async ({
+  page,
+}) => {
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  const paidPositive = {
+    ...makeUnpaidOrder('order-paid-positive', 'Paid Guest', '2026-12-29T10:01:00Z'),
+    payment_status: 'paid',
+    total_cents: 1200,
+  }
+  const paidZero = {
+    ...makeUnpaidOrder('order-paid-zero', 'Free Paid Guest', '2026-12-29T10:02:00Z'),
+    payment_status: 'paid',
+    total_cents: 0,
+  }
+
+  await page.route(/\/api\/staff\/me$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(paymentsMe),
+    })
+  })
+  await page.route(/\/api\/staff\/orders$/, async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ orders: [paidPositive, paidZero] }),
+      })
+      return
+    }
+    await route.continue()
+  })
+  await page.route(/\/api\/staff\/tables$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ tables: [] }),
+    })
+  })
+
+  await page.goto('/staff/queue')
+  await expect(page.getByRole('heading', { name: 'Order queue' })).toBeVisible()
+
+  const positiveCard = page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Paid Guest', exact: true }) })
+  const zeroCard = page
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Free Paid Guest', exact: true }) })
+  await expect(
+    positiveCard.getByRole('button', { name: 'Accept order for Paid Guest' }),
+  ).toBeVisible()
+  await expect(
+    positiveCard.getByRole('button', { name: 'Cancel order for Paid Guest' }),
+  ).toHaveCount(0)
+  await expect(
+    zeroCard.getByRole('button', { name: 'Cancel order for Free Paid Guest' }),
+  ).toBeVisible()
+  await expect(
+    zeroCard.getByRole('button', { name: 'Accept order for Free Paid Guest' }),
+  ).toBeVisible()
+  await screenshot(page, 'staff-queue-paid-cancel-hidden.png')
+})
+
 test('staff sees the server detail on a 409 order action after refresh', async ({ page }) => {
   const login = await page.request.post('/api/staff/session', {
     data: { code: 'DEMO-2345-6789' },
   })
   expect(login.status()).toBe(200)
 
-  const paidOrder = {
+  const zeroTotalPaidOrder = {
     ...makeUnpaidOrder('order-paid-guest', 'Paid Guest', '2026-12-29T10:02:00Z'),
     payment_status: 'paid',
+    total_cents: 0,
   }
+  const positiveTotalPaidOrder = { ...zeroTotalPaidOrder, total_cents: 1200 }
   let orderGets = 0
 
   await page.route(/\/api\/staff\/me$/, async (route) => {
@@ -236,7 +307,9 @@ test('staff sees the server detail on a 409 order action after refresh', async (
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ orders: [paidOrder] }),
+        body: JSON.stringify({
+          orders: [orderGets === 1 ? zeroTotalPaidOrder : positiveTotalPaidOrder],
+        }),
       })
       return
     }
@@ -278,5 +351,8 @@ test('staff sees the server detail on a 409 order action after refresh', async (
   await expect.poll(() => orderGets).toBeGreaterThanOrEqual(2)
   await expect(alert).toContainText('Paid orders cannot be cancelled')
   await expect(card).toBeVisible()
+  await expect(
+    card.getByRole('button', { name: 'Cancel order for Paid Guest' }),
+  ).toHaveCount(0)
   await screenshot(page, 'staff-queue-payment-409-detail.png')
 })
