@@ -35,7 +35,7 @@ _SECRET_RE = re.compile(
 )
 _BAR_PATH_RE = re.compile(r"^/api/bars/([^/]+)(?:/|$)")
 _TABLE_PATH_RE = re.compile(
-    r"(?i)(/(?:t|api/bars/_tables)/)([^/?#\s\"']+)"
+    r"(?i)(/(?:t|api/bars/_tables)/)\s*([^/?#\s\"']+)"
 )
 
 

@@ -575,6 +575,14 @@ def test_table_tokens_are_redacted_from_error_reports_and_logs(
     )
     assert secret_token not in keyed
     assert "qr_token=[redacted]" in keyed and "table_token" in keyed
+    for padded in (
+        f"/api/bars/_tables/ {secret_token}",
+        f"/api/bars/_tables/%20{secret_token}%20",
+        f"/t/ {secret_token}",
+        f"/T/ {secret_token}",
+    ):
+        assert secret_token not in error_logging.sanitize_path(padded)
+        assert secret_token not in error_logging.redact(f"boom {padded}")
 
     upper = client.post(
         "/api/bars/client-errors",
@@ -595,6 +603,26 @@ def test_table_tokens_are_redacted_from_error_reports_and_logs(
     assert upper_row == {
         "route": "/T/[redacted]",
         "error_message": "boom /API/BARS/_TABLES/[redacted]",
+    }
+    padded = client.post(
+        "/api/bars/client-errors",
+        json={
+            "route": f"/t/%20{secret_token}%20",
+            "error_name": "Error",
+            "error_message": f"boom /api/bars/_tables/ {secret_token}",
+            "bar_slug": "my-bar",
+        },
+    )
+    assert padded.status_code == 202
+    padded_row = asyncio.run(
+        db.fetch_one(
+            "SELECT route, error_message FROM client_errors WHERE id = ?",
+            (padded.json()["id"],),
+        )
+    )
+    assert padded_row == {
+        "route": "/t/[redacted]",
+        "error_message": "boom /api/bars/_tables/[redacted]",
     }
     assert secret_token not in "\n".join(record.getMessage() for record in caplog.records)
 
