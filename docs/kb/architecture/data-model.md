@@ -272,7 +272,10 @@ UI shipped in #339).
   `PAYMENTS_RECONCILE_MINUTES`) and is never stored in the database. `payments_configured` is
   a computed admin response flag, so secrets can never be read back through the API;
   production/default stays fail-closed with `payments_enabled = 0`, and enabling without a
-  configured provider (or with the kill switch active) returns 409.
+  configured provider (or with the kill switch active) returns 409. `PAYMENTS_KILL_SWITCH=1`
+  also fails closed order creation with 503 across guest bar orders, table QR orders, and
+  staff walk-up orders for `payments_enabled = 1` bars without writing order rows; clearing
+  the switch restores ordering.
 - **Error retention/digest:** `error_store.prune_error_table` runs best-effort on each error
   insert (30-day age cutoff + newest 1000 rows per table); `GET /api/internal/error-digest`
   groups `client_errors`/`server_errors` by fingerprint for the Error monitor workflow.

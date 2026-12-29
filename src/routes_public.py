@@ -41,7 +41,7 @@ from menu import (
     fetch_public_menu_for_bar,
     fetch_table_by_qr_token,
 )
-from payments import fetch_order_payment_states
+from payments import fetch_order_payment_states, payments_kill_switch_active
 from release import normalize_release, release_id
 
 router = APIRouter(prefix="/api/bars", tags=["public"])
@@ -444,7 +444,9 @@ async def create_table_order(
             status_code=429,
             headers={"Retry-After": "60"},
         )
-    return await create_guest_order(db, bar["slug"], payload, bar=bar, table=table)
+    return await create_guest_order(
+        db, bar["slug"], payload, request=request, bar=bar, table=table
+    )
 
 
 @router.get("/_tables/{qr_token}/orders")
@@ -628,6 +630,7 @@ async def create_guest_order(
     slug: str,
     payload: OrderCreate,
     *,
+    request: Request,
     actor_role: str = "guest",
     bar: dict[str, Any] | None = None,
     table: dict[str, Any] | None = None,
@@ -636,6 +639,8 @@ async def create_guest_order(
         bar = await fetch_bar_by_slug(db, slug)
     if bar is None:
         return JSONResponse({"detail": "Bar not found"}, status_code=404)
+    if bar["payments_enabled"] and payments_kill_switch_active(request):
+        return JSONResponse({"detail": "Payments are unavailable"}, status_code=503)
     table_id = (
         table["id"]
         if table is not None and table["bar_id"] == bar["id"]
@@ -815,7 +820,7 @@ async def create_order(
             status_code=429,
             headers={"Retry-After": "60"},
         )
-    return await create_guest_order(db, slug, payload, bar=bar)
+    return await create_guest_order(db, slug, payload, request=request, bar=bar)
 
 
 @router.post(

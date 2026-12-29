@@ -1773,7 +1773,7 @@
     {
       "id": "cap:payments-config",
       "type": "capability",
-      "label": "Fail-closed payment provider config seam and admin payments_enabled gate (local stub only, no live charges)",
+      "label": "Fail-closed payment provider config seam, order-creation kill-switch gating, and admin payments_enabled gate (local stub only, no live charges)",
       "status": "done",
       "paths": [
         "src/payments.py",
