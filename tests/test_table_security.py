@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 
+import checkout
 import error_logging
 import error_store
 import routes_admin
@@ -569,6 +570,11 @@ def test_table_tokens_are_redacted_from_error_reports_and_logs(
     assert secret_token not in error_logging.redact(
         f"failed at /api/bars/_tables/{secret_token}"
     )
+    keyed = error_logging.redact(
+        f'qr_token={secret_token} table_token: "{secret_token}"'
+    )
+    assert secret_token not in keyed
+    assert "qr_token=[redacted]" in keyed and "table_token" in keyed
 
     upper = client.post(
         "/api/bars/client-errors",
@@ -1055,26 +1061,40 @@ def test_table_checkout_revalidates_binding_in_shared_write(
     )
     assert created.status_code == 201
     order_id = created.json()["id"]
-    original_fetch = routes_public.fetch_guest_order
+    original_fetch_order = checkout._fetch_order
+    mutated = {"done": False}
 
-    async def stale_fetch(
-        db_arg, bar_id, fetched_order_id, guest_token, *, table_id=None,
-        table_session_epoch=None,
+    async def stale_fetch_order(
+        db_arg, bar_id, fetched_order_id, guest_token, *, table_binding=None,
+        allow_table_orders=False,
     ):
-        order = await original_fetch(
-            db_arg, bar_id, fetched_order_id, guest_token,
-            table_id=table_id, table_session_epoch=table_session_epoch,
+        order = await original_fetch_order(
+            db_arg,
+            bar_id,
+            fetched_order_id,
+            guest_token,
+            table_binding=table_binding,
+            allow_table_orders=allow_table_orders,
         )
-        if order is not None:
+        if order is not None and not mutated["done"]:
+            mutated["done"] = True
             await db_arg.execute(mutation)
         return order
 
-    monkeypatch.setattr(routes_public, "fetch_guest_order", stale_fetch)
+    provider_calls: list[dict] = []
+    monkeypatch.setattr(checkout, "_fetch_order", stale_fetch_order)
+    monkeypatch.setattr(
+        checkout,
+        "_invoke_provider",
+        lambda *args, **kwargs: provider_calls.append(kwargs) or {},
+    )
     response = client.post(
         f"/api/bars/_tables/qr-table-a/orders/{order_id}/checkout-session",
         json={"guest_token": "guest-1"},
     )
+    assert mutated["done"] is True
     assert response.status_code == 404
     assert response.json() == {"detail": "Order not found"}
+    assert provider_calls == []
     assert _count(db, "payment_sessions") == 0
     assert _count(db, "payments") == 0

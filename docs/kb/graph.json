@@ -1951,7 +1951,8 @@
         "src/payments.py",
         "src/error_logging.py",
         "tests/test_table_security.py",
-        "docs/kb/architecture/auth-model.md"
+        "docs/kb/architecture/auth-model.md",
+        "docs/kb/architecture/data-model.md"
       ]
     },
     {

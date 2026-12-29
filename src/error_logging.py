@@ -29,8 +29,8 @@ SERVER_ERROR_LOGGER = logging.getLogger("homebar.server_errors")
 
 _BEARER_RE = re.compile(r"(?i)\bBearer\s+[^\s;,&\"']+")
 _SECRET_RE = re.compile(
-    r"(?i)\b(guest_token|homebar_admin|homebar_staff|session|token|password|secret|"
-    r"authorization|code)\b(['\"]?)(\s*[:=]\s*)"
+    r"(?i)\b(guest_token|qr_token|table_token|homebar_admin|homebar_staff|session|token|"
+    r"password|secret|authorization|code)\b(['\"]?)(\s*[:=]\s*)"
     r"(\"[^\"]*\"|'[^']*'|(?!Bearer\s+\[redacted\])[^;\s&\"',]+)"
 )
 _BAR_PATH_RE = re.compile(r"^/api/bars/([^/]+)(?:/|$)")
