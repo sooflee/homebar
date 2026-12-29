@@ -132,6 +132,18 @@ describe('GuestOrdersPage order card', () => {
     expect(container.querySelector('.order-note')?.textContent).toBe('Note: No ice please')
   })
 
+  it('labels paid and free order totals with a colon separator', async () => {
+    const paid = makeOrder('order-paid', 'Alex')
+    const free = { ...makeOrder('order-free', 'Alex'), total_cents: 0 }
+    const { container } = await renderOrders([paid, free])
+    const totals = Array.from(container.querySelectorAll('.order-total')).map(
+      (node) => node.textContent,
+    )
+    expect(totals).toEqual(['Total: $12.00', 'Total: Free'])
+    expect(container.textContent).not.toContain('Total Free')
+    expect(container.textContent).not.toContain('Total $12.00')
+  })
+
   it('hides payment status when payments are disabled', async () => {
     const order = makeOrder('order-1', 'Alex')
     order.payment_status = 'unpaid'
