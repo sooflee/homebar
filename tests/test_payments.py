@@ -2393,25 +2393,20 @@ def test_table_order_payments_use_order_snapshot_and_respect_state_and_scope(
             "INSERT INTO drinks (id, bar_id, name, price_cents, is_available, "
             "created_at, updated_at) VALUES (?, 'bar-1', ?, ?, 1, ?, ?)",
             (drink_id, name, price, NOW, NOW)))
-    for tid, label, token in (("table-1", "4", "qr-table-1"),
-                              ("table-2", "5", "qr-table-2")):
+    for tid, bid, label, token in (("table-1", "bar-1", "4", "qr-table-1"),
+        ("table-2", "bar-1", "5", "qr-table-2"), ("table-other", "bar-2", "1", "qr-bar2")):
         asyncio.run(db.execute(
             "INSERT INTO tables (id, bar_id, label, qr_token, is_active, created_at, "
-            "updated_at) VALUES (?, 'bar-1', ?, ?, 1, ?, ?)",
-            (tid, label, token, NOW, NOW)))
-
+            "updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)", (tid, bid, label, token, NOW, NOW)))
     def place(guest: str, drink_id: str = "drink-1", qty: int = 1) -> dict:
         response = client.post("/api/bars/_tables/qr-table-1/orders", json={
-            "guest_token": guest,
-            "items": [{"drink_id": drink_id, "quantity": qty}]})
+            "guest_token": guest, "items": [{"drink_id": drink_id, "quantity": qty}]})
         assert response.status_code == 201
         return response.json()
-
-    def checkout(response_order: str, guest: str, token: str = "qr-table-1"):
+    def checkout(order_id: str, guest: str, token: str = "qr-table-1"):
         return client.post(
-            f"/api/bars/_tables/{token}/orders/{response_order}/checkout-session",
+            f"/api/bars/_tables/{token}/orders/{order_id}/checkout-session",
             json={"guest_token": guest})
-
     created = place("guest-1", qty=2)
     assert (created["payment_status"], created["table_id"], created["total_cents"]) == (
         "unpaid", "table-1", 2400)
@@ -2427,64 +2422,54 @@ def test_table_order_payments_use_order_snapshot_and_respect_state_and_scope(
     ok = checkout(created["id"], "guest-1")
     assert ok.status_code == 200
     assert (ok.json()["amount_cents"], ok.json()["currency"]) == (2400, "CAD")
-
     with pytest.raises(HTTPException) as exc:
         asyncio.run(create_payment(db, "bar-2", created["id"],
             idempotency_key="other-key", now=NOW))
     _assert_error(exc, 404, "Order not found")
-    comped = asyncio.run(transition_payment(db, "bar-1", payment["id"], "comped", now=NOW))
-    assert comped["status"] == "comped"
-    assert (_order(db, created["id"])["payment_status"], _order(db, created["id"])["table_id"]) == (
-        "comped", "table-1")
-
+    assert asyncio.run(transition_payment(
+        db, "bar-1", payment["id"], "comped", now=NOW))["status"] == "comped"
+    assert (_order(db, created["id"])["payment_status"],
+            _order(db, created["id"])["table_id"]) == ("comped", "table-1")
     free = place("guest-free", drink_id="drink-free")
     assert (free["payment_status"], free["currency"]) == ("paid", "USD")
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(create_payment(db, "bar-1", free["id"],
-            idempotency_key="free-key", now=NOW))
-    _assert_error(exc, 409, "Order is not unpaid")
     cancelled = place("guest-cancel")
     asyncio.run(db.execute("UPDATE orders SET status='cancelled' WHERE id=?",
         (cancelled["id"],)))
-    with pytest.raises(HTTPException) as exc:
-        asyncio.run(create_payment(db, "bar-1", cancelled["id"],
-            idempotency_key="cancel-key", now=NOW))
-    _assert_error(exc, 409, "Order is not payable")
-    assert _order(db, cancelled["id"])["payment_status"] == "unpaid"
-    assert _count(db, "payments") == 1
-    assert _count(db, "payment_sessions") == 1
-
+    for order_id, key, detail in ((free["id"], "free-key", "Order is not unpaid"),
+                                  (cancelled["id"], "cancel-key", "Order is not payable")):
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(create_payment(db, "bar-1", order_id,
+                idempotency_key=key, now=NOW))
+        _assert_error(exc, 409, detail)
+    assert _count(db, "payments") == 1 and _count(db, "payment_sessions") == 1
     calls: list[str] = []
     monkeypatch.setattr(StubPaymentProvider, "create_checkout",
         lambda self, **kw: calls.append("create_checkout") or (_ for _ in ()).throw(
             AssertionError("provider must not be called")))
     asyncio.run(db.execute("UPDATE bars SET currency='XYZ' WHERE id='bar-1'"))
     unsupported = place("guest-xyz")
-    assert unsupported["payment_status"] == "unpaid"
     rejected = checkout(unsupported["id"], "guest-xyz")
     assert (rejected.status_code, rejected.json()) == (422, {"detail": "Unsupported currency"})
-
-    # Table-scoped checkout must reject ineligible states and cross-table tokens.
-    saw = client.post("/api/bars/_tables/qr-table-1/orders", json={
-        "guest_token": "guest-paid", "items": [{"drink_id": "drink-1", "quantity": 1}]}).json()
-    for order_id, fields in (
-        (created["id"], {"payment_status": "comped"}),
-        (saw["id"], {"payment_status": "paid"}),
-        (cancelled["id"], {}),
+    saw = place("guest-paid")
+    for order_id, fields, guest, detail in (
+        (created["id"], {"payment_status": "comped"}, "guest-1", "Order is not unpaid"),
+        (saw["id"], {"payment_status": "paid"}, "guest-paid", "Order is not unpaid"),
+        (free["id"], {}, "guest-free", "Order is not unpaid"),
+        (cancelled["id"], {}, "guest-cancel", "Order is not payable"),
     ):
         for column, value in fields.items():
             asyncio.run(db.execute(f"UPDATE orders SET {column}=? WHERE id=?",
                 (value, order_id)))
-        blocked = checkout(order_id, {"created": "guest-1", "saw": "guest-paid",
-            "cancelled": "guest-cancel"}[
-                "created" if order_id == created["id"] else
-                "saw" if order_id == saw["id"] else "cancelled"])
-        assert blocked.status_code in (404, 409), order_id
-    assert calls == []
-    assert _count(db, "payments") == 1
-    assert _count(db, "payment_sessions") == 1
-
-    # Flag-off table orders stay not_required and checkout is refused.
+        blocked = checkout(order_id, guest)
+        assert (blocked.status_code, blocked.json()) == (409, {"detail": detail})
+    for order_id, guest, token in (
+        (created["id"], "guest-1", "qr-table-2"),
+        (created["id"], "guest-1", "qr-bar2"),
+        (created["id"], "wrong-guest", "qr-table-1"),
+    ):
+        blocked = checkout(order_id, guest, token)
+        assert (blocked.status_code, blocked.json()) == (404, {"detail": "Order not found"})
+    assert calls == [] and _count(db, "payments") == 1 and _count(db, "payment_sessions") == 1
     asyncio.run(db.execute("UPDATE bars SET payments_enabled=0, currency='USD' WHERE id='bar-1'"))
     off = place("guest-off")
     assert (off["payment_status"], off["currency"]) == ("not_required", "USD")
@@ -2492,7 +2477,6 @@ def test_table_order_payments_use_order_snapshot_and_respect_state_and_scope(
     assert (off_checkout.status_code, off_checkout.json()) == (
         409, {"detail": "Payments are disabled"})
     assert calls == [] and _count(db, "payment_sessions") == 1
-
 def test_expire_failure_review_gated_on_guarded_clear_matching(db: LocalDatabase) -> None:
     _expire_fixture(db)
     provider = _FakeProvider(

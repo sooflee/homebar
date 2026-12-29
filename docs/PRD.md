@@ -2,14 +2,12 @@
 
 ## Summary
 
-Opentap is a **restaurant-first** table-ordering app for food and drinks, opening the door
-to a restaurant first while retaining existing bar/walk-up ordering and payment capability.
-Guests scan a table QR code (`/t/{qr_token}`) or open a venue link (`/b/{slug}`), browse the
-menu (Food and Drinks), build a cart, and submit an order; staff work the live queue and keep
-the menu current; the admin runs the venue. The same deployment hosts multiple
-restaurants/bars, isolated by URL slug and staff. Existing home-bar/bar-slug ordering stays
-a compatibility path while Phase 3 restaurant table ordering (G9, #347–#356) rolls out;
-internal names (`bars`, `bar_id`, `/b/{slug}`, `HOMEBAR_LOCAL_DB`) stay unchanged.
+Opentap is a restaurant table-ordering app for food and drinks: guests scan a table QR code
+(or open a bar's guest link `/b/{slug}`) on their phone, browse the menu, build a cart, and
+submit an order; staff work the live queue and keep the menu current; and the admin runs the
+venue. The same deployment hosts multiple bars/restaurants, each isolated by its own URL
+slug and staff. Existing home-bar ordering remains supported while Phase 3 restaurant table
+ordering (G9, #347–#356) rolls out.
 
 Everything is free today. Guests will be able to pay for drinks later (e.g. Stripe or
 tap-to-pay), so prices, order totals, and payment status are part of the data model now even
@@ -19,10 +17,10 @@ though no money moves yet.
 
 | Role | How they authenticate | What they can do |
 |---|---|---|
-| **Guest** | No login. Opens a table QR link `/t/{qr_token}` or venue link `/b/{slug}`. Gets a random `guest_token` in `localStorage`. | View the public menu; create table-scoped or bar-link orders; view status of their own orders |
+| **Guest** | No login. Opens `/b/{slug}` (QR/link). Gets a random `guest_token` in `localStorage`. | View the bar's public menu; create orders; view status of their own orders |
 | **Server** | Shift code (`/staff`) → staff session cookie | Work the bar's order queue (advance status); create an order on a guest's behalf; view and update drinks, categories, and menu availability |
 | **Bartender** | Shift code (`/staff`) → staff session cookie | Same capabilities as a server; the separate role label is for display and future differentiation |
-| **Admin (host)** | Email + password (`/login`) → admin session cookie | Everything staff can do, plus bar settings, staff shift codes, order history, and payment settings (gated off until human approval). Owns exactly one bar |
+| **Admin (host)** | Email + password (`/login`) → admin session cookie | Everything staff can do, plus bar settings, staff shift codes, order history, and payment settings (Phase 3, default off). Owns exactly one bar |
 
 Multi-bar: each admin signs up and creates a bar with a unique slug. Bars are fully isolated
 (menu, orders, staff, history). A friend hosts their own bar by signing up on the same site.
@@ -30,41 +28,23 @@ Multi-bar: each admin signs up and creates a bar with a unique slug. Bars are fu
 ## Core flows
 
 ### Guest ordering (no login)
-1. Guest scans a table QR code (`/t/{qr_token}`) or opens the venue link `/b/{slug}` (the
-   admin dashboard shows the bar link and per-table QR codes).
-2. Sees the menu grouped into Food and Drinks (categories nested inside): available items
-   with name, description, price (0 is shown as "Free" while the venue is free); unavailable
-   items show as sold out / hidden.
-3. Adds items to a cart (quantity per item, optional note per item), optionally a name and
+1. Guest scans the bar's QR code (admin dashboard shows it) or opens `/b/{slug}`.
+2. Sees the menu grouped by category: available drinks with name, description, price (0 is
+   shown as "Free" while the bar is free); unavailable drinks show as sold out / hidden.
+3. Adds drinks to a cart (quantity per drink, optional note per item), optionally a name and
    an order note, submits.
-4. Server-side validation: items exist, belong to this venue, are available, quantities are
+4. Server-side validation: drinks exist, belong to this bar, are available, quantities are
    sane. The server snapshots `drink_name` and `unit_price_cents` into `order_items` and
-   computes `total_cents` — the client never sets prices, totals, status, or table/bar
-   metadata; table-scoped orders derive `bar_id`/`table_id` from the QR token server-side.
+   computes `total_cents` — the client never sets prices or totals.
 5. Order lands in the staff queue as `pending`. The guest's phone tracks the order status
    (`pending → accepted → preparing → ready → served`, or `cancelled`) by polling
-   `/api/bars/_tables/{qr_token}/orders/{id}` (or `/api/bars/{slug}/orders/{id}`) with the
-   same `guest_token`.
-
-Table-scoped orders follow the existing payment status, acceptance gating, comp/void, and
-flag-off rules; table metadata never bypasses tenancy, amount/currency allowlist, or
-order-state validation.
+   `/api/bars/{slug}/orders/{id}` with the same `guest_token`.
 
 ### Restaurant tables (Phase 3, G9 — in progress)
 Restaurant operators can create tables, generate/print per-table QR codes, and let guests
 scan `/t/{qr_token}` to open that venue's menu and place table-scoped orders. Staff and admin
 tools add table labels/filters, table-session close/clear, and QR token lifecycle management
-(issues #347–#356; see `docs/GOALS.md` G9). Shipped: #348 tables + admin CRUD, #349 QR
-generation/printing, #350 public table ordering, #351 food/drink menu items, #352 staff
-tables/session close, #353 admin tables/QR UI, #354 e2e/a11y, #355 QR token lifecycle/
-isolation, #356 payment/acceptance compatibility + docs.
-
-**Phase 3 scope/non-goals.** In scope: tables + per-table QR codes/rotation, table-scoped
-guest ordering/status, staff table filters/session close, admin tables/QR UI, food + drink
-menu items, restaurant-first copy, token isolation, and compatibility with existing
-order/payment flows. Non-goals: reservations/waitlists, kitchen display/receipt printing,
-split bills/tabs/tips/refunds, shared carts, pay-at-table/POS hardware, delivery/takeout,
-and live payment processing (gated until human approval).
+(issues #347–#356; G9). Table-scoped orders follow the same payment/acceptance/comp/void rules.
 
 ### Staff queue
 - Staff enter a shift code at `/staff`; the code identifies the bar and the role
@@ -86,7 +66,7 @@ and live payment processing (gated until human approval).
 ### Admin
 - Sign up (email, password, bar name, slug) creates the bar + admin user, or admin creates
   additional bars? Not for MVP: one bar per admin account.
-- Manage bar settings: name, tagline, slug, currency, payments_enabled (Phase 3 toggle, default off).
+- Manage bar settings: name, tagline, slug, currency, payments_enabled (Phase 3, default off).
 - Manage shift codes: create (label e.g. "Friday night", role bartender/server, optional
   expiry), see prefix/label/created/revoked, revoke. The plaintext code is shown once at
   creation; only its hash is stored.
@@ -109,19 +89,12 @@ Payments are **not live**: production defaults to `payments_enabled = 0` and
 `payment_status = 'not_required'` with provider env unset, and no real money moves until
 the owner explicitly approves live mode.
 
-Shipped Phase 3 work: #281 ledger/state machine; #282 stub provider seam + admin
-`payments_enabled` toggle; #284 guest payment-status display; #286 staff comp/void actions; #287
-payment e2e + flag-off regression; #330 Phase 3 schema migration (`payment_sessions`,
-`payment_webhook_events`, `payment_review_events`, `price_reentry_events`, snapshot columns,
-menu-version triggers, local migration tracking); #331 Stripe HTTPS adapter, kill switch,
-and reconcile/expire Cron helpers; #332 order snapshots, acceptance gating, and legacy
-zero-total/cancelled fixups; #333 staff walk-up checkout-session endpoint and shared
-`src/checkout.py` helper; #335 admin payment-review API; #336 frontend exponent-aware money
-mode migration; #338 admin price-reentry endpoint and currency-exponent guards; #283 guest
-checkout endpoint; #334 public webhook route + atomic state writes; #337 staff comp/void
-extensions; #339 admin payments settings/price-reentry/review UI + ops digest. #285 shipped
-Stripe webhook signature verification/parsing helpers only. All Phase 3 payment slices are
-shipped; live money still requires explicit human approval.
+Shipped Phase 3 payments: #281 ledger; #282 stub seam/toggle; #283 guest checkout API;
+#284 payment-status display; #285 webhook verification; #286/#337 comp/void actions;
+#287 payment e2e/flag-off; #330 schema; #331 Stripe adapter/kill switch/reconcile helpers;
+#332 snapshots/acceptance/fixups; #333 staff checkout helper; #334 webhook route/atomic
+writes; #335 payment-review API; #336 money mode; #338 price-reentry endpoint; #339 admin
+payments settings/price-reentry/review UI + ops digest. All Phase 3 payment slices are shipped.
 
 - `orders.payment_status`: `not_required` (payments disabled — current default),
   `unpaid`, `paid`, `comped`, `void`.
@@ -136,7 +109,7 @@ shipped; live money still requires explicit human approval.
   `processing`/`unpaid`). Staff may comp or void an `unpaid` order (any active staff session
   or admin; audit event recorded; the existing cancel path rejects unpaid orders with 409
   pointing to void; comp/void also cancels active local `payment_sessions` rows and arms
-  provider Checkout Session expiry in #337),
+  provider Checkout Session expiry via #337),
   zero-total paid orders may still be cancelled normally, and acceptance rejects only orders
   whose stored status is `unpaid` (`paid`, `comped`, and legacy `not_required` remain
   acceptable regardless of the current bar flag). Currency support is an explicit
@@ -176,9 +149,8 @@ schema, indexes, migration list, and conventions. Baseline tables:
 - `categories` — id, bar_id, name, sort_order, timestamps
 - `drinks` — id, bar_id, category_id, name, description, price_cents, image_url,
   is_available, sort_order, timestamps
-- `orders` — id, bar_id, guest_token, guest_name, status, payment_status, total_cents,
-  table_id (nullable), table_session_epoch, note, timestamps (+ currency/price_exponent_mode
-  snapshot columns)
+- `orders` — id, bar_id, guest_token, guest_name, status, payment_status, total_cents, note,
+  timestamps (+ currency/price_exponent_mode snapshot columns)
 - `order_items` — id, order_id, drink_id (nullable on delete), drink_name, unit_price_cents,
   quantity, note
 - `order_events` — id, order_id, status, actor_role, created_at
@@ -190,7 +162,7 @@ adds `client_errors`, `server_errors`, `feedback`, `funnel_events`, and rate-lim
 ## API sketch (prefix `/api`)
 
 Public / guest:
-- `GET /api/bars/{slug}` — venue info + categories + menu items (public fields)
+- `GET /api/bars/{slug}` — bar info + categories + drinks (public fields)
 - `POST /api/bars/{slug}/orders` — create order (`guest_token`, optional `guest_name`, `note`,
   `items[{drink_id, quantity, note?}]`)
 - `GET /api/bars/{slug}/orders/{order_id}?guest_token=...` — one order + items
@@ -230,9 +202,8 @@ with the tables.
 - `/signup`, `/login` — host (admin) auth
 - `/admin` — dashboard: menu manager, shift codes, orders history, bar settings, guest QR/link
 - `/staff` — shift code entry; `/staff/queue` — live order queue; `/staff/menu` — menu manager
-- `/t/:qr_token` — table QR menu + cart + submit; `/t/:qr_token/orders` — table orders & status
 - `/b/:slug` — guest menu + cart + submit; `/b/:slug/orders` — my orders & live status
-  (existing bar-link compatibility path)
+  (order confirmation state can be part of `/b/:slug` or its own route)
 
 Mobile-first for guests and staff; admin can be desktop-friendly. No component library is
 installed; add one only via a spec.

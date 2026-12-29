@@ -5,10 +5,6 @@ as `202612211600_issue-43_client_errors.sql`, `202612271800_issue-281_payments.s
 `202612281200_issue-330_phase3_payment_schema.sql`; some tables only used once the
 corresponding specs ship)
 
-**Restaurant-first compatibility (issue #356).** Product copy describes restaurant table
-ordering, but internal schema/API/env names (`bars`, `bar_id`, `/b/{slug}`, `HOMEBAR_LOCAL_DB`)
-stay unchanged; table-scoped orders are additive and share the same contracts.
-
 ## Tables
 
 | Table | Purpose | Key columns |
@@ -331,13 +327,9 @@ orders). The guest UI reuses `GuestMenu`/`GuestOrdersPage` at `/t/{qr_token}` an
 `/t/{qr_token}/orders`, showing the table label and an unavailable state with a recovery link
 for invalid/inactive QR tokens.
 
-Table-scoped orders share existing order/payment contracts (issue #356): creation snapshots
-`currency`/`price_exponent_mode` (`not_required` while `payments_enabled = 0`, else `unpaid`
-for positive / `paid` for zero totals); acceptance gating, comp/void (void cancels and records
-`order_events`), and `create_payment`/checkout use the order snapshot and reject cross-bar,
-cancelled/served, or non-unpaid orders. Table metadata is server-derived from the QR token
-and never bypasses tenancy, currency allowlist, or order-state rules. Covered by
-`tests/test_table_orders.py`, `tests/test_payments.py`, and `tests/test_table_security.py`.
+Table-scoped orders share existing order/payment contracts (issue #356): snapshots stay
+authoritative through bar changes, and acceptance/comp-void/checkout reject cross-bar,
+cancelled, or non-unpaid orders without bypassing order-state/tenancy rules.
 
 ### Staff table view, filter, and session close (issue #352)
 
