@@ -1856,7 +1856,12 @@ export function createDashboardServer({
     })
     res.end(body)
   } catch (error) {
-    sendJson(res, 500, { error: String(error?.message ?? error) })
+    console.error('Dashboard request failed:', error)
+    if (res.headersSent) {
+      res.end()
+      return
+    }
+    sendJson(res, 500, { error: 'Internal dashboard error' })
   }
   })
 }
