@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import FeedbackForm from './FeedbackForm'
+import GuestEntryForm from './GuestEntryForm'
 import { trackFunnelEvent } from './funnelAnalytics'
 import { getGuestToken } from './guestToken'
 import { itemKind, itemKindLabel } from './menuItemKind'
@@ -406,6 +407,7 @@ function GuestMenu({ slug, tableToken }: { slug?: string; tableToken?: string })
           We couldn&apos;t find a restaurant at this link. Check the link for typos, or use{' '}
           <Link to="/">Back to Opentap</Link>.
         </p>
+        <GuestEntryForm initialValue={`/b/${slug ?? ''}`} />
       </main>
     )
   }

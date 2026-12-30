@@ -196,6 +196,51 @@ describe('GuestOrdersPage not-found state', () => {
       "We couldn't find a restaurant at this link. Check the link for typos, or use Back to Opentap.",
     )
   })
+
+  it('offers an inline retry form on restaurant not found', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => ({ detail: 'Bar not found' }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+
+    render(
+      <MemoryRouter initialEntries={['/b/does-not-exist/orders']}>
+        <Routes>
+          <Route path="/b/:slug/orders" element={<GuestOrdersPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'Restaurant not found' })
+    const input = screen.getByLabelText('Restaurant link or slug') as HTMLInputElement
+    expect(input.value).toBe('/b/does-not-exist')
+    expect(screen.getByRole('button', { name: 'Open menu' })).toBeTruthy()
+  })
+
+  it('keeps Table unavailable without a retry form', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 410,
+      json: async () => ({ detail: 'Table is unavailable' }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+
+    render(
+      <MemoryRouter initialEntries={['/t/demo-table-token/orders']}>
+        <Routes>
+          <Route path="/t/:qrToken/orders" element={<GuestOrdersPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'Table unavailable' })
+    expect(screen.queryByLabelText('Restaurant link or slug')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open menu' })).toBeNull()
+  })
 })
 
 describe('GuestOrdersPage money snapshots', () => {

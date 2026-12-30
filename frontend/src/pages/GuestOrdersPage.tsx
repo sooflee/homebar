@@ -12,6 +12,7 @@ import {
 } from '../money'
 import type { MoneyMode } from '../money'
 import { statusLabel } from '../orderStatus'
+import GuestEntryForm from '../GuestEntryForm'
 import { usePageTitle } from '../usePageTitle'
 import './GuestOrdersPage.css'
 
@@ -542,6 +543,7 @@ export default function GuestOrdersPage({
             </>
           )}
         </p>
+        {!tableMode && <GuestEntryForm initialValue={`/b/${slug}`} />}
       </main>
     )
   }

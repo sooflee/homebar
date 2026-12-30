@@ -12,6 +12,11 @@ export default function NotFoundPage() {
       <p>
         That page does not exist. <Link to="/">Back to Opentap</Link>
       </p>
+      <nav aria-label="Recovery links" className="recovery-links">
+        <Link to="/">Open a menu</Link>
+        <Link to="/login">Host log in</Link>
+        <Link to="/staff">Staff entry</Link>
+      </nav>
     </main>
   )
 }
