@@ -157,6 +157,8 @@ call itself (active `payment_sessions` rows are marked `cancelled` locally; prov
 expiry and extensions shipped in #337); staff/admin comp/void UI controls shipped in the
 staff order queue (#412), which offers confirmed Comp and Void actions for unpaid active
 orders (Void only for `pending`/`accepted`/`preparing`) and surfaces `409` server details.
+The staff queue confirmation dialog (#421) includes an optional ≤200-character reason that
+is sent trimmed (`""` when blank) and persisted on the `payment_action_events` audit row.
 
 Shared frontend display helpers live in `frontend/src/money.ts`: one `MoneyMode`
 (`legacy_100` default | `minor_units`) and `{ mode }` option drive `formatMoney`,

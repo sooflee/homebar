@@ -111,7 +111,10 @@ test('staff comps and voids unpaid orders from the queue', async ({ page }) => {
   await page.route(/\/api\/staff\/orders\/[^/]+\/payment$/, async (route) => {
     const url = new URL(route.request().url())
     const id = url.pathname.split('/')[4]
-    const body = JSON.parse(route.request().postData() ?? '{}') as { action?: string }
+    const body = JSON.parse(route.request().postData() ?? '{}') as {
+      action?: string
+      reason?: string
+    }
     paymentRequests.push({ id, body })
     const order = orders.find((item) => item.id === id)
     if (!order) {
@@ -167,34 +170,43 @@ test('staff comps and voids unpaid orders from the queue', async ({ page }) => {
   await expect(voidCard.getByRole('button', { name: 'Void order for Void Guest' })).toBeVisible()
   await screenshot(page, 'staff-queue-comp-void-controls.png')
 
+  const voidButton = voidCard.getByRole('button', { name: 'Void order for Void Guest' })
+  await voidButton.click()
+  const voidDialog = page.getByRole('dialog', { name: 'Void order for Void Guest?' })
+  await expect(voidDialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(voidDialog).toHaveCount(0)
+  await expect(voidButton).toBeFocused()
+  expect(paymentRequests).toHaveLength(0)
+
+  await voidButton.click()
+  await expect(voidDialog).toBeVisible()
+  await page.getByLabel('Reason (optional)').fill('  wrong table  ')
+  await screenshot(page, 'staff-queue-comp-void-reason-dialog.png')
   const voidResponse = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
       response.url().endsWith('/api/staff/orders/order-void-guest/payment'),
   )
-  page.once('dialog', (dialog) => {
-    expect(dialog.message()).toBe('Void order for Void Guest?')
-    void dialog.accept()
-  })
-  await voidCard.getByRole('button', { name: 'Void order for Void Guest' }).click()
+  await page.getByRole('button', { name: 'Confirm void' }).click()
   expect((await voidResponse).status()).toBe(200)
   await expect(page.getByRole('listitem').filter({ hasText: 'Void Guest' })).toHaveCount(0)
   expect(paymentRequests).toContainEqual({
     id: 'order-void-guest',
-    body: { action: 'void' },
+    body: { action: 'void', reason: 'wrong table' },
   })
   await screenshot(page, 'staff-queue-after-void.png')
 
+  await compCard.getByRole('button', { name: 'Comp order for Comp Guest' }).click()
+  const compDialog = page.getByRole('dialog', { name: 'Comp order for Comp Guest?' })
+  await expect(compDialog).toBeVisible()
+  await page.getByLabel('Reason (optional)').fill('   ')
   const compResponse = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
       response.url().endsWith('/api/staff/orders/order-comp-guest/payment'),
   )
-  page.once('dialog', (dialog) => {
-    expect(dialog.message()).toBe('Comp order for Comp Guest?')
-    void dialog.accept()
-  })
-  await compCard.getByRole('button', { name: 'Comp order for Comp Guest' }).click()
+  await page.getByRole('button', { name: 'Confirm comp' }).click()
   expect((await compResponse).status()).toBe(200)
   await expect(compCard).toContainText('Payment: Comp')
   await expect(compCard.getByRole('button', { name: 'Accept order for Comp Guest' })).toBeVisible()
@@ -206,7 +218,7 @@ test('staff comps and voids unpaid orders from the queue', async ({ page }) => {
   ).toHaveCount(0)
   expect(paymentRequests).toContainEqual({
     id: 'order-comp-guest',
-    body: { action: 'comp' },
+    body: { action: 'comp', reason: '' },
   })
   await screenshot(page, 'staff-queue-payment-comped.png')
 })

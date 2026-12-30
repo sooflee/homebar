@@ -3822,23 +3822,19 @@ describe('StaffQueuePage payment actions', () => {
     ).toBeNull()
   })
 
-  it('asks for confirmation before comping and keeps the order active with Payment: Comp', async () => {
+  it('opens a reason dialog and posts the trimmed reason when comping', async () => {
     const order = createOrder({
       id: 'order-comp',
       guest_name: 'Comp Guest',
       payment_status: 'unpaid',
     })
     let current = order
-    const confirm = vi.fn(() => true)
-    vi.stubGlobal('confirm', confirm)
-    const { calls } = installFetch((url, method, body) => {
+    const { calls } = installFetch((url, method) => {
       if (url === '/api/staff/me') return jsonResponse(paymentMe)
       if (url === '/api/staff/orders' && method === 'GET') {
         return jsonResponse({ orders: [current] })
       }
       if (url === '/api/staff/orders/order-comp/payment' && method === 'POST') {
-        const action = (JSON.parse(body ?? '{}') as { action: string }).action
-        expect(action).toBe('comp')
         current = { ...current, payment_status: 'comped' }
         return jsonResponse(current)
       }
@@ -3849,7 +3845,13 @@ describe('StaffQueuePage payment actions', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: 'Comp order for Comp Guest' }),
     )
-    expect(confirm).toHaveBeenCalledWith('Comp order for Comp Guest?')
+    const dialog = screen.getByRole('dialog', { name: 'Comp order for Comp Guest?' })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
+    const reason = screen.getByLabelText('Reason (optional)') as HTMLTextAreaElement
+    expect(reason.maxLength).toBe(200)
+    fireEvent.change(reason, { target: { value: '  spilled drink  ' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm comp' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
     await waitFor(() => {
       expect(screen.getByText('Comp Guest').closest('li')?.textContent).toContain(
         'Payment: Comp',
@@ -3873,26 +3875,25 @@ describe('StaffQueuePage payment actions', () => {
         call.method === 'POST' && call.url === '/api/staff/orders/order-comp/payment',
     )
     expect(posts).toHaveLength(1)
-    expect(JSON.parse(posts[0].body ?? '{}')).toEqual({ action: 'comp' })
+    expect(JSON.parse(posts[0].body ?? '{}')).toEqual({
+      action: 'comp',
+      reason: 'spilled drink',
+    })
   })
 
-  it('asks for confirmation before voiding and removes the cancelled order', async () => {
+  it('opens a reason dialog and posts an empty reason when voiding with blank input', async () => {
     const order = createOrder({
       id: 'order-void',
       guest_name: 'Void Guest',
       payment_status: 'unpaid',
     })
     let current = order
-    const confirm = vi.fn(() => true)
-    vi.stubGlobal('confirm', confirm)
-    const { calls } = installFetch((url, method, body) => {
+    const { calls } = installFetch((url, method) => {
       if (url === '/api/staff/me') return jsonResponse(paymentMe)
       if (url === '/api/staff/orders' && method === 'GET') {
         return jsonResponse({ orders: current.status === 'cancelled' ? [] : [current] })
       }
       if (url === '/api/staff/orders/order-void/payment' && method === 'POST') {
-        const action = (JSON.parse(body ?? '{}') as { action: string }).action
-        expect(action).toBe('void')
         current = { ...current, status: 'cancelled', payment_status: 'void' }
         return jsonResponse(current)
       }
@@ -3903,7 +3904,11 @@ describe('StaffQueuePage payment actions', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: 'Void order for Void Guest' }),
     )
-    expect(confirm).toHaveBeenCalledWith('Void order for Void Guest?')
+    const dialog = screen.getByRole('dialog', { name: 'Void order for Void Guest?' })
+    fireEvent.change(screen.getByLabelText('Reason (optional)'), {
+      target: { value: '   ' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm void' }))
     await waitFor(() => {
       expect(screen.queryByText('Void Guest')).toBeNull()
     })
@@ -3912,17 +3917,15 @@ describe('StaffQueuePage payment actions', () => {
         call.method === 'POST' && call.url === '/api/staff/orders/order-void/payment',
     )
     expect(posts).toHaveLength(1)
-    expect(JSON.parse(posts[0].body ?? '{}')).toEqual({ action: 'void' })
+    expect(JSON.parse(posts[0].body ?? '{}')).toEqual({ action: 'void', reason: '' })
   })
 
-  it('does not post when the Comp or Void confirmation is dismissed', async () => {
+  it('does not post when the reason dialog is closed with Close or Escape and restores focus', async () => {
     const order = createOrder({
       id: 'order-dismiss',
       guest_name: 'Dismiss Guest',
       payment_status: 'unpaid',
     })
-    const confirm = vi.fn(() => false)
-    vi.stubGlobal('confirm', confirm)
     const { calls } = installFetch((url, method) => {
       if (url === '/api/staff/me') return jsonResponse(paymentMe)
       if (url === '/api/staff/orders' && method === 'GET') {
@@ -3932,14 +3935,27 @@ describe('StaffQueuePage payment actions', () => {
     })
 
     renderPage()
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Comp order for Dismiss Guest' }),
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Void order for Dismiss Guest' }))
+    const comp = await screen.findByRole('button', {
+      name: 'Comp order for Dismiss Guest',
+    })
+    fireEvent.click(comp)
+    expect(
+      screen.getByRole('dialog', { name: 'Comp order for Dismiss Guest?' }),
+    ).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Reason (optional)'), {
+      target: { value: 'oops' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(comp)
 
-    expect(confirm).toHaveBeenCalledTimes(2)
-    expect(confirm).toHaveBeenNthCalledWith(1, 'Comp order for Dismiss Guest?')
-    expect(confirm).toHaveBeenNthCalledWith(2, 'Void order for Dismiss Guest?')
+    fireEvent.click(comp)
+    const dialog = screen.getByRole('dialog', { name: 'Comp order for Dismiss Guest?' })
+    expect((screen.getByLabelText('Reason (optional)') as HTMLTextAreaElement).value).toBe('')
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(comp)
+
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0)
     expect(
       screen.getByRole('button', { name: 'Comp order for Dismiss Guest' }),
@@ -3958,8 +3974,6 @@ describe('StaffQueuePage payment actions', () => {
     })
     let gets = 0
     let posts = 0
-    const confirm = vi.fn(() => true)
-    vi.stubGlobal('confirm', confirm)
     installFetch((url, method) => {
       if (url === '/api/staff/me') return jsonResponse(paymentMe)
       if (url === '/api/staff/orders' && method === 'GET') {
@@ -3980,6 +3994,7 @@ describe('StaffQueuePage payment actions', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: 'Comp order for Pay 409 Guest' }),
     )
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm comp' }))
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
       'Invalid payment transition',
@@ -3989,7 +4004,14 @@ describe('StaffQueuePage payment actions', () => {
     })
     expect(screen.getByRole('alert').textContent).toBe('Invalid payment transition')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Void order for Pay 409 Guest' }))
+    const voidButton = screen.getByRole('button', {
+      name: 'Void order for Pay 409 Guest',
+    }) as HTMLButtonElement
+    await waitFor(() => {
+      expect(voidButton.disabled).toBe(false)
+    })
+    fireEvent.click(voidButton)
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm void' }))
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toBe('Order changed — refreshing')
     })
@@ -4010,8 +4032,6 @@ describe('StaffQueuePage payment actions', () => {
       payment_status: 'unpaid',
       created_at: rileyIsoB,
     })
-    const confirm = vi.fn(() => false)
-    vi.stubGlobal('confirm', confirm)
     installFetch((url, method) => {
       if (url === '/api/staff/me') return jsonResponse(paymentMe)
       if (url === '/api/staff/orders' && method === 'GET') {
@@ -4040,8 +4060,17 @@ describe('StaffQueuePage payment actions', () => {
     ).toBeTruthy()
 
     fireEvent.click(compA)
-    expect(confirm).toHaveBeenCalledWith(
-      `Comp order for Riley placed ${localTime(rileyIsoA)}?`,
-    )
+    expect(
+      screen.getByRole('dialog', {
+        name: `Comp order for Riley placed ${localTime(rileyIsoA)}?`,
+      }),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(compB)
+    expect(
+      screen.getByRole('dialog', {
+        name: `Comp order for Riley placed ${localTime(rileyIsoB)}?`,
+      }),
+    ).toBeTruthy()
   })
 })
