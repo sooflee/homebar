@@ -12,6 +12,7 @@ from auth import (
     RESERVED_SLUGS,
     SESSION_COOKIE,
     hash_password,
+    is_valid_email,
     sign_session,
     verify_password,
     verify_session,
@@ -244,6 +245,26 @@ def test_signup_rejects_invalid_email_and_short_password(
     assert "detail" in response.json()
     assert _count(db, "bars") == 0
     assert _count(db, "users") == 0
+
+
+@pytest.mark.parametrize(
+    ("email", "expected"),
+    [
+        ("host@example.com", True),
+        ("a@b..c", True),
+        ("a@" + "." * 250, False),
+        ("!" * 250, False),
+        ("a@b", False),
+        ("a@.b", False),
+        ("a@b.", False),
+        ("a@@b.com", False),
+        ("a b@c.com", False),
+        ("a@" + "b" * 252 + ".com", False),
+        ("\ud800@example.com", False),
+    ],
+)
+def test_is_valid_email_handles_pathological_inputs(email: str, expected: bool) -> None:
+    assert is_valid_email(email) is expected
 
 
 def test_login_success_sets_cookie_and_me_returns_profile(

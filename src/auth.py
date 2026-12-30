@@ -33,7 +33,6 @@ SHIFT_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 PBKDF2_ITERATIONS = 600_000
 RESERVED_SLUGS = {"api", "staff", "admin", "b", "login", "signup"}
 _DUMMY_SALT = b"\x00" * 16
-_EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
@@ -286,11 +285,14 @@ def normalize_slug(slug: str) -> str:
 
 
 def is_valid_email(email: str) -> bool:
-    return (
-        len(email) <= 254
-        and is_utf8_encodable(email)
-        and _EMAIL_RE.fullmatch(email) is not None
-    )
+    if len(email) > 254 or not is_utf8_encodable(email):
+        return False
+    if email.count("@") != 1 or any(char.isspace() for char in email):
+        return False
+    local, domain = email.split("@", 1)
+    if not local or not domain:
+        return False
+    return "." in domain and not domain.startswith(".") and not domain.endswith(".")
 
 
 def is_valid_slug(slug: str) -> bool:
