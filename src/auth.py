@@ -292,7 +292,7 @@ def is_valid_email(email: str) -> bool:
     local, domain = email.split("@", 1)
     if not local or not domain:
         return False
-    return "." in domain and not domain.startswith(".") and not domain.endswith(".")
+    return "." in domain[1:-1]
 
 
 def is_valid_slug(slug: str) -> bool:

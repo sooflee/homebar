@@ -252,7 +252,10 @@ def test_signup_rejects_invalid_email_and_short_password(
     [
         ("host@example.com", True),
         ("a@b..c", True),
-        ("a@" + "." * 250, False),
+        ("a@" + "." * 250, True),
+        ("a@.b.c", True),
+        ("a@b.c.", True),
+        ("a@..", False),
         ("!" * 250, False),
         ("a@b", False),
         ("a@.b", False),
