@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from auth import hash_password, hash_shift_code
@@ -24,6 +25,20 @@ from local_db import LocalDatabase
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 NOW = "2026-12-21T00:00:00Z"
+
+
+def _seed_time(now: datetime | None) -> datetime:
+    if now is None:
+        seed_time = datetime.now(UTC)
+    elif now.tzinfo is None:
+        seed_time = now.replace(tzinfo=UTC)
+    else:
+        seed_time = now.astimezone(UTC)
+    return seed_time.replace(microsecond=0)
+
+
+def _at(seed_time: datetime, minutes: int) -> str:
+    return (seed_time + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 DEMO_SLUG = "demo-bar"
 DEMO_BAR_ID = "demo-bar"
@@ -46,7 +61,8 @@ HISTORY_GUEST_TOKEN = "history-guest-token"
 HISTORY_ADMIN_EMAIL = "history-host@example.com"
 HISTORY_ADMIN_PASSWORD = "history-password-123"
 
-# (id, guest_token, guest_name, status, payment_status, total_cents, note, created_at, updated_at)
+# (id, guest_token, guest_name, status, payment_status, total_cents, note,
+#  created_minutes, updated_minutes) relative to the seed time T.
 ORDERS = [
     (
         "order-preparing",
@@ -56,8 +72,8 @@ ORDERS = [
         "not_required",
         2300,
         "No ice please",
-        "2026-12-21T00:10:00Z",
-        "2026-12-21T00:14:00Z",
+        -7,
+        -4,
     ),
     (
         "order-served",
@@ -67,8 +83,8 @@ ORDERS = [
         "not_required",
         0,
         "",
-        "2026-12-20T23:40:00Z",
-        "2026-12-21T00:05:00Z",
+        -37,
+        -12,
     ),
     (
         "order-other-guest",
@@ -78,8 +94,8 @@ ORDERS = [
         "not_required",
         900,
         "",
-        "2026-12-21T00:15:00Z",
-        "2026-12-21T00:15:00Z",
+        -2,
+        -2,
     ),
     (
         "order-mixed",
@@ -89,8 +105,8 @@ ORDERS = [
         "not_required",
         3200,
         "",
-        "2026-12-20T22:50:00Z",
-        "2026-12-20T23:05:00Z",
+        -87,
+        -72,
     ),
 ]
 
@@ -128,25 +144,25 @@ ORDER_ITEMS = [
     ("item-mixed-lager", "order-mixed", "drink-house-lager", "House Lager", 600, 1, ""),
 ]
 
-# (id, order_id, status, actor_role, created_at)
+# (id, order_id, status, actor_role, created_minutes) relative to the seed time T.
 ORDER_EVENTS = [
-    ("event-preparing-pending", "order-preparing", "pending", "guest", "2026-12-21T00:10:00Z"),
-    ("event-preparing-accepted", "order-preparing", "accepted", "staff", "2026-12-21T00:12:00Z"),
+    ("event-preparing-pending", "order-preparing", "pending", "guest", -7),
+    ("event-preparing-accepted", "order-preparing", "accepted", "staff", -5),
     (
         "event-preparing-preparing",
         "order-preparing",
         "preparing",
         "staff",
-        "2026-12-21T00:14:00Z",
+        -4,
     ),
-    ("event-served-pending", "order-served", "pending", "guest", "2026-12-20T23:40:00Z"),
-    ("event-served-accepted", "order-served", "accepted", "staff", "2026-12-20T23:45:00Z"),
-    ("event-served-preparing", "order-served", "preparing", "staff", "2026-12-20T23:50:00Z"),
-    ("event-served-ready", "order-served", "ready", "staff", "2026-12-20T23:55:00Z"),
-    ("event-served-served", "order-served", "served", "staff", "2026-12-21T00:05:00Z"),
-    ("event-other-pending", "order-other-guest", "pending", "guest", "2026-12-21T00:15:00Z"),
-    ("event-mixed-pending", "order-mixed", "pending", "guest", "2026-12-20T22:50:00Z"),
-    ("event-mixed-served", "order-mixed", "served", "staff", "2026-12-20T23:05:00Z"),
+    ("event-served-pending", "order-served", "pending", "guest", -37),
+    ("event-served-accepted", "order-served", "accepted", "staff", -32),
+    ("event-served-preparing", "order-served", "preparing", "staff", -27),
+    ("event-served-ready", "order-served", "ready", "staff", -22),
+    ("event-served-served", "order-served", "served", "staff", -12),
+    ("event-other-pending", "order-other-guest", "pending", "guest", -2),
+    ("event-mixed-pending", "order-mixed", "pending", "guest", -87),
+    ("event-mixed-served", "order-mixed", "served", "staff", -72),
 ]
 
 # (id, label, qr_token, is_active)
@@ -180,8 +196,9 @@ DRINKS = [
 ]
 
 
-def build_statements() -> list[tuple[str, tuple[object, ...]]]:
+def build_statements(now: datetime | None = None) -> list[tuple[str, tuple[object, ...]]]:
     """All INSERT statements for the demo bar (orders, menu, shift codes)."""
+    seed_time = _seed_time(now)
     statements: list[tuple[str, tuple[object, ...]]] = [
         (
             "INSERT INTO bars (id, slug, name, tagline, currency, payments_enabled, "
@@ -243,8 +260,8 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
         payment_status,
         total_cents,
         note,
-        created_at,
-        updated_at,
+        created_minutes,
+        updated_minutes,
     ) in ORDERS:
         statements.append(
             (
@@ -263,8 +280,8 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
                     note,
                     "USD",
                     "legacy_100",
-                    created_at,
-                    updated_at,
+                    _at(seed_time, created_minutes),
+                    _at(seed_time, updated_minutes),
                 ),
             )
         )
@@ -276,12 +293,12 @@ def build_statements() -> list[tuple[str, tuple[object, ...]]]:
                 (item_id, order_id, drink_id, drink_name, unit_price_cents, quantity, note),
             )
         )
-    for event_id, order_id, status, actor_role, created_at in ORDER_EVENTS:
+    for event_id, order_id, status, actor_role, created_minutes in ORDER_EVENTS:
         statements.append(
             (
                 "INSERT INTO order_events (id, order_id, status, actor_role, created_at) "
                 "VALUES (?, ?, ?, ?, ?)",
-                (event_id, order_id, status, actor_role, created_at),
+                (event_id, order_id, status, actor_role, _at(seed_time, created_minutes)),
             )
         )
     statements.append(
@@ -499,12 +516,17 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
     return statements
 
 
-async def seed(db: LocalDatabase, *, with_e2e_fixtures: bool = False) -> None:
+async def seed(
+    db: LocalDatabase,
+    *,
+    with_e2e_fixtures: bool = False,
+    now: datetime | None = None,
+) -> None:
     # Idempotent: remove any previous bars (cascades to categories/drinks/orders/codes).
     await db.execute("DELETE FROM bars WHERE slug = ?", (DEMO_SLUG,))
     if with_e2e_fixtures:
         await db.execute("DELETE FROM bars WHERE slug = ?", (HISTORY_SLUG,))
-    statements = build_statements()
+    statements = build_statements(now)
     statements.extend(build_local_admin_statements())
     if with_e2e_fixtures:
         statements.extend(build_fixture_statements())
@@ -521,10 +543,10 @@ def _sql_literal(value: object) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-def emit_sql() -> str:
+def emit_sql(now: datetime | None = None) -> str:
     """Idempotent SQL for D1: delete the demo bar (cascades), then insert fresh rows."""
     lines = ["DELETE FROM bars WHERE slug = " + _sql_literal(DEMO_SLUG) + ";"]
-    for sql, params in build_statements():
+    for sql, params in build_statements(now):
         rendered = sql
         for param in params:
             rendered = rendered.replace("?", _sql_literal(param), 1)

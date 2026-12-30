@@ -181,6 +181,11 @@
   gap: 0.65rem;
 }
 
+.queue-card-stale {
+  background: #fff4e0;
+  border-color: #d9a35b;
+}
+
 .queue-card-new {
   animation: queue-card-highlight 2.5s ease-out;
 }
@@ -245,6 +250,18 @@
   margin-top: 0.15rem;
   font-size: 0.8rem;
   color: var(--ink-soft);
+}
+
+.queue-stale-badge {
+  display: inline-block;
+  margin-top: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid #d08a2c;
+  border-radius: 999px;
+  background: #f6d7a8;
+  color: #6b3d0a;
+  font-size: 0.78rem;
+  font-weight: 700;
 }
 
 .queue-status {

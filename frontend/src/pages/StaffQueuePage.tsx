@@ -131,6 +131,9 @@ const POLL_MS = 3000
 const LOAD_TIMEOUT_MS = 10_000
 const SESSION_CHANGED_DETAIL = 'Table session changed — refresh and retry'
 const ACTIVE_ORDERS_DETAIL = 'Table has active orders'
+const STALE_ORDER_MS = 2 * 60 * 60 * 1000
+const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = 24 * HOUR_MS
 
 const ACTIONS: Record<string, Action[]> = {
   pending: [
@@ -166,6 +169,19 @@ async function readErrorDetail(res: Response): Promise<string> {
 function formatTime(timestamp: string): string {
   const date = new Date(timestamp)
   return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleString()
+}
+
+function staleOrderAgeMs(order: Order, now: number): number | null {
+  if (TERMINAL_STATUSES.has(order.status)) return null
+  const createdAt = Date.parse(order.created_at)
+  if (Number.isNaN(createdAt)) return null
+  const ageMs = now - createdAt
+  return ageMs >= STALE_ORDER_MS ? ageMs : null
+}
+
+function formatStaleAge(ageMs: number): string {
+  if (ageMs >= DAY_MS) return `${Math.floor(ageMs / DAY_MS)}d old`
+  return `${Math.max(2, Math.floor(ageMs / HOUR_MS))}h old`
 }
 
 type OrderAccessibleName = { heading: string; headingDetail: string; labelSuffix: string }
@@ -1331,11 +1347,18 @@ export default function StaffQueuePage() {
 
   const orderNames = orderAccessibleNames(state.orders)
   const tableOptions = mergeTableOptions(tables, state.orders)
-  const visibleOrders = state.orders.filter((order) => {
+  // Staleness is evaluated at render time from the tablet clock.
+  // oxlint-disable-next-line react/purity
+  const now = Date.now()
+  const filteredOrders = state.orders.filter((order) => {
     if (tableFilter === 'all') return true
     if (tableFilter === 'unassigned') return !order.table_id
     return order.table_id === tableFilter
   })
+  const visibleOrders = [
+    ...filteredOrders.filter((order) => staleOrderAgeMs(order, now) === null),
+    ...filteredOrders.filter((order) => staleOrderAgeMs(order, now) !== null),
+  ]
   const newOrderAlertOrders = state.orders.filter(
     (order) => order.status === 'pending' && newOrderIds.includes(order.id),
   )
@@ -1517,6 +1540,8 @@ export default function StaffQueuePage() {
               paymentActionEligible && VOIDABLE_UNPAID_STATUSES.has(order.status)
             const busy = busyIds.has(order.id)
             const isNew = order.id === createdOrderId
+            const staleAgeMs = staleOrderAgeMs(order, now)
+            const stale = staleAgeMs !== null
             const orderCurrency = order.currency || state.currency
             const orderMode = normalizeMoneyMode(order.price_exponent_mode)
             const names = orderNames.get(order.id) ?? {
@@ -1524,6 +1549,13 @@ export default function StaffQueuePage() {
               headingDetail: '',
               labelSuffix: baseDisplayName(order),
             }
+            const cardClassName = [
+              'queue-card',
+              isNew ? 'queue-card-new' : '',
+              stale ? 'queue-card-stale' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')
             return (
               <li
                 key={order.id}
@@ -1531,8 +1563,9 @@ export default function StaffQueuePage() {
                   if (element) cardRefs.current.set(order.id, element)
                   else cardRefs.current.delete(order.id)
                 }}
-                className={isNew ? 'queue-card queue-card-new' : 'queue-card'}
+                className={cardClassName}
                 data-new={isNew ? 'true' : undefined}
+                data-stale={stale ? 'true' : undefined}
               >
                 <div className="queue-card-header">
                   <div>
@@ -1554,6 +1587,11 @@ export default function StaffQueuePage() {
                     >
                       {formatTime(order.created_at)}
                     </time>
+                    {staleAgeMs !== null && (
+                      <span className="queue-stale-badge">
+                        Stale · {formatStaleAge(staleAgeMs)}
+                      </span>
+                    )}
                   </div>
                   <span className="queue-status" data-status={order.status}>
                     {order.status}
