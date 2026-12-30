@@ -185,6 +185,25 @@ test('does not expose internal error details on unexpected failures', async () =
   }
 })
 
+test('handles a serialization failure after headers are sent without crashing', async () => {
+  const errorServer = createDashboardServer({
+    csrfToken: TOKEN,
+    getState: async () => ({ bad: 1n }),
+    getSyncStatus: async () => ({}),
+  })
+  await new Promise((resolve) => errorServer.listen(0, '127.0.0.1', resolve))
+  const errorPort = errorServer.address().port
+  try {
+    const res = await requestTo(errorPort, '/api/state', {
+      headers: { Host: `127.0.0.1:${errorPort}` },
+    })
+    assert.equal(res.status, 200)
+    assert.equal(res.body, '')
+  } finally {
+    await new Promise((resolve) => errorServer.close(resolve))
+  }
+})
+
 test('allows valid local request with token and reaches action validation (400 unknown action)', async () => {
   const res = await request('/api/action', {
     method: 'POST',
