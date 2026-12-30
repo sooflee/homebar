@@ -121,6 +121,7 @@ type Filters = {
   from: string
   to: string
   table: string
+  search: string
 }
 
 function hasInvalidDateFilter(filters: Filters): boolean {
@@ -146,6 +147,10 @@ function ordersQuery(filters: Filters, offset: number): URLSearchParams {
   }
   if (filters.table) {
     params.set('table_id', filters.table)
+  }
+  const search = filters.search.trim()
+  if (search) {
+    params.set('guest_name', search)
   }
   return params
 }
@@ -224,6 +229,7 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState('')
   const [tableFilter, setTableFilter] = useState('')
+  const [searchFilter, setSearchFilter] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [error, setError] = useState<'load' | 'more' | 'range' | 'format' | null>(null)
@@ -276,7 +282,7 @@ export default function AdminOrdersPage() {
   useEffect(() => {
     aliveRef.current = true
     const requestId = ++requestRef.current
-    void fetchFirstPage({ status: '', from: '', to: '', table: '' }, true).then((result) => {
+    void fetchFirstPage({ status: '', from: '', to: '', table: '', search: '' }, true).then((result) => {
       if (!aliveRef.current || requestId !== requestRef.current) return
       if (result.kind === 'unauthorized') {
         navigate(adminLoginPath(location.pathname), { replace: true })
@@ -311,7 +317,7 @@ export default function AdminOrdersPage() {
 
   function retryLoad() {
     void loadFirstPage(
-      { status: statusFilter, from: fromDate, to: toDate, table: tableFilter },
+      { status: statusFilter, from: fromDate, to: toDate, table: tableFilter, search: searchFilter },
       bar === null,
     )
   }
@@ -319,7 +325,15 @@ export default function AdminOrdersPage() {
   function handleFilterChange(value: string) {
     setStatusFilter(value)
     void loadFirstPage(
-      { status: value, from: fromDate, to: toDate, table: tableFilter },
+      { status: value, from: fromDate, to: toDate, table: tableFilter, search: searchFilter },
+      false,
+    )
+  }
+
+  function handleSearchChange(value: string) {
+    setSearchFilter(value)
+    void loadFirstPage(
+      { status: statusFilter, from: fromDate, to: toDate, table: tableFilter, search: value },
       false,
     )
   }
@@ -327,7 +341,7 @@ export default function AdminOrdersPage() {
   function handleTableChange(value: string) {
     setTableFilter(value)
     void loadFirstPage(
-      { status: statusFilter, from: fromDate, to: toDate, table: value },
+      { status: statusFilter, from: fromDate, to: toDate, table: value, search: searchFilter },
       false,
     )
   }
@@ -335,7 +349,7 @@ export default function AdminOrdersPage() {
   function handleFromChange(value: string) {
     setFromDate(value)
     void loadFirstPage(
-      { status: statusFilter, from: value, to: toDate, table: tableFilter },
+      { status: statusFilter, from: value, to: toDate, table: tableFilter, search: searchFilter },
       false,
     )
   }
@@ -343,7 +357,7 @@ export default function AdminOrdersPage() {
   function handleToChange(value: string) {
     setToDate(value)
     void loadFirstPage(
-      { status: statusFilter, from: fromDate, to: value, table: tableFilter },
+      { status: statusFilter, from: fromDate, to: value, table: tableFilter, search: searchFilter },
       false,
     )
   }
@@ -352,7 +366,7 @@ export default function AdminOrdersPage() {
     setFromDate('')
     setToDate('')
     void loadFirstPage(
-      { status: statusFilter, from: '', to: '', table: tableFilter },
+      { status: statusFilter, from: '', to: '', table: tableFilter, search: searchFilter },
       false,
     )
   }
@@ -365,6 +379,7 @@ export default function AdminOrdersPage() {
         from: fromDate,
         to: toDate,
         table: tableFilter,
+        search: searchFilter,
       })
     )
       return
@@ -373,7 +388,7 @@ export default function AdminOrdersPage() {
     setError(null)
     try {
       const params = ordersQuery(
-        { status: statusFilter, from: fromDate, to: toDate, table: tableFilter },
+        { status: statusFilter, from: fromDate, to: toDate, table: tableFilter, search: searchFilter },
         offset,
       )
       const response = await fetch(`/api/admin/orders?${params.toString()}`)
@@ -416,7 +431,9 @@ export default function AdminOrdersPage() {
         ? 'No orders with this status.'
         : hasDateFilter
           ? 'No orders in this date range.'
-          : 'No orders yet.'
+          : searchFilter.trim() !== ''
+            ? 'No orders match this search.'
+            : 'No orders yet.'
 
   return (
     <main className="admin-orders">
@@ -442,6 +459,17 @@ export default function AdminOrdersPage() {
                 </option>
               ))}
             </select>
+          </div>
+          <div className="filter-field">
+            <label htmlFor="order-guest">Guest name</label>
+            <input
+              id="order-guest"
+              type="search"
+              placeholder="Search guest name"
+              autoComplete="off"
+              value={searchFilter}
+              onChange={(event) => handleSearchChange(event.target.value)}
+            />
           </div>
           <div className="filter-field">
             <label htmlFor="order-table">Table</label>

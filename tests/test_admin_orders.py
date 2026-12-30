@@ -141,6 +141,8 @@ def test_list_orders_requires_admin_session(
         "?offset=-1",
         "?table_id=x",
         f"?table_id={'x' * 101}",
+        "?guest_name=x",
+        f"?guest_name={'x' * 101}",
     ):
         response = client.get(f"/api/admin/orders{query}")
         assert response.status_code == 401, query
@@ -640,3 +642,163 @@ def test_list_orders_includes_table_metadata(
     assert [order["id"] for order in orders] == [created.json()["id"]]
     assert orders[0]["table_id"] == "table-1"
     assert orders[0]["table_label"] == "4"
+
+
+def test_list_orders_searches_guest_name_case_insensitive_substring(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_id, token = _signup(client)
+    bar_other, _ = _signup(
+        client, email="other@example.com", bar_name="Other Bar", slug="other-bar"
+    )
+    _insert_order(db, "o-ada-lovelace", bar_id, guest_name="Ada Lovelace")
+    _insert_order(db, "o-ada", bar_id, guest_name="ada")
+    _insert_order(db, "o-percent", bar_id, guest_name="Grace % Hopper")
+    _insert_order(db, "o-underscore", bar_id, guest_name="under_score")
+    _insert_order(db, "o-bob", bar_id, guest_name="Bob")
+    _insert_order(db, "o-empty", bar_id, guest_name="")
+    _insert_order(db, "o-other-bar", bar_other, guest_name="Ada Other")
+
+    def body(query: str) -> dict:
+        response = client.get(f"/api/admin/orders{query}", headers=_auth(token))
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    ada = body("?guest_name=ada")
+    assert ada["total"] == 2
+    assert sorted(o["id"] for o in ada["orders"]) == ["o-ada", "o-ada-lovelace"]
+
+    trimmed = body("?guest_name=%20ADA%20")
+    assert trimmed["total"] == 2
+    assert sorted(o["id"] for o in trimmed["orders"]) == ["o-ada", "o-ada-lovelace"]
+
+    for blank in ("?guest_name=", "?guest_name=%20%20%20", "?guest_name"):
+        result = body(blank)
+        assert result["total"] == 6, blank
+        assert len(result["orders"]) == 6, blank
+
+    percent = body("?guest_name=%25")
+    assert [o["id"] for o in percent["orders"]] == ["o-percent"]
+    assert percent["total"] == 1
+
+    underscore = body("?guest_name=_")
+    assert [o["id"] for o in underscore["orders"]] == ["o-underscore"]
+    assert underscore["total"] == 1
+
+    no_match = body("?guest_name=nobody")
+    assert no_match["orders"] == []
+    assert no_match["total"] == 0
+
+    overlong = client.get(f"/api/admin/orders?guest_name={'x' * 101}", headers=_auth(token))
+    assert overlong.status_code == 422
+    assert "detail" in overlong.json()
+
+
+def test_list_orders_guest_name_search_combines_with_filters_and_pagination(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_a, token_a = _signup(client)
+    bar_b, token_b = _signup(
+        client, email="other@example.com", bar_name="Other Bar", slug="other-bar"
+    )
+    _insert_table(db, "table-a", bar_a, "1")
+    _insert_table(db, "table-b", bar_a, "2")
+    _insert_order(
+        db,
+        "order-ada-one",
+        bar_a,
+        guest_name="Ada One",
+        status="served",
+        table_id="table-a",
+        created_at="2026-12-01T10:00:00Z",
+    )
+    _insert_order(
+        db,
+        "order-ada-two",
+        bar_a,
+        guest_name="Ada Two",
+        status="pending",
+        table_id="table-a",
+        created_at="2026-12-01T11:00:00Z",
+    )
+    _insert_order(
+        db,
+        "order-ada-three",
+        bar_a,
+        guest_name="Ada Three",
+        status="served",
+        table_id="table-b",
+        created_at="2026-12-02T12:00:00Z",
+    )
+    _insert_order(
+        db,
+        "order-ada-four",
+        bar_a,
+        guest_name="Bob Ada",
+        status="served",
+        table_id="table-a",
+        created_at="2026-12-02T13:00:00Z",
+    )
+    _insert_order(
+        db,
+        "order-ada-other",
+        bar_b,
+        guest_name="Ada Other",
+        status="served",
+        created_at="2026-12-02T14:00:00Z",
+    )
+
+    def body(query: str, token: str = token_a) -> dict:
+        response = client.get(f"/api/admin/orders{query}", headers=_auth(token))
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    all_ada = body("?guest_name=ada")
+    assert all_ada["total"] == 4
+    assert [o["id"] for o in all_ada["orders"]] == [
+        "order-ada-four",
+        "order-ada-three",
+        "order-ada-two",
+        "order-ada-one",
+    ]
+
+    other_bar = body("?guest_name=ada", token_b)
+    assert other_bar["total"] == 1
+    assert [o["id"] for o in other_bar["orders"]] == ["order-ada-other"]
+
+    served = body("?guest_name=ada&status=served")
+    assert served["total"] == 3
+    assert [o["id"] for o in served["orders"]] == [
+        "order-ada-four",
+        "order-ada-three",
+        "order-ada-one",
+    ]
+
+    table_a = body("?guest_name=ada&table_id=table-a")
+    assert table_a["total"] == 3
+    assert [o["id"] for o in table_a["orders"]] == [
+        "order-ada-four",
+        "order-ada-two",
+        "order-ada-one",
+    ]
+
+    combined = body(
+        "?guest_name=ada&status=served&table_id=table-a"
+        "&start=2026-12-02&end=2026-12-02"
+    )
+    assert combined["total"] == 1
+    assert [o["id"] for o in combined["orders"]] == ["order-ada-four"]
+
+    page_one = body("?guest_name=ada&limit=2&offset=0")
+    assert page_one["total"] == 4
+    assert page_one["limit"] == 2
+    assert page_one["offset"] == 0
+    assert [o["id"] for o in page_one["orders"]] == ["order-ada-four", "order-ada-three"]
+
+    page_two = body("?guest_name=ada&limit=2&offset=2")
+    assert page_two["total"] == 4
+    assert [o["id"] for o in page_two["orders"]] == ["order-ada-two", "order-ada-one"]
+
+    walkup = body("?guest_name=ada&table_id=walkup")
+    assert walkup["orders"] == []
+    assert walkup["total"] == 0

@@ -1121,6 +1121,7 @@ async def list_admin_orders(
     db: DbSession,
     status: OrderStatus | None = None,
     table_id: str | None = Query(default=None, max_length=100),
+    guest_name: str | None = Query(default=None, max_length=100),
     start: str | None = None,
     end: str | None = None,
     limit: int = Query(default=20, ge=1, le=100),
@@ -1146,6 +1147,10 @@ async def list_admin_orders(
         else:
             where.append("o.table_id = ?")
             params.append(table_id)
+    guest_term = guest_name.strip() if guest_name is not None else ""
+    if guest_term:
+        where.append("instr(LOWER(o.guest_name), ?) > 0")
+        params.append(guest_term.lower())
     if start_bound is not None:
         where.append("o.created_at >= ?")
         params.append(start_bound)

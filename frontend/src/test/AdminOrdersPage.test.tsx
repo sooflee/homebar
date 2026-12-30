@@ -700,3 +700,114 @@ describe('AdminOrdersPage text date inputs', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })
+
+describe('AdminOrdersPage guest name search', () => {
+  it('sends trimmed guest_name with other filters, resets offset, and repeats the search on load more', async () => {
+    const { calls } = installFetch(
+      (params) => {
+        const offset = Number(params.get('offset') ?? '0')
+        if (params.get('guest_name') === 'Ada') {
+          const orders =
+            offset === 0
+              ? [createOrder({ id: 'ada-1', guest_name: 'Ada Guest 1' })]
+              : [createOrder({ id: 'ada-2', guest_name: 'Ada Guest 2' })]
+          return ordersResponse(orders, 2, offset)
+        }
+        return ordersResponse([createOrder()], 1, offset)
+      },
+      barPayload,
+      [{ id: 'table-4', label: '4', is_active: true }],
+    )
+    const startBound = localDateBound('2026-12-01', false)
+    const endBound = localDateBound('2026-12-01', true)
+
+    renderPage()
+    await screen.findByText('Recent Guest')
+
+    const search = screen.getByLabelText('Guest name') as HTMLInputElement
+    expect(search.type).toBe('search')
+    expect(search.placeholder).toBe('Search guest name')
+    expect(search.value).toBe('')
+
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'served' } })
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-01' } })
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-01' } })
+    fireEvent.change(screen.getByLabelText('Table'), { target: { value: 'table-4' } })
+    fireEvent.change(search, { target: { value: '  Ada  ' } })
+
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(last?.params.get('guest_name')).toBe('Ada')
+      expect(last?.params.get('status')).toBe('served')
+      expect(last?.params.get('table_id')).toBe('table-4')
+      expect(last?.params.get('start')).toBe(startBound)
+      expect(last?.params.get('end')).toBe(endBound)
+      expect(last?.params.get('offset')).toBe('0')
+    })
+    await screen.findByText('Ada Guest 1')
+    expect(screen.queryByText('Recent Guest')).toBeNull()
+    expect(screen.getByText('Showing 1 of 2 orders')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(last?.params.get('guest_name')).toBe('Ada')
+      expect(last?.params.get('status')).toBe('served')
+      expect(last?.params.get('table_id')).toBe('table-4')
+      expect(last?.params.get('start')).toBe(startBound)
+      expect(last?.params.get('end')).toBe(endBound)
+      expect(last?.params.get('offset')).toBe('1')
+    })
+    await screen.findByText('Ada Guest 2')
+
+    fireEvent.change(search, { target: { value: 'Grace' } })
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(last?.params.get('guest_name')).toBe('Grace')
+      expect(last?.params.get('offset')).toBe('0')
+    })
+    await screen.findByText('Recent Guest')
+    expect(screen.queryByText('Ada Guest 1')).toBeNull()
+    expect(screen.queryByText('Ada Guest 2')).toBeNull()
+  })
+
+  it('omits blank search and shows the search empty message', async () => {
+    const { calls } = installFetch((params) => {
+      const guestName = params.get('guest_name')
+      if (guestName !== null) {
+        return ordersResponse([], 0)
+      }
+      return ordersResponse([createOrder()], 1)
+    })
+
+    renderPage()
+    await screen.findByText('Recent Guest')
+
+    fireEvent.change(screen.getByLabelText('Guest name'), {
+      target: { value: '   ' },
+    })
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(last?.params.has('guest_name')).toBe(false)
+      expect(last?.params.get('offset')).toBe('0')
+    })
+    await screen.findByText('Recent Guest')
+
+    fireEvent.change(screen.getByLabelText('Guest name'), {
+      target: { value: 'Nobody' },
+    })
+    await waitFor(() => {
+      const last = calls.at(-1)
+      expect(last?.params.get('guest_name')).toBe('Nobody')
+      expect(last?.params.get('offset')).toBe('0')
+    })
+    await screen.findByText('No orders match this search.')
+    expect(screen.getByText('Showing 0 of 0 orders')).toBeTruthy()
+    expect(screen.queryByRole('list', { name: 'Orders' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Guest name'), { target: { value: '' } })
+    await screen.findByText('Recent Guest')
+    expect(screen.queryByText('No orders match this search.')).toBeNull()
+  })
+})
