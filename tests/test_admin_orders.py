@@ -694,6 +694,21 @@ def test_list_orders_searches_guest_name_case_insensitive_substring(
     assert "detail" in overlong.json()
 
 
+def test_list_orders_guest_name_search_uses_sqlite_lower_folding(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_id, token = _signup(client)
+    _insert_order(db, "o-elodie", bar_id, guest_name="Élodie")
+
+    response = client.get(
+        "/api/admin/orders", params={"guest_name": "Élodie"}, headers=_auth(token)
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["total"] == 1
+    assert [o["id"] for o in data["orders"]] == ["o-elodie"]
+
+
 def test_list_orders_guest_name_search_combines_with_filters_and_pagination(
     client: TestClient, db: LocalDatabase
 ) -> None:

@@ -1,16 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
-import { screenshot } from './helpers'
+import { loginHistoryHost, screenshot } from './helpers'
 
 test.use({ timezoneId: 'UTC' })
-
-async function loginHistoryHost(page: Page): Promise<void> {
-  await page.goto('/login')
-  await page.getByLabel('Email').fill('history-host@example.com')
-  await page.getByLabel('Password').fill('history-password-123')
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page).toHaveURL(/\/admin$/)
-}
 
 test('host searches order history by guest name, combines filters, paginates, and sees empty state', async ({
   page,

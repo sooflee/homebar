@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 /**
  * Save a full-page screenshot when SHOT_DIR is set (the agent build workflow sets it and
@@ -15,4 +15,12 @@ export async function screenshot(page: Page, name: string): Promise<void> {
   }
   fs.mkdirSync(dir, { recursive: true })
   await page.screenshot({ path: path.join(dir, name), fullPage: true })
+}
+
+export async function loginHistoryHost(page: Page): Promise<void> {
+  await page.goto('/login')
+  await page.getByLabel('Email').fill('history-host@example.com')
+  await page.getByLabel('Password').fill('history-password-123')
+  await page.getByRole('button', { name: 'Log in' }).click()
+  await expect(page).toHaveURL(/\/admin$/)
 }

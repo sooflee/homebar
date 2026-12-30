@@ -1149,8 +1149,8 @@ async def list_admin_orders(
             params.append(table_id)
     guest_term = guest_name.strip() if guest_name is not None else ""
     if guest_term:
-        where.append("instr(LOWER(o.guest_name), ?) > 0")
-        params.append(guest_term.lower())
+        where.append("instr(LOWER(o.guest_name), LOWER(?)) > 0")
+        params.append(guest_term)
     if start_bound is not None:
         where.append("o.created_at >= ?")
         params.append(start_bound)

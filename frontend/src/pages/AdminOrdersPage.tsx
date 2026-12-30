@@ -466,6 +466,7 @@ export default function AdminOrdersPage() {
               id="order-guest"
               type="search"
               placeholder="Search guest name"
+              maxLength={100}
               autoComplete="off"
               value={searchFilter}
               onChange={(event) => handleSearchChange(event.target.value)}

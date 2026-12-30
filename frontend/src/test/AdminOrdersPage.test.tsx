@@ -727,6 +727,7 @@ describe('AdminOrdersPage guest name search', () => {
     const search = screen.getByLabelText('Guest name') as HTMLInputElement
     expect(search.type).toBe('search')
     expect(search.placeholder).toBe('Search guest name')
+    expect(search.maxLength).toBe(100)
     expect(search.value).toBe('')
 
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'served' } })
