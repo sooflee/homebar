@@ -25,7 +25,9 @@ what the user sees.
   - Guest orders for `demo-guest-token`: `order-preparing` (Alex, preparing, Negroni +
     Margarita, total $23.00) and `order-served` (Alex, served, 2× Sparkling Water, Free).
     `order-other-guest` (Sam, pending, Red Wine) belongs to `other-guest-token` and must
-    never appear for the demo guest.
+    never appear for the demo guest. Demo order and event timestamps are relative to seed
+    time (`T-2m` to `T-87m`), so seeded active orders stay fresh; the staff queue flags open
+    orders older than 2 hours as stale (`Stale · <age>`) and sorts them after fresh orders.
   - Admin host login: `demo@example.com` / `demo-password` (a fixed local demo/test
     fixture seeded locally by `scripts/seed_demo.py`; local-only and never emitted by
     `--emit-sql`, not a production secret).

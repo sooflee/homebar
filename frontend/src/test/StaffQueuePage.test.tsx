@@ -4074,3 +4074,97 @@ describe('StaffQueuePage payment actions', () => {
     ).toBeTruthy()
   })
 })
+
+describe('StaffQueuePage stale order treatment', () => {
+  function hoursAgo(hours: number) {
+    return new Date(Date.now() - hours * 60 * 60 * 1000).toISOString()
+  }
+
+  it('marks open orders two hours or older as stale with relative age', async () => {
+    const staleOrder = createOrder({
+      id: 'order-stale',
+      guest_name: 'Stale Guest',
+      created_at: hoursAgo(8 * 24),
+    })
+    const boundaryOrder = createOrder({
+      id: 'order-boundary',
+      guest_name: 'Boundary Guest',
+      created_at: hoursAgo(2),
+    })
+    const freshOrder = createOrder({
+      id: 'order-fresh',
+      guest_name: 'Fresh Guest',
+      created_at: hoursAgo(1),
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [staleOrder, boundaryOrder, freshOrder] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const staleCard = (await screen.findByText('Stale Guest')).closest('li')
+    expect(staleCard?.classList.contains('queue-card-stale')).toBe(true)
+    expect(staleCard?.getAttribute('data-stale')).toBe('true')
+    expect(staleCard?.querySelector('.queue-stale-badge')?.textContent).toBe('Stale · 8d old')
+    expect(
+      within(staleCard as HTMLElement).getByRole('button', {
+        name: 'Accept order for Stale Guest',
+      }),
+    ).toBeTruthy()
+    expect(
+      within(staleCard as HTMLElement).getByRole('button', {
+        name: 'Cancel order for Stale Guest',
+      }),
+    ).toBeTruthy()
+
+    const boundaryCard = screen.getByText('Boundary Guest').closest('li')
+    expect(boundaryCard?.classList.contains('queue-card-stale')).toBe(true)
+    expect(boundaryCard?.getAttribute('data-stale')).toBe('true')
+    expect(boundaryCard?.querySelector('.queue-stale-badge')?.textContent).toBe('Stale · 2h old')
+
+    const freshCard = screen.getByText('Fresh Guest').closest('li')
+    expect(freshCard?.classList.contains('queue-card-stale')).toBe(false)
+    expect(freshCard?.getAttribute('data-stale')).toBeNull()
+    expect(freshCard?.querySelector('.queue-stale-badge')).toBeNull()
+  })
+
+  it('sorts stale orders after fresh orders without changing order within each group', async () => {
+    const staleA = createOrder({
+      id: 'stale-a',
+      guest_name: 'Stale A',
+      created_at: hoursAgo(8 * 24),
+    })
+    const freshA = createOrder({
+      id: 'fresh-a',
+      guest_name: 'Fresh A',
+      created_at: hoursAgo(1),
+    })
+    const staleB = createOrder({
+      id: 'stale-b',
+      guest_name: 'Stale B',
+      created_at: hoursAgo(3),
+    })
+    const freshB = createOrder({
+      id: 'fresh-b',
+      guest_name: 'Fresh B',
+      created_at: hoursAgo(0.5),
+    })
+    installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') {
+        return jsonResponse({ orders: [staleA, freshA, staleB, freshB] })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    await screen.findByText('Stale A')
+    const headings = Array.from(
+      document.querySelectorAll<HTMLElement>('.queue-list .queue-card h2'),
+    ).map((heading) => heading.textContent)
+    expect(headings).toEqual(['Fresh A', 'Fresh B', 'Stale A', 'Stale B'])
+  })
+})
