@@ -1,16 +1,8 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext } from '@playwright/test'
 
-import { screenshot } from './helpers'
+import { loginHistoryHost, screenshot } from './helpers'
 
 test.use({ timezoneId: 'UTC' })
-
-async function loginHistoryHost(page: Page): Promise<void> {
-  await page.goto('/login')
-  await page.getByLabel('Email').fill('history-host@example.com')
-  await page.getByLabel('Password').fill('history-password-123')
-  await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page).toHaveURL(/\/admin$/)
-}
 
 async function signupAdmin(context: BrowserContext): Promise<void> {
   const id = crypto.randomUUID().slice(0, 8)

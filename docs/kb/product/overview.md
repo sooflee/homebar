@@ -99,7 +99,10 @@ validation, and server error states are covered, and the UI never exposes admin 
 guest tokens.
 
 Admins review order history at `/admin/orders` via `GET /api/admin/orders`, filtering by
-status, a `Table` filter, and an optional `From`/`To` date range. Each row's summary shows a
+status, a `Table` filter, an optional `From`/`To` date range, and a `Guest name` search
+(case-insensitive literal substring match on `guest_name`, trimmed, blank = no filter,
+combining with the other filters and pagination; unmatched searches show
+`No orders match this search.`). Each row's summary shows a
 compact `Table {label}` badge when the order came from a table (walk-up/tableless orders show
 no badge); the label appears once per row, visible whether collapsed or expanded. The Table
 filter is populated from `GET /api/admin/tables` (all tables, including inactive ones, in the

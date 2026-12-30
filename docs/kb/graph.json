@@ -235,6 +235,7 @@
         "frontend/src/pages/AdminOrdersPage.css",
         "frontend/src/pages/AdminPage.tsx",
         "frontend/e2e/admin-orders.spec.ts",
+        "frontend/e2e/admin-orders-search.spec.ts",
         "frontend/src/test/AdminOrdersPage.test.tsx"
       ]
     },
@@ -2132,6 +2133,13 @@
       "label": "Staff queue new-order alert",
       "status": "done",
       "url": "https://github.com/sooflee/opentap/issues/406"
+    },
+    {
+      "id": "issue:422",
+      "type": "issue",
+      "label": "Search admin order history by guest name",
+      "status": "done",
+      "url": "https://github.com/sooflee/opentap/issues/422"
     }
   ],
   "edges": [
@@ -5118,6 +5126,21 @@
     {
       "from": "issue:406",
       "to": "goal:party-ready-ordering",
+      "rel": "serves"
+    },
+    {
+      "from": "cap:order-history",
+      "to": "issue:422",
+      "rel": "tracked_by"
+    },
+    {
+      "from": "issue:422",
+      "to": "goal:host-control",
+      "rel": "serves"
+    },
+    {
+      "from": "issue:422",
+      "to": "goal:restaurant-table-ordering",
       "rel": "serves"
     },
     {
