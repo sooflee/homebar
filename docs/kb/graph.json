@@ -1931,7 +1931,7 @@
     {
       "id": "cap:table-qr-code",
       "type": "capability",
-      "label": "Per-table QR URL contract, in-process SVG/PNG generation, and admin tables/QR management UI (CRUD, bulk sequential creation, preview/download/print, print-all QR sheet, confirmation-gated rotation)",
+      "label": "Per-table QR URL contract, in-process SVG/PNG generation, and admin tables/QR management UI (CRUD, bulk sequential creation, preview/download/print, print-all QR sheet, confirmation-gated rotation that is blocked while the table has active orders)",
       "status": "done",
       "paths": [
         "src/table_qr.py",
@@ -1946,13 +1946,14 @@
         "frontend/src/test/AdminTablesPage.test.tsx",
         "frontend/e2e/admin-table-qr.spec.ts",
         "frontend/e2e/admin-tables.spec.ts",
+        "frontend/e2e/admin-table-active-orders.spec.ts",
         "docs/kb/product/overview.md"
       ]
     },
     {
       "id": "cap:table-qr-security",
       "type": "capability",
-      "label": "Table QR token lifecycle (opaque tokens, rotate/deactivate with audit), public token-abuse throttling, table-order access isolation, and secret-free logs",
+      "label": "Table QR token lifecycle (opaque tokens, rotate/deactivate with active-order guard and audit), public token-abuse throttling, table-order access isolation, and secret-free logs",
       "status": "done",
       "paths": [
         "src/routes_admin.py",

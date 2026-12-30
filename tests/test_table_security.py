@@ -134,6 +134,23 @@ def _insert_shift_code(
     )
 
 
+def _insert_table_order(
+    db: LocalDatabase,
+    order_id: str,
+    bar_id: str,
+    table_id: str,
+    status: str,
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, status, payment_status, "
+            "total_cents, table_id, created_at, updated_at) "
+            "VALUES (?, ?, 'guest-1', ?, 'not_required', 0, ?, ?, ?)",
+            (order_id, bar_id, status, table_id, NOW, NOW),
+        )
+    )
+
+
 def _staff_client(db: LocalDatabase, code: str) -> TestClient:
     from main import create_app
 
@@ -304,6 +321,298 @@ def test_table_rotation_and_deactivation_audit_without_tokens(
     for record in caplog.records:
         assert old_token not in record.getMessage()
         assert new_token not in record.getMessage()
+
+
+@pytest.mark.parametrize("status", ["pending", "accepted", "preparing", "ready"])
+def test_admin_rotate_and_deactivate_blocked_by_active_orders(
+    client: TestClient,
+    db: LocalDatabase,
+    caplog: pytest.LogCaptureFixture,
+    status: str,
+) -> None:
+    caplog.set_level(logging.WARNING)
+    signup, token = _signup(client)
+    headers = _headers(token)
+    bar_id = signup["bar"]["id"]
+    created = client.post(
+        "/api/admin/tables", json={"label": "Patio 4"}, headers=headers
+    ).json()["table"]
+    table_id = created["id"]
+    _insert_table_order(db, f"order-{status}", bar_id, table_id, status)
+    before = asyncio.run(
+        db.fetch_one("SELECT * FROM tables WHERE id = ?", (table_id,))
+    )
+    assert before is not None
+
+    responses = [
+        client.post(f"/api/admin/tables/{table_id}/qr/rotate", headers=headers),
+        client.delete(f"/api/admin/tables/{table_id}", headers=headers),
+        client.patch(
+            f"/api/admin/tables/{table_id}",
+            json={"is_active": False},
+            headers=headers,
+        ),
+        client.patch(
+            f"/api/admin/tables/{table_id}",
+            json={"label": "Should Not Apply", "is_active": False},
+            headers=headers,
+        ),
+    ]
+    for response in responses:
+        assert response.status_code == 409
+        assert response.json() == {"detail": "Table has active orders"}
+
+    after = asyncio.run(
+        db.fetch_one("SELECT * FROM tables WHERE id = ?", (table_id,))
+    )
+    assert after == before
+    assert _audit_logs(caplog) == []
+
+
+def test_admin_table_lifecycle_allows_served_cancelled_and_other_table_orders(
+    client: TestClient, db: LocalDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    signup, token = _signup(client)
+    headers = _headers(token)
+    bar_id = signup["bar"]["id"]
+    target = client.post(
+        "/api/admin/tables", json={"label": "Target"}, headers=headers
+    ).json()["table"]
+    other = client.post(
+        "/api/admin/tables", json={"label": "Other"}, headers=headers
+    ).json()["table"]
+    _insert_bar(db, "bar-2", "other-bar")
+    _insert_table(db, "table-other-bar", "bar-2", "1", "qr-other-bar")
+    _insert_table_order(db, "order-served", bar_id, target["id"], "served")
+    _insert_table_order(db, "order-cancelled", bar_id, target["id"], "cancelled")
+    _insert_table_order(db, "order-other-table", bar_id, other["id"], "pending")
+    _insert_table_order(
+        db, "order-other-bar", "bar-2", "table-other-bar", "pending"
+    )
+
+    rotated = client.post(
+        f"/api/admin/tables/{target['id']}/qr/rotate", headers=headers
+    )
+    assert rotated.status_code == 200
+    assert rotated.json()["table"]["qr_token"] != target["qr_token"]
+    assert (
+        client.delete(
+            f"/api/admin/tables/{target['id']}", headers=headers
+        ).status_code
+        == 204
+    )
+    assert (
+        client.patch(
+            f"/api/admin/tables/{target['id']}",
+            json={"is_active": True},
+            headers=headers,
+        ).status_code
+        == 200
+    )
+    deactivated = client.patch(
+        f"/api/admin/tables/{target['id']}",
+        json={"is_active": False},
+        headers=headers,
+    )
+    assert deactivated.status_code == 200
+    assert deactivated.json()["table"]["is_active"] is False
+
+
+def test_admin_table_patch_rename_and_reactivation_allowed_with_active_orders(
+    client: TestClient, db: LocalDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    signup, token = _signup(client)
+    headers = _headers(token)
+    bar_id = signup["bar"]["id"]
+    active = client.post(
+        "/api/admin/tables", json={"label": "Rename Me"}, headers=headers
+    ).json()["table"]
+    _insert_table_order(db, "order-rename", bar_id, active["id"], "pending")
+    renamed = client.patch(
+        f"/api/admin/tables/{active['id']}",
+        json={"label": "Renamed"},
+        headers=headers,
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["table"]["label"] == "Renamed"
+    assert renamed.json()["table"]["is_active"] is True
+
+    inactive = client.post(
+        "/api/admin/tables", json={"label": "Reactivate Me"}, headers=headers
+    ).json()["table"]
+    asyncio.run(
+        db.execute(
+            "UPDATE tables SET is_active = 0 WHERE id = ?", (inactive["id"],)
+        )
+    )
+    _insert_table_order(db, "order-reactivate", bar_id, inactive["id"], "pending")
+    activatable = client.patch(
+        f"/api/admin/tables/{inactive['id']}",
+        json={"is_active": True},
+        headers=headers,
+    )
+    assert activatable.status_code == 200
+    assert activatable.json()["table"]["is_active"] is True
+
+    legacy = client.post(
+        "/api/admin/tables", json={"label": "Legacy Inactive"}, headers=headers
+    ).json()["table"]
+    asyncio.run(
+        db.execute("UPDATE tables SET is_active = 0 WHERE id = ?", (legacy["id"],))
+    )
+    _insert_table_order(db, "order-legacy", bar_id, legacy["id"], "pending")
+    caplog.clear()
+    combined = client.patch(
+        f"/api/admin/tables/{legacy['id']}",
+        json={"label": "Legacy Renamed", "is_active": False},
+        headers=headers,
+    )
+    assert combined.status_code == 200
+    assert combined.json()["table"]["label"] == "Legacy Renamed"
+    assert combined.json()["table"]["is_active"] is False
+    assert _audit_logs(caplog) == []
+
+
+def test_admin_table_active_order_guard_is_atomic_under_race(
+    client: TestClient,
+    db: LocalDatabase,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    caplog.set_level(logging.WARNING)
+    _, token = _signup(client)
+    headers = _headers(token)
+    created_tables = [
+        client.post(
+            "/api/admin/tables", json={"label": label}, headers=headers
+        ).json()["table"]
+        for label in ("Rotate", "Delete", "Patch")
+    ]
+    real_check = routes_admin._table_has_active_orders
+    race_state = {"insert": False, "counter": 0}
+
+    async def racing_check(db_arg, bar_id_arg, table_id_arg):
+        if race_state["insert"]:
+            race_state["insert"] = False
+            race_state["counter"] += 1
+            await db_arg.execute(
+                "INSERT INTO orders (id, bar_id, guest_token, status, payment_status, "
+                "total_cents, table_id, created_at, updated_at) "
+                "VALUES (?, ?, 'guest-race', 'pending', 'not_required', 0, ?, ?, ?)",
+                (
+                    f"race-order-{race_state['counter']}",
+                    bar_id_arg,
+                    table_id_arg,
+                    NOW,
+                    NOW,
+                ),
+            )
+            return False
+        return await real_check(db_arg, bar_id_arg, table_id_arg)
+
+    monkeypatch.setattr(routes_admin, "_table_has_active_orders", racing_check)
+    before = {
+        table["id"]: asyncio.run(
+            db.fetch_one("SELECT * FROM tables WHERE id = ?", (table["id"],))
+        )
+        for table in created_tables
+    }
+    operations = [
+        (
+            created_tables[0],
+            "post",
+            f"/api/admin/tables/{created_tables[0]['id']}/qr/rotate",
+            None,
+        ),
+        (
+            created_tables[1],
+            "delete",
+            f"/api/admin/tables/{created_tables[1]['id']}",
+            None,
+        ),
+        (
+            created_tables[2],
+            "patch",
+            f"/api/admin/tables/{created_tables[2]['id']}",
+            {"is_active": False},
+        ),
+    ]
+    for table, method, path, payload in operations:
+        race_state["insert"] = True
+        if method == "post":
+            response = client.post(path, headers=headers)
+        elif method == "delete":
+            response = client.delete(path, headers=headers)
+        else:
+            response = client.patch(path, json=payload, headers=headers)
+        assert response.status_code == 409
+        assert response.json() == {"detail": "Table has active orders"}
+        after = asyncio.run(
+            db.fetch_one("SELECT * FROM tables WHERE id = ?", (table["id"],))
+        )
+        assert after == before[table["id"]]
+    assert _audit_logs(caplog) == []
+
+
+def test_admin_table_race_with_stale_inactive_read_returns_conflict(
+    client: TestClient,
+    db: LocalDatabase,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    caplog.set_level(logging.WARNING)
+    signup, token = _signup(client)
+    headers = _headers(token)
+    bar_id = signup["bar"]["id"]
+    tables = [
+        client.post(
+            "/api/admin/tables", json={"label": label}, headers=headers
+        ).json()["table"]
+        for label in ("Delete", "Patch", "PatchLabel")
+    ]
+    for index, table in enumerate(tables):
+        _insert_table_order(
+            db, f"stale-inactive-order-{index}", bar_id, table["id"], "pending"
+        )
+    real_fetch = routes_admin._fetch_admin_table
+    stale_ids = {table["id"] for table in tables}
+
+    async def stale_inactive_fetch(db_arg, bar_id_arg, table_id_arg):
+        row = await real_fetch(db_arg, bar_id_arg, table_id_arg)
+        assert row is not None
+        return {**row, "is_active": 0} if table_id_arg in stale_ids else row
+
+    monkeypatch.setattr(routes_admin, "_fetch_admin_table", stale_inactive_fetch)
+    before = {
+        table["id"]: asyncio.run(
+            db.fetch_one("SELECT * FROM tables WHERE id = ?", (table["id"],))
+        )
+        for table in tables
+    }
+
+    responses = [
+        client.delete(f"/api/admin/tables/{tables[0]['id']}", headers=headers),
+        client.patch(
+            f"/api/admin/tables/{tables[1]['id']}",
+            json={"is_active": False},
+            headers=headers,
+        ),
+        client.patch(
+            f"/api/admin/tables/{tables[2]['id']}",
+            json={"label": "Should Not Apply", "is_active": False},
+            headers=headers,
+        ),
+    ]
+    for table, response in zip(tables, responses, strict=True):
+        assert response.status_code == 409
+        assert response.json() == {"detail": "Table has active orders"}
+        after = asyncio.run(
+            db.fetch_one("SELECT * FROM tables WHERE id = ?", (table["id"],))
+        )
+        assert after == before[table["id"]]
+    assert _audit_logs(caplog) == []
 
 
 def test_table_audit_ignores_stale_reads_when_row_unchanged(

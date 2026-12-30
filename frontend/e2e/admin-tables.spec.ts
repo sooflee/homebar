@@ -137,11 +137,11 @@ test('admin manages tables and table QR codes on mobile and desktop', async ({
   await page.setViewportSize({ width: 390, height: 844 })
 
   await expect(
-    page.getByText(/Rotating this QR code replaces it everywhere.*Old printed codes stop working immediately/),
+    page.getByText(/Rotating this QR code replaces it everywhere.*Old printed codes stop working immediately.*Tables with active orders can't be rotated/),
   ).toBeVisible()
   page.once('dialog', async (confirmation) => {
     expect(confirmation.message()).toBe(
-      'Rotate the QR code for Table Terrace? Old printed codes will stop working immediately.',
+      "Rotate the QR code for Table Terrace? Old printed codes will stop working immediately. Tables with active orders can't be rotated.",
     )
     await confirmation.accept()
   })
@@ -159,7 +159,7 @@ test('admin manages tables and table QR codes on mobile and desktop', async ({
 
   page.once('dialog', async (confirmation) => {
     expect(confirmation.message()).toBe(
-      'Deactivate Table Terrace? Its QR code will stop working.',
+      "Deactivate Table Terrace? Its QR code will stop working. Tables with active orders can't be deactivated.",
     )
     await confirmation.accept()
   })

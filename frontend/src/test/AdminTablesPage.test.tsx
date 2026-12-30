@@ -183,7 +183,7 @@ describe('AdminTablesPage table management', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Deactivate Table Window 1' }))
     expect(confirm).toHaveBeenCalledWith(
-      'Deactivate Table Window 1? Its QR code will stop working.',
+      "Deactivate Table Window 1? Its QR code will stop working. Tables with active orders can't be deactivated.",
     )
     expect(
       fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE'),
@@ -249,7 +249,7 @@ describe('AdminTablesPage table management', () => {
     })
     fireEvent.click(rotateButton)
     expect(confirm).toHaveBeenCalledWith(
-      'Rotate the QR code for Table 4? Old printed codes will stop working immediately.',
+      "Rotate the QR code for Table 4? Old printed codes will stop working immediately. Tables with active orders can't be rotated.",
     )
     expect(rotateBodies).toHaveLength(0)
 
@@ -274,6 +274,68 @@ describe('AdminTablesPage table management', () => {
     ).toBeTruthy()
     expect(screen.queryByRole('img', { name: 'QR code for table 12' })).toBeNull()
     expect(fetchMock).not.toHaveBeenCalledWith('/api/admin/tables/t-12/qr')
+  })
+
+  it('shows active-order errors inline and keeps the table active with its QR unchanged', async () => {
+    const current = table()
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      if (url === '/api/admin/tables' && method === 'GET') {
+        return jsonResponse({ tables: [current] })
+      }
+      if (url === '/api/admin/tables/t-4/qr' && method === 'GET') {
+        return jsonResponse(qrPayload(current))
+      }
+      if (
+        url === '/api/admin/tables/t-4/qr/rotate' ||
+        url === '/api/admin/tables/t-4'
+      ) {
+        return jsonResponse({ detail: 'Table has active orders' }, 409)
+      }
+      throw new Error(`Unexpected fetch ${method} ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    renderPage()
+
+    expect(
+      await screen.findByRole('img', { name: 'QR code for table 4' }),
+    ).toBeTruthy()
+    const list = screen.getByRole('region', { name: 'Tables list' })
+    expect(screen.getByText('https://app.example/t/token-4')).toBeTruthy()
+    expect(
+      screen.getByText(/Tables with active orders can't be rotated/),
+    ).toBeTruthy()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Rotate QR code for table 4' }),
+    )
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Table has active orders',
+    )
+    expect(screen.getByText('https://app.example/t/token-4')).toBeTruthy()
+    expect(
+      screen.getByRole('img', { name: 'QR code for table 4' }),
+    ).toBeTruthy()
+    expect(within(list).getByText('Active')).toBeTruthy()
+    expect(within(list).getByText('QR ready')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate Table 4' }))
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Table has active orders',
+    )
+    expect(within(list).getByText('Active')).toBeTruthy()
+    expect(within(list).getByText('QR ready')).toBeTruthy()
+    expect(screen.getByText('https://app.example/t/token-4')).toBeTruthy()
+    expect(
+      screen.getByRole('img', { name: 'QR code for table 4' }),
+    ).toBeTruthy()
+    expect(
+      fetchMock.mock.calls.some(
+        ([, init]) => (init?.method ?? 'GET') === 'DELETE',
+      ),
+    ).toBe(true)
   })
 
   it('does not collapse labels that already start with Table ', async () => {

@@ -63,6 +63,12 @@ TABLE_LABEL_MAX = 80
 TABLE_QR_TOKEN_BYTES = 24
 TABLE_COLUMNS = "id, label, qr_token, is_active, created_at, updated_at"
 TABLE_AUDIT_LOGGER = logging.getLogger("homebar.table_audit")
+ACTIVE_TABLE_ORDER_STATUSES = ("pending", "accepted", "preparing", "ready")
+ACTIVE_TABLE_ORDER_PREDICATE = (
+    "NOT EXISTS (SELECT 1 FROM orders o WHERE o.bar_id = tables.bar_id "
+    "AND o.table_id = tables.id AND o.status IN (?, ?, ?, ?))"
+)
+ACTIVE_TABLE_ORDER_GUARD = " AND " + ACTIVE_TABLE_ORDER_PREDICATE
 OrderStatus = Literal[
     "pending", "accepted", "preparing", "ready", "served", "cancelled"
 ]
@@ -157,6 +163,28 @@ async def _fetch_admin_table(
         f"SELECT {TABLE_COLUMNS} FROM tables WHERE id = ? AND bar_id = ?",
         (table_id, bar_id),
     )
+
+
+async def _table_has_active_orders(
+    db: Database, bar_id: str, table_id: str
+) -> bool:
+    placeholders = ", ".join("?" for _ in ACTIVE_TABLE_ORDER_STATUSES)
+    row = await db.fetch_one(
+        f"SELECT 1 AS active FROM orders WHERE bar_id = ? AND table_id = ? "
+        f"AND status IN ({placeholders}) LIMIT 1",
+        (bar_id, table_id, *ACTIVE_TABLE_ORDER_STATUSES),
+    )
+    return row is not None
+
+
+async def _table_is_active(
+    db: Database, bar_id: str, table_id: str
+) -> bool:
+    row = await db.fetch_one(
+        "SELECT is_active FROM tables WHERE id = ? AND bar_id = ?",
+        (table_id, bar_id),
+    )
+    return row is not None and bool(row["is_active"])
 
 
 async def _table_label_exists(
@@ -774,13 +802,29 @@ async def update_admin_table(
         assert is_active is not None
         changes["is_active"] = int(is_active)
 
+    deactivating = changes.get("is_active") == 0
+    if deactivating and row["is_active"] and await _table_has_active_orders(
+        db, bar_id, table_id
+    ):
+        return JSONResponse({"detail": "Table has active orders"}, status_code=409)
+
     now = utc_now()
+    guard_params: tuple[Any, ...] = (
+        ACTIVE_TABLE_ORDER_STATUSES if deactivating else ()
+    )
+    guard_sql = ACTIVE_TABLE_ORDER_GUARD if deactivating else ""
+    label_guard_sql = (
+        f" AND (is_active = 0 OR {ACTIVE_TABLE_ORDER_PREDICATE})"
+        if deactivating
+        else ""
+    )
     statements: list[tuple[str, tuple[Any, ...]]] = []
     if "label" in changes:
         statements.append(
             (
-                "UPDATE tables SET label = ?, updated_at = ? WHERE id = ? AND bar_id = ?",
-                (changes["label"], now, table_id, bar_id),
+                "UPDATE tables SET label = ?, updated_at = ? WHERE id = ? AND bar_id = ?"
+                + label_guard_sql,
+                (changes["label"], now, table_id, bar_id, *guard_params),
             )
         )
     active_index: int | None = None
@@ -789,8 +833,15 @@ async def update_admin_table(
         statements.append(
             (
                 "UPDATE tables SET is_active = ?, updated_at = ? "
-                "WHERE id = ? AND bar_id = ? AND is_active != ?",
-                (changes["is_active"], now, table_id, bar_id, changes["is_active"]),
+                "WHERE id = ? AND bar_id = ? AND is_active != ?" + guard_sql,
+                (
+                    changes["is_active"],
+                    now,
+                    table_id,
+                    bar_id,
+                    changes["is_active"],
+                    *guard_params,
+                ),
             )
         )
     try:
@@ -803,13 +854,16 @@ async def update_admin_table(
                 {"detail": "Table label already exists"}, status_code=409
             )
         raise
-    if active_index is not None and counts[active_index] == 1:
-        _audit_table_event(
-            "table_activated" if changes["is_active"] else "table_deactivated",
-            bar_id=bar_id,
-            table_id=table_id,
-            actor_admin_id=user["id"],
-        )
+    if active_index is not None:
+        if counts[active_index] == 1:
+            _audit_table_event(
+                "table_activated" if changes["is_active"] else "table_deactivated",
+                bar_id=bar_id,
+                table_id=table_id,
+                actor_admin_id=user["id"],
+            )
+        elif deactivating and await _table_is_active(db, bar_id, table_id):
+            return JSONResponse({"detail": "Table has active orders"}, status_code=409)
     updated = await _fetch_admin_table(db, bar_id, table_id)
     assert updated is not None
     return JSONResponse({"table": _table_json(updated)})
@@ -826,10 +880,12 @@ async def deactivate_admin_table(
     row = await _fetch_admin_table(db, bar_id, table_id)
     if row is None:
         return JSONResponse({"detail": "Table not found"}, status_code=404)
+    if row["is_active"] and await _table_has_active_orders(db, bar_id, table_id):
+        return JSONResponse({"detail": "Table has active orders"}, status_code=409)
     changed = await db.execute(
         "UPDATE tables SET is_active = 0, updated_at = ? "
-        "WHERE id = ? AND bar_id = ? AND is_active = 1",
-        (utc_now(), table_id, bar_id),
+        "WHERE id = ? AND bar_id = ? AND is_active = 1" + ACTIVE_TABLE_ORDER_GUARD,
+        (utc_now(), table_id, bar_id, *ACTIVE_TABLE_ORDER_STATUSES),
     )
     if changed == 1:
         _audit_table_event(
@@ -838,6 +894,8 @@ async def deactivate_admin_table(
             table_id=table_id,
             actor_admin_id=user["id"],
         )
+    elif await _table_is_active(db, bar_id, table_id):
+        return JSONResponse({"detail": "Table has active orders"}, status_code=409)
     return Response(status_code=204)
 
 
@@ -911,16 +969,23 @@ async def rotate_admin_table_qr(
         return JSONResponse({"detail": "Table not found"}, status_code=404)
     if not row["is_active"]:
         return JSONResponse({"detail": "Table is inactive"}, status_code=409)
+    if await _table_has_active_orders(db, bar_id, table_id):
+        return JSONResponse({"detail": "Table has active orders"}, status_code=409)
     updated: dict[str, Any] | None = None
     for attempt in range(3):
         qr_token = _generate_table_qr_token()
         try:
             changed = await db.execute(
                 "UPDATE tables SET qr_token = ?, updated_at = ? "
-                "WHERE id = ? AND bar_id = ? AND is_active = 1",
-                (qr_token, utc_now(), table_id, bar_id),
+                "WHERE id = ? AND bar_id = ? AND is_active = 1"
+                + ACTIVE_TABLE_ORDER_GUARD,
+                (qr_token, utc_now(), table_id, bar_id, *ACTIVE_TABLE_ORDER_STATUSES),
             )
             if changed == 0:
+                if await _table_is_active(db, bar_id, table_id):
+                    return JSONResponse(
+                        {"detail": "Table has active orders"}, status_code=409
+                    )
                 return JSONResponse({"detail": "Table is inactive"}, status_code=409)
             updated = await _fetch_admin_table(db, bar_id, table_id)
             break

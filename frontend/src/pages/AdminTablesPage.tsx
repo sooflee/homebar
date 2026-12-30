@@ -500,7 +500,13 @@ export default function AdminTablesPage() {
 
   async function handleDeactivate(table: Table) {
     const name = displayName(table)
-    if (!window.confirm(`Deactivate ${name}? Its QR code will stop working.`)) return
+    if (
+      !window.confirm(
+        `Deactivate ${name}? Its QR code will stop working. Tables with active orders can't be deactivated.`,
+      )
+    ) {
+      return
+    }
     if (busyId !== null) return
     setActionNotice(null)
     setQrNotice(null)
@@ -591,7 +597,7 @@ export default function AdminTablesPage() {
     const name = displayName(table)
     if (
       !window.confirm(
-        `Rotate the QR code for ${name}? Old printed codes will stop working immediately.`,
+        `Rotate the QR code for ${name}? Old printed codes will stop working immediately. Tables with active orders can't be rotated.`,
       )
     ) {
       return
@@ -943,7 +949,7 @@ export default function AdminTablesPage() {
                     </article>
                     <p className="table-qr-warning" id="table-qr-rotate-warning">
                       Rotating this QR code replaces it everywhere. Old printed codes stop
-                      working immediately.
+                      working immediately. Tables with active orders can&apos;t be rotated.
                     </p>
                     <div className="table-qr-controls">
                       <a
