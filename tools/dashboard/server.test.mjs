@@ -35,10 +35,10 @@ after(async () => {
   await new Promise((resolve) => server.close(resolve))
 })
 
-function request(path, { method = 'GET', headers = {}, body } = {}) {
+function requestTo(targetPort, path, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request(
-      { hostname: '127.0.0.1', port, path, method, headers },
+      { hostname: '127.0.0.1', port: targetPort, path, method, headers },
       (res) => {
         let data = ''
         res.on('data', (chunk) => (data += chunk))
@@ -49,6 +49,10 @@ function request(path, { method = 'GET', headers = {}, body } = {}) {
     if (body !== undefined) req.write(body)
     req.end()
   })
+}
+
+function request(path, options) {
+  return requestTo(port, path, options)
 }
 
 const localHost = () => `127.0.0.1:${port}`
@@ -156,6 +160,48 @@ test('returns local sync warning from /api/sync-status on loopback', async () =>
   assert.equal(body.behind, 12)
   assert.equal(body.warning, true)
   assert.equal(body.dirtyCount, 2)
+})
+
+test('does not expose internal error details on unexpected failures', async () => {
+  const errorServer = createDashboardServer({
+    csrfToken: TOKEN,
+    getState: async () => {
+      throw new Error('secret internal stack detail')
+    },
+    getSyncStatus: async () => ({}),
+  })
+  await new Promise((resolve) => errorServer.listen(0, '127.0.0.1', resolve))
+  const errorPort = errorServer.address().port
+  try {
+    const res = await requestTo(errorPort, '/api/state', {
+      headers: { Host: `127.0.0.1:${errorPort}` },
+    })
+    assert.equal(res.status, 500)
+    const body = JSON.parse(res.body)
+    assert.equal(body.error, 'Internal dashboard error')
+    assert.ok(!res.body.includes('secret internal stack detail'))
+  } finally {
+    await new Promise((resolve) => errorServer.close(resolve))
+  }
+})
+
+test('handles a serialization failure after headers are sent without crashing', async () => {
+  const errorServer = createDashboardServer({
+    csrfToken: TOKEN,
+    getState: async () => ({ bad: 1n }),
+    getSyncStatus: async () => ({}),
+  })
+  await new Promise((resolve) => errorServer.listen(0, '127.0.0.1', resolve))
+  const errorPort = errorServer.address().port
+  try {
+    const res = await requestTo(errorPort, '/api/state', {
+      headers: { Host: `127.0.0.1:${errorPort}` },
+    })
+    assert.equal(res.status, 200)
+    assert.equal(res.body, '')
+  } finally {
+    await new Promise((resolve) => errorServer.close(resolve))
+  }
 })
 
 test('allows valid local request with token and reaches action validation (400 unknown action)', async () => {
