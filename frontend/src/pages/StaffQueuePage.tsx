@@ -1440,9 +1440,17 @@ export default function StaffQueuePage() {
               return (
                 <li key={table.id} className="table-session">
                   <div className="table-session-info">
-                    <span className="table-session-label">Table {table.label}</span>
+                    <div className="table-session-heading">
+                      <span className="table-session-label">Table {table.label}</span>
+                      <span
+                        className={`table-session-status ${
+                          table.is_active ? 'is-active' : 'is-inactive'
+                        }`}
+                      >
+                        {table.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </div>
                     <span className="table-session-meta">
-                      {!table.is_active && 'Inactive · '}
                       {activeCount > 0
                         ? `${activeCount} active order${activeCount === 1 ? '' : 's'}`
                         : 'No active orders'}
@@ -1454,7 +1462,7 @@ export default function StaffQueuePage() {
                   <button
                     type="button"
                     className="table-session-close"
-                    disabled={closing}
+                    disabled={closing || !table.is_active}
                     onClick={() => void closeTableSession(table)}
                   >
                     {closing ? 'Closing…' : `Close table ${table.label} session`}

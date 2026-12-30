@@ -2174,6 +2174,63 @@ describe('StaffQueuePage table view and session close', () => {
     expect(screen.getByText('Bar Guest')).toBeTruthy()
   })
 
+  it('labels table status and disables Close session for inactive tables', async () => {
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    const { calls } = installFetch((url, method) => {
+      if (url === '/api/staff/me') return jsonResponse(mePayload)
+      if (url === '/api/staff/orders' && method === 'GET') return jsonResponse({ orders: [] })
+      if (url === '/api/staff/tables' && method === 'GET') {
+        return jsonResponse({
+          tables: [
+            {
+              id: 'table-4',
+              label: '4',
+              is_active: true,
+              session_epoch: 0,
+              session_closed_at: null,
+              active_order_count: 0,
+            },
+            {
+              id: 'table-12',
+              label: '12',
+              is_active: false,
+              session_epoch: 0,
+              session_closed_at: null,
+              active_order_count: 0,
+            },
+          ],
+        })
+      }
+      throw new Error(`Unexpected fetch: ${method} ${url}`)
+    })
+
+    renderPage()
+    const sessions = await screen.findByRole('region', { name: 'Table sessions' })
+
+    const inactiveRow = within(sessions).getByText('Table 12').closest('li') as HTMLElement
+    expect(inactiveRow.querySelector('.table-session-status')?.textContent).toBe('Inactive')
+    expect(inactiveRow.querySelector('.table-session-status')?.className).toContain('is-inactive')
+    const close12 = within(inactiveRow).getByRole('button', {
+      name: 'Close table 12 session',
+    }) as HTMLButtonElement
+    expect(close12.disabled).toBe(true)
+    fireEvent.click(close12)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(calls.some((call) => call.method === 'POST')).toBe(false)
+    const inactiveMeta = inactiveRow.querySelector('.table-session-meta')?.textContent ?? ''
+    expect(inactiveMeta).toBe('No active orders')
+    expect(inactiveMeta).not.toContain('Inactive ·')
+
+    const activeRow = within(sessions).getByText('Table 4').closest('li') as HTMLElement
+    expect(activeRow.querySelector('.table-session-status')?.textContent).toBe('Active')
+    expect(activeRow.querySelector('.table-session-status')?.className).toContain('is-active')
+    const close4 = within(activeRow).getByRole('button', {
+      name: 'Close table 4 session',
+    }) as HTMLButtonElement
+    expect(close4.disabled).toBe(false)
+  })
+
   it('closes a table session after confirmation and shows the reset visit', async () => {
     let tables = tablePayload
     const confirm = vi.fn(() => true)
