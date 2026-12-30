@@ -18,3 +18,23 @@
 .not-found a {
   color: var(--accent);
 }
+
+.not-found .recovery-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 1.5rem 0 0;
+}
+
+.not-found .recovery-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.not-found .recovery-links a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

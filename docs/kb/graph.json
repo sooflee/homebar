@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-29",
+  "updated": "2026-12-30",
   "description": "Knowledge graph for Opentap: goals (docs/GOALS.md), capabilities, backlog issues, code components, constraints, and decisions. Validated by scripts/check_graph.py. Read by the goal-alignment agent on every PR.",
   "nodes": [
     {
@@ -782,10 +782,29 @@
       "label": "Landing 'bar link or slug' entry to guest menu accepting raw slug, /b/<slug> path, /t/<qr_token> table links, or full guest/table URL (silent when healthy; plain-language notice when service unreachable)",
       "status": "done",
       "paths": [
+        "frontend/src/GuestEntryForm.tsx",
+        "frontend/src/GuestEntryForm.css",
         "frontend/src/pages/LandingPage.tsx",
         "frontend/src/pages/LandingPage.css",
         "frontend/src/test/LandingPage.test.tsx",
         "frontend/e2e/landing.spec.ts"
+      ]
+    },
+    {
+      "id": "cap:not-found-recovery",
+      "type": "capability",
+      "label": "Not-found pages offer inline guest retry (prefilled restaurant-link form) and unknown-route recovery links (menu, host login, staff entry)",
+      "status": "done",
+      "paths": [
+        "frontend/src/GuestEntryForm.tsx",
+        "frontend/src/GuestEntryForm.css",
+        "frontend/src/GuestMenu.tsx",
+        "frontend/src/pages/GuestOrdersPage.tsx",
+        "frontend/src/pages/NotFoundPage.tsx",
+        "frontend/src/pages/NotFoundPage.css",
+        "frontend/src/test/GuestEntryForm.test.tsx",
+        "frontend/src/test/NotFoundPage.test.tsx",
+        "frontend/e2e/not-found-recovery.spec.ts"
       ]
     },
     {
@@ -2803,6 +2822,11 @@
     },
     {
       "from": "goal:party-ready-ordering",
+      "to": "cap:not-found-recovery",
+      "rel": "requires"
+    },
+    {
+      "from": "goal:party-ready-ordering",
       "to": "cap:host-auth-ui",
       "rel": "requires"
     },
@@ -2873,6 +2897,11 @@
     },
     {
       "from": "cap:landing-entry",
+      "to": "comp:frontend",
+      "rel": "implemented_in"
+    },
+    {
+      "from": "cap:not-found-recovery",
       "to": "comp:frontend",
       "rel": "implemented_in"
     },

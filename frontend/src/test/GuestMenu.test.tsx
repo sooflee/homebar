@@ -760,6 +760,26 @@ describe('GuestMenu', () => {
     )
   })
 
+  it('offers an inline retry form on not found', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: async () => ({ detail: 'Bar not found' }),
+    })
+    vi.stubGlobal('fetch', mockFetch)
+
+    render(
+      <MemoryRouter>
+        <GuestMenu slug="does-not-exist" />
+      </MemoryRouter>,
+    )
+
+    await screen.findByRole('heading', { level: 1, name: 'Restaurant not found' })
+    const input = screen.getByLabelText('Restaurant link or slug') as HTMLInputElement
+    expect(input.value).toBe('/b/does-not-exist')
+    expect(screen.getByRole('button', { name: 'Open menu' })).toBeTruthy()
+  })
+
   it('names unavailable drinks, removes those cart lines, and refreshes the menu on a 409', async () => {
     let menuCalls = 0
     const refreshedMenu = {
