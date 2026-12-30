@@ -174,3 +174,30 @@ test('staff sees table labels, filters by table, and closes a table session', as
     await adminContext.dispose()
   }
 })
+
+test('inactive table shows Inactive status and disabled Close session', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 })
+
+  const login = await page.request.post('/api/staff/session', {
+    data: { code: 'DEMO-2345-6789' },
+  })
+  expect(login.status()).toBe(200)
+
+  await page.goto('/staff/queue')
+  const sessions = page.getByRole('region', { name: 'Table sessions' })
+  await expect(sessions).toBeVisible()
+
+  const inactiveRow = sessions.getByRole('listitem').filter({ hasText: 'Table 12' })
+  await expect(inactiveRow.locator('.table-session-status')).toHaveText('Inactive')
+  await expect(
+    inactiveRow.getByRole('button', { name: 'Close table 12 session' }),
+  ).toBeDisabled()
+
+  const activeRow = sessions.getByRole('listitem').filter({ hasText: 'Table 4' })
+  await expect(activeRow.locator('.table-session-status')).toHaveText('Active')
+  await expect(
+    activeRow.getByRole('button', { name: 'Close table 4 session' }),
+  ).toBeEnabled()
+
+  await screenshot(page, 'table-staff-inactive-session.png')
+})

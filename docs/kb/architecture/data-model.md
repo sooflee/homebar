@@ -353,7 +353,9 @@ with `table_id`/`table_label`; `GET /api/staff/tables` lists the bar's tables wi
 the table has active non-terminal orders (`pending|accepted|preparing|ready`), guarded in the
 same atomic batch as the epoch bump; unknown or cross-bar tables return 404. The staff queue
 shows table labels on order cards, filters by table or walk-up/unassigned orders, and exposes a
-confirmed "Close session" action per table.
+confirmed "Close session" action per table. Each Table sessions row shows an explicit
+`Active`/`Inactive` status badge; inactive tables have their session-close action disabled
+while active empty tables remain closable to start a new visit.
 
 ## Menu item kinds and restaurant copy (issue #351)
 

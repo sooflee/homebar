@@ -659,8 +659,33 @@
   min-width: 0;
 }
 
+.table-session-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
 .table-session-label {
   font-weight: 700;
+}
+
+.table-session-status {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: #f4ecdf;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.table-session-status.is-active {
+  color: var(--accent);
+}
+
+.table-session-status.is-inactive {
+  color: var(--ink-soft);
 }
 
 .table-session-meta {
