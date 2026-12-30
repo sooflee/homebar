@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import time
 
 import pytest
 from fastapi.testclient import TestClient
 
+import auth
 from auth import (
     PBKDF2_ITERATIONS,
     RESERVED_SLUGS,
@@ -256,6 +258,8 @@ def test_signup_rejects_invalid_email_and_short_password(
         ("a@.b.c", True),
         ("a@b.c.", True),
         ("a@..", False),
+        ("@example.com", False),
+        ("a@", False),
         ("!" * 250, False),
         ("a@b", False),
         ("a@.b", False),
@@ -268,6 +272,15 @@ def test_signup_rejects_invalid_email_and_short_password(
 )
 def test_is_valid_email_handles_pathological_inputs(email: str, expected: bool) -> None:
     assert is_valid_email(email) is expected
+
+
+def test_is_valid_email_does_not_use_compiled_regex() -> None:
+    # Static/security regression guard for CodeQL py/polynomial-redos: keep the
+    # validator as a plain linear scan rather than reintroducing a compiled regex.
+    assert not hasattr(auth, "_EMAIL_RE")
+    source = inspect.getsource(auth.is_valid_email)
+    assert "fullmatch" not in source
+    assert "re." not in source
 
 
 def test_login_success_sets_cookie_and_me_returns_profile(
