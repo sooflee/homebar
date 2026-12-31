@@ -37,6 +37,7 @@ from deps import DbSession
 from payments import (
     PAYMENT_REVIEW_DETAIL_MAX,
     currency_exponent,
+    fetch_latest_payment_actions,
     fetch_order_payment_states,
     fetch_payment_reviews,
     is_supported_currency,
@@ -1203,6 +1204,7 @@ async def list_admin_orders(
                 "payment_state": None,
                 "checkout_url": None,
                 "expires_at": None,
+                "payment_action": None,
                 "note": row["note"],
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
@@ -1228,6 +1230,14 @@ async def list_admin_orders(
         order = orders_by_id.get(order_id)
         if order is not None:
             order.update(state)
+
+    payment_actions = await fetch_latest_payment_actions(
+        db, user["bar_id"], list(orders_by_id)
+    )
+    for order_id, action in payment_actions.items():
+        order = orders_by_id.get(order_id)
+        if order is not None:
+            order["payment_action"] = action
 
     return JSONResponse(
         {

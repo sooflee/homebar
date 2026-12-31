@@ -126,6 +126,33 @@ def _insert_item(
     )
 
 
+def _insert_payment_action(
+    db: LocalDatabase,
+    event_id: str,
+    bar_id: str,
+    order_id: str,
+    *,
+    action: str,
+    actor_role: str,
+    reason: str = "",
+    from_status: str = "unpaid",
+    to_status: str | None = None,
+    created_at: str = "2026-12-21T00:00:00Z",
+) -> None:
+    asyncio.run(
+        db.execute(
+            "INSERT INTO payment_action_events (id, bar_id, order_id, action, "
+            "from_status, to_status, actor_role, reason, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                event_id, bar_id, order_id, action, from_status,
+                to_status or ("comped" if action == "comp" else "void"),
+                actor_role, reason, created_at,
+            ),
+        )
+    )
+
+
 def test_list_orders_requires_admin_session(
     client: TestClient, db: LocalDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -240,6 +267,7 @@ def test_list_orders_bar_scoped_newest_first_with_items_and_totals(
         "payment_state",
         "checkout_url",
         "expires_at",
+        "payment_action",
         "note",
         "created_at",
         "updated_at",
@@ -269,6 +297,85 @@ def test_list_orders_bar_scoped_newest_first_with_items_and_totals(
     body_two = response_two.json()
     assert body_two["total"] == 1
     assert [o["id"] for o in body_two["orders"]] == ["order-other"]
+
+
+def test_list_orders_includes_latest_payment_action(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_id, token = _signup(client)
+    for order_id, status, payment_status, minute in (
+        ("order-comp", "served", "comped", 1),
+        ("order-void", "cancelled", "void", 2),
+        ("order-empty", "served", "comped", 3),
+        ("order-none", "served", "not_required", 4),
+        ("order-multi", "cancelled", "void", 5),
+    ):
+        _insert_order(
+            db, order_id, bar_id, status=status, payment_status=payment_status,
+            created_at=f"2026-12-21T00:{minute:02d}:00Z",
+        )
+    for event_id, order_id, action, role, reason, created_at in (
+        ("event-comp", "order-comp", "comp", "bartender", "Spilled drink",
+         "2026-12-21T00:10:00Z"),
+        ("event-void", "order-void", "void", "server", "Guest left",
+         "2026-12-21T00:11:00Z"),
+        ("event-empty", "order-empty", "comp", "admin", "", "2026-12-21T00:12:00Z"),
+        ("event-multi-newer", "order-multi", "void", "server", "Newer reason",
+         "2026-12-21T00:14:00Z"),
+        ("event-multi-older", "order-multi", "comp", "bartender", "Older reason",
+         "2026-12-21T00:13:00Z"),
+    ):
+        _insert_payment_action(
+            db, event_id, bar_id, order_id, action=action, actor_role=role,
+            reason=reason, created_at=created_at,
+        )
+
+    response = client.get("/api/admin/orders", headers=_auth(token))
+    assert response.status_code == 200, response.text
+    by_id = {order["id"]: order for order in response.json()["orders"]}
+    expected = {
+        "order-comp": {"action": "comp", "reason": "Spilled drink",
+                       "actor_role": "bartender", "created_at": "2026-12-21T00:10:00Z"},
+        "order-void": {"action": "void", "reason": "Guest left",
+                       "actor_role": "server", "created_at": "2026-12-21T00:11:00Z"},
+        "order-empty": {"action": "comp", "reason": "", "actor_role": "admin",
+                        "created_at": "2026-12-21T00:12:00Z"},
+        "order-none": None,
+        "order-multi": {"action": "void", "reason": "Newer reason",
+                        "actor_role": "server", "created_at": "2026-12-21T00:14:00Z"},
+    }
+    for order_id, action in expected.items():
+        assert by_id[order_id]["payment_action"] == action
+    assert set(by_id["order-comp"]["payment_action"]) == {
+        "action", "reason", "actor_role", "created_at",
+    }
+
+
+def test_list_orders_payment_action_is_bar_scoped(
+    client: TestClient, db: LocalDatabase
+) -> None:
+    bar_a, token_a = _signup(client)
+    bar_b, token_b = _signup(
+        client, email="other@example.com", bar_name="Other Bar", slug="other-bar"
+    )
+    _insert_order(db, "order-a", bar_a)
+    _insert_order(db, "order-b", bar_b)
+    _insert_payment_action(
+        db, "event-a-on-b", bar_a, "order-b",
+        action="comp", actor_role="bartender", reason="Cross-bar leak",
+    )
+
+    response_b = client.get("/api/admin/orders", headers=_auth(token_b))
+    assert response_b.status_code == 200, response_b.text
+    orders_b = response_b.json()["orders"]
+    assert [order["id"] for order in orders_b] == ["order-b"]
+    assert orders_b[0]["payment_action"] is None
+
+    response_a = client.get("/api/admin/orders", headers=_auth(token_a))
+    assert response_a.status_code == 200, response_a.text
+    orders_a = response_a.json()["orders"]
+    assert [order["id"] for order in orders_a] == ["order-a"]
+    assert orders_a[0]["payment_action"] is None
 
 
 def test_list_orders_filters_by_status_and_date_range(
@@ -472,6 +579,7 @@ def test_list_orders_same_second_ties_use_reverse_insertion_order(
         "payment_state",
         "checkout_url",
         "expires_at",
+        "payment_action",
         "note",
         "created_at",
         "updated_at",

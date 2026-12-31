@@ -36,6 +36,12 @@ type Order = {
   payment_state?: string | null
   checkout_url?: string | null
   expires_at?: string | null
+  payment_action?: {
+    action: string
+    reason: string
+    actor_role: string
+    created_at: string
+  } | null
   note: string
   created_at: string
   updated_at: string
@@ -613,6 +619,23 @@ export default function AdminOrdersPage() {
                       <p className="order-payment-state">
                         {paymentStateLabel(order.payment_state)}
                       </p>
+                    )}
+                    {order.payment_action && (
+                      <>
+                        <p className="order-action-meta">
+                          {order.payment_action.action === 'comp' ? 'Comped' : 'Voided'} by{' '}
+                          {order.payment_action.actor_role} ·{' '}
+                          <time dateTime={order.payment_action.created_at}>
+                            {formatTime(order.payment_action.created_at)}
+                          </time>
+                        </p>
+                        {order.payment_action.reason.trim() !== '' && (
+                          <p className="order-action-reason">
+                            {order.payment_action.action === 'comp' ? 'Comp' : 'Void'} reason:{' '}
+                            {order.payment_action.reason}
+                          </p>
+                        )}
+                      </>
                     )}
                     {order.checkout_url && (
                       <PayLink

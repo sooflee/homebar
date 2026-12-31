@@ -883,6 +883,36 @@ async def fetch_order_payment_states(
     return states
 
 
+async def fetch_latest_payment_actions(
+    db: Database, bar_id: str, order_ids: list[str]
+) -> dict[str, dict[str, Any]]:
+    """Return each order's latest comp/void audit action. Bar-scoped."""
+    if not order_ids:
+        return {}
+    actions: dict[str, dict[str, Any]] = {}
+    for start in range(0, len(order_ids), 90):
+        chunk = order_ids[start : start + 90]
+        placeholders = ", ".join("?" for _ in chunk)
+        rows = await db.fetch_all(
+            "SELECT order_id, action, reason, actor_role, created_at "
+            "FROM payment_action_events "
+            f"WHERE bar_id = ? AND order_id IN ({placeholders}) "
+            "ORDER BY order_id ASC, created_at DESC, rowid DESC",
+            (bar_id, *chunk),
+        )
+        for row in rows:
+            order_id = row["order_id"]
+            if order_id in actions:
+                continue
+            actions[order_id] = {
+                "action": row["action"],
+                "reason": row["reason"],
+                "actor_role": row["actor_role"],
+                "created_at": row["created_at"],
+            }
+    return actions
+
+
 async def fetch_payment_reviews(
     db: Database, bar_id: str, *, status: str | None = None
 ) -> list[dict[str, Any]]:

@@ -116,7 +116,10 @@ bound) in the browser's timezone and convert them to UTC timestamp bounds (`star
 the selected local days; the API accepts both bare `YYYY-MM-DD` UTC days and
 `YYYY-MM-DDTHH:MM:SSZ` timestamps. History rows expand via an explicit "Show items"/"Hide
 items" disclosure to reveal items, notes, and timestamps, which are displayed in the browser's
-local time.
+local time. Each order also carries a nullable `payment_action` field from the latest
+`payment_action_events` row; expanded rows show `Comped by <role>` or `Voided by <role>` with
+the action timestamp, plus `Comp reason: …` or `Void reason: …` only when the stored reason is
+non-empty.
 
 ## Layout
 

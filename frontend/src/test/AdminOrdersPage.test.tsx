@@ -622,6 +622,99 @@ describe('AdminOrdersPage payment state and checkout link', () => {
   })
 })
 
+describe('AdminOrdersPage comp/void audit display', () => {
+  it('shows comp and void reasons with actor and time in expanded rows', async () => {
+    const orders = [
+      createOrder({
+        id: 'order-comp',
+        guest_name: 'Comp Guest',
+        payment_status: 'comped',
+        payment_action: {
+          action: 'comp',
+          reason: 'Spilled drink — remade',
+          actor_role: 'bartender',
+          created_at: '2026-12-21T00:10:00Z',
+        },
+      }),
+      createOrder({
+        id: 'order-void',
+        guest_name: 'Void Guest',
+        payment_status: 'void',
+        payment_action: {
+          action: 'void',
+          reason: 'Guest left before paying',
+          actor_role: 'server',
+          created_at: '2026-12-21T00:11:00Z',
+        },
+      }),
+    ]
+    installFetch(() => ordersResponse(orders, orders.length))
+    renderPage()
+    await screen.findByText('Comp Guest')
+
+    const compRow = screen.getByText('Comp Guest').closest('li')!
+    fireEvent.click(compRow.querySelector('summary')!)
+    expect(screen.getByText('Comp reason: Spilled drink — remade')).toBeTruthy()
+    const compMeta = compRow.querySelector('.order-action-meta')
+    expect(compMeta?.textContent).toContain('Comped by bartender')
+    expect(compMeta?.querySelector('time')?.getAttribute('dateTime')).toBe(
+      '2026-12-21T00:10:00Z',
+    )
+    expect(compMeta?.querySelector('time')?.textContent).toBe(
+      new Date('2026-12-21T00:10:00Z').toLocaleString(),
+    )
+
+    const voidRow = screen.getByText('Void Guest').closest('li')!
+    fireEvent.click(voidRow.querySelector('summary')!)
+    expect(screen.getByText('Void reason: Guest left before paying')).toBeTruthy()
+    const voidMeta = voidRow.querySelector('.order-action-meta')
+    expect(voidMeta?.textContent).toContain('Voided by server')
+    expect(voidMeta?.querySelector('time')?.getAttribute('dateTime')).toBe(
+      '2026-12-21T00:11:00Z',
+    )
+  })
+
+  it('hides empty reasons and leaves rows without action history unchanged', async () => {
+    const orders = [
+      createOrder({
+        id: 'order-empty-reason',
+        guest_name: 'Empty Reason Guest',
+        payment_status: 'comped',
+        payment_action: {
+          action: 'comp',
+          reason: '   ',
+          actor_role: 'bartender',
+          created_at: '2026-12-21T00:10:00Z',
+        },
+      }),
+      createOrder({
+        id: 'order-no-action',
+        guest_name: 'No Action Guest',
+        payment_action: null,
+      }),
+    ]
+    installFetch(() => ordersResponse(orders, orders.length))
+    renderPage()
+    await screen.findByText('Empty Reason Guest')
+
+    const emptyRow = screen.getByText('Empty Reason Guest').closest('li')!
+    fireEvent.click(emptyRow.querySelector('summary')!)
+    expect(emptyRow.querySelector('.order-action-meta')?.textContent).toContain(
+      'Comped by bartender',
+    )
+    expect(emptyRow.querySelector('.order-action-reason')).toBeNull()
+    expect(emptyRow.textContent).not.toMatch(/reason:/i)
+
+    const plainRow = screen.getByText('No Action Guest').closest('li')!
+    fireEvent.click(plainRow.querySelector('summary')!)
+    expect(plainRow.querySelector('.order-action-meta')).toBeNull()
+    expect(plainRow.querySelector('.order-action-reason')).toBeNull()
+    expect(plainRow.textContent).not.toContain('Comped')
+    expect(plainRow.textContent).not.toContain('Voided')
+    expect(plainRow.textContent).not.toMatch(/reason:/i)
+  })
+})
+
 describe('AdminOrdersPage text date inputs', () => {
   it('renders From and To date filters as text inputs with YYYY-MM-DD placeholders', async () => {
     installFetch(() => ordersResponse([createOrder()], 1))
