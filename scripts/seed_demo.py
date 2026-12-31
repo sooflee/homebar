@@ -484,6 +484,9 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
         order_id = f"history-order-old-{index:02d}"
         minute = index
         timestamp = f"2026-12-01T00:{minute:02d}:00Z"
+        payment_status = (
+            "comped" if index == 20 else "void" if index == 19 else "not_required"
+        )
         statements.append(
             (
                 "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
@@ -496,7 +499,7 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
                     HISTORY_GUEST_TOKEN,
                     f"History Guest {index + 1:02d}",
                     "served",
-                    "not_required",
+                    payment_status,
                     1200,
                     "",
                     "USD",
@@ -511,6 +514,39 @@ def build_fixture_statements() -> list[tuple[str, tuple[object, ...]]]:
                 "INSERT INTO order_items (id, order_id, drink_id, drink_name, "
                 "unit_price_cents, quantity, note) VALUES (?, ?, NULL, ?, ?, ?, ?)",
                 (f"history-item-old-{index:02d}", order_id, "Negroni", 1200, 1, ""),
+            )
+        )
+    for (
+        event_id, order_id, action, to_status, actor_role, reason, created_at
+    ) in (
+        (
+            "history-payment-action-old-20",
+            "history-order-old-20",
+            "comp",
+            "comped",
+            "bartender",
+            "Spilled drink — remade",
+            "2026-12-01T00:30:00Z",
+        ),
+        (
+            "history-payment-action-old-19",
+            "history-order-old-19",
+            "void",
+            "void",
+            "server",
+            "Guest left before paying",
+            "2026-12-01T00:31:00Z",
+        ),
+    ):
+        statements.append(
+            (
+                "INSERT INTO payment_action_events (id, bar_id, order_id, action, "
+                "from_status, to_status, actor_role, reason, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    event_id, HISTORY_BAR_ID, order_id, action, "unpaid",
+                    to_status, actor_role, reason, created_at,
+                ),
             )
         )
     return statements

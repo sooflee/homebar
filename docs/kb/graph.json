@@ -229,6 +229,7 @@
       "label": "Admin order history",
       "status": "done",
       "paths": [
+        "src/payments.py",
         "src/routes_admin.py",
         "tests/test_admin_orders.py",
         "frontend/src/pages/AdminOrdersPage.tsx",
@@ -236,6 +237,7 @@
         "frontend/src/pages/AdminPage.tsx",
         "frontend/e2e/admin-orders.spec.ts",
         "frontend/e2e/admin-orders-search.spec.ts",
+        "frontend/e2e/admin-orders-payment-actions.spec.ts",
         "frontend/src/test/AdminOrdersPage.test.tsx"
       ]
     },

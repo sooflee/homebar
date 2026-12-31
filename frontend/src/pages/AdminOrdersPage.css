@@ -293,6 +293,20 @@
   color: var(--ink-soft);
 }
 
+.order-body .order-action-meta {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.order-body .order-action-reason {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.5rem;
+  background: #f4ecdf;
+  font-size: 0.9rem;
+}
+
 .order-times {
   display: flex;
   flex-direction: column;
