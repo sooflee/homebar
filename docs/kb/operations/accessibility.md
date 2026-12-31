@@ -324,9 +324,11 @@ WebKit through `frontend/playwright.webkit.config.ts` (issue #111).
 `<section aria-labelledby="new-shift-code-heading">` with a visible `h2` "New shift code"
 (`tabIndex={-1}`). When a code is created, focus moves to that heading; since the panel
 precedes the creation form in DOM order, one Tab from the heading lands on the **Copy code**
-button. The one-time code and "This code will not be shown again." warning sit inside a
-`div role="status" aria-live="polite" aria-atomic="true"` so the code is announced on
-insertion, and a second `p role="status"` announces copy results
+button. The one-time code, its `<label> · <Role> · Expires <expiry|Never>` metadata line
+(`p.created-meta`, echoing `Unlabeled` / `Bartender`/`Server` / a formatted `<time>` or
+`Never`), and the "This code will not be shown again." warning sit inside a
+`div role="status" aria-live="polite" aria-atomic="true"` so the full receipt is announced
+atomically on insertion, and a second `p role="status"` announces copy results
 ("Code copied to clipboard." / "Could not copy code. Copy it manually.") alongside the
 existing button label swap. Covered by `frontend/src/test/AdminShiftCodesPage.test.tsx` and
 the `a new shift code is announced, focused, and Copy code is reachable by keyboard`

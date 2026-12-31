@@ -86,6 +86,10 @@ test('admin creates a shift code, sees the plaintext once, and copies it', async
   expect(codeText).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/)
   await expect(panel.getByText('This code will not be shown again.')).toBeVisible()
 
+  await expect(panel).toContainText('Friday night')
+  await expect(panel).toContainText('Bartender')
+  await expect(panel).toContainText('Expires Never')
+
   const row = page.getByRole('listitem').filter({ hasText: 'Friday night' })
   await expect(row).toContainText('bartender')
   await expect(row).toContainText('Active')
@@ -105,6 +109,47 @@ test('admin creates a shift code, sees the plaintext once, and copies it', async
   await expect(page.locator('body')).not.toContainText(codeText)
   await expect(page.getByRole('region', { name: 'New shift code' })).toHaveCount(0)
   await screenshot(page, 'admin-shift-codes-list.png')
+})
+
+test('created shift-code receipt shows the label, role, and expiry in the live region', async ({
+  context,
+  page,
+}) => {
+  await signupAdmin(context)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: 'http://127.0.0.1:4173',
+  })
+  const future = new Date(Date.now() + 24 * 60 * 60 * 1000)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const expiry = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(
+    future.getDate(),
+  )} ${pad(future.getHours())}:${pad(future.getMinutes())}`
+
+  await page.goto('/admin/shift-codes')
+  await expect(page.getByRole('heading', { name: 'Shift codes' })).toBeVisible()
+
+  await page.getByLabel('Label').fill('Tonight bartender')
+  await page.getByLabel('Role').selectOption('bartender')
+  await page.getByLabel('Expires at (optional)').fill(expiry)
+  await page.getByRole('button', { name: 'Create code' }).click()
+
+  const panel = page.getByRole('region', { name: 'New shift code' })
+  await expect(panel).toBeVisible()
+  const codeText = (await panel.locator('code').textContent())?.trim() ?? ''
+  const live = panel.getByRole('status')
+  await expect(live).toContainText(codeText)
+  await expect(live).toContainText('Tonight bartender')
+  await expect(live).toContainText('Bartender')
+  await expect(live).toContainText('Expires ')
+  await expect(live).not.toContainText('Expires Never')
+  const time = live.locator('time')
+  await expect(time).toBeVisible()
+  await expect(time).toHaveAttribute('datetime', /Z$/)
+  await screenshot(page, 'admin-shift-codes-created-with-expiry.png')
+
+  await panel.getByRole('button', { name: 'Copy code' }).click()
+  await expect(panel.getByRole('button', { name: 'Copied' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(codeText)
 })
 
 test('admin revokes a shift code only after confirming', async ({ context, page }) => {

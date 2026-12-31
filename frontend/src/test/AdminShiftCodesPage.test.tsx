@@ -11,7 +11,13 @@ function jsonResponse(body: unknown, status = 200) {
   }
 }
 
-function installFetch() {
+function installFetch(
+  shiftCodeOverrides: Partial<{
+    label: string
+    role: string
+    expires_at: string | null
+  }> = {},
+) {
   const createdCode = 'ABCD-EFGH-IJKL'
   const postBodies: Record<string, unknown>[] = []
   const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -30,6 +36,7 @@ function installFetch() {
             created_at: '2026-12-23T20:00:00Z',
             expires_at: null,
             revoked_at: null,
+            ...shiftCodeOverrides,
           },
           code: createdCode,
         },
@@ -146,6 +153,41 @@ describe('AdminShiftCodesPage announcements', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(heading)
     })
+  })
+
+  it('shows the created code label, role, and expiry inside the live status receipt', async () => {
+    installFetch()
+    renderPage()
+    await screen.findByText('No shift codes yet.')
+
+    await submitCreate()
+
+    const panel = await screen.findByRole('region', { name: 'New shift code' })
+    const live = within(panel).getByRole('status')
+    expect(live.textContent).toContain('Friday night')
+    expect(live.textContent).toContain('Bartender')
+    expect(live.textContent).toContain('Expires Never')
+    const meta = live.querySelector('.created-meta')
+    expect(meta).not.toBeNull()
+    expect(live.contains(meta)).toBe(true)
+    expect(meta?.textContent).toContain('Friday night')
+  })
+
+  it('shows Unlabeled and the formatted expiry when the created code has one', async () => {
+    installFetch({ label: '', role: 'server', expires_at: '2026-12-23T20:00:00Z' })
+    renderPage()
+    await screen.findByText('No shift codes yet.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create code' }))
+
+    const panel = await screen.findByRole('region', { name: 'New shift code' })
+    const live = within(panel).getByRole('status')
+    expect(live.textContent).toContain('Unlabeled')
+    expect(live.textContent).toContain('Server')
+    expect(live.textContent).not.toContain('Expires Never')
+    const time = live.querySelector('time')
+    expect(time).not.toBeNull()
+    expect(time?.getAttribute('datetime')).toBe('2026-12-23T20:00:00Z')
   })
 
   it('announces copy success and failure in a status message', async () => {

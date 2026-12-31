@@ -34,6 +34,12 @@ function formatTime(iso: string): string {
   return new Date(iso).toLocaleString()
 }
 
+function roleLabel(role: string): string {
+  if (role === 'bartender') return 'Bartender'
+  if (role === 'server') return 'Server'
+  return role
+}
+
 const LOCAL_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/
 
 function parseLocalDateTime(value: string): string | null {
@@ -82,17 +88,17 @@ export default function AdminShiftCodesPage() {
   const [expiresAt, setExpiresAt] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
-  const [createdCode, setCreatedCode] = useState<string | null>(null)
+  const [created, setCreated] = useState<{ code: string; shiftCode: ShiftCode } | null>(null)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [revokingId, setRevokingId] = useState<string | null>(null)
   const [revokeError, setRevokeError] = useState(false)
   const newCodeHeadingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
-    if (createdCode !== null) {
+    if (created !== null) {
       newCodeHeadingRef.current?.focus()
     }
-  }, [createdCode])
+  }, [created])
 
   useEffect(() => {
     let active = true
@@ -167,7 +173,7 @@ export default function AdminShiftCodesPage() {
         return
       }
       const body = (await response.json()) as { shift_code: ShiftCode; code: string }
-      setCreatedCode(body.code)
+      setCreated({ code: body.code, shiftCode: body.shift_code })
       setCopyStatus('idle')
       setCodes((current) => [body.shift_code, ...current])
       setLabel('')
@@ -181,9 +187,9 @@ export default function AdminShiftCodesPage() {
   }
 
   async function handleCopy() {
-    if (createdCode === null) return
+    if (created === null) return
     try {
-      await navigator.clipboard.writeText(createdCode)
+      await navigator.clipboard.writeText(created.code)
       setCopyStatus('copied')
     } catch {
       setCopyStatus('failed')
@@ -248,7 +254,7 @@ export default function AdminShiftCodesPage() {
 
       {status === 'ready' && (
         <>
-          {createdCode !== null && (
+          {created !== null && (
             <section
               aria-labelledby="new-shift-code-heading"
               className="new-shift-code"
@@ -257,7 +263,18 @@ export default function AdminShiftCodesPage() {
                 New shift code
               </h2>
               <div role="status" aria-live="polite" aria-atomic="true">
-                <code>{createdCode}</code>
+                <code>{created.code}</code>
+                <p className="created-meta">
+                  {created.shiftCode.label || 'Unlabeled'} ·{' '}
+                  {roleLabel(created.shiftCode.role)} · Expires{' '}
+                  {created.shiftCode.expires_at === null ? (
+                    'Never'
+                  ) : (
+                    <time dateTime={created.shiftCode.expires_at}>
+                      {formatTime(created.shiftCode.expires_at)}
+                    </time>
+                  )}
+                </p>
                 <p className="helper">This code will not be shown again.</p>
               </div>
               <button type="button" onClick={() => void handleCopy()}>

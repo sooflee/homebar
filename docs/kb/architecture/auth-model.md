@@ -284,6 +284,10 @@ admin's bar shift codes (label, role, created, expires/`Never`, revoked when set
 label, role, and optional expiry, and revokes codes after a `window.confirm` confirmation.
 The plaintext code returned once by `POST /api/admin/shift-codes` is shown in a one-time
 `New shift code` panel with a `Copy code` button and is never persisted in storage or the URL.
+The panel retains the returned `shift_code` metadata alongside the plaintext and echoes a
+`<label> · <Role> · Expires <expiry|Never>` line inside the panel's live status region (label
+falls back to `Unlabeled`, roles display as `Bartender`/`Server`, and a set expiry renders as a
+`<time>` using the same formatting as the list); `Copy code` copies only the plaintext.
 A `401` from any admin call redirects to `adminLoginPath(location.pathname)` (login page with
 the current admin path as `next`). See `frontend/e2e/admin-shift-codes.spec.ts`.
 
