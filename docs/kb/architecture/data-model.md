@@ -349,9 +349,11 @@ with `table_id`/`table_label`; `GET /api/staff/tables` lists the bar's tables wi
 `session_epoch`, `session_closed_at`, and `active_order_count`; `POST
 /api/staff/tables/{table_id}/close` advances the table's `session_epoch`, records
 `session_closed_at`, and appends a `table_session_events` row with the closing actor's
-`actor_role`/`actor_id` (`shift_code_id`, null for admin). Closing is rejected with 409 when
-the table has active non-terminal orders (`pending|accepted|preparing|ready`), guarded in the
-same atomic batch as the epoch bump; unknown or cross-bar tables return 404. The staff queue
+`actor_role`/`actor_id` (`shift_code_id`, null for admin). Closing is rejected with 409
+`"Table is inactive"` when the table is inactive (checked before active orders), and with 409
+when the table has active non-terminal orders (`pending|accepted|preparing|ready`); both are
+guarded in the same atomic batch as the epoch bump, which requires `is_active = 1`, and
+unknown or cross-bar tables return 404. The staff queue
 shows table labels on order cards, filters by table or walk-up/unassigned orders, and exposes a
 confirmed "Close session" action per table. Each Table sessions row shows an explicit
 `Active`/`Inactive` status badge; inactive tables have their session-close action disabled

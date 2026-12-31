@@ -1526,6 +1526,73 @@ def test_staff_close_table_session_rotates_visit_and_preserves_history(
     assert staff.post("/api/staff/tables/table-a/close").json()["table"]["session_epoch"] == 2
 
 
+def test_staff_close_inactive_table_rejected_without_mutation(
+    db: LocalDatabase,
+) -> None:
+    _insert_bar(db, "bar-1", "bar-one")
+    _insert_bar(db, "bar-2", "bar-two")
+    _insert_shift_code(db, "bar-1", "BAR1-CODE-INACTIVE")
+    _insert_shift_code(db, "bar-2", "BAR2-CODE-INACTIVE")
+    _insert_table(db, "table-inactive", "bar-1", "12", "qr-inactive", is_active=0)
+    _insert_table(db, "table-other", "bar-2", "9", "qr-other")
+
+    anonymous = _client(db)
+    assert anonymous.post("/api/staff/tables/table-inactive/close").status_code == 401
+
+    staff = _staff_client(db, "BAR1-CODE-INACTIVE")
+    other_staff = _staff_client(db, "BAR2-CODE-INACTIVE")
+    assert other_staff.post("/api/staff/tables/table-inactive/close").status_code == 404
+    assert staff.post("/api/staff/tables/table-other/close").status_code == 404
+    assert staff.post("/api/staff/tables/missing/close").status_code == 404
+
+    rejected = staff.post("/api/staff/tables/table-inactive/close")
+    assert rejected.status_code == 409
+    assert rejected.json() == {"detail": "Table is inactive"}
+    row = asyncio.run(
+        db.fetch_one(
+            "SELECT is_active, session_epoch, session_closed_at, updated_at "
+            "FROM tables WHERE id = ?",
+            ("table-inactive",),
+        )
+    )
+    assert row == {
+        "is_active": 0,
+        "session_epoch": 0,
+        "session_closed_at": None,
+        "updated_at": NOW,
+    }
+    assert _count(db, "table_session_events") == 0
+
+    # The inactive guard takes precedence over the active-orders guard.
+    asyncio.run(
+        db.execute(
+            "INSERT INTO orders (id, bar_id, guest_token, guest_name, status, "
+            "payment_status, total_cents, note, table_id, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, 'pending', 'not_required', 0, '', ?, ?, ?)",
+            (
+                "order-inactive",
+                "bar-1",
+                "guest-inactive",
+                "Inactive Guest",
+                "table-inactive",
+                NOW,
+                NOW,
+            ),
+        )
+    )
+    still_rejected = staff.post("/api/staff/tables/table-inactive/close")
+    assert still_rejected.status_code == 409
+    assert still_rejected.json() == {"detail": "Table is inactive"}
+    row = asyncio.run(
+        db.fetch_one(
+            "SELECT session_epoch, session_closed_at, updated_at FROM tables WHERE id = ?",
+            ("table-inactive",),
+        )
+    )
+    assert row == {"session_epoch": 0, "session_closed_at": None, "updated_at": NOW}
+    assert _count(db, "table_session_events") == 0
+
+
 def test_admin_session_can_close_table_session(db: LocalDatabase) -> None:
     admin = _client(db)
     signup = admin.post(

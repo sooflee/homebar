@@ -363,6 +363,8 @@ async def close_staff_table_session(
     )
     if table is None:
         return JSONResponse({"detail": "Table not found"}, status_code=404)
+    if not table["is_active"]:
+        return JSONResponse({"detail": "Table is inactive"}, status_code=409)
     placeholders = ", ".join("?" for _ in ACTIVE_STATUSES)
     active = await db.fetch_one(
         "SELECT COUNT(*) AS count FROM orders WHERE bar_id = ? AND table_id = ? "
@@ -381,7 +383,7 @@ async def close_staff_table_session(
             (
                 "UPDATE tables SET session_epoch = session_epoch + 1, "
                 "session_closed_at = ?, updated_at = ? "
-                "WHERE id = ? AND bar_id = ? AND session_epoch = ? "
+                "WHERE id = ? AND bar_id = ? AND is_active = 1 AND session_epoch = ? "
                 "AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.bar_id = tables.bar_id "
                 f"AND o.table_id = tables.id AND o.status IN ({placeholders}))",
                 (now, now, table_id, bar_id, current_epoch, *ACTIVE_STATUSES),
@@ -390,7 +392,7 @@ async def close_staff_table_session(
                 "INSERT INTO table_session_events (id, bar_id, table_id, action, "
                 "session_epoch, actor_role, actor_id, created_at) "
                 "SELECT ?, ?, ?, 'closed', ?, ?, ?, ? FROM tables "
-                "WHERE id = ? AND bar_id = ? AND session_epoch = ? "
+                "WHERE id = ? AND bar_id = ? AND is_active = 1 AND session_epoch = ? "
                 "AND NOT EXISTS (SELECT 1 FROM table_session_events e "
                 "WHERE e.bar_id = tables.bar_id AND e.table_id = tables.id "
                 "AND e.session_epoch = ?)",
