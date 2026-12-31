@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import GuestOrdersPage from '../pages/GuestOrdersPage'
@@ -80,6 +80,7 @@ function renderOrders() {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   localStorage.clear()
 })
 
@@ -921,5 +922,259 @@ describe('GuestOrdersPage Pay now checkout', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(redirect).not.toHaveBeenCalled()
+  })
+})
+
+describe('GuestOrdersPage polling failures', () => {
+  const RETRY_TEXT = "Couldn't refresh order status — retrying…"
+  const HELPER_TEXT = 'Status updates automatically while this page is open'
+
+  type OrdersOutcome =
+    | { kind: 'json'; status: number; body: unknown }
+    | { kind: 'reject' }
+
+  function installPollFetch({
+    menuUrl,
+    menuBody,
+    ordersUrl,
+    nextOrdersOutcome,
+  }: {
+    menuUrl: string
+    menuBody: unknown
+    ordersUrl: string
+    nextOrdersOutcome: () => OrdersOutcome
+  }) {
+    let ordersCalls = 0
+    const mockFetch = vi.fn((url: string) => {
+      if (url === menuUrl) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => menuBody })
+      }
+      if (url === ordersUrl) {
+        ordersCalls += 1
+        const outcome = nextOrdersOutcome()
+        if (outcome.kind === 'reject') {
+          return Promise.reject(new Error('network down'))
+        }
+        return Promise.resolve({
+          ok: outcome.status >= 200 && outcome.status < 300,
+          status: outcome.status,
+          json: async () => outcome.body,
+        })
+      }
+      if (url === '/api/bars/funnel-events') {
+        return Promise.resolve({ ok: true, status: 202, json: async () => ({}) })
+      }
+      return Promise.reject(new Error(`unexpected fetch ${url}`))
+    })
+    vi.stubGlobal('fetch', mockFetch)
+    return { getOrdersCalls: () => ordersCalls }
+  }
+
+  async function flushTimers(ms = 0) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+  }
+
+  it('shows a retrying status when a poll returns a non-OK response and clears it after recovery', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+    let outcome: OrdersOutcome = {
+      kind: 'json',
+      status: 200,
+      body: { orders: [makeOrder('order-1', 'preparing')] },
+    }
+    const { getOrdersCalls } = installPollFetch({
+      menuUrl: '/api/bars/demo-bar',
+      menuBody: menuPayload,
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      nextOrdersOutcome: () => outcome,
+    })
+    renderOrders()
+    await flushTimers()
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Your orders' })).toBeTruthy()
+    expect(screen.getByText('Preparing')).toBeTruthy()
+    expect(screen.getByText(HELPER_TEXT)).toBeTruthy()
+    expect(screen.queryByText(RETRY_TEXT)).toBeNull()
+    expect(getOrdersCalls()).toBe(1)
+
+    outcome = { kind: 'json', status: 503, body: { detail: 'Service unavailable' } }
+    await flushTimers(3000)
+    const retry = screen.getByText(RETRY_TEXT)
+    expect(retry.getAttribute('role')).toBe('status')
+    expect(retry.getAttribute('aria-live')).toBe('polite')
+    expect(retry.classList.contains('orders-poll-error')).toBe(true)
+    expect(screen.queryByText(HELPER_TEXT)).toBeNull()
+    expect(screen.getByText('Preparing')).toBeTruthy()
+    expect(screen.queryByText('Service unavailable')).toBeNull()
+    expect(getOrdersCalls()).toBe(2)
+
+    await flushTimers(3000)
+    expect(getOrdersCalls()).toBe(3)
+    expect(screen.getByText(RETRY_TEXT)).toBeTruthy()
+    expect(screen.queryByText(HELPER_TEXT)).toBeNull()
+
+    outcome = {
+      kind: 'json',
+      status: 200,
+      body: { orders: [makeOrder('order-1', 'ready')] },
+    }
+    await flushTimers(3000)
+    expect(screen.queryByText(RETRY_TEXT)).toBeNull()
+    expect(screen.getByText('Ready')).toBeTruthy()
+    expect(screen.getByText(HELPER_TEXT)).toBeTruthy()
+    expect(getOrdersCalls()).toBe(4)
+  })
+
+  it('shows the retrying status when a poll fails at the network level', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+    let reject = false
+    const { getOrdersCalls } = installPollFetch({
+      menuUrl: '/api/bars/demo-bar',
+      menuBody: menuPayload,
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      nextOrdersOutcome: () =>
+        reject
+          ? { kind: 'reject' }
+          : {
+              kind: 'json',
+              status: 200,
+              body: { orders: [makeOrder('order-1', 'preparing')] },
+            },
+    })
+    renderOrders()
+    await flushTimers()
+
+    expect(screen.getByText(HELPER_TEXT)).toBeTruthy()
+    reject = true
+    await flushTimers(3000)
+
+    const retry = screen.getByText(RETRY_TEXT)
+    expect(retry.getAttribute('role')).toBe('status')
+    expect(screen.queryByText(HELPER_TEXT)).toBeNull()
+    expect(getOrdersCalls()).toBe(2)
+  })
+
+  it('keeps the ready view and retrying status on a bar-mode 404 poll', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+    let notFound = false
+    const { getOrdersCalls } = installPollFetch({
+      menuUrl: '/api/bars/demo-bar',
+      menuBody: menuPayload,
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      nextOrdersOutcome: () =>
+        notFound
+          ? { kind: 'json', status: 404, body: { detail: 'Bar not found' } }
+          : {
+              kind: 'json',
+              status: 200,
+              body: { orders: [makeOrder('order-1', 'preparing')] },
+            },
+    })
+    renderOrders()
+    await flushTimers()
+
+    notFound = true
+    await flushTimers(3000)
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Your orders' })).toBeTruthy()
+    expect(
+      screen.queryByRole('heading', { level: 1, name: 'Restaurant not found' }),
+    ).toBeNull()
+    expect(screen.getByText(RETRY_TEXT)).toBeTruthy()
+    expect(screen.queryByText(HELPER_TEXT)).toBeNull()
+
+    await flushTimers(3000)
+    expect(getOrdersCalls()).toBe(3)
+    expect(screen.getByText(RETRY_TEXT)).toBeTruthy()
+  })
+
+  it.each([404, 410])(
+    'stops polling and shows Table unavailable when a table-mode poll returns %i',
+    async (statusCode) => {
+      vi.useFakeTimers()
+      localStorage.setItem('homebar_guest_token', 'secret-token')
+      let expired = false
+      const { getOrdersCalls } = installPollFetch({
+        menuUrl: '/api/bars/_tables/table-token',
+        menuBody: {
+          bar: menuPayload.bar,
+          table: { id: 'table-4', label: '4' },
+        },
+        ordersUrl: '/api/bars/_tables/table-token/orders?guest_token=secret-token',
+        nextOrdersOutcome: () =>
+          expired
+            ? {
+                kind: 'json',
+                status: statusCode,
+                body: { detail: 'Table unavailable' },
+              }
+            : {
+                kind: 'json',
+                status: 200,
+                body: { orders: [makeOrder('order-1', 'preparing')] },
+              },
+      })
+      render(
+        <MemoryRouter initialEntries={['/t/table-token/orders']}>
+          <Routes>
+            <Route path="/t/:qrToken/orders" element={<GuestOrdersPage />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+      await flushTimers()
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Your orders' })).toBeTruthy()
+      expect(getOrdersCalls()).toBe(1)
+
+      expired = true
+      await flushTimers(3000)
+
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Table unavailable' }),
+      ).toBeTruthy()
+      expect(screen.queryByText(RETRY_TEXT)).toBeNull()
+      expect(screen.queryByText('Preparing')).toBeNull()
+      expect(screen.queryByLabelText('Restaurant link or slug')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Open menu' })).toBeNull()
+      const callsAtNotFound = getOrdersCalls()
+      expect(callsAtNotFound).toBe(2)
+
+      await flushTimers(12000)
+      expect(getOrdersCalls()).toBe(callsAtNotFound)
+    },
+  )
+
+  it('shows no poll status after a fully successful load and poll', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('homebar_guest_token', 'secret-token')
+    let polls = 0
+    const { getOrdersCalls } = installPollFetch({
+      menuUrl: '/api/bars/demo-bar',
+      menuBody: menuPayload,
+      ordersUrl: '/api/bars/demo-bar/orders?guest_token=secret-token',
+      nextOrdersOutcome: () => {
+        polls += 1
+        return {
+          kind: 'json',
+          status: 200,
+          body: {
+            orders: [makeOrder('order-1', polls > 1 ? 'ready' : 'preparing')],
+          },
+        }
+      },
+    })
+    renderOrders()
+    await flushTimers()
+    await flushTimers(3000)
+
+    expect(getOrdersCalls()).toBe(2)
+    expect(screen.getByText('Ready')).toBeTruthy()
+    expect(screen.queryByText(RETRY_TEXT)).toBeNull()
+    expect(document.querySelector('.orders-poll-error')).toBeNull()
+    expect(screen.getByText(HELPER_TEXT)).toBeTruthy()
   })
 })

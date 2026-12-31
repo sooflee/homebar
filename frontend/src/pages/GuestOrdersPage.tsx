@@ -75,6 +75,7 @@ type OrdersState =
       paymentsEnabled: boolean
       tableLabel: string | null
       orders: Order[]
+      pollError: boolean
     }
 
 const POLL_INTERVAL_MS = 3000
@@ -432,11 +433,24 @@ export default function GuestOrdersPage({
       }, POLL_INTERVAL_MS)
     }
 
+    function setPollError(pollError: boolean) {
+      if (cancelled) return
+      setState((current) =>
+        current.status === 'ready' ? { ...current, pollError } : current,
+      )
+    }
+
     async function poll() {
       try {
         const res = await fetch(ordersUrl)
         if (cancelled) return
+        if (tableMode && (res.status === 404 || res.status === 410)) {
+          clearTimer()
+          setState({ status: 'not-found' })
+          return
+        }
         if (!res.ok) {
+          setPollError(true)
           if (hasActiveOrders(lastOrders)) schedulePoll()
           return
         }
@@ -457,11 +471,15 @@ export default function GuestOrdersPage({
         }
         lastOrders = data.orders
         setState((current) =>
-          current.status === 'ready' ? { ...current, orders: lastOrders } : current,
+          current.status === 'ready'
+            ? { ...current, orders: lastOrders, pollError: false }
+            : current,
         )
         if (hasActiveOrders(lastOrders)) schedulePoll()
       } catch {
-        if (!cancelled && hasActiveOrders(lastOrders)) schedulePoll()
+        if (cancelled) return
+        setPollError(true)
+        if (hasActiveOrders(lastOrders)) schedulePoll()
       }
     }
 
@@ -503,6 +521,7 @@ export default function GuestOrdersPage({
           paymentsEnabled: Boolean(menu.bar.payments_enabled),
           tableLabel: menu.table?.label ?? null,
           orders: data.orders,
+          pollError: false,
         })
         if (hasActiveOrders(lastOrders)) schedulePoll()
       } catch {
@@ -603,10 +622,16 @@ export default function GuestOrdersPage({
           />
         </div>
       </header>
-      {hasActiveOrders(state.orders) && (
-        <p className="orders-auto-refresh">
-          Status updates automatically while this page is open
+      {state.pollError ? (
+        <p className="orders-poll-error" role="status" aria-live="polite">
+          Couldn&apos;t refresh order status — retrying…
         </p>
+      ) : (
+        hasActiveOrders(state.orders) && (
+          <p className="orders-auto-refresh">
+            Status updates automatically while this page is open
+          </p>
+        )
       )}
       {state.orders.length === 0 ? (
         <p className="orders-empty">No orders yet</p>

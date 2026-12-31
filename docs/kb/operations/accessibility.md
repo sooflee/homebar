@@ -152,6 +152,20 @@ has an active status (`pending`, `accepted`, `preparing`, `ready`, via the exist
 `shows the auto-update helper while an order is active` / `hides the auto-update helper once
 all orders are served` Playwright tests in `frontend/e2e/guest-orders.spec.ts`.
 
+When a poll fails in the ready state (non-OK response other than the table-token case below,
+or a network/JSON parse error), the page keeps the last known orders and shows a polite inline
+status (`p.orders-poll-error`, `role="status"`, `aria-live="polite"`, text
+`Couldn't refresh order status — retrying…`) in the same slot as the auto-refresh helper,
+hiding the helper while failures persist. Polling continues on the 3-second schedule while
+active orders remain, so the status persists across consecutive failures and clears on the
+first successful poll (restoring the helper if active orders remain). It is separate from the
+named `orders-live-region`, whose status-change announcements are unchanged. In table mode,
+a 404 or 410 on a polled orders fetch stops polling and transitions to the existing
+`Table unavailable` (`not-found`) view without a retry form; bar-mode 404/410 polls are
+treated as generic poll failures. Covered by the `GuestOrdersPage polling failures` Vitest
+block in `frontend/src/test/GuestOrdersPage.test.tsx` and the `My orders polling failures`
+Playwright block in `frontend/e2e/guest-orders.spec.ts`.
+
 ## Guest cart live status announcements
 
 `frontend/src/GuestMenu.tsx` renders one persistent, visually hidden live region
