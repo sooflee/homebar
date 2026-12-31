@@ -439,6 +439,131 @@ test.describe('My orders mobile header', () => {
   })
 })
 
+test.describe('My orders polling failures', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  const HELPER_TEXT = 'Status updates automatically while this page is open'
+  const RETRY_TEXT = "Couldn't refresh order status — retrying…"
+
+  function pollOrder(status: string) {
+    return {
+      id: 'order-poll-failure',
+      guest_name: 'Alex',
+      status,
+      payment_status: 'not_required',
+      total_cents: 1200,
+      note: '',
+      created_at: '2026-12-21T00:10:00Z',
+      updated_at: '2026-12-21T00:14:00Z',
+      items: [
+        {
+          id: 'item-poll-failure',
+          drink_id: 'drink-negroni',
+          drink_name: 'Negroni',
+          unit_price_cents: 1200,
+          quantity: 1,
+          note: '',
+        },
+      ],
+      status_history: [],
+    }
+  }
+
+  test('shows a retrying status on poll failure and recovers', async ({ page }) => {
+    let mode: 'initial' | 'failing' | 'recovered' = 'initial'
+    await page.route(/\/api\/bars\/demo-bar\/orders\?guest_token=/, async (route) => {
+      if (mode === 'failing') {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Service unavailable' }),
+        })
+        return
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          orders: [pollOrder(mode === 'recovered' ? 'ready' : 'preparing')],
+        }),
+      })
+    })
+    await page.addInitScript(DEMO_TOKEN_SCRIPT)
+    await page.goto('/b/demo-bar/orders')
+
+    await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+    await expect(page.locator('.order-status-badge')).toHaveText('Preparing')
+    await expect(page.getByText(HELPER_TEXT)).toBeVisible()
+
+    mode = 'failing'
+    const retryStatus = page.locator('.orders-poll-error')
+    await expect(retryStatus).toBeVisible({ timeout: 10_000 })
+    await expect(retryStatus).toHaveText(RETRY_TEXT)
+    await expect(retryStatus).toHaveAttribute('role', 'status')
+    await expect(page.getByText(HELPER_TEXT)).toHaveCount(0)
+    await screenshot(page, 'guest-orders-poll-retry.png')
+
+    mode = 'recovered'
+    await expect(retryStatus).toHaveCount(0, { timeout: 10_000 })
+    await expect(page.getByText(HELPER_TEXT)).toBeVisible()
+    await expect(page.locator('.order-status-badge')).toHaveText('Ready')
+    await screenshot(page, 'guest-orders-poll-recovered.png')
+  })
+
+  test('shows Table unavailable when a table-mode poll returns 410', async ({ page }) => {
+    let expired = false
+    await page.route(/\/api\/bars\/_tables\/poll-table-token$/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          bar: {
+            slug: 'demo-bar',
+            name: 'The Home Bar',
+            tagline: '',
+            currency: 'USD',
+            payments_enabled: false,
+          },
+          table: { id: 'table-poll', label: '4' },
+        }),
+      })
+    })
+    await page.route(
+      /\/api\/bars\/_tables\/poll-table-token\/orders\?guest_token=/,
+      async (route) => {
+        if (expired) {
+          await route.fulfill({
+            status: 410,
+            contentType: 'application/json',
+            body: JSON.stringify({ detail: 'Table is unavailable' }),
+          })
+          return
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ orders: [pollOrder('preparing')] }),
+        })
+      },
+    )
+    await page.addInitScript(DEMO_TOKEN_SCRIPT)
+    await page.goto('/t/poll-table-token/orders')
+
+    await expect(page.getByRole('heading', { name: 'Your orders' })).toBeVisible()
+    await expect(page.locator('.order-status-badge')).toHaveText('Preparing')
+
+    expired = true
+    await expect(
+      page.getByRole('heading', { name: 'Table unavailable' }),
+    ).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('.orders-poll-error')).toHaveCount(0)
+    await expect(page.locator('.order-card')).toHaveCount(0)
+    await expect(page.getByLabel('Restaurant link or slug')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0)
+    await screenshot(page, 'guest-orders-poll-table-unavailable.png')
+  })
+})
+
 test('guest reorder skips unavailable drinks and explains what was skipped', async ({
   page,
 }) => {

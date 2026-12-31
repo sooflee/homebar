@@ -120,6 +120,14 @@
   color: var(--ink-soft);
 }
 
+.orders-poll-error {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: #8a2f22;
+  font-weight: 600;
+}
+
 .orders-list {
   margin: 1.25rem 0 0;
   padding: 0;
